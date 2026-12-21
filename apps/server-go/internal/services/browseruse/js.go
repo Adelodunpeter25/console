@@ -564,7 +564,7 @@ func (r *JSRuntime) Eval(ctx context.Context, code string, timeout time.Duration
 	if err != nil {
 		var kernelErr *jskernel.Error
 		if errors.As(err, &kernelErr) {
-			return nil, &jskernel.Error{Msg: kernelErr.Msg + "\n" + r.traceText()}
+			return nil, &jskernel.Error{Msg: kernelErr.Report() + "\n" + r.traceText()}
 		}
 		return nil, err
 	}
@@ -576,6 +576,13 @@ func (r *JSRuntime) Eval(ctx context.Context, code string, timeout time.Duration
 	r.mu.Unlock()
 	if showTrace {
 		if trace := r.traceText(); trace != "" {
+			if value, ok := out.(jskernel.RawValue); ok {
+				raw, err := json.Marshal(value.Value)
+				if err != nil {
+					return nil, jskernel.Errorf("browser result could not be serialized: %v", err)
+				}
+				out = []map[string]any{{"type": "text", "text": string(raw)}}
+			}
 			if parts, ok := out.([]map[string]any); ok {
 				out = append(parts, map[string]any{"type": "text", "text": trace})
 			}

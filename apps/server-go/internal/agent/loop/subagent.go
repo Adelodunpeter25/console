@@ -30,9 +30,10 @@ type SubagentContext struct {
 	// are when the subagent starts, so groups the parent loaded mid-run
 	// (e.g. MCP servers) carry over.
 	ToolSource func() []tools.Tool
-	// NestedTools, when set, receives the subagent's own registry and may
-	// add tools bound to it (e.g. a loadTools that loads into the subagent).
-	NestedTools func(registry *tools.Registry)
+	// NestedTools, when set, receives the subagent's own registry and executor
+	// and adds the tools that must be bound to them: loadTools, and the code
+	// REPL, whose calls run on the executor it was built with.
+	NestedTools func(registry *tools.Registry, executor *Executor) error
 	// ToolDefs, when set, overrides the provider tool list exposed to the
 	// subagent (used by codemode to expose only the REPL tools).
 	ToolDefs     func() []tools.Definition
@@ -339,16 +340,19 @@ func (c *SubagentContext) run(ctx context.Context, job *subagentJob) (any, error
 	}
 	nested := make([]tools.Tool, 0, len(source))
 	for _, t := range source {
-		// No recursion; loadTools is re-bound to the nested registry below.
-		if t.Name() == "subagent" || (c.NestedTools != nil && t.Name() == "loadTools") {
+		// No recursion, and never the parent's REPL or loadTools: NestedTools
+		// adds ones bound to this run.
+		switch t.Name() {
+		case "subagent":
 			continue
+		case "loadTools", "code", "codeReset":
+			if c.NestedTools != nil {
+				continue
+			}
 		}
 		nested = append(nested, t)
 	}
 	registry := tools.NewRegistry(nested...)
-	if c.NestedTools != nil {
-		c.NestedTools(registry)
-	}
 	mode := c.ApprovalMode
 	if c.CurrentMode != nil {
 		mode = c.CurrentMode()
@@ -358,6 +362,12 @@ func (c *SubagentContext) run(ctx context.Context, job *subagentJob) (any, error
 	}
 	executor := NewExecutor(registry, mode)
 	executor.Guard = c.Guard
+	if c.NestedTools != nil {
+		if err := c.NestedTools(registry, executor); err != nil {
+			emit(EventSubagentEnd, SubagentEndInfo{SubagentID: job.ID, Status: "error", Error: err.Error()})
+			return nil, tools.NewToolError("Subagent [%s] could not start: %v", job.Name, err)
+		}
+	}
 	agent := New(c.Provider, executor, nil)
 	agent.SystemPrompt = fmt.Sprintf("You are a specialized subagent (%s).\n%s\n%s", job.Role, c.SystemPrompt, subagentReportFormat)
 	agent.Setup = c.Setup

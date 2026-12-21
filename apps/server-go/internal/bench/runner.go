@@ -283,16 +283,21 @@ func buildAgent(opts Options, dir string, task Task, browserMgr *browser.Manager
 			browseruse.NewResetTool(browseruseMgr, "bench-"+task.ID, handler),
 		)
 	}
+	subagent := &loop.SubagentContext{}
 	for i, t := range toolList {
 		if t.Name() == "subagent" {
-			toolList[i] = loop.NewSubagentTool(&loop.SubagentContext{
+			subagent = &loop.SubagentContext{
 				Provider: opts.Provider, Model: opts.Model, Tools: toolList, SystemPrompt: prompt.StableSystem, Setup: prompt.Setup, Usage: usage,
 				// The harness itself runs unrestricted, so the subagent does too.
 				ApprovalMode: permissions.FullAccess,
-			})
+			}
+			toolList[i] = loop.NewSubagentTool(subagent)
 		}
 	}
 	registry := tools.NewRegistry(toolList...)
+	if opts.CodeMode {
+		subagentCodeMode(subagent, registry)
+	}
 	executor := loop.NewExecutor(registry, permissions.FullAccess)
 	setup := prompt.Setup
 	hint := codemode.SetupHint
@@ -325,21 +330,39 @@ func buildAgent(opts Options, dir string, task Task, browserMgr *browser.Manager
 		} else {
 			fmt.Fprintf(os.Stderr, "bench codemode init failed: %v\n", err)
 		}
-		agent.ToolDefs = func() []tools.Definition {
-			var defs []tools.Definition
-			for _, def := range registry.Definitions() {
-				switch def.Name {
-				case "code", "codeReset", "code_reset":
-					defs = append(defs, def)
-				}
-			}
-			return defs
-		}
+		agent.ToolDefs = func() []tools.Definition { return codeDefinitions(registry) }
 	}
 	agent.Model = opts.Model
 	agent.CacheRetention = loop.CacheShort
 	agent.ConversationID = fmt.Sprintf("%s:%s:%s", sessionID, opts.ProviderID, opts.Model)
 	return agent, registry.Definitions()
+}
+
+// subagentCodeMode gives subagents Code Mode as the app does: the parent's
+// current tools, reached through a REPL of their own.
+func subagentCodeMode(subagent *loop.SubagentContext, parent *tools.Registry) {
+	subagent.ToolSource = parent.Tools
+	subagent.ToolDefs = func() []tools.Definition { return codeDefinitions(parent) }
+	subagent.NestedTools = func(nested *tools.Registry, executor *loop.Executor) error {
+		rt, err := codemode.NewRuntime(executor, codemode.Options{})
+		if err != nil {
+			return err
+		}
+		nested.Add(codemode.NewCodeTool(rt), codemode.NewCodeResetTool(rt))
+		return nil
+	}
+}
+
+// codeDefinitions lists the only tools a Code Mode provider request carries.
+func codeDefinitions(registry *tools.Registry) []tools.Definition {
+	var defs []tools.Definition
+	for _, def := range registry.Definitions() {
+		switch def.Name {
+		case "code", "codeReset", "code_reset":
+			defs = append(defs, def)
+		}
+	}
+	return defs
 }
 
 // addSources folds one request's estimate into per-source totals, keyed

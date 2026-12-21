@@ -31,9 +31,22 @@ import (
 // evaluation, or a refused method call. The runtime stays independent of the
 // tool framework; callers that speak its error type convert this at the
 // boundary.
-type Error struct{ Msg string }
+type Error struct {
+	Msg string
+	// Output is what the script printed before it failed.
+	Output string
+}
 
 func (e *Error) Error() string { return e.Msg }
+
+// Report is the failure as the model should read it: what the script had
+// already printed, then the error.
+func (e *Error) Report() string {
+	if e.Output == "" {
+		return e.Msg
+	}
+	return e.Output + "\n\n" + e.Msg
+}
 
 // Errorf builds a model-visible runtime failure.
 func Errorf(format string, args ...any) *Error {
@@ -57,6 +70,19 @@ type Result struct {
 	IsError           bool
 }
 
+// RawValue is a final value passed on as data. A nested kernel returns it, in
+// place of rendered parts, to a caller that asked with WithRawValue.
+type RawValue struct{ Value any }
+
+type rawValueKey struct{}
+
+// WithRawValue asks the kernel evaluated under ctx for its final value itself.
+// Text written for a model cannot be turned back into it: [] and "[]" look the
+// same. An evaluation that printed or produced images still returns parts.
+func WithRawValue(ctx context.Context) context.Context {
+	return context.WithValue(ctx, rawValueKey{}, true)
+}
+
 // Method is one callable installed under the runtime's root object. Name may
 // contain dots ("sessions.read") to build nested objects.
 type Method struct {
@@ -77,7 +103,7 @@ func OnlyArgs(args map[string]any, allowed ...string) error {
 			}
 		}
 		if !known {
-			suggestion := closestArg(key, allowed)
+			suggestion := ClosestName(key, allowed)
 			if suggestion != "" {
 				return Errorf("unknown argument %q; did you mean %q? this method takes: %s", key, suggestion, strings.Join(allowed, ", "))
 			}
@@ -87,9 +113,9 @@ func OnlyArgs(args map[string]any, allowed ...string) error {
 	return nil
 }
 
-// closestArg finds the accepted name nearest to a misspelled one. The
+// ClosestName finds the accepted name nearest to a misspelled one. The
 // threshold is deliberately tight: a wrong hint is worse than no hint.
-func closestArg(got string, allowed []string) string {
+func ClosestName(got string, allowed []string) string {
 	best, bestDistance := "", 3
 	for _, name := range allowed {
 		d := editDistance(strings.ToLower(got), strings.ToLower(name))
@@ -143,6 +169,11 @@ type Options struct {
 	PlainResults bool
 	// MemoryLimit caps JavaScript heap allocation in bytes. Default is 128 MiB (DefaultMemoryLimit). Negative value means unbounded.
 	MemoryLimit int64
+	// Spill saves text over MaxResultText and returns its path, so the cut
+	// part can still be read. Nil drops it.
+	Spill func(text string) (path string, err error)
+	// RawStrings renders a string result as plain text instead of JSON.
+	RawStrings bool
 }
 
 // Defaults applied by New.
@@ -370,7 +401,7 @@ func (r *Runtime) resultObject(result *Result) (moejs.Value, error) {
 	}
 	if r.opts.PlainResults && !result.IsError && len(result.Content) == 0 && len(result.StructuredContent) > 0 {
 		var decoded any
-		if json.Unmarshal(result.StructuredContent, &decoded) == nil && decoded != nil {
+		if json.Unmarshal(result.StructuredContent, &decoded) == nil {
 			return r.rt.FromGo(decoded)
 		}
 	}
@@ -445,13 +476,19 @@ func globalExportEpilogue(code string) string {
 // (newlines kept, byte length preserved) so declaration regexes cannot
 // match inside literals: replacement content mentioning const at column
 // 0 must not be rewritten to var.
-func maskNonCode(code string) string {
+func maskNonCode(code string) string { return maskCode(code, ' ') }
+
+// maskCode is maskNonCode with a chosen fill for literals. Comments are always
+// blanked, so a visible fill tells a literal apart from empty space.
+func maskCode(code string, literal byte) string {
 	out := []byte(code)
-	mask := func(i int) {
+	fill := func(i int, c byte) {
 		if out[i] != 10 && out[i] != 13 {
-			out[i] = ' '
+			out[i] = c
 		}
 	}
+	mask := func(i int) { fill(i, literal) }
+	blank := func(i int) { fill(i, ' ') }
 	type frame struct {
 		template bool
 		sub      bool
@@ -531,14 +568,14 @@ func maskNonCode(code string) string {
 			if c == 10 {
 				lineComment = false
 			} else {
-				mask(i)
+				blank(i)
 			}
 			continue
 		}
 		if blockComment {
-			mask(i)
+			blank(i)
 			if c == '*' && i+1 < len(code) && code[i+1] == '/' {
-				mask(i + 1)
+				blank(i + 1)
 				i++
 				blockComment = false
 			}
@@ -584,13 +621,13 @@ func maskNonCode(code string) string {
 			stack = append(stack, frame{template: true})
 			lastWord = ""
 		case c == '/' && i+1 < len(code) && code[i+1] == '/':
-			mask(i)
-			mask(i + 1)
+			blank(i)
+			blank(i + 1)
 			i++
 			lineComment = true
 		case c == '/' && i+1 < len(code) && code[i+1] == '*':
-			mask(i)
-			mask(i + 1)
+			blank(i)
+			blank(i + 1)
 			i++
 			blockComment = true
 		case c == '/' && regexOK():
@@ -656,69 +693,99 @@ func wrapTopLevelAwait(code string) (*moejs.Script, error) {
 	if !strings.Contains(code, "await") {
 		return nil, err
 	}
-	trimmed := strings.TrimSpace(code)
-	if sExpr, errExpr := moejs.CompileScript("eval.js", "(async () => (\n"+trimmed+"\n))()"); errExpr == nil {
+	// The wrappers add no line before the script's first one, so the line
+	// numbers in errors stay the script's own.
+	body := strings.TrimRight(code, " \t\r\n")
+	if sExpr, errExpr := moejs.CompileScript("eval.js", "(async () => ("+body+"\n))()"); errExpr == nil {
 		return sExpr, nil
 	}
-	trimmed = relaxTopLevelDecls(trimmed)
-	epilogue := globalExportEpilogue(trimmed)
-	statements := strings.Split(trimmed, "\n")
-	if len(statements) > 0 {
-		lastIdx := len(statements) - 1
-		for lastIdx >= 0 && strings.TrimSpace(statements[lastIdx]) == "" {
-			lastIdx--
-		}
-		if lastIdx >= 0 {
-			last := strings.TrimSpace(statements[lastIdx])
-			lastWithoutSemi := strings.TrimSuffix(last, ";")
-			if !strings.HasPrefix(last, "return ") && !strings.HasPrefix(last, "const ") && !strings.HasPrefix(last, "let ") && !strings.HasPrefix(last, "var ") {
-				statementsCopy := make([]string, len(statements))
-				copy(statementsCopy, statements)
-				statementsCopy[lastIdx] = "return (" + lastWithoutSemi + ");"
-				wrapped := "(async () => {\ntry {\n" + strings.Join(statementsCopy, "\n") + "\n} finally {" + epilogue + "}\n})()"
-				if sRet, errRet := moejs.CompileScript("eval.js", wrapped); errRet == nil {
-					return sRet, nil
-				}
-			}
-		}
+	body = relaxTopLevelDecls(body)
+	epilogue := globalExportEpilogue(body)
+	if sTail := compileTail(body, epilogue); sTail != nil {
+		return sTail, nil
 	}
-	if s := compileTrailingExpr(trimmed, epilogue); s != nil {
-		return s, nil
-	}
-	if sBlock, errBlock := moejs.CompileScript("eval.js", "(async () => {\ntry {\n"+trimmed+"\n} finally {"+epilogue+"}\n})()"); errBlock == nil {
-		return sBlock, nil
-	}
-	return nil, err
+	// This error is the one to report: the first compile only ever complains
+	// that await is not allowed at the top level.
+	return moejs.CompileScript("eval.js", wrapAsync(body+"\n", epilogue))
 }
 
-// compileTrailingExpr handles a last line that holds several statements
-// ("const r = await f(); r.text()"): the first branch of wrapTopLevelAwait
-// skips such a line because it starts with a declaration, so the value after
-// the final top-level ";" would never be returned.
-var lineCommentRegex = regexp.MustCompile(`(^|[^:])//`)
+func wrapAsync(body, epilogue string) string {
+	return "(async () => { try { " + body + "} finally {" + epilogue + "}\n})()"
+}
 
-func compileTrailingExpr(code, epilogue string) *moejs.Script {
-	lines := strings.Split(code, "\n")
-	last := len(lines) - 1
-	for last >= 0 && strings.TrimSpace(lines[last]) == "" {
-		last--
-	}
-	if last < 0 {
-		return nil
-	}
-	line := strings.TrimRight(strings.TrimSpace(lines[last]), ";")
-	for i := strings.LastIndex(line, ";"); i >= 0; i = strings.LastIndex(line[:i], ";") {
-		tail := strings.TrimSpace(line[i+1:])
-		if tail == "" || strings.HasPrefix(tail, "return ") || lineCommentRegex.MatchString(line[:i]) {
+// statementRegex matches a statement that has no value to return.
+var statementRegex = regexp.MustCompile(`^(?:const|let|var|if|else|for|while|do|switch|try|catch|finally|with|return|throw|break|continue|import|export|class|(?:async\s+)?function)\b`)
+
+// loopHeadRegex matches the keyword before a loop's parentheses.
+var loopHeadRegex = regexp.MustCompile(`\b(?:for|for\s+await|while)\s*$`)
+
+// compileTail makes the script return its final expression, however many lines
+// that spans. It tries each top-level statement start from the end until
+// `return (tail)` compiles, and gives up at a statement that has no value.
+func compileTail(code, epilogue string) *moejs.Script {
+	masked := maskCode(code, 'x')
+	end := len(strings.TrimRight(masked, "; \t\r\n"))
+	depth := 0
+	for at := end - 1; at >= 0; at-- {
+		switch masked[at] {
+		case ')', ']', '}':
+			depth++
+		case '(', '[', '{':
+			depth--
+		case ' ', '\t', '\r', '\n', ';':
 			continue
 		}
-		body := strings.Join(lines[:last], "\n") + "\n" + line[:i+1] + "\nreturn (" + tail + "\n);"
-		wrapped := "(async () => {\ntry {\n" + body + "\n} finally {" + epilogue + "}\n})()"
+		head := strings.TrimRight(masked[:at], " \t")
+		if depth != 0 || head != "" && strings.IndexByte("\n;}", head[len(head)-1]) < 0 {
+			continue
+		}
+		if continuesStatement(head, code[at]) {
+			continue
+		}
+		if statementRegex.MatchString(masked[at:end]) {
+			return nil
+		}
+		wrapped := wrapAsync(code[:at]+"return ("+code[at:end]+"\n);\n", epilogue)
 		if s, err := moejs.CompileScript("eval.js", wrapped); err == nil {
 			return s
 		}
 	}
 	return nil
+}
+
+// continuesStatement reports whether a line starting with first belongs to the
+// statement before it: JavaScript joins such lines, and the body of a loop must
+// not become the script's return value.
+func continuesStatement(head string, first byte) bool {
+	trimmed := strings.TrimRight(head, " \t\r\n")
+	if trimmed == "" {
+		return false
+	}
+	last := trimmed[len(trimmed)-1]
+	if strings.IndexByte("([`+-/", first) >= 0 {
+		// After a block's own line an operator starts a new statement; on the
+		// same line as the brace it uses the value before it.
+		sameLine := !strings.HasSuffix(strings.TrimRight(head, " \t"), "\n")
+		if last != ';' && (last != '}' || sameLine) {
+			return true
+		}
+	}
+	if last != ')' {
+		return false
+	}
+	depth := 0
+	for i := len(trimmed) - 1; i >= 0; i-- {
+		switch trimmed[i] {
+		case ')':
+			depth++
+		case '(':
+			depth--
+			if depth == 0 {
+				return loopHeadRegex.MatchString(trimmed[:i])
+			}
+		}
+	}
+	return false
 }
 
 // Eval runs code and converts the outcome to harness content parts. The
@@ -737,11 +804,12 @@ func (r *Runtime) Eval(ctx context.Context, code string, timeout time.Duration) 
 	if timeout <= 0 {
 		timeout = r.opts.Timeout
 	}
-	callCtx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
 
 	r.mu.Lock()
 	defer r.mu.Unlock()
+
+	callCtx := newEvalClock(ctx, timeout)
+	defer callCtx.stop()
 
 	r.output = nil
 	r.produced.Store(0)
@@ -825,31 +893,46 @@ func (r *Runtime) Eval(ctx context.Context, code string, timeout time.Duration) 
 	if panicked != nil {
 		if err, ok := panicked.(error); ok && errors.Is(err, moejs.ErrMemoryLimit) {
 			r.rt.ClearInterrupt()
-			return nil, Errorf("JavaScript memory limit exceeded (%d MB limit); inspect fresh state before retrying", r.opts.MemoryLimit/(1024*1024))
+			return nil, r.failure("JavaScript memory limit exceeded (%d MB limit); inspect fresh state before retrying", r.opts.MemoryLimit/(1024*1024))
 		}
 		if isInterruptErr(panicked) {
 			r.rt.ClearInterrupt()
-			return nil, Errorf("%s", r.opts.InterruptMessage)
+			return nil, r.failure("%s", r.opts.InterruptMessage)
 		}
 		panic(panicked)
 	}
 
 	if errors.Is(runErr, moejs.ErrMemoryLimit) {
 		r.rt.ClearInterrupt()
-		return nil, Errorf("JavaScript memory limit exceeded (%d MB limit); inspect fresh state before retrying", r.opts.MemoryLimit/(1024*1024))
+		return nil, r.failure("JavaScript memory limit exceeded (%d MB limit); inspect fresh state before retrying", r.opts.MemoryLimit/(1024*1024))
 	}
 
 	if isInterrupt(runErr) {
 		r.rt.ClearInterrupt()
-		return nil, Errorf("%s", r.opts.InterruptMessage)
+		return nil, r.failure("%s", r.opts.InterruptMessage)
 	}
 	if runErr != nil {
-		return nil, Errorf("JavaScript error: %s", jsErrorText(runErr))
+		return nil, r.failure("JavaScript error: %s", jsErrorText(runErr))
 	}
 	if completionErr != nil {
-		return nil, Errorf("JavaScript error: %s", jsErrorText(completionErr))
+		return nil, r.failure("JavaScript error: %s", jsErrorText(completionErr))
+	}
+	if raw, _ := ctx.Value(rawValueKey{}).(bool); raw && len(r.output) == 0 && len(r.surfaced) == 0 {
+		if value, err := r.rt.ToGo(completion); err == nil && len(findImageShapes(value)) == 0 {
+			return RawValue{Value: value}, nil
+		}
 	}
 	return r.renderCompletion(completion)
+}
+
+// failure builds an evaluation error that keeps what the script had printed.
+func (r *Runtime) failure(format string, args ...any) *Error {
+	err := Errorf(format, args...)
+	err.Output = r.capText(strings.Join(r.output, "\n"))
+	if n := len(r.surfaced); n > 0 {
+		err.Msg += fmt.Sprintf("\n[%d image(s) captured before the failure are not shown]", n)
+	}
+	return err
 }
 
 func isInterrupt(err error) bool {
@@ -875,9 +958,12 @@ func jsErrorText(err error) string {
 	if err == nil {
 		return ""
 	}
+	const head, tail = 1000, 3000
 	text := err.Error()
-	if len(text) > 2000 {
-		text = text[:2000] + "… [truncated]"
+	if len(text) > head+tail {
+		// The end matters as much as the start: a failed command prints its
+		// error last.
+		text = strings.ToValidUTF8(text[:head], "") + "\n… [truncated] …\n" + strings.ToValidUTF8(text[len(text)-tail:], "")
 	}
 	return text
 }
@@ -903,12 +989,26 @@ func (r *Runtime) renderCompletion(completion moejs.Value) ([]map[string]any, er
 	if strings.TrimSpace(joined) == "" && len(images) == 0 {
 		joined = "(no output)"
 	}
-	if len(joined) > r.opts.MaxResultText {
-		cut := len(joined) - r.opts.MaxResultText
-		joined = joined[:r.opts.MaxResultText] + fmt.Sprintf("\n… [truncated: %d more characters; request less, for example with a limit argument, or print only the fields you need]", cut)
-	}
-	out := []map[string]any{{"type": "text", "text": joined}}
+	out := []map[string]any{{"type": "text", "text": r.capText(joined)}}
 	return append(out, images...), nil
+}
+
+// capText bounds the text pulled out of one evaluation.
+func (r *Runtime) capText(text string) string {
+	if len(text) <= r.opts.MaxResultText {
+		return text
+	}
+	if r.opts.Spill != nil {
+		if path, err := r.opts.Spill(text); err == nil {
+			head := r.opts.MaxResultText * 7 / 10
+			tail := r.opts.MaxResultText - head
+			return strings.ToValidUTF8(text[:head], "") +
+				fmt.Sprintf("\n\n[... %d characters left out here; the full result is saved to %s ...]\n\n", len(text)-head-tail, path) +
+				strings.ToValidUTF8(text[len(text)-tail:], "")
+		}
+	}
+	cut := len(text) - r.opts.MaxResultText
+	return text[:r.opts.MaxResultText] + fmt.Sprintf("\n… [truncated: %d more characters; request less, for example with a limit argument, or print only the fields you need]", cut)
 }
 
 // stringifyCompletion renders the completion value as JSON, which is how the
@@ -921,13 +1021,16 @@ func (r *Runtime) stringifyCompletion(completion moejs.Value) string {
 	if exported == nil {
 		return ""
 	}
+	if text, ok := exported.(string); ok && r.opts.RawStrings {
+		return text
+	}
 	exported = stripImageData(exported)
 	raw, err := json.Marshal(exported)
 	if err != nil {
 		return fmt.Sprintf("[result not shown: could not encode the final value as JSON: %v]", err)
 	}
 	text := string(raw)
-	if text == "null" || text == "{}" || text == "[]" {
+	if text == "null" || text == "{}" {
 		return ""
 	}
 	return text

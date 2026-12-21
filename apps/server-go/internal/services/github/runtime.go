@@ -39,7 +39,7 @@ func (r *Runtime) Eval(ctx context.Context, code string, timeout time.Duration) 
 	if err != nil {
 		var kernelErr *jskernel.Error
 		if errors.As(err, &kernelErr) {
-			return nil, tools.NewToolError("%s", kernelErr.Msg)
+			return nil, tools.NewToolError("%s", kernelErr.Report())
 		}
 		return nil, err
 	}
