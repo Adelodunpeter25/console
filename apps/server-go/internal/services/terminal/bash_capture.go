@@ -33,12 +33,16 @@ type SpawnCaptureResult struct {
 	ExitCode int
 	Killed   bool // terminated by timeout or ctx cancellation
 	Aborted  bool // specifically terminated by ctx cancellation
+	// Truncated reports a stream that lost output to the byte cap.
+	StdoutTruncated, StderrTruncated bool
+	// Spill files with the output a truncated stream lost, when it was saved.
+	StdoutSpill, StderrSpill string
 }
 
 // readCapped drains r fully, retaining up to maxBytes. Early termination
 // (timeout/ctx cancel) happens via killing the process, which closes the
 // pipe and unblocks Read with EOF — not via a cancellation channel here.
-func readCapped(r io.Reader, maxBytes int) string {
+func readCapped(r io.Reader, maxBytes int) (output string, truncated bool) {
 	decoder := newUTF8Decoder()
 	buf := make([]byte, 32*1024)
 	var out strings.Builder
@@ -61,7 +65,7 @@ func readCapped(r io.Reader, maxBytes int) string {
 		}
 		if err != nil {
 			out.WriteString(decoder.Flush())
-			return out.String()
+			return out.String(), total > maxBytes
 		}
 	}
 }
@@ -142,17 +146,18 @@ func SpawnCapture(ctx context.Context, argv []string, opts SpawnCaptureOptions) 
 	}()
 
 	var stdoutText, stderrText string
+	var stdoutCut, stderrCut bool
 	var wg sync.WaitGroup
 	wg.Add(2)
 	go func() {
 		defer crashreport.Recover()
 		defer wg.Done()
-		stdoutText = readCapped(stdout, maxBytes)
+		stdoutText, stdoutCut = readCapped(stdout, maxBytes)
 	}()
 	go func() {
 		defer crashreport.Recover()
 		defer wg.Done()
-		stderrText = readCapped(stderr, maxBytes)
+		stderrText, stderrCut = readCapped(stderr, maxBytes)
 	}()
 	wg.Wait()
 	close(done)
@@ -175,5 +180,6 @@ func SpawnCapture(ctx context.Context, argv []string, opts SpawnCaptureOptions) 
 	return SpawnCaptureResult{
 		Stdout: stdoutText, Stderr: stderrText, ExitCode: exitCode,
 		Killed: timedOut || aborted, Aborted: aborted,
+		StdoutTruncated: stdoutCut, StderrTruncated: stderrCut,
 	}
 }

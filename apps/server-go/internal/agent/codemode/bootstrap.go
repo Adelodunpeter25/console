@@ -6,6 +6,14 @@ const bootstrapScript = `
 (function() {
     const bridge = globalThis.__harness;
 
+    // Tools answer with text, or with parts whose first one is text.
+    function textOf(res) {
+        if (typeof res === "string") return res;
+        if (Array.isArray(res) && res.length > 0 && res[0].text !== undefined) return res[0].text;
+        if (res && typeof res.text === "string") return res.text;
+        return typeof res === "object" ? JSON.stringify(res) : String(res);
+    }
+
     // tools.<name>(input) dynamic Proxy
     globalThis.tools = new Proxy({}, {
         get(target, prop) {
@@ -27,13 +35,7 @@ const bootstrapScript = `
             if (a) input.startLine = a;
             if (b) input.endLine = b;
         }
-        const res = await bridge.call({ tool: "readFile", input: input });
-        if (typeof res === "string") return res;
-        if (Array.isArray(res) && res.length > 0 && res[0].text !== undefined) {
-            return res[0].text;
-        }
-        if (res && typeof res.text === "string") return res.text;
-        return typeof res === "object" ? JSON.stringify(res) : String(res);
+        return textOf(await bridge.call({ tool: "readFile", input: input }));
     };
     globalThis.readFile = globalThis.file;
 
@@ -114,24 +116,13 @@ const bootstrapScript = `
 
     globalThis.fetch = async function(url, options) {
         const input = typeof url === "object" ? url : Object.assign({ url: String(url) }, options || {});
-        const res = await bridge.call({ tool: "webFetch", input: input });
-        if (typeof res === "string") return res;
-        if (Array.isArray(res) && res.length > 0 && res[0].text !== undefined) {
-            return res[0].text;
-        }
-        if (res && typeof res.text === "string") return res.text;
-        return typeof res === "object" ? JSON.stringify(res) : String(res);
+        return textOf(await bridge.call({ tool: "webFetch", input: input }));
     };
     globalThis.webFetch = globalThis.fetch;
 
     globalThis.webSearch = async function(query, options) {
         const input = typeof query === "object" ? query : Object.assign({ query: String(query) }, options || {});
-        const res = await bridge.call({ tool: "webSearch", input: input });
-        if (typeof res === "string") return res;
-        if (Array.isArray(res) && res.length > 0 && res[0].text !== undefined) {
-            return res[0].text;
-        }
-        return typeof res === "object" ? JSON.stringify(res) : String(res);
+        return textOf(await bridge.call({ tool: "webSearch", input: input }));
     };
 
     // batchWrite(files, [options]): files is [{path, content}, ...].
@@ -338,13 +329,7 @@ const bootstrapScript = `
         const input = typeof action === "object" && action !== null
             ? action
             : Object.assign({ action: String(action) }, jobId ? { jobId: String(jobId) } : {}, opts || {});
-        const res = await bridge.call({ tool: "bashJob", input: input });
-        if (typeof res === "string") return res;
-        if (Array.isArray(res) && res.length > 0 && res[0].text !== undefined) {
-            return res[0].text;
-        }
-        if (res && typeof res.content === "string") return res.content;
-        return typeof res === "object" ? JSON.stringify(res) : String(res);
+        return textOf(await bridge.call({ tool: "bashJob", input: input }));
     };
 
     globalThis.spawnContext = async function(args) {
@@ -390,38 +375,33 @@ const bootstrapScript = `
         return String(strings);
     }
 
-    function parseBashOutput(raw) {
-        let exitCode = 0;
-        let stdout = "";
-        let stderr = "";
+    // Error text keeps the end of long output, where commands print failures.
+    function lastChars(text, max) {
+        return text.length > max ? "[... start omitted ...]\n" + text.slice(-max) : text;
+    }
 
-        const exitMatch = raw.match(/Exit code:\s*(\d+)/);
-        if (exitMatch) {
-            exitCode = parseInt(exitMatch[1], 10);
-        }
-
-        const stdoutMarker = "\nstdout:\n";
-        const stderrMarker = "\nstderr:\n";
-        const stdoutIdx = raw.indexOf(stdoutMarker);
-        const stderrIdx = raw.indexOf(stderrMarker);
-
-        if (stdoutIdx !== -1) {
-            if (stderrIdx !== -1 && stderrIdx > stdoutIdx) {
-                stdout = raw.substring(stdoutIdx + stdoutMarker.length, stderrIdx);
-            } else {
-                stdout = raw.substring(stdoutIdx + stdoutMarker.length);
+    function commandResult(cmd, data, durationMs) {
+        // Only the final newline goes, as in shell command substitution:
+        // leading spaces are data in output such as git status --porcelain.
+        const stdout = data.stdout.replace(/\r?\n$/, "");
+        const stderr = data.stderr.replace(/\r?\n$/, "");
+        return {
+            code: data.exitCode,
+            exitCode: data.exitCode,
+            stdout: stdout,
+            stderr: stderr,
+            ok: data.exitCode === 0,
+            truncated: Boolean(data.truncated),
+            durationMs: durationMs,
+            nothrow() { return this; },
+            text() { return stdout; },
+            json() {
+                if (data.truncated) {
+                    throw new Error("Output of " + cmd + " was too large to keep whole, so it cannot be parsed as JSON. Redirect it to a file or narrow the command.");
+                }
+                return JSON.parse(stdout);
             }
-        } else if (raw.includes("stdout: (empty)")) {
-            stdout = "";
-        } else {
-            stdout = raw;
-        }
-
-        if (stderrIdx !== -1) {
-            stderr = raw.substring(stderrIdx + stderrMarker.length);
-        }
-
-        return { exitCode: exitCode, stdout: stdout.trim(), stderr: stderr.trim() };
+        };
     }
 
     class CommandPromise {
@@ -447,83 +427,34 @@ const bootstrapScript = `
                     if (this.opts.background) input.background = true;
 
                     const startTime = Date.now();
-                    let res;
-                    let threw = false;
-                    try {
-                        res = await bridge.call({ tool: "bash", input: input });
-                    } catch (err) {
-                        threw = true;
-                        res = err.message || String(err);
-                    }
-                    const durationMs = Date.now() - startTime;
-
-                    let rawOutput = "";
-                    let isError = threw;
-                    if (typeof res === "string") {
-                        rawOutput = res;
-                    } else if (Array.isArray(res) && res.length > 0 && res[0].text !== undefined) {
-                        rawOutput = res[0].text;
-                    } else if (res && typeof res.content === "string") {
-                        rawOutput = res.content;
-                        if (res.isError) isError = true;
-                    } else if (res && typeof res === "object") {
-                        rawOutput = JSON.stringify(res);
-                    } else {
-                        rawOutput = String(res);
-                    }
-
                     if (this.opts.background) {
-                        if (isError) {
-                            throw new Error(rawOutput);
-                        }
-                        return rawOutput;
+                        return textOf(bridge.call({ tool: "bash", input: input }));
                     }
-
-                    if (rawOutput.includes("This response is not an exit result.")) {
-                        if (!this._noThrow) {
-                            throw new Error(rawOutput);
-                        }
-                        return {
-                            code: null,
-                            exitCode: null,
-                            stdout: rawOutput,
-                            stderr: rawOutput,
-                            ok: false,
-                            backgrounded: true,
-                            durationMs: durationMs,
-                            text() { return rawOutput; },
-                            json() { throw new Error("Command moved to background; no JSON exit output yet."); }
-                        };
+                    let data;
+                    try {
+                        data = bridge.call({ tool: "bash", input: input, data: true });
+                    } catch (err) {
+                        // The command gave no result: refused, cancelled or timed out.
+                        if (!this._noThrow) throw err;
+                        data = { exitCode: 1, stdout: "", stderr: String((err && err.message) || err) };
                     }
-
-                    const parsed = parseBashOutput(rawOutput);
-                    let exitCode = parsed.exitCode;
-                    let stdout = parsed.stdout;
-                    let stderr = parsed.stderr;
-
-                    if (isError && exitCode === 0) {
-                        exitCode = 1;
+                    if (data.backgrounded) {
+                        // Not a failure and not a result, so .nothrow() must not
+                        // hide it: a caller would read ok:false as a failed command.
+                        const pending = new Error("Still running after " + data.waitedMs + "ms, so there is no result yet: " + this.cmd +
+                            "\nIt continues in the background as job " + data.jobId + " and you will be notified when it finishes; do not run it again. To wait longer in the script, pass $({timeoutMs: ...}); for servers and long builds use $({background: true}).");
+                        pending.backgrounded = true;
+                        pending.jobId = data.jobId;
+                        throw pending;
                     }
-                    if (exitCode !== 0) {
-                        isError = true;
+                    const result = commandResult(this.cmd, data, Date.now() - startTime);
+                    if (!result.ok && !this._noThrow) {
+                        const output = lastChars(result.stderr || result.stdout, 20000);
+                        const failed = new Error("Command failed (exit " + result.exitCode + "): " + this.cmd + (output ? "\n" + output : ""));
+                        failed.result = result;
+                        throw failed;
                     }
-
-                    if (isError && !this._noThrow) {
-                        const errMsg = stderr || stdout || rawOutput;
-                        throw new Error("Command failed (exit " + exitCode + "): " + this.cmd + (errMsg ? "\n" + errMsg : ""));
-                    }
-
-                    return {
-                        code: exitCode,
-                        exitCode: exitCode,
-                        stdout: stdout,
-                        stderr: stderr,
-                        ok: exitCode === 0,
-                        durationMs: durationMs,
-                        nothrow() { return this; },
-                        text() { return stdout; },
-                        json() { return JSON.parse(stdout); }
-                    };
+                    return result;
                 })();
             }
             return this._promise;

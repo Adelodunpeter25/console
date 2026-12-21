@@ -347,7 +347,12 @@ func (r *Runtime) dispatchCall(ctx context.Context, args map[string]any) (*jsker
 	}
 	r.mu.Unlock()
 
-	if res.IsError {
+	// A script that asked for data gets the typed result even when the tool
+	// reports failure, so a non-zero exit code is a value it can inspect.
+	wantsData, _ := args["data"].(bool)
+	useData := wantsData && res.Data != nil
+
+	if res.IsError && !useData {
 		errMsg := formatContentString(res.Content)
 		r.recordTrace(CallTrace{
 			Tool:     toolName,
@@ -359,15 +364,16 @@ func (r *Runtime) dispatchCall(ctx context.Context, args map[string]any) (*jsker
 		return nil, errors.New(errMsg)
 	}
 
-	r.recordTrace(CallTrace{
-		Tool:     toolName,
-		Summary:  summary,
-		Duration: dur,
-		IsError:  false,
-	})
+	trace := CallTrace{Tool: toolName, Summary: summary, Duration: dur, IsError: res.IsError}
+	if res.IsError {
+		trace.ErrMsg = formatContentString(res.Content)
+	}
+	r.recordTrace(trace)
 
 	var unwrapped any
-	if raw, _ := input["raw"].(bool); raw && toolName == "readFile" {
+	if useData {
+		unwrapped = res.Data
+	} else if raw, _ := input["raw"].(bool); raw && toolName == "readFile" {
 		// A raw read must come back byte-for-byte; auto-parsing JSON text
 		// would reformat package.json and friends.
 		unwrapped = formatContentString(res.Content)

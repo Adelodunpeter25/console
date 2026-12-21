@@ -77,7 +77,7 @@ Pattern example:
 const status = (await $` + "`git status --porcelain`" + `).text();
 if (status) log("Working tree dirty:", status);
 await edit("config.json", '"debug": false', '"debug": true');
-const test = await $` + "`npm test`" + `.nothrow();
+const test = await $({timeoutMs: 600000})` + "`npm test`" + `.nothrow();
 if (!test.ok) throw new Error("Tests failed: " + test.stderr);
 ` + "```" + `
 `
