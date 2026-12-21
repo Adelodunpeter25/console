@@ -52,6 +52,8 @@ type Runtime struct {
 	mcpApp *tools.McpAppArtifact
 	media  []map[string]any
 	evals  int
+	// notice is prepended to the next result.
+	notice string
 }
 
 // Options configures optional capabilities installed in the REPL.
@@ -185,6 +187,17 @@ func (r *Runtime) SetCaller(caller Caller) {
 	r.caller = caller
 }
 
+// WarnIfNew tells the model on its next call that earlier variables are gone.
+// The caller uses it when the conversation holds earlier scripts: their REPL
+// was then dropped by a server restart or to make room for other sessions.
+func (r *Runtime) WarnIfNew() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.evals == 0 {
+		r.notice = "[The REPL was restarted since your last script: variables and store() values from earlier calls are gone.]"
+	}
+}
+
 // Reset clears session-scoped store variables and rebuilds the kernel.
 func (r *Runtime) Reset() error {
 	kernel, err := r.newKernel()
@@ -195,6 +208,7 @@ func (r *Runtime) Reset() error {
 	defer r.mu.Unlock()
 	r.store = make(map[string]any)
 	r.traces = nil
+	r.notice = ""
 	r.kernel = kernel
 	return nil
 }
@@ -209,6 +223,8 @@ func (r *Runtime) Eval(ctx context.Context, code string, timeout time.Duration) 
 	r.media = nil
 	r.evals++
 	kernel := r.kernel
+	notice := r.notice
+	r.notice = ""
 	r.mu.Unlock()
 
 	res, evalErr := kernel.Eval(ctx, code, timeout)
@@ -230,6 +246,9 @@ func (r *Runtime) Eval(ctx context.Context, code string, timeout time.Duration) 
 		if errors.As(evalErr, &kernelErr) {
 			msg = kernelErr.Report()
 		}
+		if notice != "" {
+			msg = notice + "\n\n" + msg
+		}
 		if traceText != "" {
 			msg += "\n\n" + traceText
 		}
@@ -239,6 +258,9 @@ func (r *Runtime) Eval(ctx context.Context, code string, timeout time.Duration) 
 	content := attachMedia(contentParts(res), media)
 	if traceText != "" {
 		content = append(content, map[string]any{"type": "text", "text": traceText})
+	}
+	if notice != "" {
+		content = append([]map[string]any{{"type": "text", "text": notice}}, content...)
 	}
 	if len(content) == 0 {
 		content = append(content, map[string]any{"type": "text", "text": "Done (no output)"})

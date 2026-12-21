@@ -435,6 +435,9 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 	}
 	rt, err := cmManager.Get(sessionID, executor)
 	if err == nil {
+		if ranCode(history) {
+			rt.WarnIfNew()
+		}
 		registry.Add(codemode.NewCodeTool(rt), codemode.NewCodeResetTool(rt))
 	} else {
 		slog.Error("failed to initialize codemode runtime", "session", sessionID, "error", err)

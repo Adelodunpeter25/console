@@ -76,8 +76,8 @@ var builtinCatalog = []builtinDoc{
 	{name: "describeTool", group: "tools", signature: "describeTool(name)", doc: "Inspect one tool's full schema."},
 	{name: "tools.loadTools", group: "tools", signature: "tools.loadTools({group:\"mcp:<id>\"})", doc: "Load a configured MCP server's tools into tools.* (group \"mcp:<id>\"); fallback when mcp.* is unavailable."},
 
-	{name: "store", group: "session", signature: "store(key, value)", doc: "Persist a value in the session store across evaluations."},
-	{name: "load", group: "session", signature: "load(key)", doc: "Read a value from the session store."},
+	{name: "store", group: "session", signature: "store(key, value)", doc: "Keep a value for later calls. Like a variable, it lasts only as long as this REPL."},
+	{name: "load", group: "session", signature: "load(key)", doc: "Read a value kept with store()."},
 	{name: "log", group: "session", signature: "log(...args)", doc: "Output narration / intermediate text."},
 	{name: "spawnContext", group: "subagents", signature: "spawnContext({prompt, name, role, background?, model?})", doc: "Start an isolated subagent. It runs in the background by default and returns immediately; you are notified automatically with a summary when it finishes, so do not poll or wait — keep working or end your turn. Set background:false only when you need its result inline before continuing."},
 	{name: "help", group: "core", signature: "help([query]) | help({query, group})", doc: "Search builtin docs by keyword, or list a group's builtins. help() lists everything."},

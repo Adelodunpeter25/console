@@ -97,6 +97,22 @@ func withoutTool(list []tools.Tool, name string) []tools.Tool {
 	return out
 }
 
+// ranCode reports whether the conversation holds a code script.
+func ranCode(history []any) bool {
+	for _, message := range history {
+		assistant, ok := asAssistant(message)
+		if !ok {
+			continue
+		}
+		for _, part := range assistant.Content {
+			if call, ok := part.(loop.ToolCallPart); ok && tools.CanonicalName(call.Call.Name) == "code" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // systemSections labels the built prompt's blocks for request breakdowns.
 // hitRate is the share of input tokens served from cache, as a percentage.
 func hitRate(u loop.RunUsage) string {
