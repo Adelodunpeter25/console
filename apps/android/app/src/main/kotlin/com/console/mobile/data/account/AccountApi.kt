@@ -17,7 +17,7 @@ import java.io.IOException
  */
 class AccountApi(
     private val client: OkHttpClient,
-    private val baseUrl: () -> String = { DEFAULT_URL },
+    private val baseUrl: () -> String = { HarnessControlPlane.url ?: DEFAULT_URL },
 ) {
     private val jsonMedia = "application/json; charset=utf-8".toMediaType()
 
@@ -121,4 +121,9 @@ class AccountApi(
 
         fun isNetworkFailure(e: Throwable) = e is IOException
     }
+}
+
+/** Debug harness only: set from the launch intent to point sign-in at a preview control plane. */
+object HarnessControlPlane {
+    @Volatile var url: String? = null
 }

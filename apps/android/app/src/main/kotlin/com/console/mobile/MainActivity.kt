@@ -1,5 +1,7 @@
 package com.console.mobile
 
+import com.console.mobile.data.account.HarnessControlPlane
+
 import android.content.Intent
 import android.os.Bundle
 import android.util.Log
@@ -32,6 +34,7 @@ class MainActivity : ComponentActivity() {
     companion object {
         const val EXTRA_HARNESS_HOST = "com.console.mobile.HARNESS_HOST"
         const val EXTRA_HARNESS_GRANT = "com.console.mobile.HARNESS_GRANT"
+        const val EXTRA_HARNESS_CONTROL_PLANE = "com.console.mobile.HARNESS_CONTROL_PLANE"
         private const val TAG = "ConsoleHarness"
     }
 
@@ -92,8 +95,11 @@ class MainActivity : ComponentActivity() {
         if (!BuildConfig.DEBUG) return
         val host = intent?.getStringExtra(EXTRA_HARNESS_HOST)?.trim().orEmpty()
         val grant = intent?.getStringExtra(EXTRA_HARNESS_GRANT)?.trim().orEmpty()
+        val controlPlane = intent?.getStringExtra(EXTRA_HARNESS_CONTROL_PLANE)?.trim()?.trimEnd('/').orEmpty()
         intent?.removeExtra(EXTRA_HARNESS_HOST)
         intent?.removeExtra(EXTRA_HARNESS_GRANT)
+        intent?.removeExtra(EXTRA_HARNESS_CONTROL_PLANE)
+        if (controlPlane.isNotEmpty()) HarnessControlPlane.url = controlPlane
         if (host.isEmpty() || grant.isEmpty()) return
         // The shared native library is not shipped for every emulator ABI,
         // and it is only a URL parser here. Accept the two forms the harness

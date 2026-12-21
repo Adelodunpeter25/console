@@ -17,6 +17,8 @@ DESKTOP_BIN="${CONSOLE_DESKTOP_BIN:-}"
 MOBILE_PACKAGE="${MOBILE_PACKAGE:-com.console.mobile.dev}"
 MOBILE_ROUTE="${MOBILE_ROUTE:-}"
 MOBILE_DEMO="${MOBILE_DEMO:-0}"
+CONTROL_PLANE=""
+PREVIEW_CONTROL_PLANE="https://control-plane-preview.adelodunpeter.workers.dev"
 DESKTOP_ROUTE="${DESKTOP_ROUTE:-}"
 DESKTOP_THEME="${DESKTOP_THEME:-}"
 DESKTOP_DEMO="${DESKTOP_DEMO:-0}"
@@ -129,6 +131,8 @@ build_mobile_apk() {
 
 launch_mobile() {
     local host="$1" grant="$2" apk
+    # The emulator reaches the host at 10.0.2.2; 127.0.0.1 is the emulator itself.
+    host="${host//127.0.0.1/10.0.2.2}"
     require adb
     ADB="$(command -v adb)"
     build_mobile_apk
@@ -141,6 +145,9 @@ launch_mobile() {
     # previous pairing cannot mask a failed grant redemption.
     "$ADB" shell pm clear "$MOBILE_PACKAGE" >"$LOG_DIR/mobile-clear.log" 2>&1 || true
     local launch_args=(--es com.console.mobile.HARNESS_HOST "$host" --es com.console.mobile.HARNESS_GRANT "$grant")
+    if [[ -n "$CONTROL_PLANE" ]]; then
+        launch_args+=(--es com.console.mobile.HARNESS_CONTROL_PLANE "$CONTROL_PLANE")
+    fi
     if [[ -n "$MOBILE_ROUTE" ]]; then
         launch_args+=(--es com.console.mobile.ROUTE "$MOBILE_ROUTE")
     fi
@@ -151,6 +158,19 @@ launch_mobile() {
         "${launch_args[@]}" >"$LOG_DIR/mobile-launch.log" 2>&1 || \
         die "mobile launch failed; see $LOG_DIR/mobile-launch.log"
     echo started > "$RUN_DIR/mobile.started"
+}
+
+create_test_account() {
+    local base="$1" email password body
+    email="harness-$(date +%s)-$RANDOM@example.com"
+    password="harness-$(date +%s%N | sha256sum | cut -c1-16)"
+    body="$(jq -n --arg e "$email" --arg p "$password" '{email:$e,password:$p,display_name:"Harness"}')"
+    curl -fsS --max-time 15 -X POST -H 'Content-Type: application/json' --data "$body" "$base/v1/auth/signup" >/dev/null \
+        || die "test account signup failed on $base"
+    jq -n --arg b "$base" --arg e "$email" --arg p "$password" '{control_plane:$b,email:$e,password:$p}' \
+        > "$RUN_DIR/test-account.json"
+    chmod 600 "$RUN_DIR/test-account.json"
+    log "Test account $email on $base"
 }
 
 seed_account() {
@@ -259,6 +279,10 @@ cmd_start() {
                 [[ "${2:?--desktop-env needs K=V}" == *=* ]] || die "--desktop-env needs K=V"
                 DESKTOP_ENV+=("$2"); shift 2 ;;
             --mobile) mobile=true; shift ;;
+            --control-plane)
+                CONTROL_PLANE="${2:?--control-plane needs a value}"
+                [[ "$CONTROL_PLANE" == preview ]] && CONTROL_PLANE="$PREVIEW_CONTROL_PLANE"
+                shift 2 ;;
             --mobile-route) MOBILE_ROUTE="${2:?--mobile-route needs a value}"; shift 2 ;;
             --mobile-demo) MOBILE_DEMO=1; shift ;;
             --interactive) interactive=true; shift ;;
@@ -276,7 +300,7 @@ cmd_start() {
 
     log "Starting server on $HOST:$PORT"
     env -u CONSOLE_SERVE -u CONSOLE_DAEMON \
-    CONSOLE_ENV=dev CONSOLE_STORAGE_DIR="$SERVER_DIR" CONSOLE_REMOTE="$REMOTE" \
+    CONSOLE_ENV=dev CONSOLE_STORAGE_DIR="$SERVER_DIR" CONSOLE_REMOTE="$REMOTE" CONSOLE_CONTROL_PLANE="$CONTROL_PLANE" \
     CONSOLE_RELAY="$RELAY" PORT="$PORT" CONSOLE_SERVE=1 CONSOLE_DAEMON=true LOG_LEVEL=info \
         "$SERVER_BIN" >"$LOG_DIR/server.log" 2>&1 &
     echo $! > "$RUN_DIR/server.pid"
@@ -329,11 +353,12 @@ cmd_start() {
     chmod 600 "$RUN_DIR/device.json"
     seed_profile
     seed_account
+    if [[ -n "$CONTROL_PLANE" ]]; then create_test_account "$CONTROL_PLANE"; fi
 
     if [[ "$no_desktop" == false ]]; then
         build_desktop
         log "Launching desktop app with a pre-paired profile..."
-        CONSOLE_ENV=dev CONSOLE_STATE_DIR="$STATE_DIR" CONSOLE_BACKEND_URL="$host" \
+        CONSOLE_ENV=dev CONSOLE_STATE_DIR="$STATE_DIR" CONSOLE_BACKEND_URL="$host" CONSOLE_CONTROL_PLANE="$CONTROL_PLANE" \
         CONSOLE_HARNESS_HOST="$host" CONSOLE_HARNESS_GRANT="$grant" \
         CONSOLE_HARNESS_ROUTE="$DESKTOP_ROUTE" CONSOLE_THEME="$DESKTOP_THEME" \
         CONSOLE_HARNESS_ACCOUNT=1 \
