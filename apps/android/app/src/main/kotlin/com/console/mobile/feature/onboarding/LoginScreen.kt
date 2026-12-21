@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -150,14 +151,20 @@ fun LoginScreen() {
 @Composable
 fun NoServersScreen() {
     val scope = rememberCoroutineScope()
-    var busy by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(true) }
     var message by remember { mutableStateOf<String?>(null) }
+    var settled by remember { mutableStateOf(false) }
     val profile = AppContainer.accountRepository.profile
 
     // Signing in swaps the login screen out, which cancels anything it started, so
-    // the first load of the account's servers happens here.
+    // the first load of the account's servers happens here. Until it settles we
+    // show a loading state: painting "No servers yet" first and swapping to Home
+    // a second later read as a broken refresh to the user.
     LaunchedEffect(Unit) {
-        runCatching { AppContainer.accountSync.sync() }
+        val result = runCatching { AppContainer.accountSync.sync() }
+        settled = true
+        busy = false
+        result.exceptionOrNull()?.let { message = it.message ?: "Could not load your servers." }
     }
 
     Column(
@@ -165,7 +172,12 @@ fun NoServersScreen() {
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text("No servers yet", color = NewTheme.TextPrimary, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+        if (!settled) {
+            CircularProgressIndicator(color = NewTheme.TextSecondary)
+            Text("Loading your servers…", color = NewTheme.TextSecondary, fontSize = 15.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 16.dp))
+        } else {
+            Text("No servers yet", color = NewTheme.TextPrimary, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+        }
         Text(
             "On the machine you want to use, run  console login  and approve it from this app.",
             color = NewTheme.TextSecondary,
@@ -177,6 +189,7 @@ fun NoServersScreen() {
         message?.let { Text(it, color = NewTheme.Danger, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp)) }
         ActionButton(
             text = "Refresh",
+            enabled = settled,
             onClick = {
                 busy = true
                 message = null
