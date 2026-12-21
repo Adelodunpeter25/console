@@ -8,7 +8,8 @@ use std::sync::atomic::Ordering;
 use console_core::ImageAttachment;
 use console_shared::composer::mentions::MentionChipStatus;
 use console_ui::attachment_image;
-use gpui::{AppContext, ClipboardEntry, Context, ExternalPaths, Window};
+use console_ui::chat::shrink::{needs_shrinking, shrink_image};
+use gpui::{AppContext, AsyncApp, ClipboardEntry, Context, ExternalPaths, WeakEntity, Window};
 
 use super::ConsoleDesktopApp;
 
@@ -39,11 +40,18 @@ fn read_image_attachment(path: &Path) -> Option<ImageAttachment> {
     if bytes.is_empty() {
         return None;
     }
-    Some(ImageAttachment {
+    Some(encode_image(bytes, mime_type))
+}
+
+/// Shrink a picture where that helps and encode it for a chip. Decoding a
+/// large photo takes a while: call it off the UI thread.
+fn encode_image(bytes: Vec<u8>, mime_type: &str) -> ImageAttachment {
+    let (bytes, mime_type) = shrink_image(bytes, mime_type);
+    ImageAttachment {
         data: base64::Engine::encode(&base64::engine::general_purpose::STANDARD, bytes),
-        mime_type: mime_type.to_string(),
+        mime_type,
         path: None,
-    })
+    }
 }
 
 /// Read one generic (non-image) file for upload. Returns `None` silently for
@@ -127,6 +135,74 @@ fn normalize_client_image_mime(mime: &str) -> Option<&'static str> {
     }
 }
 
+/// Where the upload of one staged picture stands.
+pub(crate) enum ImageUpload {
+    Running,
+    /// A prompt that was already sent off is waiting for it.
+    Claimed,
+    /// The server path, or `None` when the upload failed.
+    Finished(Option<String>),
+}
+
+fn upload_key(session_id: &str, data: &str) -> u64 {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut hasher = DefaultHasher::new();
+    session_id.hash(&mut hasher);
+    data.hash(&mut hasher);
+    hasher.finish()
+}
+
+/// Wait for a prompt's claimed uploads and put their server paths on its
+/// pictures. One whose upload failed keeps its bytes and travels inline.
+pub(crate) async fn await_image_uploads(
+    entity: &WeakEntity<ConsoleDesktopApp>,
+    session_id: &str,
+    claimed: Vec<u64>,
+    attachments: &mut [ImageAttachment],
+    cx: &AsyncApp,
+) {
+    // An upload that hangs must not hold the prompt back forever.
+    const MAX_WAIT: std::time::Duration = std::time::Duration::from_secs(300);
+    let started = std::time::Instant::now();
+    for upload in claimed {
+        let path = loop {
+            if started.elapsed() >= MAX_WAIT {
+                cx.update(|cx| {
+                    if let Some(app) = entity.upgrade() {
+                        app.update(cx, |this, _| {
+                            this.image_uploads.remove(&upload);
+                        });
+                    }
+                });
+                break None;
+            }
+            let finished = cx.update(|cx| {
+                let app = entity.upgrade()?;
+                app.update(cx, |this, _| match this.image_uploads.get(&upload) {
+                    Some(ImageUpload::Finished(_)) => this.image_uploads.remove(&upload),
+                    Some(_) => Some(ImageUpload::Claimed),
+                    None => None,
+                })
+            });
+            match finished {
+                Some(ImageUpload::Finished(path)) => break path,
+                None => break None,
+                Some(_) => {
+                    cx.background_executor()
+                        .timer(std::time::Duration::from_millis(100))
+                        .await;
+                }
+            }
+        };
+        if let Some(item) = attachments
+            .iter_mut()
+            .find(|item| item.path.is_none() && upload_key(session_id, &item.data) == upload)
+        {
+            item.path = path;
+        }
+    }
+}
+
 impl ConsoleDesktopApp {
     /// Stage attachments pasted into the composer: clipboard images are
     /// encoded immediately; image files dropped or pasted as paths are read
@@ -140,9 +216,15 @@ impl ConsoleDesktopApp {
         cx: &mut Context<Self>,
     ) {
         let mut staged: Vec<ImageAttachment> = Vec::new();
+        let mut large: Vec<(Vec<u8>, &'static str)> = Vec::new();
         let mut paths = Vec::new();
         for entry in entries {
             match entry {
+                ClipboardEntry::Image(image)
+                    if needs_shrinking(&image.bytes, image.format.mime_type()) =>
+                {
+                    large.push((image.bytes, image.format.mime_type()));
+                }
                 ClipboardEntry::Image(image) if !image.bytes.is_empty() => {
                     staged.push(image_attachment_from_clipboard(&image));
                 }
@@ -155,6 +237,9 @@ impl ConsoleDesktopApp {
 
         if !staged.is_empty() {
             self.stage_images(pane_id, staged, cx);
+        }
+        if !large.is_empty() {
+            self.stage_large_images(pane_id, large, cx);
         }
         if !paths.is_empty() {
             let entity = cx.entity().downgrade();
@@ -175,6 +260,33 @@ impl ConsoleDesktopApp {
             })
             .detach();
         }
+    }
+
+    /// Shrink pictures in the background, then stage them.
+    fn stage_large_images(
+        &mut self,
+        pane_id: &str,
+        images: Vec<(Vec<u8>, &'static str)>,
+        cx: &mut Context<Self>,
+    ) {
+        let pane_id = pane_id.to_string();
+        cx.spawn(async move |entity, cx| {
+            let staged = cx
+                .background_executor()
+                .spawn(async move {
+                    images
+                        .into_iter()
+                        .map(|(bytes, mime_type)| encode_image(bytes, mime_type))
+                        .collect::<Vec<_>>()
+                })
+                .await;
+            cx.update(|cx| {
+                if let Some(app) = entity.upgrade() {
+                    app.update(cx, |this, cx| this.stage_images(&pane_id, staged, cx));
+                }
+            });
+        })
+        .detach();
     }
 
     /// Stage image files dropped onto the composer as attachment chips.
@@ -447,12 +559,7 @@ impl ConsoleDesktopApp {
             .active_pane_id
             .clone()
             .unwrap_or_else(|| "pane-main".to_string());
-        let attachment = console_core::ImageAttachment {
-            data: base64::Engine::encode(&base64::engine::general_purpose::STANDARD, bytes),
-            mime_type: "image/png".to_string(),
-            path: None,
-        };
-        self.stage_images(&pane_id, vec![attachment], cx);
+        self.stage_large_images(&pane_id, vec![(bytes, "image/png")], cx);
     }
 
     /// Stage images and put an `[Image N]` chip for each in the prompt text,
@@ -525,6 +632,8 @@ impl ConsoleDesktopApp {
         cx: &mut Context<Self>,
     ) {
         let client = self.client_for_pane(key);
+        self.image_uploads
+            .insert(upload_key(session_id, &item.data), ImageUpload::Running);
         let key = key.to_string();
         let session_id = session_id.to_string();
         let entity = cx.entity().downgrade();
@@ -536,12 +645,16 @@ impl ConsoleDesktopApp {
                     base64::Engine::decode(&base64::engine::general_purpose::STANDARD, data).ok()
                 })
                 .await;
-            let Some(bytes) = bytes else { return };
             let file_name = "image".to_string();
-            let result = client
-                .runs
-                .create_upload(&session_id, &file_name, bytes)
-                .await;
+            let result = match bytes {
+                Some(bytes) => {
+                    client
+                        .runs
+                        .create_upload(&session_id, &file_name, bytes)
+                        .await
+                }
+                None => Err(anyhow::anyhow!("the image is not valid base64")),
+            };
             cx.update(|cx| {
                 if let Some(app) = entity.upgrade() {
                     app.update(cx, |this, cx| {
@@ -564,6 +677,16 @@ impl ConsoleDesktopApp {
         result: anyhow::Result<console_core::UploadResult>,
         cx: &mut Context<Self>,
     ) {
+        let upload = upload_key(session_id, data);
+        if matches!(self.image_uploads.get(&upload), Some(ImageUpload::Claimed)) {
+            let path = result.ok().map(|uploaded| uploaded.path);
+            self.image_uploads
+                .insert(upload, ImageUpload::Finished(path));
+            return;
+        }
+        if matches!(self.image_uploads.get(&upload), Some(ImageUpload::Running)) {
+            self.image_uploads.remove(&upload);
+        }
         let Ok(uploaded) = result else { return };
         let mut attached = false;
         if self.active_session_for_pane(key).as_deref() == Some(session_id)
@@ -584,6 +707,29 @@ impl ConsoleDesktopApp {
         } else {
             self.delete_uploaded_images(session_id, vec![uploaded.path], cx);
         }
+    }
+
+    /// Take over the uploads still running for a prompt's pictures, so sending
+    /// it waits for them instead of pushing the same bytes a second time.
+    pub(crate) fn claim_image_uploads(
+        &mut self,
+        session_id: &str,
+        attachments: Option<&[ImageAttachment]>,
+    ) -> Vec<u64> {
+        let mut claimed = Vec::new();
+        for item in attachments.unwrap_or_default() {
+            if item.path.is_some() {
+                continue;
+            }
+            let upload = upload_key(session_id, &item.data);
+            if let Some(state) = self.image_uploads.get_mut(&upload)
+                && matches!(state, ImageUpload::Running)
+            {
+                *state = ImageUpload::Claimed;
+                claimed.push(upload);
+            }
+        }
+        claimed
     }
 
     fn delete_uploaded_images(
