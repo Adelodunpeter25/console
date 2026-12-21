@@ -193,6 +193,9 @@ type Runtime struct {
 	// produced counts image parts handed to script code this evaluation, so a
 	// screenshot the script never returned can be reported.
 	produced atomic.Int64
+	// surfaced collects every image a method returned this evaluation, so one the
+	// script never returned is still shown to the model.
+	surfaced []map[string]any
 	evalCtx  context.Context
 	cancel   func() bool
 }
@@ -378,9 +381,11 @@ func (r *Runtime) resultObject(result *Result) (moejs.Value, error) {
 			content = append(content, map[string]any{"type": "text", "text": part.Text})
 		case "image":
 			r.produced.Add(1)
-			content = append(content, map[string]any{
+			img := map[string]any{
 				"type": "image", "data": base64.StdEncoding.EncodeToString(part.Data), "mimeType": part.MIMEType,
-			})
+			}
+			r.surfaced = append(r.surfaced, img)
+			content = append(content, img)
 		}
 	}
 	var structured any = map[string]any{}
@@ -740,6 +745,7 @@ func (r *Runtime) Eval(ctx context.Context, code string, timeout time.Duration) 
 
 	r.output = nil
 	r.produced.Store(0)
+	r.surfaced = nil
 	r.evalCtx = callCtx
 	defer func() { r.evalCtx = nil }()
 
@@ -887,11 +893,7 @@ func (r *Runtime) renderCompletion(completion moejs.Value) ([]map[string]any, er
 		return nil, err
 	}
 	texts = append(texts, notes...)
-	if len(notes) == 0 {
-		if dropped := int(r.produced.Load()) - len(images); dropped > 0 {
-			texts = append(texts, fmt.Sprintf("[%d image(s) captured but not returned: the model only sees an image when it is in the final expression, e.g. end the script with the result object or its image part]", dropped))
-		}
-	}
+	images = r.appendUnreturned(images)
 	if !completion.IsUndefined() {
 		if rendered := r.stringifyCompletion(completion); rendered != "" {
 			texts = append(texts, rendered)
@@ -1036,4 +1038,25 @@ func findImageShapes(value any) []imageShape {
 	}
 	walk(value)
 	return out
+}
+
+// appendUnreturned adds images a method produced that the completion did not
+// return, so a screenshot kept in a variable still reaches the model. Matching
+// is by data, so an image the completion already returned is not sent twice.
+func (r *Runtime) appendUnreturned(images []map[string]any) []map[string]any {
+	seen := make(map[string]bool, len(images))
+	for _, img := range images {
+		if data, ok := img["data"].(string); ok {
+			seen[data] = true
+		}
+	}
+	for _, img := range r.surfaced {
+		data, _ := img["data"].(string)
+		if seen[data] || len(images) >= r.opts.MaxImages {
+			continue
+		}
+		seen[data] = true
+		images = append(images, img)
+	}
+	return images
 }
