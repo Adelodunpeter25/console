@@ -158,21 +158,19 @@ func retainedEstimate(shaken []any, cut CutPointResult) ([]any, string, int) {
 // buildCompacted assembles summary + retained tail for a structural summary.
 func buildCompacted(older, recent []any, isUserBoundary bool) ([]any, string, int) {
 	summary := BuildStructuralSummary(older)
-	summaryUser := loop.UserMessage{Role: loop.RoleUser, Content: summary}
-	var compacted []any
+	compacted := joinSummary(summary, recent, isUserBoundary)
+	return compacted, summary, EstimateMessageTokens(compacted)
+}
+
+// joinSummary puts a summary in front of the retained tail, merged into the
+// first kept message when that is a user turn.
+func joinSummary(summary string, recent []any, isUserBoundary bool) []any {
 	if isUserBoundary && len(recent) > 0 {
 		if first, ok := withSummaryPrefix(recent[0], summary); ok {
-			compacted = append(compacted, first)
-			compacted = append(compacted, recent[1:]...)
-		} else {
-			compacted = append(compacted, summaryUser)
-			compacted = append(compacted, recent...)
+			return append([]any{first}, recent[1:]...)
 		}
-	} else {
-		compacted = append(compacted, summaryUser)
-		compacted = append(compacted, recent...)
 	}
-	return compacted, summary, EstimateMessageTokens(compacted)
+	return append([]any{loop.UserMessage{Role: loop.RoleUser, Content: summary}}, recent...)
 }
 
 // OlderThanCut returns the messages a compaction would replace with a
@@ -190,6 +188,8 @@ func OlderThanCut(history []any, options Options) []any {
 // recognises it and carries the earlier summary forward in full instead of
 // cutting it to one transcript line.
 var SummaryHeader = "[Summary of the earlier conversation, from a previous compaction]\n"
+
+const summaryEnd = "[End of summary. The user's message follows.]"
 
 // CompactHistory summarizes older turns into a checkpoint, keeping the
 // recent tail intact.
@@ -264,28 +264,27 @@ func withSummaryPrefix(m any, summary string) (any, bool) {
 // CompactHistoryWithSummary rewrites history around an externally produced
 // (e.g. LLM) summary, mirroring compactHistoryWithSummary.
 func CompactHistoryWithSummary(history []any, options Options, summary string) Result {
-	structural := CompactHistory(history, options)
-	if len(structural.CompactedMessages) == len(history) {
-		return structural
+	shaken, cut := partition(history, options)
+	if cut.FirstKeptIndex == 0 || len(history) <= 4 {
+		return CompactHistory(history, options)
 	}
-	firstUserIndex := -1
-	for i, m := range structural.CompactedMessages {
-		if isUserMessage(m) {
-			firstUserIndex = i
-			break
-		}
+	content := SummaryHeader + summary
+	if cut.IsUserBoundary {
+		// The kept user message follows in the same turn; without a divider the
+		// request reads as the summary's last paragraph.
+		content += "\n" + summaryEnd
 	}
-	if firstUserIndex < 0 {
-		return structural
+	compacted := joinSummary(content, shaken[cut.FirstKeptIndex:], cut.IsUserBoundary)
+	before, after := EstimateMessageTokens(history), EstimateMessageTokens(compacted)
+	if after >= before {
+		return CompactHistory(history, options)
 	}
-	rest := structural.CompactedMessages[firstUserIndex+1:]
-	compacted := append([]any{loop.UserMessage{Role: loop.RoleUser, Content: SummaryHeader + summary}}, rest...)
 	return Result{
 		CompactedMessages: compacted,
 		Summary:           summary,
 		OriginalCount:     len(history),
-		TokensBefore:      structural.TokensBefore,
-		TokensAfter:       EstimateMessageTokens(compacted),
+		TokensBefore:      before,
+		TokensAfter:       after,
 	}
 }
 
