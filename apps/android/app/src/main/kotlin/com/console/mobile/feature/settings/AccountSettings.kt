@@ -6,11 +6,15 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.ChevronRight
+import io.github.lyxnx.compose.ui.tablericons.outline.DeviceLaptop
+import io.github.lyxnx.compose.ui.tablericons.outline.DeviceMobile
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.layout.Arrangement
@@ -34,11 +38,15 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.console.mobile.AppContainer
+import com.console.mobile.core.util.formatTimeAgo
 import com.console.mobile.data.account.AccountDevice
 import com.console.mobile.data.account.AccountServer
 import com.console.mobile.data.account.EnrollCode
@@ -54,7 +62,6 @@ import com.console.mobile.ui.components.common.new.ProvideHazeState
 import com.console.mobile.ui.components.common.new.Section
 import com.console.mobile.ui.components.common.new.SectionCard
 import com.console.mobile.ui.components.common.new.SectionDivider
-import com.console.mobile.ui.components.common.new.TintPill
 import com.console.mobile.ui.components.confirmAlert
 import com.console.mobile.ui.theme.ConsoleMonoFamily
 import com.console.mobile.ui.theme.NewTheme
@@ -71,8 +78,7 @@ private typealias Online = Map<String, Boolean?>
 
 /**
  * The Console account: who is signed in, machines waiting for approval, the
- * servers on the account with a live online check, and one-time codes for
- * adding a server by hand.
+ * servers on the account with a live online check, and the signed-in devices.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -83,6 +89,7 @@ fun AccountSettings(onBack: () -> Unit) {
     var pending by remember { mutableStateOf<List<PendingEnrollment>>(emptyList()) }
     var devices by remember { mutableStateOf<List<AccountDevice>>(emptyList()) }
     var online by remember { mutableStateOf<Online>(emptyMap()) }
+    var adding by remember { mutableStateOf(false) }
     var code by remember { mutableStateOf<EnrollCode?>(null) }
     var refreshing by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -91,7 +98,6 @@ fun AccountSettings(onBack: () -> Unit) {
     // already known instead of checking every server again.
     var loadedAt by remember { mutableStateOf(0L) }
     val scope = rememberCoroutineScope()
-    val context = LocalContext.current
 
     fun refresh(force: Boolean = false) {
         if (refreshing) return
@@ -154,149 +160,107 @@ fun AccountSettings(onBack: () -> Unit) {
                             .padding(horizontal = 16.dp)
                             .padding(top = PageHeaderHeight, bottom = PageBottomPadding),
                 ) {
-                    Section("Signed in") {
-                        SectionCard {
-                            Column(Modifier.padding(horizontal = 18.dp, vertical = 14.dp)) {
-                                Text(session?.profile?.displayName.orEmpty(), color = NewTheme.TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                                Text(session?.profile?.email.orEmpty(), color = NewTheme.TextSecondary, fontSize = 14.sp, modifier = Modifier.padding(top = 2.dp))
-                            }
-                        }
-                    }
-                    error?.let { Text(it, color = NewTheme.Danger, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp, start = 4.dp)) }
+                    Profile(name = session?.profile?.displayName.orEmpty(), email = session?.profile?.email.orEmpty())
+                    error?.let { Text(it, color = NewTheme.Danger, fontSize = 13.sp, modifier = Modifier.padding(top = 12.dp, start = 4.dp)) }
 
-                    if (pending.isNotEmpty()) {
-                        Section("Waiting for approval") {
-                            SectionCard {
-                                pending.forEachIndexed { i, p ->
-                                    if (i > 0) SectionDivider()
-                                    PendingRow(p, onDone = { approve ->
-                                        scope.launch {
-                                            runCatching { repo.resolveEnrollment(p.id, approve) }
-                                                .onFailure { error = it.message }
-                                            refresh()
-                                        }
-                                    })
+                    pending.forEach { p ->
+                        PendingCard(p, onDone = { approve ->
+                            scope.launch {
+                                runCatching { repo.resolveEnrollment(p.id, approve) }
+                                    .onSuccess { pending = pending.filterNot { it.id == p.id } }
+                                    .onFailure { error = it.message }
+                                refresh(force = true)
+                            }
+                        })
+                    }
+
+                    Section(
+                        "Servers",
+                        action = {
+                            QuietButton(if (adding) "Close" else "Add server") {
+                                adding = !adding
+                                code = null
+                                if (adding) {
+                                    scope.launch {
+                                        runCatching { repo.createEnrollCode() }
+                                            .onSuccess { code = it }
+                                            .onFailure {
+                                                error = it.message
+                                                adding = false
+                                            }
+                                    }
                                 }
                             }
+                        },
+                    ) {
+                        if (adding) {
+                            AddServer(code)
+                            SectionDivider()
                         }
-                    }
-
-                    Section("Servers") {
-                        SectionCard {
-                            if (servers.isEmpty()) {
-                                InlineEmptyState(
-                                    title = if (refreshing) "Loading…" else "No servers yet",
-                                    description = "Create a code below, then run  console login --code  on the machine.",
-                                )
-                            }
-                            servers.forEachIndexed { i, s ->
-                                if (i > 0) SectionDivider()
-                                ServerRow(server = s, online = online[s.id], onClick = { detail = s.id })
-                            }
+                        if (servers.isEmpty()) {
+                            InlineEmptyState(
+                                title = if (refreshing) "Loading…" else "No servers yet",
+                                description = "Tap Add server, then run the command on the machine.",
+                            )
+                        }
+                        servers.forEachIndexed { i, s ->
+                            if (i > 0) SectionDivider()
+                            ServerRow(server = s, online = online[s.id], onClick = { detail = s.id })
                         }
                     }
 
                     if (devices.isNotEmpty()) {
-                        Section("Devices") {
-                            SectionCard {
-                                devices.forEachIndexed { i, d ->
-                                    if (i > 0) SectionDivider()
-                                    DeviceRow(
-                                        device = d,
-                                        onRemove = {
-                                            val label = if (d.current) "this device" else d.name
-                                            confirmAlert(
-                                                "Remove $label?",
-                                                "It will be signed out of your account.",
-                                                listOf(
-                                                    ConfirmButton("Cancel", cancel = true),
-                                                    ConfirmButton("Remove", destructive = true) {
-                                                        scope.launch {
-                                                            runCatching { repo.revokeDevice(d.id) }
-                                                                .onFailure { error = it.message }
-                                                            refresh(force = true)
-                                                        }
-                                                    },
-                                                ),
-                                            )
-                                        },
-                                    )
-                                }
-                            }
-                            ActionButton(
-                                text = "Sign out other devices",
-                                onClick = {
-                                    confirmAlert(
-                                        "Sign out other devices?",
-                                        "Every other signed-in device is signed out.",
-                                        listOf(
-                                            ConfirmButton("Cancel", cancel = true),
-                                            ConfirmButton("Sign out others", destructive = true) {
-                                                scope.launch {
-                                                    runCatching { repo.revokeOtherDevices() }
-                                                        .onFailure { error = it.message }
-                                                    refresh(force = true)
-                                                }
-                                            },
-                                        ),
-                                    )
-                                },
-                                surface = NewTheme.Raised,
-                                modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-                            )
-                        }
-                    }
-
-                    Section("Add a server") {
-                        val c = code
-                        if (c == null) {
-                            ActionButton(
-                                text = "Create one-time code",
-                                onClick = {
-                                    scope.launch {
-                                        runCatching { repo.createEnrollCode() }
-                                            .onSuccess { code = it }
-                                            .onFailure { error = it.message }
+                        val others = devices.any { !it.current }
+                        Section(
+                            "Signed-in devices",
+                            action = {
+                                if (others) {
+                                    QuietButton("Sign out others") {
+                                        confirmAlert(
+                                            "Sign out other devices?",
+                                            "Every other signed-in device is signed out.",
+                                            listOf(
+                                                ConfirmButton("Cancel", cancel = true),
+                                                ConfirmButton("Sign out others", destructive = true) {
+                                                    scope.launch {
+                                                        runCatching { repo.revokeOtherDevices() }
+                                                            .onFailure { error = it.message }
+                                                        refresh(force = true)
+                                                    }
+                                                },
+                                            ),
+                                        )
                                     }
-                                },
-                                kind = ActionButtonKind.Primary,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        } else {
-                            SectionCard {
-                                // Tapping anywhere on the card copies the code to run on the machine.
-                                Column(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .clickable {
-                                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                            cm.setPrimaryClip(ClipData.newPlainText("console", c.code))
-                                            Toast.makeText(context, "Code copied", Toast.LENGTH_SHORT).show()
-                                        }.padding(18.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                ) {
-                                    Text(c.code, color = NewTheme.TextPrimary, fontSize = 30.sp, fontWeight = FontWeight.Bold, fontFamily = ConsoleMonoFamily)
-                                    Text(
-                                        "On the machine run  console login --code ${c.code}",
-                                        color = NewTheme.TextSecondary,
-                                        fontSize = 13.sp,
-                                        modifier = Modifier.padding(top = 8.dp),
-                                    )
-                                    Text("Tap to copy", color = NewTheme.TextMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
-                                    Text(
-                                        "Works once and expires at ${DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(c.expiresAt))}.",
-                                        color = NewTheme.TextMuted,
-                                        fontSize = 12.sp,
-                                        modifier = Modifier.padding(top = 4.dp),
-                                    )
                                 }
+                            },
+                        ) {
+                            devices.sortedByDescending { it.current }.forEachIndexed { i, d ->
+                                if (i > 0) SectionDivider()
+                                DeviceRow(
+                                    device = d,
+                                    onSignOut = {
+                                        confirmAlert(
+                                            "Sign out ${d.name}?",
+                                            "It will be signed out of your account.",
+                                            listOf(
+                                                ConfirmButton("Cancel", cancel = true),
+                                                ConfirmButton("Sign out", destructive = true) {
+                                                    scope.launch {
+                                                        runCatching { repo.revokeDevice(d.id) }
+                                                            .onFailure { error = it.message }
+                                                        refresh(force = true)
+                                                    }
+                                                },
+                                            ),
+                                        )
+                                    },
+                                )
                             }
                         }
                     }
 
-                    ActionButton(
-                        text = "Sign out",
-                        onClick = {
+                    Box(Modifier.fillMaxWidth().padding(top = 22.dp), contentAlignment = Alignment.Center) {
+                        QuietButton("Sign out of Console", color = NewTheme.Danger) {
                             confirmAlert(
                                 "Sign out?",
                                 "This device forgets your account and its servers.",
@@ -305,11 +269,8 @@ fun AccountSettings(onBack: () -> Unit) {
                                     ConfirmButton("Sign out", destructive = true) { scope.launch { AppContainer.accountSync.signOut() } },
                                 ),
                             )
-                        },
-                        kind = ActionButtonKind.Danger,
-                        surface = NewTheme.Raised,
-                        modifier = Modifier.fillMaxWidth().padding(top = 24.dp),
-                    )
+                        }
+                    }
                 }
             }
             PageHeader(
@@ -322,51 +283,148 @@ fun AccountSettings(onBack: () -> Unit) {
     }
 }
 
+/** A text-only button, so actions stay quieter than the rows they act on. */
 @Composable
-private fun DeviceRow(
-    device: AccountDevice,
-    onRemove: () -> Unit,
+private fun QuietButton(
+    text: String,
+    color: Color = NewTheme.TextSecondary,
+    onClick: () -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(device.name, color = NewTheme.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                Text(
-                    listOf(device.platform.takeIf { it.isNotBlank() }, "Last used " + DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(device.lastUsedAt))).filterNotNull().joinToString(" · "),
-                    color = NewTheme.TextSecondary,
-                    fontSize = 13.sp,
-                    modifier = Modifier.padding(top = 2.dp),
-                )
-            }
-            if (device.current) {
-                Text("This device", color = NewTheme.Success, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-            }
+    Text(
+        text,
+        color = color,
+        fontSize = 14.sp,
+        fontWeight = FontWeight.Medium,
+        modifier =
+            Modifier
+                .clip(RoundedCornerShape(NewTheme.ChipRadius))
+                .clickable(onClick = onClick)
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+    )
+}
+
+@Composable
+private fun Profile(
+    name: String,
+    email: String,
+) {
+    val words = name.split(' ').filter { it.isNotBlank() }
+    val initials = listOfNotNull(words.firstOrNull(), words.drop(1).lastOrNull()).joinToString("") { it.take(1) }.uppercase()
+    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(44.dp).background(NewTheme.Raised, CircleShape), contentAlignment = Alignment.Center) {
+            Text(initials, color = NewTheme.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Medium)
         }
-        ActionButton("Remove", onRemove, kind = ActionButtonKind.Danger, compact = true, surface = NewTheme.Raised, modifier = Modifier.padding(top = 10.dp))
+        RowText(name, email, titleSize = 18, modifier = Modifier.weight(1f).padding(start = 12.dp))
+    }
+}
+
+/** A title over one quiet line, shared by every row on the page. */
+@Composable
+private fun RowText(
+    title: String,
+    line: String,
+    modifier: Modifier = Modifier,
+    lineColor: Color = NewTheme.TextSecondary,
+    titleSize: Int = 16,
+) {
+    Column(modifier) {
+        Text(title, color = NewTheme.TextPrimary, fontSize = titleSize.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(line, color = lineColor, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
     }
 }
 
 @Composable
-private fun PendingRow(
+private fun DeviceRow(
+    device: AccountDevice,
+    onSignOut: () -> Unit,
+) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(
+            if (device.platform == "android" || device.platform == "ios") TablerIcons.Outline.DeviceMobile else TablerIcons.Outline.DeviceLaptop,
+            contentDescription = null,
+            tint = NewTheme.TextSecondary,
+            modifier = Modifier.size(20.dp),
+        )
+        RowText(
+            device.name,
+            if (device.current) "This device" else "Last used " + formatTimeAgo(device.lastUsedAt),
+            lineColor = if (device.current) NewTheme.Success else NewTheme.TextSecondary,
+            modifier = Modifier.weight(1f).padding(start = 12.dp),
+        )
+        if (!device.current) QuietButton("Sign out", onClick = onSignOut)
+    }
+}
+
+@Composable
+private fun PendingCard(
     p: PendingEnrollment,
     onDone: (approve: Boolean) -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth().padding(18.dp)) {
-        Text(p.machineName, color = NewTheme.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-        Text(
-            listOf(p.platform, p.ip).filter { it.isNotBlank() }.joinToString(" · "),
-            color = NewTheme.TextSecondary,
-            fontSize = 13.sp,
-            modifier = Modifier.padding(top = 2.dp),
-        )
-        Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Check code", color = NewTheme.TextMuted, fontSize = 13.sp)
-            Text(p.checkCode, color = NewTheme.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold, fontFamily = ConsoleMonoFamily, modifier = Modifier.padding(start = 10.dp))
+    SectionCard(
+        Modifier
+            .padding(top = 12.dp)
+            .border(1.dp, NewTheme.Accent.copy(alpha = 0.45f), RoundedCornerShape(NewTheme.CardRadius)),
+    ) {
+        Column(Modifier.fillMaxWidth().padding(18.dp)) {
+            Text("${p.machineName} wants to join", color = NewTheme.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+            val source = listOf(p.platform, p.ip).filter { it.isNotBlank() }.joinToString(" · ")
+            if (source.isNotEmpty()) Text(source, color = NewTheme.TextSecondary, fontSize = 13.sp, modifier = Modifier.padding(top = 2.dp))
+            Text("Approve only if the machine shows this code.", color = NewTheme.TextSecondary, fontSize = 13.sp, modifier = Modifier.padding(top = 2.dp))
+            Text(
+                p.checkCode,
+                color = NewTheme.TextPrimary,
+                fontSize = 26.sp,
+                fontWeight = FontWeight.Medium,
+                fontFamily = ConsoleMonoFamily,
+                letterSpacing = 3.sp,
+                modifier = Modifier.padding(vertical = 14.dp),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ActionButton("Approve", { onDone(true) }, kind = ActionButtonKind.Primary, compact = true)
+                ActionButton("Decline", { onDone(false) }, compact = true, surface = NewTheme.Raised)
+            }
         }
-        Text("Approve only if this matches the code on the machine.", color = NewTheme.TextMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
-        Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            ActionButton("Approve", { onDone(true) }, kind = ActionButtonKind.Primary, compact = true)
-            ActionButton("Decline", { onDone(false) }, compact = true, surface = NewTheme.Raised)
+    }
+}
+
+/** The command that signs a new machine in; [code] is null while it is being created. */
+@Composable
+private fun AddServer(code: EnrollCode?) {
+    val context = LocalContext.current
+    Column(Modifier.fillMaxWidth().padding(18.dp)) {
+        Text("Run this on the new machine:", color = NewTheme.TextSecondary, fontSize = 13.sp)
+        val command = code?.let { "console login --code ${it.code}" }
+        Text(
+            command ?: "Creating a code…",
+            color = if (command == null) NewTheme.TextMuted else NewTheme.TextPrimary,
+            fontSize = 13.sp,
+            fontFamily = ConsoleMonoFamily,
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(top = 10.dp)
+                    .background(NewTheme.Output, RoundedCornerShape(12.dp))
+                    .padding(12.dp),
+        )
+        if (code != null && command != null) {
+            Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Works once and expires at ${DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(code.expiresAt))}",
+                    color = NewTheme.TextSecondary,
+                    fontSize = 13.sp,
+                    modifier = Modifier.weight(1f),
+                )
+                ActionButton(
+                    "Copy",
+                    {
+                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        cm.setPrimaryClip(ClipData.newPlainText("console", command))
+                        Toast.makeText(context, "Command copied", Toast.LENGTH_SHORT).show()
+                    },
+                    compact = true,
+                    surface = NewTheme.Raised,
+                )
+            }
         }
     }
 }
@@ -377,8 +435,21 @@ private fun ServerRow(
     online: Boolean?,
     onClick: () -> Unit,
 ) {
+    val platform =
+        when (server.platform) {
+            "darwin" -> "macOS"
+            "linux" -> "Linux"
+            "windows" -> "Windows"
+            else -> server.platform
+        }
+    val status =
+        when (online) {
+            true -> listOf("Online", platform).filter { it.isNotBlank() }.joinToString(", ")
+            false -> "Offline" + server.lastHeartbeatAt?.let { ". Last seen ${formatTimeAgo(it)}" }.orEmpty()
+            null -> "Checking…"
+        }
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 18.dp, vertical = 16.dp),
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 18.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
@@ -393,7 +464,7 @@ private fun ServerRow(
                     CircleShape,
                 ),
         )
-        Text(server.name, color = NewTheme.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f).padding(start = 12.dp))
+        RowText(server.name, status, modifier = Modifier.weight(1f).padding(horizontal = 12.dp))
         Icon(TablerIcons.Outline.ChevronRight, contentDescription = null, tint = NewTheme.TextMuted, modifier = Modifier.size(20.dp))
     }
 }
