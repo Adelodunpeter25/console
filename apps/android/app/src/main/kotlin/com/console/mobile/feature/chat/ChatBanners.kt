@@ -80,7 +80,7 @@ import io.github.lyxnx.compose.ui.tablericons.outline.Calendar
 import io.github.lyxnx.compose.ui.tablericons.outline.Clock
 import io.github.lyxnx.compose.ui.tablericons.outline.Edit
 import io.github.lyxnx.compose.ui.tablericons.outline.GitPullRequest
-import io.github.lyxnx.compose.ui.tablericons.outline.Globe
+import io.github.lyxnx.compose.ui.tablericons.outline.World
 import io.github.lyxnx.compose.ui.tablericons.outline.GridDots
 import io.github.lyxnx.compose.ui.tablericons.outline.PlayerPause
 import io.github.lyxnx.compose.ui.tablericons.outline.PlayerPlay
@@ -224,7 +224,7 @@ fun ComposerPills(
         ) {
             if (hasAgentBrowser) {
                 ContextPill(
-                    icon = TablerIcons.Outline.Globe,
+                    icon = TablerIcons.Outline.World,
                     text = "Watch Browser",
                     running = true,
                     onClick = onWatchLive,
