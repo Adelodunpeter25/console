@@ -149,17 +149,26 @@ impl TranscriptView {
         self.is_streaming = false;
         self.streaming_started_at = None;
         let was_at_tail = anchor.as_ref().map(|anchor| anchor.at_tail).unwrap_or(true);
+        // The new turns can be a different window than the old ones: a
+        // refresh installs only the latest page, dropping older pages the
+        // user had scrolled into. A row index would then point at an
+        // unrelated message, so resolve the anchor by message id, and fall
+        // back to the tail when that message is no longer loaded.
+        let restored_row = anchor.as_ref().filter(|_| !was_at_tail).and_then(|anchor| {
+            resolve_anchor_row(&self.turns, anchor.message_id.as_deref(), anchor.row_index)
+                .map(|row| (row, anchor.offset_in_row))
+        });
         if was_at_tail {
             self.list_state.set_follow_mode(FollowMode::Tail);
             self.list_state.reset(self.row_count());
             self.list_state.scroll_to_end();
-        } else if let Some(anchor) = anchor {
+        } else if let Some((row_index, offset_in_row)) = restored_row {
             self.list_state.set_follow_mode(FollowMode::Normal);
-            let row_index = anchor.row_index.min(self.row_count().saturating_sub(1));
+            let row_index = row_index.min(self.row_count().saturating_sub(1));
             self.list_state.reset(self.row_count());
             self.list_state.scroll_to(ListOffset {
                 item_ix: row_index,
-                offset_in_item: px(anchor.offset_in_row),
+                offset_in_item: px(offset_in_row),
             });
         } else {
             self.list_state.set_follow_mode(FollowMode::Tail);
