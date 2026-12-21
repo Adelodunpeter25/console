@@ -1105,6 +1105,7 @@ class OkHttpConsoleApi(
         url: String,
         parentDir: String,
         name: String?,
+        onProgress: (JobProgress) -> Unit,
     ): ProjectInfo {
         val body =
             buildJsonObject {
@@ -1112,7 +1113,7 @@ class OkHttpConsoleApi(
                 put("parentDir", parentDir)
                 if (name != null) put("name", name)
             }.toString()
-        val raw = http.post("/api/projects/clone", body, timeoutSeconds = 600)
+        val raw = http.postJob("/api/projects/clone", body, timeoutSeconds = 600, onProgress = onProgress)
         return http.unwrapOrRawAdapter(raw, projectAdapter, "clone project")
     }
 

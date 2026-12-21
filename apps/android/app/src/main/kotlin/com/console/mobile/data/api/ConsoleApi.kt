@@ -408,6 +408,7 @@ interface ConsoleApi {
         url: String,
         parentDir: String = "",
         name: String? = null,
+        onProgress: (JobProgress) -> Unit = {},
     ): ProjectInfo
 
     // provider API keys (generic, /api/providers/:id/credential). The key is

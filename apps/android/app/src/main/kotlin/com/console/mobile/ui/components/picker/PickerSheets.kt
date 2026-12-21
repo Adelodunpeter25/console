@@ -36,6 +36,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.console.mobile.AppContainer
 import com.console.mobile.core.util.formatContextWindow
 import com.console.mobile.core.util.formatModelName
@@ -43,6 +44,7 @@ import com.console.mobile.data.api.ApiException
 import com.console.mobile.data.model.GithubRepo
 import com.console.mobile.data.model.favoriteKey
 import com.console.mobile.data.store.collectFor
+import com.console.mobile.ui.components.confirmAlert
 import com.console.mobile.ui.components.common.new.ActionButton
 import com.console.mobile.ui.components.common.new.ActionButtonKind
 import com.console.mobile.ui.components.common.new.ActionRow
@@ -70,6 +72,7 @@ import io.github.lyxnx.compose.ui.tablericons.outline.GitBranch
 import io.github.lyxnx.compose.ui.tablericons.outline.Refresh
 import io.github.lyxnx.compose.ui.tablericons.outline.Star
 import io.github.lyxnx.compose.ui.tablericons.outline.X
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /*
@@ -173,8 +176,10 @@ private fun GithubPickerSection(
     // A real failure (network, server). Not-connected is a state, not an
     // error: it leaves this null and shows the connect handoff instead.
     var error by remember { mutableStateOf<String?>(null) }
-    // The repo being cloned, so taps are blocked and the row shows progress.
-    var cloningRepo by remember { mutableStateOf<String?>(null) }
+    // The clone belongs to the repository, not this sheet: closing the sheet
+    // leaves it running, and reopening shows how far it is.
+    val clones by AppContainer.projectRepository.clones.collectAsStateWithLifecycle()
+    val cloning = serverId?.let { clones[it] }
     var cloneError by remember { mutableStateOf<String?>(null) }
 
     fun load() {
@@ -195,21 +200,15 @@ private fun GithubPickerSection(
     LaunchedEffect(Unit) { load() }
 
     fun clone(repo: GithubRepo) {
-        if (cloningRepo != null) return
-        cloningRepo = repo.fullName.ifBlank { repo.name }
+        val target = serverId ?: return
         cloneError = null
-        scope.launch {
-            try {
-                val proj = AppContainer.projectRepository.cloneProject(serverId ?: error("No server is saved"), repo.cloneUrl)
-                cloningRepo = null
-                onSelect(proj)
-            } catch (e: ApiException) {
-                cloningRepo = null
-                cloneError = e.message ?: "Clone failed"
-            } catch (_: Exception) {
-                cloningRepo = null
-                cloneError = "Clone failed"
-            }
+        AppContainer.projectRepository.startClone(target, repo.fullName.ifBlank { repo.name }, repo.cloneUrl) { result ->
+            result
+                .onSuccess { if (scope.isActive) onSelect(it) }
+                .onFailure {
+                    val reason = it.message ?: "Clone failed"
+                    if (scope.isActive) cloneError = reason else confirmAlert("Couldn't clone ${repo.name}", reason)
+                }
         }
     }
 
@@ -233,12 +232,13 @@ private fun GithubPickerSection(
             else -> {
                 repos?.take(20)?.forEach { repo ->
                     val label = repo.fullName.ifBlank { repo.name }
-                    val busy = cloningRepo == label
+                    val busy = cloning?.label == label
+                    val percent = cloning?.progress?.percent?.let { " $it%" }.orEmpty()
                     OptionRow(
-                        title = if (busy) "Cloning $label…" else label,
+                        title = if (busy) "Cloning $label…$percent" else label,
                         subtitle = repo.description ?: if (repo.private) "Private" else null,
                     ) {
-                        if (cloningRepo == null) clone(repo)
+                        if (cloning == null) clone(repo)
                     }
                     SectionDivider()
                 }
