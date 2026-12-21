@@ -50,6 +50,12 @@ window IDs intact.
 
 An image you only read, `print`, or `log` is never shown: you get its size and capture ID but not the picture. End the script with the image part itself so it is returned:
 
+To see a screenshot, make the `computer` call the final expression of your code call. Do not assign it to a variable or log it, or the image is dropped:
+
+```js
+tools.computer({code: 'var d = cua.get_desktop_state({}); d.content.find(function (c) { return c.type === \'image\'; })'})
+```
+
 Desktop screenshot, ending with the image part:
 
 ```js
