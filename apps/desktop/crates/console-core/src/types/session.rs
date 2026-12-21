@@ -281,8 +281,8 @@ pub struct LaunchBoxDto {
     pub prompt: LaunchPromptDto,
 }
 
-/// The stored first prompt of a worktree or box launch; the server runs it
-/// once the checkout exists.
+/// The first prompt of a chat launched together with it. For a worktree or box
+/// launch the server stores it and runs it once the checkout exists.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LaunchPromptDto {
