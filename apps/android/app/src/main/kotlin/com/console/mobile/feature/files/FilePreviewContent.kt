@@ -78,7 +78,7 @@ import io.github.lyxnx.compose.ui.tablericons.outline.AlertTriangle
 import io.github.lyxnx.compose.ui.tablericons.outline.Code
 import io.github.lyxnx.compose.ui.tablericons.outline.ExternalLink
 import io.github.lyxnx.compose.ui.tablericons.outline.FileTypePdf
-import io.github.lyxnx.compose.ui.tablericons.outline.Globe
+import io.github.lyxnx.compose.ui.tablericons.outline.World
 import io.github.lyxnx.compose.ui.tablericons.outline.PlayerPlay
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -289,7 +289,7 @@ internal fun HtmlPreviewCard(
         )
         PreviewAction(
             text = "Open full preview",
-            icon = TablerIcons.Outline.Globe,
+            icon = TablerIcons.Outline.World,
             onClick = onFullPreview,
             modifier = Modifier.padding(top = 16.dp),
         )
