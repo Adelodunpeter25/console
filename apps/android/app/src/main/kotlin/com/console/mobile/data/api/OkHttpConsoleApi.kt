@@ -690,7 +690,7 @@ class OkHttpConsoleApi(
     }
 
     override suspend fun compactSession(sessionId: String) {
-        val raw = http.post("/api/sessions/${enc(sessionId)}/compact")
+        val raw = http.postJob("/api/sessions/${enc(sessionId)}/compact")
         ensureOk(raw, "compact session")
     }
 
@@ -1142,12 +1142,12 @@ class OkHttpConsoleApi(
     }
 
     override suspend fun updateIntegration(id: String): console.v1.IntegrationsResponse {
-        val raw = http.post("/api/integrations/${enc(id)}/update")
+        val raw = http.postJob("/api/integrations/${enc(id)}/update")
         return http.unwrapOrRawAdapter(raw, integrationsAdapter, "update integration")
     }
 
     override suspend fun installIntegration(id: String): console.v1.IntegrationsResponse {
-        val raw = http.post("/api/integrations/${enc(id)}/install")
+        val raw = http.postJob("/api/integrations/${enc(id)}/install")
         return http.unwrapOrRawAdapter(raw, integrationsAdapter, "install integration")
     }
 
