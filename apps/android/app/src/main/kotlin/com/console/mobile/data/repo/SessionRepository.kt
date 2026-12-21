@@ -2,6 +2,7 @@ package com.console.mobile.data.repo
 
 import com.console.mobile.AppContainer
 import com.console.mobile.core.notification.LocalNotificationPresenter
+import com.console.mobile.core.realtime.ServerSignals
 import com.console.mobile.core.util.changeSummary
 import com.console.mobile.data.api.ServerConnections
 import com.console.mobile.data.local.PreferencesStore
@@ -87,6 +88,12 @@ class SessionRepository(
 
         /** Older-page size once the user scrolls to the top. */
         const val OLDER_PAGE = 40
+
+        /** A folder copy or `git worktree add` is seconds; this is a generous ceiling. */
+        private const val LAUNCH_TIMEOUT_MS = 5 * 60_000L
+
+        /** Covers a change made before the wait began, a dropped event stream and older servers. */
+        private const val LAUNCH_RECHECK_MS = 3_000L
 
         /** The first loadAllServers call waits once; later refreshes never do. */
         @Volatile private var firstLoadGateUsed = false
@@ -594,7 +601,8 @@ class SessionRepository(
     }
 
     /**
-     * Poll a pending box or worktree launch until it leaves provisioning.
+     * Follow a pending box or worktree launch until it leaves provisioning.
+     * The server reports each header change on the event bus.
      * Ready → [loadDetail] refreshes the header (the launch re-pointed the
      * cwd) and the chat screen attaches to the auto-started run through its
      * existing working-status watcher. Failed → the error lands on the header
@@ -603,15 +611,17 @@ class SessionRepository(
      */
     fun watchLaunch(sessionId: String) {
         scope.launch {
-            // A folder copy or `git worktree add` is seconds; five minutes is
-            // a generous ceiling.
-            repeat(300) {
-                delay(1000)
+            val deadline = System.currentTimeMillis() + LAUNCH_TIMEOUT_MS
+            val key = ServerSignals.session(sessionId)
+            var seen = ServerSignals.count(key)
+            while (System.currentTimeMillis() < deadline) {
+                ServerSignals.awaitChange(key, seen, LAUNCH_RECHECK_MS)
+                seen = ServerSignals.count(key)
                 val detail =
                     try {
                         withContext(Dispatchers.IO) { router.apiFor(sessionId).getSession(sessionId, 1, null) }
                     } catch (_: Exception) {
-                        return@repeat
+                        continue
                     }
                 // An attached folder means provisioning is done even if the
                 // server's in-memory launch flag was never cleared (crash
