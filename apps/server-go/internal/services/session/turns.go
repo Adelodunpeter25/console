@@ -392,6 +392,7 @@ func summarizeResult(res *consolev1.ToolResult) (*consolev1.ToolResult, uint32) 
 			IsError:    res.IsError,
 			Visual:     res.Visual,
 			Html:       res.Html,
+			McpApp:     res.McpApp,
 			Calls:      res.Calls,
 		}
 		if out.Visual != nil && len(out.Visual.Spec) > inlineResultLimit {

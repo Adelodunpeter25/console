@@ -103,3 +103,39 @@ func TestMessageProtoMatchesFixtures(t *testing.T) {
 		t.Fatalf("decoded: %+v", &decoded)
 	}
 }
+
+// An MCP App tool result carries its view marker next to the text content;
+// the marker must keep the shared fixture's shape and survive replay.
+func TestMcpAppToolResultProtoMatchesFixture(t *testing.T) {
+	msg := loop.ToolResultMessage{
+		Role: loop.RoleToolResult,
+		Results: []tools.ToolResult{{
+			ToolCallID: "c1", ToolName: "mcp__weather__get_forecast",
+			Content: []map[string]any{{"type": "text", "text": "Sunny, 24C"}},
+			McpApp: &tools.McpAppArtifact{
+				ServerID: "weather", Tool: "get_forecast", ResourceURI: "ui://weather/forecast",
+				Input:  json.RawMessage(`{"city":"Lagos"}`),
+				Result: json.RawMessage(`{"content":[{"type":"text","text":"Sunny, 24C"}],"structuredContent":{"tempC":24}}`),
+			},
+		}},
+	}
+	raw, err := loop.ToProtoBytes(msg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := compactJSON(t, raw), messageFixture(t, "toolresult_mcp_app.json"); got != want {
+		t.Fatalf("toolresult_mcp_app.json drifted:\n got %s\nwant %s", got, want)
+	}
+	back, err := loop.MessageFromProtoBytes([]byte(messageFixture(t, "toolresult_mcp_app.json")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	results, ok := back.(loop.ToolResultMessage)
+	if !ok || len(results.Results) != 1 || results.Results[0].McpApp == nil {
+		t.Fatalf("mcp app round trip: %+v", back)
+	}
+	app := results.Results[0].McpApp
+	if app.ServerID != "weather" || app.Tool != "get_forecast" || app.ResourceURI != "ui://weather/forecast" || string(app.Input) != `{"city":"Lagos"}` {
+		t.Fatalf("mcp app round trip: %+v", app)
+	}
+}

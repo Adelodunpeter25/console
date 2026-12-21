@@ -269,6 +269,30 @@ func registerMCPRoutes(app *fiber.App, m *mcp.Manager) {
 		}
 		return ok(c, fiber.Map{"reset": true})
 	})
+
+	// POST /apps/view — the host page that frames one tool result's MCP App
+	// view. It is a POST with normal auth on purpose: clients load the page
+	// as an HTML string, so no token sits in a URL the view could read.
+	h.Post("/apps/view", func(c fiber.Ctx) error {
+		page, err := m.RenderAppView(c.RequestCtx(), c.Body())
+		if err != nil {
+			return fail400(c, err)
+		}
+		c.Set("Content-Type", "text/html; charset=utf-8")
+		c.Set("Cache-Control", "no-store")
+		c.Set("X-Content-Type-Options", "nosniff")
+		return c.SendString(page)
+	})
+
+	// POST /apps/rpc — a tools/call or resources/read a view sent to its
+	// host, forwarded to the view's own server.
+	h.Post("/apps/rpc", func(c fiber.Ctx) error {
+		result, err := m.AppRPC(c.RequestCtx(), c.Body())
+		if err != nil {
+			return fail400(c, err)
+		}
+		return ok(c, json.RawMessage(result))
+	})
 }
 
 // RegisterMCPRoutes is the exported entry point (used by route tests).

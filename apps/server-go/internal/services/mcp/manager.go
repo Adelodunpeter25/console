@@ -49,7 +49,9 @@ type serverState struct {
 	authURL string
 	client  *Client
 	tools   []RemoteTool
-	cancel  context.CancelFunc
+	// views caches MCP App views by ui:// uri for this connection.
+	views  map[string]*UIResource
+	cancel context.CancelFunc
 	// redirectURL carries the client-supplied OAuth callback origin for
 	// this connect attempt; empty means the server-owned loopback.
 	redirectURL string
@@ -241,7 +243,8 @@ func (m *Manager) refreshTools(id string, st *serverState) {
 		slog.Warn("mcp refresh tools failed", "server", id, "error", err)
 		return
 	}
-	m.update(st, func(s *serverState) { s.tools = tools })
+	// A changed tool list can come with changed views, so they are refetched.
+	m.update(st, func(s *serverState) { s.tools, s.views = tools, nil })
 }
 
 // Ensure connects if needed and blocks until the server is usable, the

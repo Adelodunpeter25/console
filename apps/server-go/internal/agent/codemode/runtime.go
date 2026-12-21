@@ -42,6 +42,7 @@ type Runtime struct {
 	traces []CallTrace
 	visual *tools.VisualArtifact
 	html   *tools.HtmlArtifact
+	mcpApp *tools.McpAppArtifact
 }
 
 // Options configures optional capabilities installed in the REPL.
@@ -171,6 +172,7 @@ func (r *Runtime) Eval(ctx context.Context, code string, timeout time.Duration) 
 	r.traces = nil
 	r.visual = nil
 	r.html = nil
+	r.mcpApp = nil
 	r.mu.Unlock()
 
 	res, evalErr := r.kernel.Eval(ctx, code, timeout)
@@ -180,6 +182,7 @@ func (r *Runtime) Eval(ctx context.Context, code string, timeout time.Duration) 
 	copy(traces, r.traces)
 	capturedVisual := r.visual
 	capturedHtml := r.html
+	capturedMcpApp := r.mcpApp
 	r.mu.Unlock()
 
 	traceText := formatTraces(traces)
@@ -200,7 +203,7 @@ func (r *Runtime) Eval(ctx context.Context, code string, timeout time.Duration) 
 		content = append(content, map[string]any{"type": "text", "text": "Done (no output)"})
 	}
 
-	return tools.Envelope{Content: content, IsError: false, Visual: capturedVisual, Html: capturedHtml, Calls: innerCalls(traces)}, nil
+	return tools.Envelope{Content: content, IsError: false, Visual: capturedVisual, Html: capturedHtml, McpApp: capturedMcpApp, Calls: innerCalls(traces)}, nil
 }
 
 func mergeVisualArtifacts(existing, next *tools.VisualArtifact) *tools.VisualArtifact {
@@ -318,6 +321,9 @@ func (r *Runtime) dispatchCall(ctx context.Context, args map[string]any) (*jsker
 	}
 	if res.Html != nil {
 		r.html = res.Html
+	}
+	if res.McpApp != nil {
+		r.mcpApp = res.McpApp
 	}
 	r.mu.Unlock()
 

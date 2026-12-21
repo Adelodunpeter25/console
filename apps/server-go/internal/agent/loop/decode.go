@@ -109,6 +109,13 @@ type rawToolResult struct {
 		Height   uint32 `json:"height"`
 		Snapshot []byte `json:"snapshot"`
 	} `json:"html"`
+	McpApp *struct {
+		ServerID    string `json:"serverId"`
+		ToolName    string `json:"toolName"`
+		ResourceURI string `json:"resourceUri"`
+		ToolInput   []byte `json:"toolInput"`
+		ToolResult  []byte `json:"toolResult"`
+	} `json:"mcpApp"`
 }
 
 // MessageFromSplit decodes a message directly from its skeleton and extracted parts.
@@ -239,6 +246,13 @@ func MessageFromSplit(skeleton []byte, parts []msgparts.Part) (any, error) {
 					Snapshot: res.Html.Snapshot,
 				}
 			}
+			var mcpApp *tools.McpAppArtifact
+			if a := res.McpApp; a != nil && a.ServerID != "" && a.ResourceURI != "" {
+				mcpApp = &tools.McpAppArtifact{
+					ServerID: a.ServerID, Tool: a.ToolName, ResourceURI: a.ResourceURI,
+					Input: a.ToolInput, Result: a.ToolResult,
+				}
+			}
 			var visual *tools.VisualArtifact
 			if res.Visual != nil && res.Visual.Version > 0 {
 				var specBytes []byte
@@ -262,6 +276,7 @@ func MessageFromSplit(skeleton []byte, parts []msgparts.Part) (any, error) {
 				IsError:    res.IsError,
 				Visual:     visual,
 				Html:       html,
+				McpApp:     mcpApp,
 			})
 		}
 		return toolMsg, nil

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -20,6 +21,63 @@ type RemoteTool struct {
 	Description string         `json:"description"`
 	InputSchema map[string]any `json:"inputSchema"`
 	ReadOnly    bool           `json:"readOnly"`
+	// UIResourceURI is the ui:// MCP App view the tool's results render in.
+	UIResourceURI string `json:"uiResourceUri,omitempty"`
+	// Visibility is the tool's _meta.ui.visibility. Nil means the default,
+	// both "model" and "app"; an empty list means neither.
+	Visibility []string `json:"visibility,omitempty"`
+}
+
+// VisibleToModel reports whether the agent may see and call the tool.
+func (t RemoteTool) VisibleToModel() bool { return t.visibleTo("model") }
+
+// VisibleToApp reports whether an MCP App view may call the tool.
+func (t RemoteTool) VisibleToApp() bool { return t.visibleTo("app") }
+
+func (t RemoteTool) visibleTo(who string) bool {
+	if t.Visibility == nil {
+		return true
+	}
+	for _, v := range t.Visibility {
+		if v == who {
+			return true
+		}
+	}
+	return false
+}
+
+// ModelTools drops the tools an MCP server marked app-only.
+func ModelTools(remote []RemoteTool) []RemoteTool {
+	out := make([]RemoteTool, 0, len(remote))
+	for _, t := range remote {
+		if t.VisibleToModel() {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// toolUIMeta reads _meta.ui.resourceUri and _meta.ui.visibility, falling back
+// to the deprecated flat _meta["ui/resourceUri"] key some servers still send.
+func toolUIMeta(meta map[string]any) (uri string, visibility []string) {
+	if ui, ok := meta["ui"].(map[string]any); ok {
+		uri, _ = ui["resourceUri"].(string)
+		if list, ok := ui["visibility"].([]any); ok {
+			visibility = []string{}
+			for _, v := range list {
+				if s, ok := v.(string); ok {
+					visibility = append(visibility, s)
+				}
+			}
+		}
+	}
+	if uri == "" {
+		uri, _ = meta["ui/resourceUri"].(string)
+	}
+	if !strings.HasPrefix(uri, "ui://") {
+		uri = ""
+	}
+	return uri, visibility
 }
 
 // Client is a connected MCP session.
@@ -28,7 +86,10 @@ type Client struct {
 }
 
 func newSDKClient(onToolsChanged func()) *sdk.Client {
-	opts := &sdk.ClientOptions{}
+	// Setting Capabilities replaces the SDK default, so roots is restated.
+	caps := &sdk.ClientCapabilities{RootsV2: &sdk.RootCapabilities{ListChanged: true}}
+	caps.AddExtension(AppsExtension, map[string]any{"mimeTypes": []string{AppMIMEType}})
+	opts := &sdk.ClientOptions{Capabilities: caps}
 	if onToolsChanged != nil {
 		opts.ToolListChangedHandler = func(context.Context, *sdk.ToolListChangedRequest) { onToolsChanged() }
 	}
@@ -91,6 +152,7 @@ func (c *Client) ListTools(ctx context.Context) ([]RemoteTool, error) {
 		if t.Annotations != nil {
 			rt.ReadOnly = t.Annotations.ReadOnlyHint
 		}
+		rt.UIResourceURI, rt.Visibility = toolUIMeta(t.Meta)
 		out = append(out, rt)
 	}
 	return out, nil
@@ -115,6 +177,10 @@ func schemaMap(v any) map[string]any {
 
 func (c *Client) Call(ctx context.Context, name string, args map[string]any) (*sdk.CallToolResult, error) {
 	return c.session.CallTool(ctx, &sdk.CallToolParams{Name: name, Arguments: args})
+}
+
+func (c *Client) ReadResource(ctx context.Context, uri string) (*sdk.ReadResourceResult, error) {
+	return c.session.ReadResource(ctx, &sdk.ReadResourceParams{URI: uri})
 }
 
 // Wait blocks until the session ends.

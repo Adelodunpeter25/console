@@ -109,7 +109,11 @@ func (a *adapterTool) Execute(ctx context.Context, arguments json.RawMessage) (a
 		}
 		return nil, tools.NewToolError("MCP tool %s failed: %v", a.remote.Name, err)
 	}
-	return tools.Envelope{Content: renderResult(res), IsError: res.IsError}, nil
+	env := tools.Envelope{Content: renderResult(res), IsError: res.IsError}
+	if a.remote.UIResourceURI != "" {
+		env.McpApp = appArtifact(a.serverID, a.remote, args, res)
+	}
+	return env, nil
 }
 
 // ResultText flattens a tool result into plain text for text-only surfaces
@@ -261,7 +265,7 @@ func LoadGroup(ctx context.Context, m *Manager, registry *tools.Registry, group 
 	if err := m.Ensure(ctx, cfg.ID); err != nil {
 		return cfg, nil, fmt.Errorf("could not connect to %s: %w", cfg.Label, err)
 	}
-	remote := m.Tools(cfg.ID)
+	remote := ModelTools(m.Tools(cfg.ID))
 	adapters := make([]tools.Tool, 0, len(remote))
 	for _, rt := range remote {
 		adapters = append(adapters, NewAdapter(m, cfg, rt))
@@ -275,7 +279,7 @@ func LoadGroup(ctx context.Context, m *Manager, registry *tools.Registry, group 
 // label; their tools are unknown until first load).
 func groupLine(m *Manager, cfg ServerConfig) string {
 	line := fmt.Sprintf("- %s: %s", GroupID(cfg.ID), cfg.Label)
-	remote := m.Tools(cfg.ID)
+	remote := ModelTools(m.Tools(cfg.ID))
 	if len(remote) == 0 {
 		return line
 	}

@@ -147,6 +147,7 @@ func toolResultToProto(r tools.ToolResult) *consolev1.ToolResult {
 			Snapshot: append([]byte(nil), r.Html.Snapshot...),
 		}
 	}
+	out.McpApp = loop.McpAppToProto(r.McpApp)
 	return out
 }
 

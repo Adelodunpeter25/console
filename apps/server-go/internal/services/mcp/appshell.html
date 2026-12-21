@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; }
+iframe { display: block; border: 0; width: 100%; height: 0; }
+</style>
+</head>
+<body>
+<iframe id="view" sandbox="allow-scripts" referrerpolicy="no-referrer" title="MCP App"></iframe>
+<script id="console-mcp-app" type="application/json">{{DATA}}</script>
+<script>
+(function () {
+  "use strict";
+  var data = JSON.parse(document.getElementById("console-mcp-app").textContent);
+  var frame = document.getElementById("view");
+  var nextNativeId = 1;
+  var nativeWaiters = {};
+  var initialized = false;
+
+  // The native bridge is reachable from every frame, the sandboxed view
+  // included, so each message carries the per-load nonce the view cannot read.
+  function toNative(msg) {
+    msg.nonce = data.nonce;
+    var raw = JSON.stringify(msg);
+    if (window.ConsoleMcpHost && typeof window.ConsoleMcpHost.post === "function") {
+      window.ConsoleMcpHost.post(raw);
+    } else if (window.ipc && typeof window.ipc.postMessage === "function") {
+      window.ipc.postMessage(raw);
+    }
+  }
+
+  function toView(msg) {
+    msg.jsonrpc = "2.0";
+    frame.contentWindow.postMessage(msg, "*");
+  }
+
+  function reply(id, result) { toView({ id: id, result: result || {} }); }
+  function fail(id, code, message) { toView({ id: id, error: { code: code, message: message } }); }
+
+  function reportSize(height) {
+    var h = Math.max(0, Math.min(Math.ceil(height) || 0, data.maxHeight));
+    frame.style.height = h + "px";
+    toNative({ kind: "size", height: h });
+  }
+
+  // Called by the native side with the server's answer to a proxied request.
+  window.__consoleMcpHost = {
+    respond: function (nativeId, ok, payload) {
+      var viewId = nativeWaiters[nativeId];
+      delete nativeWaiters[nativeId];
+      if (viewId === undefined) return;
+      if (ok) reply(viewId, payload);
+      else fail(viewId, -32000, typeof payload === "string" ? payload : "Request failed");
+    }
+  };
+
+  function proxy(viewId, method, params) {
+    var nativeId = nextNativeId++;
+    nativeWaiters[nativeId] = viewId;
+    toNative({ kind: "rpc", id: nativeId, method: method, params: params || {} });
+  }
+
+  var hostContext = {
+    theme: data.theme,
+    styles: { variables: data.variables },
+    displayMode: "inline",
+    availableDisplayModes: ["inline"],
+    containerDimensions: { maxHeight: data.maxHeight },
+    platform: data.platform,
+    locale: navigator.language,
+    timeZone: (Intl.DateTimeFormat().resolvedOptions() || {}).timeZone,
+    userAgent: "Console",
+    toolInfo: { tool: data.tool }
+  };
+
+  function handleRequest(msg) {
+    var params = msg.params || {};
+    switch (msg.method) {
+      case "ui/initialize":
+        reply(msg.id, {
+          protocolVersion: params.protocolVersion || "2026-01-26",
+          hostInfo: { name: "Console", version: "1.0.0" },
+          hostCapabilities: {
+            openLinks: {},
+            serverTools: {},
+            serverResources: {},
+            logging: {},
+            sandbox: { csp: data.csp }
+          },
+          hostContext: hostContext
+        });
+        return;
+      case "ping":
+        reply(msg.id, {});
+        return;
+      case "ui/open-link":
+        if (typeof params.url !== "string" || !/^https?:\/\//i.test(params.url)) {
+          fail(msg.id, -32602, "Invalid URL");
+          return;
+        }
+        toNative({ kind: "open-link", url: params.url });
+        reply(msg.id, {});
+        return;
+      case "ui/request-display-mode":
+        reply(msg.id, { mode: "inline" });
+        return;
+      case "tools/call":
+      case "resources/read":
+        proxy(msg.id, msg.method, params);
+        return;
+      default:
+        fail(msg.id, -32601, "Console does not support " + msg.method + " yet");
+    }
+  }
+
+  function handleNotification(msg) {
+    var params = msg.params || {};
+    switch (msg.method) {
+      case "ui/notifications/initialized":
+        if (initialized) return;
+        initialized = true;
+        toView({ method: "ui/notifications/tool-input", params: { arguments: data.toolInput || {} } });
+        if (data.toolResult) {
+          toView({ method: "ui/notifications/tool-result", params: data.toolResult });
+        }
+        return;
+      case "ui/notifications/size-changed":
+        if (typeof params.height === "number") reportSize(params.height);
+        return;
+      case "notifications/message":
+        if (window.console) console.log("[mcp app]", params.level, params.data);
+        return;
+    }
+  }
+
+  window.addEventListener("message", function (event) {
+    if (event.source !== frame.contentWindow) return;
+    var msg = event.data;
+    if (!msg || typeof msg !== "object" || msg.jsonrpc !== "2.0" || typeof msg.method !== "string") return;
+    if (msg.id !== undefined && msg.id !== null) handleRequest(msg);
+    else handleNotification(msg);
+  });
+
+  frame.srcdoc = data.html;
+  reportSize(data.initialHeight);
+})();
+</script>
+</body>
+</html>
