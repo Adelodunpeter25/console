@@ -114,6 +114,7 @@ func acceptsImages(modelID string) bool {
 }
 
 func (p *Provider) runChat(ctx context.Context, req loop.TurnRequest, events *stream.Stream[loop.Event]) error {
+	EnsureMetadata(ctx, nil)
 	messages := ConvertChatMessages(loop.WithTail(req.Tail, req.Messages), acceptsImages(req.Model))
 	if strings.TrimSpace(req.SystemPrompt) != "" {
 		messages = append([]map[string]any{{"role": "system", "content": req.SystemPrompt}}, messages...)
