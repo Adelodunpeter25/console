@@ -13,9 +13,10 @@ fun UpdatePromptHost() {
 
     when (item) {
         is UpdatePrompt.Available -> {
+            val size = item.manifest.sizeBytes?.let { " (${(it + 999_999) / 1_000_000} MB)" }.orEmpty()
             ConfirmPrompt(
                 title = "Update Available",
-                message = "Console ${item.manifest.versionName} is available. Would you like to download it now?",
+                message = "Console ${item.manifest.versionName} is available$size. Would you like to download it now?",
                 buttons =
                     listOf(
                         ConfirmButton(text = "Later", cancel = true, onPress = { AppUpdateManager.dismissPrompt() }),
