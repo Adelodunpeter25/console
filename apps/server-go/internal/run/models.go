@@ -185,7 +185,6 @@ func (s *Service) roleRef(role string) string {
 // configured, and emergency recovery on context overflow.
 func (s *Service) compactionHooks(sessionID string, model types.Model, systemPrompt string, defs []tools.Definition, pins *accountPins, hub *Hub) *loop.CompactionHooks {
 	options := compaction.Options{}
-	emergencyChars := compaction.EmergencyChars
 	return &loop.CompactionHooks{
 		PreTurn: func(ctx context.Context, history []any) []any {
 			checkpoint := s.checkpoint(sessionID)
@@ -209,11 +208,34 @@ func (s *Service) compactionHooks(sessionID string, model types.Model, systemPro
 		},
 		IsOverflow: compaction.IsContextOverflowError,
 		Emergency: func(history []any) []any {
-			shaken := compaction.ShakeConversation(history, emergencyChars, len(history), true)
-			options.KeepRecentTokens = 20000
-			return compaction.CompactHistory(shaken, options).CompactedMessages
+			return s.emergencyCompact(sessionID, history, options)
 		},
 	}
+}
+
+// emergencyCompact shrinks history after the provider rejected it as too long.
+// The result becomes the checkpoint: the retry's small reported usage hides the
+// real size of the full history, so later turns would not compact it again.
+func (s *Service) emergencyCompact(sessionID string, history []any, options compaction.Options) []any {
+	checkpoint := s.checkpoint(sessionID)
+	working, reused := checkpoint.Apply(history)
+	if !reused {
+		working = history
+	}
+	shaken := compaction.ShakeConversation(working, compaction.EmergencyChars, len(working), true)
+	options.KeepRecentTokens = 20000
+	compacted := compaction.CompactHistory(shaken, options).CompactedMessages
+	before, after := compaction.EstimateMessageTokens(working), compaction.EstimateMessageTokens(compacted)
+	if after >= before {
+		return compacted
+	}
+	compacted = withCarry(compacted, s.prompts.carryForward(sessionID))
+	checkpoint.Set(history, compacted)
+	s.persistCheckpoint(sessionID, checkpoint)
+	s.invalidateContextCache(sessionID)
+	slog.Info("emergency compaction applied", "session", sessionID, "reused", reused,
+		"messageTokensBefore", before, "messageTokensAfter", after)
+	return compacted
 }
 
 // compactHistory rewrites working into a summarized prefix, saves the checkpoint

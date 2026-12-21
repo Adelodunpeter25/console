@@ -194,7 +194,9 @@ type CompactionHooks struct {
 	PreTurn func(ctx context.Context, history []any) []any
 	// IsOverflow reports context-window failures for emergency recovery.
 	IsOverflow func(err error) bool
-	// Emergency rewrites history after an overflow (single retry).
+	// Emergency returns the shortened history to retry with after an overflow
+	// (single retry). The loop keeps the full history, so the hook must
+	// remember the result for PreTurn to reuse on later turns.
 	Emergency func(history []any) []any
 }
 
@@ -381,23 +383,24 @@ func (a *Agent) run(ctx context.Context, sessionID string, history []any, user U
 // AssistantMessage and re-emitting stream events. A context-overflow
 // failure triggers emergency compaction and exactly one retry.
 func (a *Agent) turn(ctx context.Context, sessionID string, history []any, toolsList []tools.Definition, events *stream.Stream[Event]) (AssistantMessage, error) {
-	overflowRetried := false
+	var recovered []any
 	for {
 		working := history
-		if a.Compaction != nil && a.Compaction.PreTurn != nil {
+		if recovered != nil {
+			working = recovered
+		} else if a.Compaction != nil && a.Compaction.PreTurn != nil {
 			working = a.Compaction.PreTurn(ctx, history)
 		}
 		assistant, err := a.turnOnce(ctx, sessionID, working, toolsList, events)
 		if err == nil {
 			return assistant, nil
 		}
-		if overflowRetried || ctx.Err() != nil || a.Compaction == nil ||
+		if recovered != nil || ctx.Err() != nil || a.Compaction == nil ||
 			a.Compaction.IsOverflow == nil || a.Compaction.Emergency == nil ||
 			!a.Compaction.IsOverflow(err) {
 			return assistant, err
 		}
-		overflowRetried = true
-		history = a.Compaction.Emergency(history)
+		recovered = a.Compaction.Emergency(history)
 	}
 }
 
