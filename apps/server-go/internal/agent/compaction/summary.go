@@ -203,6 +203,7 @@ func BuildStructuralSummary(history []any) string {
 			}
 		}
 	}
+	inner := innerCallsByID(history)
 	reported := map[string]bool{}
 	firstUserSeen := false
 
@@ -239,6 +240,12 @@ func BuildStructuralSummary(history []any) string {
 			for _, part := range msg.parts {
 				if call, ok := part.(loop.ToolCallPart); ok {
 					toolCallsCount++
+					if made := inner[call.Call.ID]; len(made) > 0 {
+						for _, in := range made {
+							calls = append(calls, in.Summary)
+						}
+						continue
+					}
 					if summary := formatToolArgs(call.Call.Arguments); summary != "" {
 						calls = append(calls, call.Call.Name+"("+summary+")")
 					} else {

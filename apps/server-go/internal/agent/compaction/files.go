@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/loop"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/tools"
 )
 
 // FileOps accumulates touched paths across discarded turns.
@@ -40,9 +41,11 @@ func IsURLScheme(path string) bool {
 	return urlScheme.MatchString(path)
 }
 
-// ExtractFileOps collects read/written/edited paths from assistant turns.
+// ExtractFileOps collects read/written/edited paths from assistant turns,
+// including the calls made inside code scripts.
 func ExtractFileOps(history []any) FileOps {
 	ops := FileOps{Read: map[string]bool{}, Written: map[string]bool{}, Edited: map[string]bool{}}
+	inner := innerCallsByID(history)
 	for _, m := range history {
 		content := assistantContent(m)
 		for _, part := range content {
@@ -50,25 +53,80 @@ func ExtractFileOps(history []any) FileOps {
 			if !ok {
 				continue
 			}
-			rawPath := toolArgPath(call.Call.Arguments)
-			if rawPath == "" || IsURLScheme(rawPath) {
-				continue
-			}
-			clean := StripReadSelector(strings.TrimSpace(rawPath))
-			if clean == "" {
-				continue
-			}
-			switch name := strings.ToLower(call.Call.Name); {
-			case strings.Contains(name, "read"):
-				ops.Read[clean] = true
-			case strings.Contains(name, "write"):
-				ops.Written[clean] = true
-			case strings.Contains(name, "edit") || strings.Contains(name, "replace") || strings.Contains(name, "patch"):
-				ops.Edited[clean] = true
+			ops.add(call.Call.Name, toolArgPath(call.Call.Arguments))
+			for _, in := range inner[call.Call.ID] {
+				if in.IsError {
+					continue
+				}
+				for _, path := range innerCallPaths(in.Summary, call.Call.Arguments) {
+					ops.add(in.Tool, path)
+				}
 			}
 		}
 	}
 	return ops
+}
+
+func (ops FileOps) add(tool, rawPath string) {
+	if rawPath == "" || IsURLScheme(rawPath) {
+		return
+	}
+	clean := StripReadSelector(strings.TrimSpace(rawPath))
+	if clean == "" {
+		return
+	}
+	switch name := strings.ToLower(tool); {
+	case strings.Contains(name, "read"):
+		ops.Read[clean] = true
+	case strings.Contains(name, "write"):
+		ops.Written[clean] = true
+	case strings.Contains(name, "edit") || strings.Contains(name, "replace") || strings.Contains(name, "patch"):
+		ops.Edited[clean] = true
+	}
+}
+
+// innerCallsByID maps each code call to the tool calls its script made.
+func innerCallsByID(history []any) map[string][]tools.InnerCall {
+	out := map[string][]tools.InnerCall{}
+	for _, m := range history {
+		results, _ := toolResultsOf(m)
+		for _, r := range results {
+			if len(r.Calls) > 0 {
+				out[r.ToolCallID] = r.Calls
+			}
+		}
+	}
+	return out
+}
+
+// innerCallPath finds the path in a tools.InnerCallSummary row.
+var innerCallPath = regexp.MustCompile(`[\[ ]path=(.*?)(?:, [A-Za-z]+=|\]$)`)
+
+// innerCallPaths returns the path an inner call touched. Rows cut long paths
+// short, so those are completed from the string literals in the script; when
+// none matches, the shortened path is returned as it is.
+func innerCallPaths(summary string, codeArgs json.RawMessage) []string {
+	match := innerCallPath.FindStringSubmatch(summary)
+	if match == nil {
+		return nil
+	}
+	prefix, short := strings.CutSuffix(match[1], "…")
+	if !short {
+		return []string{prefix}
+	}
+	var script struct {
+		Code string `json:"code"`
+	}
+	_ = json.Unmarshal(codeArgs, &script)
+	literal := regexp.MustCompile("[\"'`](" + regexp.QuoteMeta(prefix) + "[^\"'`\n]*)[\"'`]")
+	var paths []string
+	for _, m := range literal.FindAllStringSubmatch(script.Code, -1) {
+		paths = append(paths, m[1])
+	}
+	if len(paths) == 0 {
+		return []string{match[1]}
+	}
+	return paths
 }
 
 // FormatFileTree renders cumulative ops as a directory-grouped tree with
