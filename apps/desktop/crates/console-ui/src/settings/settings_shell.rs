@@ -26,7 +26,6 @@ const SETTINGS_GROUPS: &[SettingsGroup] = &[
     SettingsGroup {
         title: "Connections",
         tabs: &[
-            (SettingsTab::Servers, IconName::Server, "Servers"),
             (SettingsTab::Providers, IconName::CircleUser, "Providers"),
             (SettingsTab::Usage, IconName::ChartColumn, "Usage"),
         ],

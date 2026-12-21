@@ -14,8 +14,6 @@ pub mod models_page;
 pub mod projects_page;
 pub mod prompts_page;
 pub mod providers_page;
-pub mod server_modal;
-pub mod servers_page;
 pub mod settings_shell;
 pub mod stt_section;
 pub mod updates_page;
@@ -36,8 +34,6 @@ pub use models_page::*;
 pub use projects_page::*;
 pub use prompts_page::*;
 pub use providers_page::*;
-pub use server_modal::*;
-pub use servers_page::*;
 pub use settings_shell::*;
 pub use stt_section::*;
 pub use updates_page::*;
@@ -51,7 +47,6 @@ pub enum SettingsTab {
     #[default]
     Providers,
     Account,
-    Servers,
     Usage,
     Projects,
     Models,
@@ -73,7 +68,6 @@ impl SettingsTab {
         match self {
             Self::Providers => "Providers",
             Self::Account => "Account",
-            Self::Servers => "Servers",
             Self::Usage => "Usage",
             Self::Projects => "Projects",
             Self::Models => "Models",
@@ -91,7 +85,6 @@ impl SettingsTab {
         match self {
             Self::Providers => "providers",
             Self::Account => "account",
-            Self::Servers => "servers",
             Self::Usage => "usage",
             Self::Projects => "projects",
             Self::Models => "models",
@@ -109,7 +102,6 @@ impl SettingsTab {
         match id {
             "providers" => Some(Self::Providers),
             "account" => Some(Self::Account),
-            "servers" => Some(Self::Servers),
             "usage" => Some(Self::Usage),
             "projects" => Some(Self::Projects),
             "models" => Some(Self::Models),

@@ -923,13 +923,6 @@ impl ConsoleDesktopApp {
         }
         app.start_account_token_loop(cx);
 
-        // Windows is a thin client: with no server configured there is nothing
-        // to show, so go straight to the add-server form instead of a dead
-        // localhost workspace.
-        #[cfg(target_os = "windows")]
-        if app.environments.is_empty() {
-            app.open_add_server(window, cx);
-        }
 
         app.refresh_auth_status(cx);
         // The composer's mic button reads configured straight from app state,

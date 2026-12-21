@@ -44,7 +44,7 @@ import io.github.lyxnx.compose.ui.tablericons.outline.User
 import io.github.lyxnx.compose.ui.tablericons.outline.UserCircle
 import io.github.lyxnx.compose.ui.tablericons.outline.Wifi
 
-enum class SettingsSection { Account, Servers, Providers, Models, Integrations, Projects, DeletedChats, Mcp, Prompts }
+enum class SettingsSection { Account, Providers, Models, Integrations, Projects, DeletedChats, Mcp, Prompts }
 
 /**
  * Port of screens/settings/settings-screen.tsx.
@@ -62,19 +62,10 @@ fun SettingsScreen(
     BackHandler(enabled = section != null) { section = null }
     val appState by AppContainer.appStateHolder.state.collectAsStateWithLifecycle()
 
-    // Env switcher "Add" flow jumps straight into Servers.
-    LaunchedEffect(appState.pendingServersSection) {
-        if (appState.pendingServersSection) {
-            section = SettingsSection.Servers
-            AppContainer.appStateHolder.setPendingServersSection(false)
-        }
-    }
-
     Column(modifier = Modifier.fillMaxSize().background(NewTheme.Background)) {
         when (val s = section) {
             null -> SettingsLanding(onBack = onBackToHome, onOpen = { section = it })
             SettingsSection.Account -> AccountSettings(onBack = { section = null })
-            SettingsSection.Servers -> ServersSettings(onBack = { section = null })
             SettingsSection.Providers ->
                 ProvidersSettings(onBack = {
 section = null
@@ -117,7 +108,6 @@ private fun SettingsLanding(
                     NavRow(icon = TablerIcons.Outline.User, title = "Account") { onOpen(SettingsSection.Account) }
                 }
                 Section("Connections") {
-                    NavRow(icon = TablerIcons.Outline.Wifi, title = "Servers") { onOpen(SettingsSection.Servers) }
                     NavRow(icon = TablerIcons.Outline.UserCircle, title = "Providers") { onOpen(SettingsSection.Providers) }
                 }
                 Section("AI & tools") {

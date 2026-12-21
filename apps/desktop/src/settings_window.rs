@@ -3,7 +3,7 @@ use console_core::Prompt;
 use console_ui::input::ComposerInput;
 use console_ui::settings::{
     BrowserPage, BrowserProfileRow, DeletedChatsPage, IntegrationsPage, KeybindingsPage,
-    ModelsPage, ProbeState, ProjectsPage, ProvidersPage, ServersPage, SettingsShell, SettingsTab,
+    ModelsPage, ProjectsPage, ProvidersPage, SettingsShell, SettingsTab,
     UpdatesPage, UsagePage,
 };
 use gpui::prelude::FluentBuilder;
@@ -18,15 +18,6 @@ pub struct SettingsWindow {
     app: WeakEntity<ConsoleDesktopApp>,
     active_tab: SettingsTab,
     focus_handle: FocusHandle,
-    is_adding_env: bool,
-    editing_env_id: Option<String>,
-    new_env_name_input: Entity<ComposerInput>,
-    new_env_url_input: Entity<ComposerInput>,
-    /// The pairing code, redeemed for this device's own credential.
-    new_env_code_input: Entity<ComposerInput>,
-    /// True while the "pair a phone" modal is open.
-    pair_modal_open: bool,
-    new_env_probe: ProbeState,
     model_vision_input: Entity<ComposerInput>,
     model_smol_input: Entity<ComposerInput>,
     model_menus: [console_ui::ContextMenuHandle; 2],
@@ -122,29 +113,6 @@ impl SettingsWindow {
             cx.notify();
         }));
 
-        let new_env_name_input = cx.new(|cx| {
-            let mut input = ComposerInput::new(window, cx).search_field();
-            input.set_placeholder("e.g. Production Daemon", cx);
-            input
-        });
-
-        // Search mode keeps these fields one line: a long host or node ID
-        // slides horizontally instead of wrapping to three rows.
-        let new_env_url_input = cx.new(|cx| {
-            let mut input = ComposerInput::new(window, cx).search_field();
-            input.set_placeholder("e.g. 192.168.1.50:3000", cx);
-            input
-        });
-
-        // The pairing code field. Created up front like the other settings
-        // inputs so its entity identity is stable across renders — rebuilding
-        // it each render would drop focus and any half-typed code.
-        let new_env_code_input = cx.new(|cx| {
-            let mut input = ComposerInput::new(window, cx).search_field();
-            input.set_placeholder("e.g. abc-123-xyz", cx);
-            input
-        });
-
         let model_vision_input = cx.new(|cx| {
             ComposerInput::new(window, cx).placeholder("provider/model or leave blank to not set")
         });
@@ -218,28 +186,6 @@ impl SettingsWindow {
         subscriptions.extend(update_subscription);
         subscriptions.extend(chrome_subscription);
         subscriptions.extend(integrations_subscription);
-        // A pasted pairing line is the whole connection: the host and the
-        // code travel together, separated by a "#". Splitting it here means
-        // the user pastes one line and the two fields fill themselves.
-        {
-            let code_input = new_env_code_input.clone();
-            subscriptions.push(cx.subscribe(
-                &new_env_url_input,
-                move |_this, input, event: &console_ui::input::ComposerEvent, cx| match event {
-                    console_ui::input::ComposerEvent::Edited
-                    | console_ui::input::ComposerEvent::Focus => {
-                        let text = input.read(cx).content();
-                        let (address, code) = console_core::utils::split_pairing_line(text);
-                        if code.is_empty() {
-                            return;
-                        }
-                        input.update(cx, |input, cx| input.set_content(address, cx));
-                        code_input.update(cx, |input, cx| input.set_content(code, cx));
-                    }
-                    _ => {}
-                },
-            ));
-        }
         for search in &model_searches {
             subscriptions.push(cx.subscribe(
                 search,
@@ -320,9 +266,6 @@ impl SettingsWindow {
             app,
             active_tab: initial_tab,
             focus_handle,
-            is_adding_env: false,
-            editing_env_id: None,
-            new_env_name_input,
             github_token_input,
             stt_account_input,
             stt_token_input,
@@ -330,10 +273,6 @@ impl SettingsWindow {
             api_key_inputs: std::collections::HashMap::new(),
             rename_form_open: false,
             stt_form_open: false,
-            new_env_url_input,
-            new_env_code_input,
-            new_env_probe: ProbeState::Unknown,
-            pair_modal_open: false,
             model_vision_input,
             model_smol_input,
             model_menus,
@@ -394,17 +333,6 @@ impl SettingsWindow {
         cx.notify();
     }
 
-    /// Open the add-server form on the Servers tab.
-    ///
-    /// Used on a first run with no server configured: the user should land on
-    /// the form, not on an empty server list they have to figure out.
-    #[cfg(target_os = "windows")]
-    pub fn begin_add_server(&mut self, cx: &mut Context<Self>) {
-        self.is_adding_env = true;
-        self.editing_env_id = None;
-        self.new_env_probe = ProbeState::Unknown;
-        cx.notify();
-    }
 
     pub fn active_tab(&self) -> SettingsTab {
         self.active_tab
@@ -424,9 +352,7 @@ impl SettingsWindow {
     /// The window root uses this to tell "close the modal" from "close the
     /// settings": one Escape must only close one thing.
     pub fn modal_open(&self) -> bool {
-        if self.is_adding_env
-            || self.pair_modal_open
-            || self.mcp.is_modal_open
+        if self.mcp.is_modal_open
             || self.prompts.is_modal_open
         {
             return true;
@@ -440,11 +366,8 @@ impl SettingsWindow {
 
     /// Close any modal open on top of the settings.
     pub fn close_modals(&mut self, cx: &mut Context<Self>) {
-        self.is_adding_env = false;
-        self.pair_modal_open = false;
         self.mcp.is_modal_open = false;
         self.prompts.is_modal_open = false;
-        self.editing_env_id = None;
         self.mcp.is_modal_open = false;
         // The rename dialog belongs to the app state.
         if let Some(app) = self.app.upgrade() {
@@ -740,14 +663,6 @@ impl Render for SettingsWindow {
                 }
                 entity.update(cx, |this, cx| {
                     this.active_tab = tab;
-                    // The modals belong to the servers tab. Leaving it
-                    // closes them, so they do not reappear out of nowhere
-                    // when the tab comes back.
-                    if tab != SettingsTab::Servers {
-                        this.is_adding_env = false;
-                        this.editing_env_id = None;
-                        this.pair_modal_open = false;
-                    }
                     if tab != SettingsTab::Mcp {
                         this.mcp.is_modal_open = false;
                     }
@@ -765,145 +680,9 @@ impl Render for SettingsWindow {
             })
         };
 
-        let on_probe_new: Rc<dyn Fn(&mut Window, &mut App) + 'static> = {
-            let entity = cx.entity();
-            let url_input = self.new_env_url_input.clone();
-            Rc::new(move |_w: &mut Window, cx: &mut App| {
-                let url = url_input.read(cx).content().trim().to_string();
-                if url.is_empty() {
-                    return;
-                }
-                entity.update(cx, |this, cx| {
-                    this.new_env_probe = ProbeState::Probing;
-                    cx.notify();
-                });
-                let ent = entity.clone();
-                cx.spawn(async move |cx| {
-                    let token = crate::persistence::server_auth_token(&url);
-                    let result = console_core::utils::probe_backend(
-                        &url,
-                        token.as_deref(),
-                        Duration::from_secs(6),
-                    )
-                    .await;
-                    let _ = cx.update(|cx| {
-                        ent.update(cx, |this, cx| {
-                            this.new_env_probe = match result {
-                                Ok(()) => ProbeState::Ok,
-                                Err(error)
-                                    if console_core::connections::classify_failure(&error)
-                                        == console_core::connections::FailureKind::Unauthorized =>
-                                {
-                                    ProbeState::NotPaired
-                                }
-                                Err(_) => ProbeState::Failed,
-                            };
-                            cx.notify();
-                        });
-                    });
-                })
-                .detach();
-            })
-        };
-
-        let on_save_new: Rc<dyn Fn(&mut Window, &mut App) + 'static> = {
-            let app_handle = self.app.clone();
-            let entity = cx.entity();
-            let name_input = self.new_env_name_input.clone();
-            let url_input = self.new_env_url_input.clone();
-            let code_input = self.new_env_code_input.clone();
-            Rc::new(move |_w: &mut Window, cx: &mut App| {
-                let name = name_input.read(cx).content().trim().to_string();
-                let url = url_input.read(cx).content().trim().to_string();
-                let code = code_input.read(cx).content().trim().to_string();
-                if url.is_empty() {
-                    return;
-                }
-
-                // A pairing code means the server wants this device
-                // to pair: exchange it for a credential, and only then
-                // point the app at that address. The host field may
-                // also carry the whole pairing URL, in which case the
-                // app splits it into the two.
-                if !code.is_empty() {
-                    let (host, split_code) = console_core::utils::split_pairing_line(&url);
-                    let code = if split_code.is_empty() {
-                        code
-                    } else {
-                        split_code
-                    };
-                    if let Some(app) = app_handle.upgrade() {
-                        app.update(cx, |app_state, cx| {
-                            app_state.pair_with_code(host, code, "Desktop".to_string(), cx);
-                        });
-                    }
-                    entity.update(cx, |this, cx| {
-                        this.is_adding_env = false;
-                        this.editing_env_id = None;
-                        this.new_env_probe = ProbeState::Unknown;
-                        cx.notify();
-                    });
-                    return;
-                }
-
-                let final_name = if name.is_empty() {
-                    // The server names itself when this device pairs with
-                    // it. Without a code there is nobody to ask, so the
-                    // address stands in — the same fallback the phone
-                    // app uses.
-                    console_core::utils::host_port(&url)
-                } else {
-                    name
-                };
-
-                let editing_id = entity.read(cx).editing_env_id.clone();
-
-                if let Some(app) = app_handle.upgrade() {
-                    app.update(cx, |app_state, cx| {
-                        if let Some(id) = editing_id {
-                            app_state.update_environment(id, final_name, url, cx);
-                        } else {
-                            app_state.add_environment(final_name, url, cx);
-                        }
-                    });
-                }
-
-                entity.update(cx, |this, cx| {
-                    this.is_adding_env = false;
-                    this.editing_env_id = None;
-                    this.new_env_probe = ProbeState::Unknown;
-                    cx.notify();
-                });
-            })
-        };
-
-        // Open the "pair a phone" modal, and ask the server for a
-        // one-time code to show in it.
-        let on_pair_device: Rc<dyn Fn(&mut Window, &mut App) + 'static> = {
-            let app_handle = self.app.clone();
-            let entity = cx.entity();
-            Rc::new(move |_w: &mut Window, cx: &mut App| {
-                entity.update(cx, |this, cx| {
-                    this.pair_modal_open = true;
-                    cx.notify();
-                });
-                if let Some(app) = app_handle.upgrade() {
-                    app.update(cx, |app_state, cx| {
-                        // The old grant is spent by now, and showing it
-                        // next to a fresh one would invite a scan of a code
-                        // that no longer works.
-                        app_state.clear_pairing_grant(cx);
-                        app_state.create_pairing_grant("My phone".to_string(), cx);
-                    });
-                }
-            })
-        };
         // The read guard below cannot outlive the match (one arm needs
         // &mut cx), so the pairing state the modals show is copied out
         // first.
-        let pairing_grant = app.server_auth.read(cx).grant.clone();
-        let pairing_error = app.server_auth.read(cx).error.clone();
-        let this_device = app.server_auth.read(cx).device.clone();
 
         let content = match active_tab {
             SettingsTab::Providers => {
@@ -1276,114 +1055,6 @@ impl Render for SettingsWindow {
                 }
                 .into_any_element()
             }
-            SettingsTab::Servers => {
-                let on_probe: Rc<dyn Fn(String, &mut Window, &mut App) + 'static> = {
-                    let app_handle = self.app.clone();
-                    Rc::new(move |env_id: String, _w: &mut Window, cx: &mut App| {
-                        if let Some(app) = app_handle.upgrade() {
-                            app.update(cx, |app_state, cx| {
-                                app_state.probe_environment(env_id, cx);
-                            });
-                        }
-                    })
-                };
-
-                let on_remove: Rc<dyn Fn(String, &mut Window, &mut App) + 'static> = {
-                    let app_handle = self.app.clone();
-                    Rc::new(move |env_id: String, _w: &mut Window, cx: &mut App| {
-                        if let Some(app) = app_handle.upgrade() {
-                            app.update(cx, |app_state, cx| {
-                                app_state.remove_environment(env_id, cx);
-                            });
-                        }
-                    })
-                };
-
-                let on_toggle_add: Rc<dyn Fn(bool, &mut Window, &mut App) + 'static> = {
-                    let entity = cx.entity();
-                    let name_input = self.new_env_name_input.clone();
-                    let url_input = self.new_env_url_input.clone();
-                    let code_input = self.new_env_code_input.clone();
-                    Rc::new(move |is_adding: bool, _w: &mut Window, cx: &mut App| {
-                        if is_adding {
-                            name_input.update(cx, |input, cx| {
-                                input.clear(cx);
-                            });
-                            url_input.update(cx, |input, cx| {
-                                input.clear(cx);
-                            });
-                            // A code left over from an earlier pairing would
-                            // send this server somewhere else entirely.
-                            code_input.update(cx, |input, cx| {
-                                input.clear(cx);
-                            });
-                        }
-                        entity.update(cx, |this, cx| {
-                            this.is_adding_env = is_adding;
-                            this.editing_env_id = None;
-                            this.new_env_probe = ProbeState::Unknown;
-                            cx.notify();
-                        });
-                    })
-                };
-
-                let on_edit: Rc<dyn Fn(String, &mut Window, &mut App) + 'static> = {
-                    let entity = cx.entity();
-                    let app_handle = self.app.clone();
-                    let name_input = self.new_env_name_input.clone();
-                    let url_input = self.new_env_url_input.clone();
-                    let code_input = self.new_env_code_input.clone();
-                    Rc::new(move |env_id: String, _w: &mut Window, cx: &mut App| {
-                        let (name, url, probe) = if let Some(app) = app_handle.upgrade() {
-                            let app_state = app.read(cx);
-                            if let Some(env) =
-                                app_state.environments.iter().find(|e| e.id == env_id)
-                            {
-                                let probe = app_state
-                                    .env_probes
-                                    .get(&env.id)
-                                    .copied()
-                                    .unwrap_or(ProbeState::Unknown);
-                                (env.name.clone(), env.url.clone(), probe)
-                            } else {
-                                return;
-                            }
-                        } else {
-                            return;
-                        };
-
-                        name_input.update(cx, |input, cx| {
-                            input.set_content(name, cx);
-                        });
-                        url_input.update(cx, |input, cx| {
-                            input.set_content(url, cx);
-                        });
-                        // The code is single-use, and one left over from an
-                        // earlier pairing would send this server somewhere
-                        // else entirely.
-                        code_input.update(cx, |input, cx| {
-                            input.clear(cx);
-                        });
-
-                        entity.update(cx, |this, cx| {
-                            this.is_adding_env = true;
-                            this.editing_env_id = Some(env_id);
-                            this.new_env_probe = probe;
-                            cx.notify();
-                        });
-                    })
-                };
-
-                ServersPage {
-                    environments: app.environment_rows(),
-                    on_probe,
-                    on_edit,
-                    on_remove,
-                    on_toggle_add,
-                    on_pair_device,
-                }
-                .into_any_element()
-            }
             SettingsTab::Models => {
                 let do_save = {
                     let app_handle = self.app.clone();
@@ -1719,8 +1390,6 @@ impl Render for SettingsWindow {
 
         // The modals. They are built here rather than inside the tab so
         // they can sit above the whole window.
-        let show_server_modal = active_tab == SettingsTab::Servers && self.is_adding_env;
-        let show_pair_modal = active_tab == SettingsTab::Servers && self.pair_modal_open;
         let show_mcp_modal = active_tab == SettingsTab::Mcp && self.mcp.is_modal_open;
         let mcp_modal = self.mcp.render_mcp_modal(window, cx);
         let show_prompt_modal = active_tab == SettingsTab::Prompts && self.prompts.is_modal_open;
@@ -1791,30 +1460,6 @@ impl Render for SettingsWindow {
             },
         };
 
-        let on_modal_close: Rc<dyn Fn(&mut Window, &mut App) + 'static> = {
-            let entity = cx.entity();
-            Rc::new(move |_w: &mut Window, cx: &mut App| {
-                entity.update(cx, |this, cx| {
-                    this.is_adding_env = false;
-                    this.editing_env_id = None;
-                    this.new_env_probe = ProbeState::Unknown;
-                    cx.notify();
-                });
-            })
-        };
-
-        let server_modal = console_ui::settings::ServerModal {
-            is_edit: self.editing_env_id.is_some(),
-            name_input: Some(self.new_env_name_input.clone()),
-            host_input: Some(self.new_env_url_input.clone()),
-            code_input: Some(self.new_env_code_input.clone()),
-            probe_state: self.new_env_probe,
-            error: pairing_error.clone(),
-            on_close: on_modal_close.clone(),
-            on_probe: on_probe_new.clone(),
-            on_save: on_save_new.clone(),
-        };
-
         // The speech-to-text Connect dialog: same shell, same snapshot
         // discipline as rename.
         let (stt_busy, stt_error, stt_open, stt_provider) = self
@@ -1883,42 +1528,6 @@ impl Render for SettingsWindow {
             },
         };
 
-        let pair_modal = console_ui::settings::PairDeviceModal {
-            grant: pairing_grant,
-            this_device,
-            error: pairing_error,
-            on_close: {
-                let entity = cx.entity();
-                Rc::new(move |_w: &mut Window, cx: &mut App| {
-                    entity.update(cx, |this, cx| {
-                        this.pair_modal_open = false;
-                        cx.notify();
-                    });
-                })
-            },
-            on_unpair: {
-                let app_handle = self.app.clone();
-                Rc::new(move |_w: &mut Window, cx: &mut App| {
-                    if let Some(app) = app_handle.upgrade() {
-                        app.update(cx, |app_state, cx| {
-                            app_state.unpair_server(cx);
-                        });
-                    }
-                })
-            },
-            on_refresh: {
-                let app_handle = self.app.clone();
-                Rc::new(move |_w: &mut Window, cx: &mut App| {
-                    if let Some(app) = app_handle.upgrade() {
-                        app.update(cx, |app_state, cx| {
-                            app_state.clear_pairing_grant(cx);
-                            app_state.create_pairing_grant("My phone".to_string(), cx);
-                        });
-                    }
-                })
-            },
-        };
-
         div()
             .size_full()
             // The modals are positioned against this box, so they cover
@@ -1965,16 +1574,9 @@ impl Render for SettingsWindow {
                     // A modal on top of the settings closes first, and the
                     // event stops there: one Escape must not close the modal
                     // *and* the settings behind it.
-                    if this.pair_modal_open
-                        || this.is_adding_env
-                        || this.mcp.is_modal_open
-                        || this.prompts.is_modal_open
-                    {
-                        this.pair_modal_open = false;
-                        this.is_adding_env = false;
+                    if this.mcp.is_modal_open || this.prompts.is_modal_open {
                         this.mcp.is_modal_open = false;
                         this.prompts.is_modal_open = false;
-                        this.editing_env_id = None;
                         cx.stop_propagation();
                         cx.notify();
                     }
@@ -1988,8 +1590,6 @@ impl Render for SettingsWindow {
             )
             // The modals sit above the whole window, not inside the
             // scrolling content, so they read as dialogs.
-            .when(show_server_modal, |el| el.child(server_modal))
-            .when(show_pair_modal, |el| el.child(pair_modal))
             .when(show_mcp_modal, |el| el.child(mcp_modal))
             .when(show_prompt_modal, |el| el.child(prompt_modal))
             .when(show_rename_modal, |el| el.child(rename_modal))

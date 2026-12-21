@@ -18,7 +18,6 @@ data class AppState(
     val previousTab: MobileTab? = null,
     val selectedProjectId: String? = null,
     val selectedSessionId: String? = null,
-    val pendingServersSection: Boolean = false,
     /** A file a link asked to open; the Files screen consumes it. */
     val pendingFilePath: String? = null,
     /** A file to reveal (select + expand ancestors) in the tree, not open. */
@@ -98,9 +97,6 @@ class AppStateHolder(
         _state.update { it.copy(selectedSessionId = id) }
     }
 
-    fun setPendingServersSection(pending: Boolean) {
-        _state.update { it.copy(pendingServersSection = pending) }
-    }
 
     fun openChatSession(sessionId: String) {
         _state.update { cur ->

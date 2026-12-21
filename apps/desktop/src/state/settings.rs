@@ -202,7 +202,7 @@ impl ConsoleDesktopApp {
             self.close_settings(window, cx);
             return;
         }
-        self.open_settings_tab(console_ui::settings::SettingsTab::Servers, window, cx);
+        self.open_settings_tab(console_ui::settings::SettingsTab::Account, window, cx);
     }
 
     /// Open the settings on a given tab, taking over the window.
@@ -219,7 +219,6 @@ impl ConsoleDesktopApp {
                 // key is stored, so the credential status has to be current.
                 self.refresh_provider_credentials(cx);
             }
-            console_ui::settings::SettingsTab::Servers => {}
             console_ui::settings::SettingsTab::Account => self.refresh_account(cx),
             console_ui::settings::SettingsTab::Integrations => self.refresh_integrations(cx),
             console_ui::settings::SettingsTab::Providers => {
@@ -246,18 +245,6 @@ impl ConsoleDesktopApp {
         let focus = settings_view.read(cx).settings_focus_handle();
         window.focus(&focus, cx);
         cx.notify();
-    }
-
-    /// Open Settings > Servers with the add-server form already showing.
-    ///
-    /// Windows has no local server to assume, so a first run needs to say
-    /// "connect to one" rather than land on a dead workspace.
-    #[cfg(target_os = "windows")]
-    pub fn open_add_server(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.open_settings_tab(console_ui::settings::SettingsTab::Servers, window, cx);
-        if let Some(view) = &self.settings_view {
-            view.update(cx, |view, cx| view.begin_add_server(cx));
-        }
     }
 
     /// Close the settings and give the window back to the workspace.

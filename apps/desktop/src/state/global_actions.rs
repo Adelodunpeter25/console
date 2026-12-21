@@ -167,12 +167,6 @@ fn command_palette_entries(
     // Expose every settings page under the dedicated "Settings" section.
     let settings_tabs = [
         (
-            console_ui::settings::SettingsTab::Servers,
-            IconName::Server,
-            "Servers",
-            &["servers", "environments", "backend"][..],
-        ),
-        (
             console_ui::settings::SettingsTab::Providers,
             IconName::CircleUser,
             "Providers",

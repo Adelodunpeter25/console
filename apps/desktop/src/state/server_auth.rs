@@ -153,7 +153,7 @@ impl ConsoleDesktopApp {
                     "keybindings" => SettingsTab::Keybindings,
                     "browser" => SettingsTab::Browser,
                     "updates" => SettingsTab::Updates,
-                    _ => SettingsTab::Servers,
+                    _ => SettingsTab::Providers,
                 };
                 self.open_settings_tab(tab, window, cx);
             }
