@@ -216,7 +216,7 @@ func (m *Manager) abInteract(ctx context.Context, e *tabEntry, action, ref, sele
 		out, err = m.abRun(ctx, e, "click", target)
 	case "type":
 		if ref != "" || selector != "" {
-			out, err = m.abRun(ctx, e, "type", target, text)
+			out, err = m.abRun(ctx, e, "fill", target, text)
 		} else {
 			out, err = m.abRun(ctx, e, "keyboard", "type", text)
 		}
@@ -242,6 +242,7 @@ const mayHaveActed = " (the action may already have taken effect; check the page
 
 var abNotActedMessages = []string{
 	"Element not found", "No element found", "Unknown ref", "is not visible", "is disabled",
+	"read_only", "not_editable", "outside the viewport",
 }
 
 // abActionError turns a failed click/type into its message, marked with
