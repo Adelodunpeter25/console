@@ -18,7 +18,7 @@ var ErrAlreadySent = errors.New("This prompt was already sent.")
 
 const (
 	// clientSendTTL is how long a send is remembered in memory. After that,
-	// and after a restart, the stored user message still identifies a repeat.
+	// and after a restart, the stored user message or queue row still identifies a repeat.
 	clientSendTTL = time.Hour
 	clientSendMax = 2000
 )
@@ -75,6 +75,19 @@ func (s *Service) sendOnce(sessionID, clientMessageID string, do func(*clientSen
 	if exists {
 		send.err = nil
 		return send, true, nil
+	}
+	// After a restart a prompt still waiting in the queue has no message yet.
+	queue, err := s.sessions.ListQueuedPrompts(sessionID)
+	if err != nil {
+		send.err = err
+		return send, false, err
+	}
+	for i := range queue {
+		if queue[i].ClientMessageID == clientMessageID {
+			send.queued = &queue[i]
+			send.err = nil
+			return send, true, nil
+		}
 	}
 	send.err = do(send)
 	return send, false, send.err

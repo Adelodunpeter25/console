@@ -44,4 +44,6 @@ type QueuedPrompt struct {
 	Source         string              `json:"source,omitempty"`
 	SourceProvider string              `json:"sourceProvider,omitempty"`
 	CreatedAt      string              `json:"createdAt"`
+	// ClientMessageID is the sending client's id for the prompt; server-side only.
+	ClientMessageID string `json:"-"`
 }
