@@ -81,13 +81,10 @@ internal class ChatTranscriptScroll(
         following = true
     }
 
-    internal fun captureAnchor(sizeBefore: Int) {
-        anchor =
-            ListAnchor(
-                index = listState.firstVisibleItemIndex,
-                offset = listState.firstVisibleItemScrollOffset,
-                sizeBefore = sizeBefore,
-            )
+    internal fun captureAnchor() {
+        val index = listState.firstVisibleItemIndex
+        val key = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }?.key as? String
+        anchor = key?.let { ListAnchor(key = it, offset = listState.firstVisibleItemScrollOffset) }
     }
 
     internal fun clearAnchor() {
@@ -100,6 +97,9 @@ internal class ChatTranscriptScroll(
 
     internal fun blockAutoLoad() {
         autoLoadBlocked = true
+        // Whoever blocks auto-loading (a prompt jump, a failed load) places the
+        // list itself; a leftover anchor would pull it back on the next page.
+        anchor = null
     }
 }
 
@@ -247,17 +247,26 @@ internal fun rememberChatTranscriptScroll(
             return@LaunchedEffect
         }
         if (scroll.autoLoadBlocked || !messagesLoaded || !hasMoreMessages || loadingOlder) return@LaunchedEffect
-        if (displaySize > 0) scroll.captureAnchor(displaySize)
+        if (displaySize > 0) scroll.captureAnchor()
         if (scroll.listState.canScrollForward) scroll.stopFollowing()
         if (!loadOlderNow.value()) scroll.blockAutoLoad()
     }
 
-    LaunchedEffect(scroll, displaySize) {
+    // Keep the row the reader was on in place once the older page lands. A turn
+    // spans several rows (prompt, run header, visuals, replies), so the anchor
+    // is found again by its key; shifting the old index by the number of turns
+    // added would land partway into the new page. Keyed on the first turn so
+    // only a prepend moves the list, not a turn appended at the bottom.
+    val firstTurnId = turns.firstOrNull()?.id
+    val currentTurns = rememberUpdatedState(turns)
+    val currentRunning = rememberUpdatedState(running)
+    LaunchedEffect(scroll, firstTurnId) {
         val anchor = scroll.anchor ?: return@LaunchedEffect
-        val delta = displaySize - anchor.sizeBefore
-        if (delta > 0) {
+        val keys = collapsedTranscriptKeys(currentTurns.value, sessionId, currentRunning.value)
+        val target = anchorItemIndex(keys, sessionId, anchor.key)
+        if (target != null) {
             try {
-                scroll.listState.scrollToItem(anchor.index + delta, anchor.offset)
+                scroll.listState.scrollToItem(target, anchor.offset)
             } catch (_: Exception) {
             }
         }

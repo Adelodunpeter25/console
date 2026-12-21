@@ -5,11 +5,13 @@ import com.console.mobile.core.chat.ActivityEvent
 import com.console.mobile.core.chat.RunStatus
 import com.console.mobile.core.chat.TranscriptTurn
 
-/** Scroll position to restore after older messages are prepended. */
+/**
+ * Scroll position to restore after older messages are prepended: the row that
+ * was at the top of the viewport, by key, and how far it was scrolled.
+ */
 internal data class ListAnchor(
-    val index: Int,
+    val key: String,
     val offset: Int,
-    val sizeBefore: Int,
 )
 
 /** Row keys shared by the transcript list and by scroll restore, which has to find a row by key. */
