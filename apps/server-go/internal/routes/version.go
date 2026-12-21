@@ -12,9 +12,12 @@ import (
 // ApiVersion is the current wire version. Bump on any migrated domain.
 const ApiVersion uint32 = 1
 
+// apiFeatures lists additions a client must not assume; see the proto.
+var apiFeatures = []string{"clientMessageId"}
+
 func RegisterVersionRoutes(app *fiber.App) {
 	app.Get("/api/version", func(c fiber.Ctx) error {
-		msg := &consolev1.GetApiVersionResponse{ApiVersion: ApiVersion}
+		msg := &consolev1.GetApiVersionResponse{ApiVersion: ApiVersion, Features: apiFeatures}
 		buf, err := protojson.Marshal(msg)
 		if err != nil {
 			return c.Status(500).JSON(fiber.Map{"success": false, "error": "version encode failed"})

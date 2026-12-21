@@ -116,8 +116,11 @@ func (*GetApiVersionRequest) Descriptor() ([]byte, []int) {
 }
 
 type GetApiVersionResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	ApiVersion    uint32                 `protobuf:"varint,1,opt,name=api_version,json=apiVersion,proto3" json:"api_version,omitempty"`
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	ApiVersion uint32                 `protobuf:"varint,1,opt,name=api_version,json=apiVersion,proto3" json:"api_version,omitempty"`
+	// Additions that need no version bump. A client checks before relying on
+	// one, because an older server silently ignores what it does not know.
+	Features      []string `protobuf:"bytes,2,rep,name=features,proto3" json:"features,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -159,6 +162,13 @@ func (x *GetApiVersionResponse) GetApiVersion() uint32 {
 	return 0
 }
 
+func (x *GetApiVersionResponse) GetFeatures() []string {
+	if x != nil {
+		return x.Features
+	}
+	return nil
+}
+
 var File_console_v1_common_proto protoreflect.FileDescriptor
 
 const file_console_v1_common_proto_rawDesc = "" +
@@ -168,10 +178,11 @@ const file_console_v1_common_proto_rawDesc = "" +
 	"\x05Error\x12\x12\n" +
 	"\x04code\x18\x01 \x01(\tR\x04code\x12\x18\n" +
 	"\amessage\x18\x02 \x01(\tR\amessage\"\x16\n" +
-	"\x14GetApiVersionRequest\"8\n" +
+	"\x14GetApiVersionRequest\"T\n" +
 	"\x15GetApiVersionResponse\x12\x1f\n" +
 	"\vapi_version\x18\x01 \x01(\rR\n" +
-	"apiVersionBUZSgithub.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1;consolev1b\x06proto3"
+	"apiVersion\x12\x1a\n" +
+	"\bfeatures\x18\x02 \x03(\tR\bfeaturesBUZSgithub.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1;consolev1b\x06proto3"
 
 var (
 	file_console_v1_common_proto_rawDescOnce sync.Once

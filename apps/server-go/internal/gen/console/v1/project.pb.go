@@ -46,7 +46,10 @@ type ProjectInfo struct {
 	// gets a key that names its own server and folder, so it never joins another.
 	// Empty from a server that predates the field; clients then keep one group
 	// per server project.
-	ProjectKey    string `protobuf:"bytes,6,opt,name=project_key,json=projectKey,proto3" json:"project_key,omitempty"`
+	ProjectKey string `protobuf:"bytes,6,opt,name=project_key,json=projectKey,proto3" json:"project_key,omitempty"`
+	// The folder's current git branch. Empty when it is not on a branch, and
+	// from a server that predates the field; clients then watch git status.
+	Branch        string `protobuf:"bytes,7,opt,name=branch,proto3" json:"branch,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -119,6 +122,13 @@ func (x *ProjectInfo) GetUpdatedAt() int64 {
 func (x *ProjectInfo) GetProjectKey() string {
 	if x != nil {
 		return x.ProjectKey
+	}
+	return ""
+}
+
+func (x *ProjectInfo) GetBranch() string {
+	if x != nil {
+		return x.Branch
 	}
 	return ""
 }
@@ -347,7 +357,7 @@ var File_console_v1_project_proto protoreflect.FileDescriptor
 const file_console_v1_project_proto_rawDesc = "" +
 	"\n" +
 	"\x18console/v1/project.proto\x12\n" +
-	"console.v1\"\xa4\x01\n" +
+	"console.v1\"\xbc\x01\n" +
 	"\vProjectInfo\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x12\n" +
@@ -357,7 +367,8 @@ const file_console_v1_project_proto_rawDesc = "" +
 	"\n" +
 	"updated_at\x18\x05 \x01(\x03R\tupdatedAt\x12\x1f\n" +
 	"\vproject_key\x18\x06 \x01(\tR\n" +
-	"projectKey\"*\n" +
+	"projectKey\x12\x16\n" +
+	"\x06branch\x18\a \x01(\tR\x06branch\"*\n" +
 	"\x14CreateProjectRequest\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\"G\n" +
 	"\x12InitProjectRequest\x12\x12\n" +
