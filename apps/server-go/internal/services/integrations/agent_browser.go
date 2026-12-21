@@ -36,7 +36,7 @@ func CheckAgentBrowser() IntegrationInfo {
 		Name:        "Agent Browser",
 		Description: "Browser driver the server uses for agent browsing when installed (falls back to the built-in driver otherwise).",
 		InstallURL:  "https://agent-browser.dev",
-		InstallHint: "npm install -g agent-browser",
+		InstallHint: "bun add -g agent-browser  (or: npm install -g agent-browser --prefix ~/.local)",
 	}
 	path, err := exec.LookPath("agent-browser")
 	if err != nil {
@@ -64,27 +64,48 @@ func agentBrowserVersion(path string) (string, error) {
 	return strings.TrimSpace(string(out)), nil
 }
 
-// InstallAgentBrowser installs the CLI with npm when node/npm are present.
-// It never touches the browser download: agent-browser attaches to the
-// Chromium Console launches, so `agent-browser install` is unnecessary.
+// InstallAgentBrowser installs the CLI as a first-class user-local binary:
+// Bun when present (bun add -g, which lands in ~/.bun/bin), otherwise npm
+// with an explicit user prefix (~/.local). Never a bare `npm install -g`:
+// npm's default prefix is often a system dir (/usr/local) the server user
+// cannot write, which fails with EACCES/mkdir there. It never touches the
+// browser download: agent-browser attaches to the Chromium Console
+// launches, so `agent-browser install` is unnecessary.
 func InstallAgentBrowser(ctx context.Context) (IntegrationInfo, error) {
 	if CheckAgentBrowser().Installed {
 		return CheckAgentBrowser(), nil
 	}
-	npm, err := exec.LookPath("npm")
-	if err != nil {
-		return IntegrationInfo{}, fmt.Errorf("npm is required to install Agent Browser automatically — install it from https://nodejs.org, then retry")
-	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, npm, "install", "-g", "agent-browser")
-	out, err := cmd.CombinedOutput()
-	if err != nil {
+
+	if bun, err := exec.LookPath("bun"); err == nil {
+		out, runErr := exec.CommandContext(ctx, bun, "add", "-g", "agent-browser").CombinedOutput()
+		if runErr != nil {
+			return IntegrationInfo{}, fmt.Errorf("bun add -g agent-browser failed: %s", firstLines(string(out), 5))
+		}
+		if info := CheckAgentBrowser(); info.Installed {
+			return info, nil
+		}
+		return IntegrationInfo{}, fmt.Errorf("agent-browser installed with bun but does not resolve; ensure ~/.bun/bin is on PATH")
+	}
+
+	npmBin, lookErr := exec.LookPath("npm")
+	if lookErr != nil {
+		return IntegrationInfo{}, fmt.Errorf("install Bun (https://bun.sh) or Node.js/npm (https://nodejs.org) to install Agent Browser automatically, then retry")
+	}
+	prefix := filepath.Join(filepath.Dir(UserBinDir()), "npm-prefix")
+	_ = os.MkdirAll(prefix, 0o755)
+	out, runErr := exec.CommandContext(ctx, npmBin, "install", "-g", "--prefix", prefix, "agent-browser").CombinedOutput()
+	if runErr != nil {
 		return IntegrationInfo{}, fmt.Errorf("npm install -g agent-browser failed: %s", firstLines(string(out), 5))
 	}
-	info := CheckAgentBrowser()
-	if !info.Installed {
-		return IntegrationInfo{}, fmt.Errorf("agent-browser installed but does not resolve; check PATH")
+	if binDir := filepath.Join(prefix, "bin"); !strings.Contains(os.Getenv("PATH"), binDir) {
+		_ = os.Setenv("PATH", os.Getenv("PATH")+string(os.PathListSeparator)+binDir)
 	}
-	return info, nil
+	if info := CheckAgentBrowser(); info.Installed {
+		_ = os.MkdirAll(UserBinDir(), 0o755)
+		_ = os.Symlink(filepath.Join(prefix, "bin", agentBrowserExeName()), filepath.Join(UserBinDir(), agentBrowserExeName()))
+		return info, nil
+	}
+	return IntegrationInfo{}, fmt.Errorf("agent-browser installed but does not resolve; check PATH")
 }
