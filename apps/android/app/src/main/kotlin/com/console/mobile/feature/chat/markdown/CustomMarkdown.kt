@@ -45,6 +45,7 @@ import androidx.compose.ui.platform.LocalTextToolbar
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.SpanStyle
@@ -70,6 +71,7 @@ import com.console.mobile.core.util.PageTitles
 import com.console.mobile.core.util.bareWebUrls
 import com.console.mobile.core.util.faviconHostOrNull
 import com.console.mobile.core.util.fileLinkTarget
+import com.console.mobile.core.util.filePathFromLink
 import com.console.mobile.core.util.filePathOrNull
 import com.console.mobile.core.util.isBareFilePathMatch
 import com.console.mobile.core.util.stripLineSuffix
@@ -227,33 +229,38 @@ private fun MdBlockView(
         is MdBlock.Code -> CodeBlock(block.language, block.code, cursor, streaming)
         is MdBlock.Image -> MarkdownImage(block.url, block.alt)
         is MdBlock.Math -> Latex(block.expression, block.display)
-        is MdBlock.Heading ->
-            Text(
-                if (cursor) block.text + AnnotatedString("▍") else block.text,
-                inlineContent = rememberInlineContent(block.text),
-                color = NewTheme.TextPrimary,
-                fontFamily = Geist,
-                fontSize =
-                    when (block.level) {
-                        1 -> 22.sp
-                        2 -> 19.sp
-                        3 -> 17.sp
-                        4 -> 16.sp
-                        5 -> 15.sp
-                        else -> 14.sp
-                    },
-                lineHeight =
-                    when (block.level) {
-                        1 -> 28.sp
-                        2 -> 25.sp
-                        3 -> 23.sp
-                        4 -> 22.sp
-                        5 -> 21.sp
-                        else -> 20.sp
-                    },
-                fontWeight = if (block.level <= 2) FontWeight.Bold else FontWeight.SemiBold,
-                modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
-            )
+        is MdBlock.Heading -> {
+            val shown = if (cursor) block.text + AnnotatedString("▍") else block.text
+            LinkMenus(shown) { linkModifier, onLayout ->
+                Text(
+                    shown,
+                    inlineContent = rememberInlineContent(block.text),
+                    color = NewTheme.TextPrimary,
+                    fontFamily = Geist,
+                    fontSize =
+                        when (block.level) {
+                            1 -> 22.sp
+                            2 -> 19.sp
+                            3 -> 17.sp
+                            4 -> 16.sp
+                            5 -> 15.sp
+                            else -> 14.sp
+                        },
+                    lineHeight =
+                        when (block.level) {
+                            1 -> 28.sp
+                            2 -> 25.sp
+                            3 -> 23.sp
+                            4 -> 22.sp
+                            5 -> 21.sp
+                            else -> 20.sp
+                        },
+                    fontWeight = if (block.level <= 2) FontWeight.Bold else FontWeight.SemiBold,
+                    onTextLayout = onLayout,
+                    modifier = Modifier.padding(top = 8.dp, bottom = 4.dp).then(linkModifier),
+                )
+            }
+        }
         is MdBlock.Quote ->
             Row(
                 Modifier.fillMaxWidth().padding(vertical = 6.dp),
@@ -288,33 +295,56 @@ private fun MarkdownTextBlock(
     cursor: Boolean = false,
 ) {
     val inlineContent = rememberInlineContent(text)
-    val links = LocalFileLinkLongPress.current
     val shown = if (cursor) text + AnnotatedString("▍") else text
-    val state = rememberFileLinkMenuState()
-    var link by remember { mutableStateOf<String?>(null) }
-    val baseModifier = Modifier.fillMaxWidth().padding(bottom = gap)
-    val modifier =
-        if (links != null) {
-            baseModifier.fileLinkLongPress(state, shown) { path -> link = path }
-        } else baseModifier
-    Text(
-        text = shown,
-        color = color,
-        fontFamily = Geist,
-        fontSize = size,
-        lineHeight = lineHeight,
-        inlineContent = inlineContent,
-        onTextLayout = { result -> state.record(result) },
-        modifier = modifier,
-    )
-    if (links != null) {
-        FileLinkSheet(
-            path = link,
-            onDismiss = { link = null },
-            onOpen = links.open,
-            onDownload = links.download,
-            onReveal = links.reveal,
+    LinkMenus(shown) { linkModifier, onLayout ->
+        Text(
+            text = shown,
+            color = color,
+            fontFamily = Geist,
+            fontSize = size,
+            lineHeight = lineHeight,
+            inlineContent = inlineContent,
+            onTextLayout = onLayout,
+            modifier = Modifier.fillMaxWidth().padding(bottom = gap).then(linkModifier),
         )
+    }
+}
+
+/**
+ * Long-press menus for the links in [text]: Copy URL / Open in browser on web
+ * links everywhere, and Open / Reveal / Download on file links where the host
+ * registered [LocalFileLinkLongPress]. A quick tap still opens the link.
+ */
+@Composable
+private fun LinkMenus(
+    text: AnnotatedString,
+    content: @Composable (Modifier, (TextLayoutResult) -> Unit) -> Unit,
+) {
+    if (!text.hasLinkAnnotations(0, text.length)) {
+        content(Modifier) {}
+        return
+    }
+    val files = LocalFileLinkLongPress.current
+    val state = rememberFileLinkMenuState()
+    var pressed by remember { mutableStateOf<String?>(null) }
+    val modifier =
+        Modifier.linkLongPress(
+            state,
+            text,
+            accepts = { url -> isWebLink(url) || (files != null && filePathFromLink(url) != null) },
+        ) { url -> pressed = url }
+    content(modifier) { result -> state.record(result) }
+    val path = pressed?.let(::filePathFromLink)
+    if (files != null && path != null) {
+        FileLinkSheet(
+            path = path,
+            onDismiss = { pressed = null },
+            onOpen = files.open,
+            onDownload = files.download,
+            onReveal = files.reveal,
+        )
+    } else {
+        WebLinkSheet(url = pressed?.takeIf(::isWebLink), onDismiss = { pressed = null })
     }
 }
 
@@ -475,26 +505,30 @@ private fun TableRowView(
     Row(Modifier.height(IntrinsicSize.Min).background(if (header) NewTheme.Raised else Color.Transparent)) {
         widths.forEachIndexed { c, width ->
             val cell = cells.getOrNull(c) ?: AnnotatedString("")
-            Text(
-                cell,
-                inlineContent = rememberInlineContent(cell),
-                color = NewTheme.TextPrimary,
-                fontSize = 13.sp,
-                fontWeight = if (header) FontWeight.SemiBold else null,
-                textAlign =
-                    when (align.getOrNull(c)) {
-                        TableAlign.CENTER -> TextAlign.Center
-                        TableAlign.RIGHT -> TextAlign.End
-                        else -> TextAlign.Start
-                    },
-                modifier =
-                    Modifier
-                        .width(
-                            width,
-                        ).fillMaxHeight()
-                        .border(0.5.dp, NewTheme.Divider)
-                        .padding(horizontal = 10.dp, vertical = 7.dp),
-            )
+            LinkMenus(cell) { linkModifier, onLayout ->
+                Text(
+                    cell,
+                    inlineContent = rememberInlineContent(cell),
+                    color = NewTheme.TextPrimary,
+                    fontSize = 13.sp,
+                    fontWeight = if (header) FontWeight.SemiBold else null,
+                    onTextLayout = onLayout,
+                    textAlign =
+                        when (align.getOrNull(c)) {
+                            TableAlign.CENTER -> TextAlign.Center
+                            TableAlign.RIGHT -> TextAlign.End
+                            else -> TextAlign.Start
+                        },
+                    modifier =
+                        Modifier
+                            .width(
+                                width,
+                            ).fillMaxHeight()
+                            .border(0.5.dp, NewTheme.Divider)
+                            .padding(horizontal = 10.dp, vertical = 7.dp)
+                            .then(linkModifier),
+                )
+            }
         }
     }
 }

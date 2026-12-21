@@ -5,18 +5,20 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.TextLayoutResult
-import com.console.mobile.core.util.filePathFromLink
 import com.console.mobile.ui.components.common.new.ActionRow
 import com.console.mobile.ui.components.common.new.BaseSheet
 import com.console.mobile.ui.components.common.new.SectionCard
@@ -34,7 +36,7 @@ data class FileLinkActions(
     val reveal: (String) -> Unit = {},
 )
 
-/** Null means long-press menus are disabled, as in tool calls and other markdown views. */
+/** Null means file links get no long-press menu, as in tool calls and other markdown views. */
 val LocalFileLinkLongPress = compositionLocalOf<FileLinkActions?> { null }
 
 /** State a text block shares with its long-press menu wrapper. */
@@ -46,20 +48,28 @@ class FileLinkMenuState {
 fun rememberFileLinkMenuState(): FileLinkMenuState = remember { FileLinkMenuState() }
 
 /**
- * Intercepts a long press on a `console-file:` link before the transcript's
- * SelectionContainer can start a selection. On the initial down we hit-test the
- * link; only once we know the press is on a link do we consume the down event
- * (in the Initial pass, before selection's detector) and wait for the long press.
- * All other presses are left alone so text selection still works.
+ * Opens a menu on a long press of a link that [accepts] takes, before the
+ * transcript's SelectionContainer can start a selection on it.
+ *
+ * The down is never consumed, so a quick tap still reaches the link's own click
+ * handler and presses elsewhere in the text still select. The menu fires a
+ * little before the system long-press timeout, then this handler consumes the
+ * rest of the gesture in the Initial pass. That cancels selection's own
+ * long-press wait (which runs to the full timeout and gives up on a consumed
+ * event) and stops the link's click from firing when the finger lifts.
  */
-fun Modifier.fileLinkLongPress(
+fun Modifier.linkLongPress(
     state: FileLinkMenuState,
     text: AnnotatedString,
-    onLongPress: (path: String) -> Unit,
+    accepts: (String) -> Boolean,
+    onLongPress: (url: String) -> Unit,
 ): Modifier = composed {
     val context = LocalContext.current
-    val density = LocalDensity.current
+    val haptics = LocalHapticFeedback.current
     val touchSlopPx = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
+    val holdMillis = ViewConfiguration.getLongPressTimeout() * 3L / 4
+    val currentAccepts by rememberUpdatedState(accepts)
+    val currentOnLongPress by rememberUpdatedState(onLongPress)
     pointerInput(text) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
@@ -67,13 +77,8 @@ fun Modifier.fileLinkLongPress(
             val char = result.getOffsetForPosition(down.position)
             val url = text.getLinkAnnotations(char, char).firstOrNull()?.item
                 ?.let { it as? LinkAnnotation.Url }?.url
-            val path = url?.let(::filePathFromLink)
-            if (path == null) return@awaitEachGesture
-            // Never consume the down: the text's own URL click handler needs it
-            // to open the file preview on a quick tap. Selection may also start,
-            // but the sheet wins because this handler is registered on the Text
-            // itself and fires first.
-            val held = withTimeoutOrNull(ViewConfiguration.getLongPressTimeout().toLong()) {
+            if (url == null || !currentAccepts(url)) return@awaitEachGesture
+            val held = withTimeoutOrNull(holdMillis) {
                 while (true) {
                     val event = awaitPointerEvent(PointerEventPass.Initial)
                     if (event.changes.any { it.changedToUp() }) return@withTimeoutOrNull false
@@ -84,7 +89,13 @@ fun Modifier.fileLinkLongPress(
                 }
             }
             // Timeout (null) means the finger stayed down: this is a long press.
-            if (held == null) onLongPress(path)
+            if (held != null) return@awaitEachGesture
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            currentOnLongPress(url)
+            do {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                event.changes.forEach { it.consume() }
+            } while (event.changes.any { it.pressed })
         }
     }
 }
