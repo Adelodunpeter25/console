@@ -378,11 +378,12 @@ fn render_run_block(
         .events
         .iter()
         .filter_map(|event| match event {
-            ActivityEvent::ToolCall(entry) => entry
-                .result
-                .as_ref()
-                .and_then(|result| result.mcp_app.clone())
-                .map(|app| (entry.call.id.clone(), app)),
+            ActivityEvent::ToolCall(entry) => entry.result.as_ref().and_then(|result| {
+                result
+                    .mcp_app
+                    .clone()
+                    .map(|app| (entry.call.id.clone(), app, result.result_message_id.clone()))
+            }),
             _ => None,
         })
         .collect();
@@ -442,18 +443,23 @@ fn render_run_block(
             .on_wheel(Some(on_wheel.clone()))
             .live(live)
         }))
-        .children(mcp_apps.into_iter().map(|(call_id, app)| {
-            crate::chat::mcp_app::McpAppCard::new(
-                format!(
-                    "{}:{call_id}",
-                    view_ref.session_id.as_deref().unwrap_or_default()
-                ),
-                view_ref.session_id.clone(),
-                app,
-            )
-            .on_wheel(Some(on_wheel.clone()))
-            .live(live)
-        }))
+        .children(
+            mcp_apps
+                .into_iter()
+                .map(|(call_id, app, result_message_id)| {
+                    crate::chat::mcp_app::McpAppCard::new(
+                        format!(
+                            "{}:{call_id}",
+                            view_ref.session_id.as_deref().unwrap_or_default()
+                        ),
+                        view_ref.session_id.clone(),
+                        app,
+                    )
+                    .stored_result(call_id, result_message_id)
+                    .on_wheel(Some(on_wheel.clone()))
+                    .live(live)
+                }),
+        )
         .into_any_element()
 }
 

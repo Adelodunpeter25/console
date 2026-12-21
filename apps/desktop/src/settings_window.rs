@@ -37,6 +37,10 @@ pub struct SettingsWindow {
     /// credential from lingering client-side.
     stt_token_input: Entity<ComposerInput>,
     rename_input: Entity<ComposerInput>,
+    server_rename_input: Entity<ComposerInput>,
+    add_server_name_input: Entity<ComposerInput>,
+    /// The three-dot menu of each account server, by server id.
+    server_menus: std::collections::HashMap<String, console_ui::ContextMenuHandle>,
     /// One key field per key-taking provider, created lazily: the catalog
     /// arrives from the server, so the set is not known when the window is
     /// built. A field per provider rather than one shared, because a key typed
@@ -48,6 +52,8 @@ pub struct SettingsWindow {
     rename_form_open: bool,
     /// Same mirror for the speech-to-text Connect dialog.
     stt_form_open: bool,
+    /// Same mirror for the Add server and Rename server dialogs.
+    account_dialog_open: bool,
     _subscriptions: Vec<gpui::Subscription>,
 }
 
@@ -105,7 +111,12 @@ impl SettingsWindow {
         let update_subscription = Some(cx.observe(&handles.update, |_, _, cx| cx.notify()));
         let server_auth_subscription =
             Some(cx.observe(&handles.server_auth, |_, _, cx| cx.notify()));
-        let account_subscription = Some(cx.observe(&handles.account, |_, _, cx| cx.notify()));
+        let account_subscription = Some(cx.observe(&handles.account, |this, account, cx| {
+            let account = account.read(cx);
+            this.account_dialog_open =
+                account.add_server.is_some() || account.rename_server.is_some();
+            cx.notify();
+        }));
         let auth_subscription = Some(cx.observe(&handles.auth, |this, auth, cx| {
             // Mirrored for `modal_open`, like the speech-to-text dialog.
             this.rename_form_open = auth.read(cx).rename_form.is_some();
@@ -261,6 +272,34 @@ impl SettingsWindow {
             },
         ));
 
+        let server_rename_input = cx.new(|cx| {
+            ComposerInput::new(window, cx)
+                .search_field()
+                .placeholder("Server name")
+        });
+        subscriptions.push(cx.subscribe(
+            &server_rename_input,
+            |this, _input, event: &console_ui::input::ComposerEvent, cx| match event {
+                console_ui::input::ComposerEvent::Submit(..) => this.save_server_rename(cx),
+                console_ui::input::ComposerEvent::Edited
+                | console_ui::input::ComposerEvent::Focus => cx.notify(),
+                _ => {}
+            },
+        ));
+        let add_server_name_input = cx.new(|cx| {
+            ComposerInput::new(window, cx)
+                .search_field()
+                .placeholder("Uses the machine's own name if empty")
+        });
+        subscriptions.push(cx.subscribe(
+            &add_server_name_input,
+            |_this, _input, event: &console_ui::input::ComposerEvent, cx| match event {
+                console_ui::input::ComposerEvent::Edited
+                | console_ui::input::ComposerEvent::Focus => cx.notify(),
+                _ => {}
+            },
+        ));
+
         Self {
             app,
             active_tab: initial_tab,
@@ -269,9 +308,13 @@ impl SettingsWindow {
             stt_account_input,
             stt_token_input,
             rename_input,
+            server_rename_input,
+            add_server_name_input,
+            server_menus: std::collections::HashMap::new(),
             api_key_inputs: std::collections::HashMap::new(),
             rename_form_open: false,
             stt_form_open: false,
+            account_dialog_open: false,
             model_vision_input,
             model_smol_input,
             model_menus,
@@ -353,11 +396,28 @@ impl SettingsWindow {
         if self.mcp.is_modal_open || self.prompts.is_modal_open {
             return true;
         }
-        // Rename and speech-to-text dialogs keep their state on the app, so
+        // Rename, speech-to-text and account dialogs keep their state on the app, so
         // their open flags are mirrored here by the observe callback:
         // reading the app entity here can panic while a listener keyed to
         // the app entity is running.
-        self.rename_form_open || self.stt_form_open
+        self.rename_form_open || self.stt_form_open || self.account_dialog_open
+    }
+
+    fn save_server_rename(&mut self, cx: &mut Context<Self>) {
+        let name = self
+            .server_rename_input
+            .read(cx)
+            .content()
+            .trim()
+            .to_string();
+        if name.is_empty() {
+            return;
+        }
+        if let Some(app) = self.app.upgrade() {
+            app.update(cx, |app_state, cx| {
+                app_state.rename_account_server(name, cx);
+            });
+        }
     }
 
     /// Close any modal open on top of the settings.
@@ -370,6 +430,7 @@ impl SettingsWindow {
             app.update(cx, |app_state, cx| {
                 app_state.close_rename_form(cx);
                 app_state.set_stt_form_open(false, cx);
+                app_state.close_account_dialogs(cx);
             });
         }
         cx.notify();
@@ -495,6 +556,110 @@ impl SettingsWindow {
         sections
     }
 
+    /// The Account tab's open dialog, if any: rename a server or add one.
+    fn render_account_dialog(
+        &self,
+        app_entity: &Entity<ConsoleDesktopApp>,
+        cx: &App,
+    ) -> Option<gpui::AnyElement> {
+        let account = app_entity.read(cx).account.read(cx);
+        let on_close: Rc<dyn Fn(&mut Window, &mut App) + 'static> = {
+            let app_handle = self.app.clone();
+            Rc::new(move |_w, cx| {
+                if let Some(app) = app_handle.upgrade() {
+                    app.update(cx, |this, cx| this.close_account_dialogs(cx));
+                }
+            })
+        };
+
+        if let Some(rename) = account.rename_server.as_ref() {
+            let app_handle = self.app.clone();
+            let input = self.server_rename_input.clone();
+            return Some(
+                console_ui::settings::RenameServerModal {
+                    input: input.clone(),
+                    busy: rename.busy,
+                    error: rename.error.clone(),
+                    on_save: Rc::new(move |_w, cx| {
+                        let name = input.read(cx).content().trim().to_string();
+                        if let Some(app) = app_handle.upgrade()
+                            && !name.is_empty()
+                        {
+                            app.update(cx, |this, cx| this.rename_account_server(name, cx));
+                        }
+                    }),
+                    on_close,
+                }
+                .into_any_element(),
+            );
+        }
+
+        let add = account.add_server.as_ref()?;
+        let name = self.add_server_name_input.read(cx).content().to_string();
+        let command = account
+            .code
+            .as_ref()
+            .map(|c| console_ui::settings::login_command(Some(c.code.as_str()), &name));
+        let expires = account
+            .code
+            .as_ref()
+            .map(|c| {
+                let now = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_millis() as i64)
+                    .unwrap_or_default();
+                let left = c.expires_at - now;
+                if left > 0 {
+                    format!(
+                        "Works once and expires in {} min.",
+                        (left + 59_999) / 60_000
+                    )
+                } else {
+                    "This code has expired.".to_string()
+                }
+            })
+            .unwrap_or_default();
+        Some(
+            console_ui::settings::AddServerModal {
+                name_input: self.add_server_name_input.clone(),
+                approval_command: console_ui::settings::login_command(None, &name),
+                expires,
+                copied: command.is_some() && add.copied == command,
+                error: account.error.clone(),
+                joined: add.joined.clone(),
+                pending: pending_rows(&account.pending),
+                on_copy: {
+                    let app_handle = self.app.clone();
+                    let command = command.clone().unwrap_or_default();
+                    Rc::new(move |_w, cx| {
+                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(command.clone()));
+                        if let Some(app) = app_handle.upgrade() {
+                            let account = app.read(cx).account.clone();
+                            account.update(cx, |state, cx| {
+                                if let Some(add) = state.add_server.as_mut() {
+                                    add.copied = Some(command.clone());
+                                }
+                                cx.notify();
+                            });
+                        }
+                    })
+                },
+                on_new_code: {
+                    let app_handle = self.app.clone();
+                    Rc::new(move |_w, cx| {
+                        if let Some(app) = app_handle.upgrade() {
+                            app.update(cx, |this, cx| this.create_enroll_code(cx));
+                        }
+                    })
+                },
+                command,
+                on_resolve: resolve_enrollment(self.app.clone()),
+                on_close,
+            }
+            .into_any_element(),
+        )
+    }
+
     pub fn fetch_mcp_servers(&mut self, cx: &mut Context<Self>) {
         self.mcp.fetch_mcp_servers(cx);
     }
@@ -547,6 +712,34 @@ impl SettingsWindow {
     }
 }
 
+fn pending_rows(
+    pending: &[console_core::account::PendingEnrollment],
+) -> Vec<console_ui::settings::PendingRow> {
+    pending
+        .iter()
+        .map(|p| console_ui::settings::PendingRow {
+            id: p.id.clone(),
+            machine_name: p.machine_name.clone(),
+            detail: [p.platform.clone(), p.ip.clone()]
+                .into_iter()
+                .filter(|part| !part.is_empty())
+                .collect::<Vec<_>>()
+                .join(" · "),
+            check_code: p.check_code.clone(),
+        })
+        .collect()
+}
+
+fn resolve_enrollment(
+    app: WeakEntity<ConsoleDesktopApp>,
+) -> Rc<dyn Fn(String, bool, &mut Window, &mut App) + 'static> {
+    Rc::new(move |id, approve, _w, cx| {
+        if let Some(app) = app.upgrade() {
+            app.update(cx, |this, cx| this.resolve_enrollment(id, approve, cx));
+        }
+    })
+}
+
 impl Focusable for SettingsWindow {
     fn focus_handle(&self, _cx: &App) -> FocusHandle {
         self.focus_handle.clone()
@@ -595,6 +788,22 @@ impl Render for SettingsWindow {
         } else {
             Vec::new()
         };
+
+        if active_tab == SettingsTab::Account {
+            let ids: Vec<String> = app_entity
+                .read(cx)
+                .account
+                .read(cx)
+                .servers
+                .iter()
+                .map(|s| s.id.clone())
+                .collect();
+            for id in ids {
+                self.server_menus
+                    .entry(id)
+                    .or_insert_with(|| console_ui::ContextMenuHandle::new(cx));
+            }
+        }
 
         let app = app_entity.read(cx);
         let github = app.github.read(cx);
@@ -661,6 +870,13 @@ impl Render for SettingsWindow {
                     this.active_tab = tab;
                     if tab != SettingsTab::Mcp {
                         this.mcp.is_modal_open = false;
+                    }
+                    if tab != SettingsTab::Account
+                        && let Some(app) = app_handle.upgrade()
+                    {
+                        app.update(cx, |app_state, cx| {
+                            app_state.close_account_dialogs(cx);
+                        });
                     }
                     // The rename dialog belongs to the providers tab the
                     // same way.
@@ -848,51 +1064,22 @@ impl Render for SettingsWindow {
                 let servers = account
                     .servers
                     .iter()
-                    .map(|s| console_ui::settings::AccountServerRow {
-                        id: s.id.clone(),
-                        name: s.name.clone(),
-                        detail: [
-                            Some(s.platform.clone()),
-                            (!s.version.is_empty()).then(|| format!("v{}", s.version)),
-                        ]
-                        .into_iter()
-                        .flatten()
-                        .filter(|part| !part.is_empty())
-                        .collect::<Vec<_>>()
-                        .join(" · "),
-                        live: account.live.get(&s.id).copied().unwrap_or_default(),
-                        last_seen: s.last_heartbeat_at.map(|at| {
-                            format!(
-                                "Last seen {}",
-                                console_shared::time::format_time_ago(at, now, "a while ago")
-                            )
-                        }),
+                    .filter_map(|s| {
+                        Some(console_ui::settings::AccountServerRow {
+                            id: s.id.clone(),
+                            name: s.name.clone(),
+                            platform: s.platform.clone(),
+                            live: account.live.get(&s.id).copied().unwrap_or_default(),
+                            last_seen: s.last_heartbeat_at.map(|at| {
+                                format!(
+                                    "Last seen {}",
+                                    console_shared::time::format_time_ago(at, now, "a while ago")
+                                )
+                            }),
+                            menu: self.server_menus.get(&s.id)?.clone(),
+                        })
                     })
                     .collect();
-                let pending = account
-                    .pending
-                    .iter()
-                    .map(|p| console_ui::settings::PendingRow {
-                        id: p.id.clone(),
-                        machine_name: p.machine_name.clone(),
-                        detail: [p.platform.clone(), p.ip.clone()]
-                            .into_iter()
-                            .filter(|part| !part.is_empty())
-                            .collect::<Vec<_>>()
-                            .join(" · "),
-                        check_code: p.check_code.clone(),
-                    })
-                    .collect();
-                let code = account
-                    .code
-                    .as_ref()
-                    .map(|c| console_ui::settings::CodeCard {
-                        code: c.code.clone(),
-                        expires: format!(
-                            "in {} min",
-                            ((c.expires_at - now).max(0) + 59_999) / 60_000
-                        ),
-                    });
                 let app_handle = self.app.clone();
                 let on_refresh: Rc<dyn Fn(&mut Window, &mut App) + 'static> = {
                     let app_handle = app_handle.clone();
@@ -902,23 +1089,24 @@ impl Render for SettingsWindow {
                         }
                     })
                 };
-                let on_resolve: Rc<dyn Fn(String, bool, &mut Window, &mut App) + 'static> = {
-                    let app_handle = app_handle.clone();
-                    Rc::new(move |id, approve, _w, cx| {
-                        if let Some(app) = app_handle.upgrade() {
-                            app.update(cx, |this, cx| this.resolve_enrollment(id, approve, cx));
-                        }
-                    })
-                };
                 let on_remove: Rc<dyn Fn(String, &mut Window, &mut App) + 'static> = {
                     let app_handle = app_handle.clone();
                     Rc::new(move |id, window, cx| {
                         let Some(app) = app_handle.upgrade() else {
                             return;
                         };
+                        let name = app
+                            .read(cx)
+                            .account
+                            .read(cx)
+                            .servers
+                            .iter()
+                            .find(|s| s.id == id)
+                            .map(|s| s.name.clone())
+                            .unwrap_or_else(|| "this server".to_string());
                         let reply = window.prompt(
                             gpui::PromptLevel::Warning,
-                            "Remove this server?",
+                            &format!("Remove {name}?"),
                             Some("It stops accepting this account. Run console login on it to add it again."),
                             &["Remove", "Cancel"],
                             cx,
@@ -931,12 +1119,38 @@ impl Render for SettingsWindow {
                         .detach();
                     })
                 };
-                let on_create_code: Rc<dyn Fn(&mut Window, &mut App) + 'static> = {
+                let on_add_server: Rc<dyn Fn(&mut Window, &mut App) + 'static> = {
                     let app_handle = app_handle.clone();
-                    Rc::new(move |_w, cx| {
+                    let input = self.add_server_name_input.clone();
+                    Rc::new(move |window, cx| {
                         if let Some(app) = app_handle.upgrade() {
-                            app.update(cx, |this, cx| this.create_enroll_code(cx));
+                            input.update(cx, |input, cx| input.set_content("", cx));
+                            app.update(cx, |this, cx| this.open_add_server(cx));
+                            let focus = input.read(cx).focus();
+                            window.on_next_frame(move |window, cx| window.focus(&focus, cx));
                         }
+                    })
+                };
+                let on_rename: Rc<dyn Fn(String, &mut Window, &mut App) + 'static> = {
+                    let app_handle = app_handle.clone();
+                    let input = self.server_rename_input.clone();
+                    Rc::new(move |id, window, cx| {
+                        let Some(app) = app_handle.upgrade() else {
+                            return;
+                        };
+                        let name = app
+                            .read(cx)
+                            .account
+                            .read(cx)
+                            .servers
+                            .iter()
+                            .find(|s| s.id == id)
+                            .map(|s| s.name.clone())
+                            .unwrap_or_default();
+                        input.update(cx, |input, cx| input.set_content(name, cx));
+                        app.update(cx, |this, cx| this.open_server_rename(id, cx));
+                        let focus = input.read(cx).focus();
+                        window.on_next_frame(move |window, cx| window.focus(&focus, cx));
                     })
                 };
                 let on_sign_out: Rc<dyn Fn(&mut Window, &mut App) + 'static> = {
@@ -971,7 +1185,7 @@ impl Render for SettingsWindow {
                         .as_ref()
                         .map(|s| s.profile.email.clone())
                         .unwrap_or_default(),
-                    pending,
+                    pending: pending_rows(&account.pending),
                     servers,
                     devices: account
                         .devices
@@ -979,43 +1193,45 @@ impl Render for SettingsWindow {
                         .map(|d| console_ui::settings::DeviceRow {
                             id: d.id.clone(),
                             name: d.name.clone(),
-                            detail: [
-                                Some(d.platform.clone()),
-                                Some(format!(
-                                    "Last used {}",
-                                    console_shared::time::format_time_ago(
-                                        d.last_used_at,
-                                        now,
-                                        "a while ago"
-                                    )
-                                )),
-                            ]
-                            .into_iter()
-                            .flatten()
-                            .filter(|part| !part.is_empty())
-                            .collect::<Vec<_>>()
-                            .join(" · "),
+                            platform: d.platform.clone(),
+                            last_used: format!(
+                                "Last used {}",
+                                console_shared::time::format_time_ago(
+                                    d.last_used_at,
+                                    now,
+                                    "a while ago"
+                                )
+                            ),
                             current: d.current,
                         })
                         .collect(),
                     loading: account.loading,
                     error: account.error.clone(),
-                    code,
                     on_refresh,
-                    on_resolve,
+                    on_resolve: resolve_enrollment(self.app.clone()),
+                    on_add_server,
+                    on_rename,
                     on_remove,
-                    on_create_code,
                     on_revoke_device: {
                         let app_handle = self.app.clone();
                         Rc::new(move |id: String, window, cx| {
                             let Some(app) = app_handle.upgrade() else {
                                 return;
                             };
+                            let name = app
+                                .read(cx)
+                                .account
+                                .read(cx)
+                                .devices
+                                .iter()
+                                .find(|d| d.id == id)
+                                .map(|d| d.name.clone())
+                                .unwrap_or_else(|| "this device".to_string());
                             let reply = window.prompt(
                                 gpui::PromptLevel::Warning,
-                                "Remove this device?",
+                                &format!("Sign out {name}?"),
                                 Some("It will be signed out of your account."),
-                                &["Remove", "Cancel"],
+                                &["Sign out", "Cancel"],
                                 cx,
                             );
                             cx.spawn(async move |cx| {
@@ -1572,6 +1788,10 @@ impl Render for SettingsWindow {
             },
         };
 
+        let account_dialog = (active_tab == SettingsTab::Account)
+            .then(|| self.render_account_dialog(&app_entity, cx))
+            .flatten();
+
         div()
             .size_full()
             // The modals are positioned against this box, so they cover
@@ -1592,6 +1812,16 @@ impl Render for SettingsWindow {
                         if let Some(app) = this.app.upgrade() {
                             app.update(cx, |app_state, cx| {
                                 app_state.set_stt_form_open(false, cx);
+                            });
+                        }
+                        cx.stop_propagation();
+                        cx.notify();
+                        return;
+                    }
+                    if this.account_dialog_open {
+                        if let Some(app) = this.app.upgrade() {
+                            app.update(cx, |app_state, cx| {
+                                app_state.close_account_dialogs(cx);
                             });
                         }
                         cx.stop_propagation();
@@ -1638,6 +1868,7 @@ impl Render for SettingsWindow {
             .when(show_prompt_modal, |el| el.child(prompt_modal))
             .when(show_rename_modal, |el| el.child(rename_modal))
             .when(show_stt_modal, |el| el.child(stt_modal))
+            .children(account_dialog)
             .into_any_element()
     }
 }

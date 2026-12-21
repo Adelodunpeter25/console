@@ -3,6 +3,8 @@
 // file payloads, and add a flat per-media allowance instead.
 package loop
 
+import "github.com/Adelodunpeter25/console/apps/server-go/internal/agent/tools"
+
 // SplitImageParts returns a tool result's content with every inline image part
 // removed, plus the number of parts removed. Image parts are the
 // {"type":"image","data":<base64>,"mimeType":<mime>} shape produced by the
@@ -25,7 +27,7 @@ func SplitImageParts(content any) (any, int) {
 		}
 		out := make([]map[string]any, 0, len(v)-images)
 		for _, item := range v {
-			if item["type"] != "image" {
+			if !isInlineMediaPart(item) {
 				out = append(out, item)
 			}
 		}
@@ -142,4 +144,47 @@ func imagePlaceholderText(mime any) string {
 		return "[media omitted: " + s + " content was not retained]"
 	}
 	return "[media omitted: content was not retained]"
+}
+
+// dropSeenViewMedia replaces the viewMedia payloads (video frames, PDF pages,
+// native files) in the tool results just before the newest assistant message
+// with placeholders. The model has had its turn with them; keeping them would
+// re-upload megabytes on every later call of the same run. Storage already
+// drops them, so later runs never carry them.
+func dropSeenViewMedia(history []any) {
+	if len(history) < 2 {
+		return
+	}
+	msg, ok := history[len(history)-2].(ToolResultMessage)
+	if !ok {
+		return
+	}
+	var results []tools.ToolResult
+	for i, r := range msg.Results {
+		if !carriesViewMedia(r) || !HasImageParts(r.Content) {
+			continue
+		}
+		if results == nil {
+			results = append([]tools.ToolResult(nil), msg.Results...)
+		}
+		results[i].Content = StripImagePayloads(r.Content)
+	}
+	if results != nil {
+		msg.Results = results
+		history[len(history)-2] = msg
+	}
+}
+
+// carriesViewMedia reports whether a result holds viewMedia output, either
+// directly or from a code-mode script that called it.
+func carriesViewMedia(r tools.ToolResult) bool {
+	if tools.CanonicalName(r.ToolName) == "viewMedia" {
+		return true
+	}
+	for _, c := range r.Calls {
+		if tools.CanonicalName(c.Tool) == "viewMedia" {
+			return true
+		}
+	}
+	return false
 }

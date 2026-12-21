@@ -35,21 +35,28 @@ import io.github.lyxnx.compose.ui.tablericons.outline.ChevronRight
  *
  * A [Section]'s rows are plain composables laid out in a column; put a
  * [SectionDivider] between them. The card clips its content, so a pressed first
- * or last row follows the rounded corners.
+ * or last row follows the rounded corners. [action] sits at the end of the heading.
  */
 @Composable
 fun Section(
     title: String,
     modifier: Modifier = Modifier,
+    action: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Text(
-        title,
-        color = MaterialTheme.colorScheme.secondary,
-        style = MaterialTheme.typography.titleSmall,
-        fontWeight = FontWeight.SemiBold,
-        modifier = modifier.padding(start = 12.dp, top = 22.dp, bottom = 8.dp),
-    )
+    Row(
+        modifier = modifier.fillMaxWidth().padding(start = 12.dp, top = 22.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            title,
+            color = MaterialTheme.colorScheme.secondary,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.weight(1f),
+        )
+        action?.invoke()
+    }
     SectionCard(content = content)
 }
 

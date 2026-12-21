@@ -475,6 +475,13 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 		if err != nil || !info.Mode().IsRegular() {
 			return sessionError(c, fiber.StatusNotFound, "Image not found.")
 		}
+		// The ref is the content's sha256, so these bytes never change.
+		etag := `"` + ref + `"`
+		c.Set("Cache-Control", "private, max-age=31536000, immutable")
+		c.Set("ETag", etag)
+		if c.Get("If-None-Match") == etag {
+			return c.SendStatus(fiber.StatusNotModified)
+		}
 		return c.SendFile(path)
 	})
 

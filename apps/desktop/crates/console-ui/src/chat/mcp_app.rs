@@ -111,6 +111,7 @@ fn ensure_page(
     row: &str,
     session_id: Option<&str>,
     artifact: &McpAppArtifact,
+    stored: &StoredResult,
     is_dark: bool,
     cx: &mut App,
 ) {
@@ -139,6 +140,10 @@ fn ensure_page(
         "scrollHandoff": true,
         "toolInput": artifact.tool_input,
         "toolResult": artifact.tool_result,
+        // History pages leave large payloads out; the server reads them by id.
+        "sessionId": session_id,
+        "messageId": stored.message_id,
+        "callId": stored.call_id,
     });
     drop(map);
 
@@ -306,12 +311,21 @@ fn ensure_host(
     Some(rc)
 }
 
+/// Where the full tool result is stored, for cards whose payload the history
+/// page left out.
+#[derive(Default)]
+struct StoredResult {
+    call_id: Option<String>,
+    message_id: Option<String>,
+}
+
 /// One inline card for a tool result that has an MCP App view.
 #[derive(IntoElement)]
 pub struct McpAppCard {
     row: String,
     session_id: Option<String>,
     artifact: McpAppArtifact,
+    stored: StoredResult,
     on_wheel: Option<WheelHandler>,
     live: bool,
 }
@@ -326,9 +340,19 @@ impl McpAppCard {
             row: row.into(),
             session_id,
             artifact,
+            stored: StoredResult::default(),
             on_wheel: None,
             live: false,
         }
+    }
+
+    /// The call and message ids of the stored tool result.
+    pub fn stored_result(mut self, call_id: String, message_id: Option<String>) -> Self {
+        self.stored = StoredResult {
+            call_id: Some(call_id),
+            message_id,
+        };
+        self
     }
 
     /// Where scrolling the view cannot use goes: the transcript's scroll.
@@ -364,6 +388,7 @@ impl RenderOnce for McpAppCard {
                 &self.row,
                 self.session_id.as_deref(),
                 &self.artifact,
+                &self.stored,
                 theme.is_dark,
                 cx,
             );
