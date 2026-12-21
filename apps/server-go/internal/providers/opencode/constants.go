@@ -22,7 +22,7 @@ const (
 	// other.
 	DefaultBaseURL = "https://opencode.ai/inference/go/v1"
 	// DefaultUserAgent matches the OpenCode client identity required by Go.
-	DefaultUserAgent = "opencode/latest/2.0.15/cli"
+	DefaultUserAgent = "opencode/latest/2.6.6/cli"
 	// DefaultContextWindow is a conservative window for models models.dev does
 	// not cover yet. It is a floor, not a claim: it keeps an unknown model
 	// usable rather than guessing high, and it is only reached for the handful
