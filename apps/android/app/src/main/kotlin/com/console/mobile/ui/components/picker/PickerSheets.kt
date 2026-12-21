@@ -279,7 +279,8 @@ fun ModelPickerSheet(
 
     LaunchedEffect(serverId) {
         val id = serverId ?: return@LaunchedEffect
-        AppContainer.providerRepository.loadProviders(id)
+        // With every provider's models: favourite rows can live under any of them.
+        AppContainer.providerRepository.loadProviders(id, withModels = true)
         AppContainer.providerRepository.loadFavorites(id)
     }
     // Keep the selected tab pill scrolled into view when swiping between pages.
@@ -294,12 +295,6 @@ fun ModelPickerSheet(
     LaunchedEffect(activeProvider) {
         val id = serverId
         if (id != null) activeProvider?.let { AppContainer.providerRepository.loadModels(id, it) }
-    }
-    // Favourite rows can live under any provider, so load them all before the
-    // favourites tab can render an empty list it does not deserve.
-    LaunchedEffect(showFavorites) {
-        val id = serverId
-        if (id != null && showFavorites) providers.forEach { AppContainer.providerRepository.loadModels(id, it.name) }
     }
 
     val modelsByProvider = providerState.modelsByProvider

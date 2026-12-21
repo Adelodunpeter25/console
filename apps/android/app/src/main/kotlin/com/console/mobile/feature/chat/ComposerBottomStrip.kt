@@ -107,7 +107,6 @@ fun ModelChip(
         surface = NewTheme.Raised,
         modifier = modifier,
     ) {
-        chatServer?.let { AppContainer.providerRepository.loadProviders(it) }
         sheet = true
     }
 

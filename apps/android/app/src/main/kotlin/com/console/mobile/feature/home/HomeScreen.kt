@@ -46,7 +46,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.console.mobile.AppContainer
 import com.console.mobile.core.chat.GroupedProjectSection
 import com.console.mobile.core.chat.buildGroupedProjectSections
@@ -159,7 +162,7 @@ fun HomeScreen(
     }
 
     LaunchedEffect(environmentsState.environments) {
-        AppContainer.sessionRepository.loadAllServers()
+        AppContainer.sessionRepository.loadMissingServers()
     }
     LaunchedEffect(searchQuery) {
         val trimmed = searchQuery.trim()
@@ -167,9 +170,18 @@ fun HomeScreen(
         kotlinx.coroutines.delay(150)
         AppContainer.sessionRepository.searchSessions(trimmed)
     }
-    val allProjects = remember(projectState.projectsByServer) { projectState.allProjects }
-    LaunchedEffect(allProjects) {
-        if (allProjects.isNotEmpty()) AppContainer.gitRepository.watchProjectBranches(projectState.projectsByServer)
+    // A newer server puts each project's branch in the list. One that names none
+    // at all predates that, and is watched, one stream per project, while Home shows.
+    val watchedProjects =
+        remember(projectState.projectsByServer) {
+            projectState.projectsByServer.filterValues { list -> list.isNotEmpty() && list.all { it.branch.isEmpty() } }
+        }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(watchedProjects, lifecycleOwner) {
+        if (watchedProjects.isEmpty()) return@LaunchedEffect
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            AppContainer.gitRepository.watchProjectBranches(watchedProjects)
+        }
     }
 
     val multiEnv = environmentsState.environments.size > 1
@@ -251,8 +263,8 @@ fun HomeScreen(
             projectIndexByServer
                 .getOrPut(serverId) { ProjectIndex(projectState.projectsOf(serverId)) }
                 .find(s.cwd, s.project_id)
-        val key = own?.let { AppContainer.gitRepository.projectBranchKey(serverId, it.id) }
-        return sessionBranch(s.worktree?.branch, key, branches)
+        val watched = own?.let { branches[AppContainer.gitRepository.projectBranchKey(serverId, it.id)] }
+        return sessionBranch(s.worktree?.branch, own?.branch?.ifBlank { null } ?: watched)
     }
 
     fun onRefresh() {

@@ -1,10 +1,14 @@
 package com.console.mobile.data.stream
 
 import com.console.mobile.core.chat.isAbortError
+import com.console.mobile.core.net.NetworkMonitor
 import com.console.mobile.data.model.AgentSessionEvent
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class RunStreamController(
     val sessionId: String,
@@ -13,21 +17,24 @@ class RunStreamController(
     interface Deps {
         fun handleEvent(event: AgentSessionEvent)
 
-        fun markError(message: String)
+        /** The server never accepted the prompt; nothing will run and [finalize] is not called. */
+        fun onNotSent(message: String)
 
-        /** Client-only failures: server-persisted errors arrive as transcript rows. */
-        fun markError(
-            message: String,
-            persistent: Boolean,
-        ) = markError(message)
+        fun markError(message: String)
 
         fun finalize(hadError: Boolean)
 
-        /** The server accepted the run request; render the pending prompt now. */
+        /** The server accepted the run request. */
         fun onRunOpened()
 
-        /** The server's replay buffer no longer covers our cursor; refetch the transcript. */
+        /** The stream dropped (or came back) while the run goes on. */
+        fun onReconnecting(reconnecting: Boolean)
+
+        /** Frames were missed for good (replay gap, or an end never seen); refetch the transcript. */
         fun onStreamReset()
+
+        /** Whether the server recognises a repeated prompt, so trying longer cannot run it twice. */
+        suspend fun supportsSafeResend(): Boolean
 
         fun baseUrl(): String
 
@@ -39,8 +46,16 @@ class RunStreamController(
     }
 
     companion object {
-        const val MAX_RECONNECT_ATTEMPTS = 3
-        val RECONNECT_BACKOFF_MS = longArrayOf(1_000, 2_000, 4_000)
+        /** Tries for the prompt itself. A server that cannot spot a repeat gets fewer. */
+        const val MAX_SEND_RETRIES = 6
+        const val MAX_SEND_RETRIES_OLD_SERVER = 3
+
+        /** Tries after the server refused to let us follow the run (not a dropped connection). */
+        const val MAX_REFUSED_ATTACHES = 4
+        val RECONNECT_BACKOFF_MS = longArrayOf(1_000, 2_000, 4_000, 8_000, 15_000, 30_000)
+
+        /** Sent by the server when the run settled between its check and our subscribe. */
+        private const val ALREADY_SETTLED = "Run already settled."
     }
 
     private var collectJob: Job? = null
@@ -48,20 +63,21 @@ class RunStreamController(
     private var finished = false
     private var userCancelled = false
     private var hadError = false
-    private var awaitingEndAfterFailure = false
     private var attempts = 0
+    private var refusedAttaches = 0
     private var lastSeq: Long? = null
     private var stream: ChatStreamClient? = null
 
     /** Set once the server accepted the run POST; before that, errors must re-POST, not attach. */
     private var runStarted = false
 
-    val isActive: Boolean get() = !finished && !userCancelled
-    val lastSeqValue: Long? get() = lastSeq
+    /** A POST broke off with no answer, so the server may have accepted it. */
+    private var maybeAccepted = false
 
-    fun attachStream(client: ChatStreamClient) {
-        stream = client
-    }
+    /** The run's own end arrived; a stream that closes without it was cut. */
+    private var sawEnd = false
+
+    val isActive: Boolean get() = !finished && !userCancelled
 
     /** Start a fresh agent run (POST /api/sessions/:id/run). */
     fun startRun(client: ChatStreamClient) {
@@ -75,13 +91,21 @@ class RunStreamController(
 
     /** Attach to the server-side active run, replaying events newer than since. */
     fun attach(
-        since: Long? = null,
-        client: ChatStreamClient? = stream,
+        since: Long,
+        client: ChatStreamClient,
     ) {
-        val c = client ?: return
-        stream = c
+        stream = client
         runStarted = true
-        open { c.attach(deps.baseUrl(), sessionId, since, deps.authToken()) }
+        open { client.attach(deps.baseUrl(), sessionId, since, deps.authToken()) }
+    }
+
+    /** Reopen the stream now, from the last frame seen. A prompt still being sent is left alone. */
+    fun reopen() {
+        val client = stream ?: return
+        if (!isActive || !runStarted) return
+        reconnectJob?.cancel()
+        reconnectJob = null
+        attach(lastSeq ?: 0, client)
     }
 
     /** User-initiated stop. */
@@ -93,134 +117,207 @@ class RunStreamController(
         collectJob = null
     }
 
-    fun onEvent(
+    private fun onEvent(
         event: AgentSessionEvent,
         seq: Long?,
     ) {
         if (userCancelled || finished) return
+        attempts = 0
+        refusedAttaches = 0
         if (seq != null) lastSeq = seq
-        if (event.type == "streamReset") {
-            // Frames the buffer evicted are gone; the refetch covers them and
-            // the replayed frames after this dedupe against it by id.
-            deps.onStreamReset()
-            return
-        }
-        if (event.type == "done" || event.type == "aborted") {
-            finish(false)
-            return
-        }
-        if (event.type == "error" && !isAbortError(event.error?.message.orEmpty())) {
-            hadError = true
+        when (event.type) {
+            "streamReset" -> {
+                // Frames the buffer evicted are gone; the refetch covers them and
+                // the replayed frames after this dedupe against it by id.
+                deps.handleEvent(event)
+                deps.onStreamReset()
+                return
+            }
+            "done", "aborted" -> {
+                finish(false)
+                return
+            }
+            "sessionEnd" -> sawEnd = true
+            "sessionStart", "turnStart" -> sawEnd = false
+            "error" -> {
+                val message = event.error?.message.orEmpty()
+                if (message == ALREADY_SETTLED) {
+                    settle()
+                    return
+                }
+                if (!isAbortError(message)) hadError = true
+            }
         }
         deps.handleEvent(event)
     }
 
-    fun onError(
+    private fun onError(
         message: String,
         statusCode: Int?,
     ) {
         if (userCancelled || finished) return
         if (!runStarted) {
-            // The run POST itself failed — the prompt was never accepted, so
-            // there is nothing to attach to. Re-POST it. A 409 here means the
-            // server still considers an earlier run active (e.g. just aborted);
-            // it must not be treated as a graceful settle.
-            if (attempts < MAX_RECONNECT_ATTEMPTS) {
-                attempts += 1
-                awaitingEndAfterFailure = true
-                val delayMs = RECONNECT_BACKOFF_MS.getOrElse(attempts - 1) { 4_000 }
-                val client = stream ?: return
-                reconnectJob?.cancel()
-                reconnectJob =
-                    deps.scope().launch {
-                        delay(delayMs)
-                        if (userCancelled || finished) return@launch
-                        startRun(client)
-                    }
-                return
-            }
-            hadError = true
-            deps.markError(message)
-            finish(true)
+            onSendFailed(message, statusCode)
             return
         }
         // 409 = run settled server-side while disconnected -> finish gracefully.
         if (statusCode == 409) {
-            finish(hadError)
+            settle()
             return
         }
-        if (attempts < MAX_RECONNECT_ATTEMPTS) {
-            attempts += 1
-            awaitingEndAfterFailure = true
-            val delayMs = RECONNECT_BACKOFF_MS.getOrElse(attempts - 1) { 4_000 }
-            val client = stream ?: return
-            reconnectJob?.cancel()
-            reconnectJob =
-                deps.scope().launch {
-                    delay(delayMs)
-                    if (userCancelled || finished) return@launch
-                    attach(lastSeq, client)
+        if (statusCode != null && statusCode in 400..499) {
+            refusedAttaches += 1
+            if (refusedAttaches >= MAX_REFUSED_ATTACHES) {
+                hadError = true
+                deps.markError(message)
+                finish(true)
+                return
+            }
+        }
+        // Everything else is the connection, and the run goes on without us: keep
+        // trying until the server says it is over.
+        reconnect()
+    }
+
+    /**
+     * The run POST itself failed, so there is nothing to attach to: send it again.
+     * A 409 normally means an earlier run is still active (e.g. just stopped), but
+     * after a POST that broke off with no answer it means that one got through,
+     * unless the server recognises repeats: then the active run is someone else's.
+     */
+    private fun onSendFailed(
+        message: String,
+        statusCode: Int?,
+    ) {
+        val client = stream ?: return
+        if (statusCode == 409 && maybeAccepted) {
+            deps.scope().launch {
+                val recognisesRepeats = deps.supportsSafeResend()
+                if (userCancelled || finished) return@launch
+                if (recognisesRepeats) {
+                    retrySend(client, message, statusCode)
+                } else {
+                    deps.onRunOpened()
+                    attach(0, client)
                 }
+            }
             return
         }
-        // Reconnects are exhausted: nothing else will end this run, so close it
-        // here or the turn stays on "Working" after the server has finished.
-        hadError = true
-        awaitingEndAfterFailure = false
-        deps.markError(message)
-        finish(true)
+        if (statusCode == null || statusCode >= 500) maybeAccepted = true
+        retrySend(client, message, statusCode)
     }
 
-    fun onEnd(aborted: Boolean) {
+    private fun retrySend(
+        client: ChatStreamClient,
+        message: String,
+        statusCode: Int?,
+    ) {
+        val refused = statusCode != null && statusCode in 400..499 && statusCode !in setOf(401, 408, 409, 429)
+        // A plain 500 is the server's own answer; repeating it for a minute only hides the reason.
+        val limit = if (statusCode == 500) MAX_SEND_RETRIES_OLD_SERVER else MAX_SEND_RETRIES
+        if (refused || attempts >= limit) {
+            notSent(message)
+            return
+        }
+        attempts += 1
+        val delayMs = RECONNECT_BACKOFF_MS[(attempts - 1).coerceAtMost(RECONNECT_BACKOFF_MS.lastIndex)]
+        reconnectJob?.cancel()
+        reconnectJob =
+            deps.scope().launch {
+                NetworkMonitor.waitForRetry(delayMs)
+                if (userCancelled || finished) return@launch
+                if (attempts > MAX_SEND_RETRIES_OLD_SERVER && !deps.supportsSafeResend()) {
+                    notSent(message)
+                    return@launch
+                }
+                if (userCancelled || finished) return@launch
+                startRun(client)
+            }
+    }
+
+    private fun notSent(message: String) {
         if (userCancelled || finished) return
-        if (awaitingEndAfterFailure) {
-            // Failure already scheduled a reconnect — don't finalize here.
-            awaitingEndAfterFailure = false
-            return
-        }
-        finish(hadError)
+        close()
+        deps.onNotSent(message)
     }
 
-    private fun open(flows: () -> kotlinx.coroutines.flow.Flow<StreamOutcome>) {
+    private fun reconnect() {
+        val client = stream ?: return
+        deps.onReconnecting(true)
+        attempts += 1
+        val delayMs = RECONNECT_BACKOFF_MS[(attempts - 1).coerceAtMost(RECONNECT_BACKOFF_MS.lastIndex)]
+        reconnectJob?.cancel()
+        reconnectJob =
+            deps.scope().launch {
+                NetworkMonitor.waitForRetry(delayMs)
+                if (userCancelled || finished) return@launch
+                // No frame seen yet means no cursor: replay from the start, or
+                // whatever was sent before the drop is lost.
+                attach(lastSeq ?: 0, client)
+            }
+    }
+
+    /** The run ended while we were not listening: close it here and fetch what was missed. */
+    private fun settle() {
+        val missed = !sawEnd
+        finish(hadError)
+        if (missed) deps.onStreamReset()
+    }
+
+    private fun open(flows: () -> Flow<StreamOutcome>) {
         collectJob?.cancel()
+        sawEnd = false
         collectJob =
             deps.scope().launch {
                 try {
-                    flows().collect { outcome ->
+                    // Resolving the address and token can block on the network.
+                    val outcomes = withContext(Dispatchers.IO) { flows() }
+                    outcomes.collect { outcome ->
                         when (outcome) {
                             is StreamOutcome.Opened -> {
+                                val accepted = !runStarted
                                 runStarted = true
-                                // A reconnect succeeded: the next normal end is the
-                                // run's end, not the failure that scheduled this open.
-                                awaitingEndAfterFailure = false
-                                deps.onRunOpened()
+                                deps.onReconnecting(false)
+                                if (accepted) {
+                                    attempts = 0
+                                    deps.onRunOpened()
+                                }
                             }
                             is StreamOutcome.Frame -> onEvent(outcome.frame.event, outcome.frame.seq)
-                            is StreamOutcome.End ->
-                                when (val e = outcome.end) {
-                                    is StreamEnd.Aborted -> onEnd(true)
-                                    is StreamEnd.Completed -> onEnd(false)
-                                    is StreamEnd.Failed -> {
-                                        onError(e.message, e.statusCode)
-                                        // Pair with the terminal end unless a reconnect was scheduled.
-                                        if (!awaitingEndAfterFailure) onEnd(false)
-                                    }
-                                }
+                            is StreamOutcome.End -> onClosed(outcome.end)
                         }
                     }
-                } catch (_: kotlinx.coroutines.CancellationException) {
+                } catch (e: CancellationException) {
                     // cancel() path — stay inert.
+                    throw e
+                } catch (e: Exception) {
+                    onError(e.message ?: "Network error", null)
                 }
             }
     }
 
+    private fun onClosed(end: StreamEnd) {
+        if (userCancelled || finished) return
+        when (end) {
+            is StreamEnd.Failed -> if (sawEnd) finish(hadError) else onError(end.message, end.statusCode)
+            // The server closes the stream right after the run's end. A close
+            // without one is a restart or a proxy cutting the connection.
+            is StreamEnd.Completed -> if (sawEnd) finish(hadError) else onError("The connection closed early.", null)
+            is StreamEnd.Aborted -> finish(hadError)
+        }
+    }
+
     private fun finish(withError: Boolean) {
         if (finished) return
+        close()
+        deps.finalize(withError)
+    }
+
+    private fun close() {
         finished = true
         reconnectJob?.cancel()
         reconnectJob = null
         collectJob?.cancel()
         collectJob = null
-        deps.finalize(withError)
     }
 }

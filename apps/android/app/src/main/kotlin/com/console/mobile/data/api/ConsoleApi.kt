@@ -69,7 +69,12 @@ interface ConsoleApi {
         cwd: String? = null,
         projectId: String? = null,
         query: String? = null,
+        /** Handed the reply as it came, for the copy kept on the phone. */
+        onRaw: (String) -> Unit = {},
     ): com.console.mobile.data.api.SessionListWithCursor
+
+    /** Rebuild a list saved from [getSessionsWithCursor]. */
+    fun decodeSessionList(raw: String): List<console.v1.SessionListItem>
 
     suspend fun getSessionHeader(id: String): SessionHeader
 
@@ -86,7 +91,20 @@ interface ConsoleApi {
     ): com.console.mobile.data.model.ToolResult
 
     /** Header, first message page and every side panel in one request. */
-    suspend fun getSessionBootstrap(id: String): com.console.mobile.data.model.SessionBootstrapResponse
+    suspend fun getSessionBootstrap(
+        id: String,
+        /** Handed the content type and body as they came, for the copy kept on the phone. */
+        onRaw: (String, ByteArray) -> Unit = { _, _ -> },
+    ): com.console.mobile.data.model.SessionBootstrapResponse
+
+    /** Rebuild a chat saved from [getSessionBootstrap]. */
+    fun decodeSessionBootstrap(
+        contentType: String,
+        bytes: ByteArray,
+    ): com.console.mobile.data.model.SessionBootstrapResponse
+
+    /** What this server can do beyond the base API; empty from a server that does not say. */
+    suspend fun getServerFeatures(): Set<String>
 
     /** Bytes for a transcript image whose inline data was replaced by a ref marker. */
     suspend fun getSessionImage(
@@ -130,7 +148,7 @@ interface ConsoleApi {
     suspend fun settleSession(id: String): SessionSettleResponse
 
     /** POST /api/sessions/:id/read — this chat was shown. Idempotent; clears a seen needs-attention. */
-    suspend fun markSessionRead(id: String)
+    suspend fun markSessionRead(id: String): SessionHeader?
 
     /** POST /api/sessions/:id/unread — make a read chat unread; refused while running or settled. */
     suspend fun markSessionUnread(id: String)
@@ -248,7 +266,10 @@ interface ConsoleApi {
         payload: AnswerQuestionDto,
     )
 
-    suspend fun getProjects(): List<ProjectInfo>
+    suspend fun getProjects(onRaw: (String) -> Unit = {}): List<ProjectInfo>
+
+    /** Rebuild a list saved from [getProjects]. */
+    fun decodeProjects(raw: String): List<ProjectInfo>
 
     suspend fun addProject(path: String): ProjectInfo
 
@@ -280,8 +301,17 @@ interface ConsoleApi {
 
     suspend fun readFileRaw(path: String): ByteArray
 
-    /** Raw bytes of any single file, for saving to the device's Downloads. */
-    suspend fun downloadFile(path: String): ByteArray
+    /** Any single file, written to [target] as it arrives. */
+    suspend fun downloadFile(
+        path: String,
+        target: java.io.File,
+    )
+
+    /** [readFileRaw] written to [target] as it arrives. */
+    suspend fun readFileRawTo(
+        path: String,
+        target: java.io.File,
+    )
 
     /** Authenticated `/api/fs/file/media` URL for video/audio playback (token in query). */
     fun fsMediaUrl(path: String): String

@@ -89,6 +89,12 @@ fun ToolCallRow(
         mutableStateOf<List<SharedNative.FileDiff>>(emptyList())
     }
     var diffsLoading by remember(call.id, matchedChanges) { mutableStateOf(false) }
+    // Also when a result lands in a row that is already open. A body the server
+    // is still saving fails to load; opening the row again asks once more.
+    LaunchedEffect(open, call.id, result?.resultMessageId) {
+        val messageId = result?.resultMessageId
+        if (open && messageId != null && result.omittedSize > 0) onExpandToolCall(messageId, call.id)
+    }
     LaunchedEffect(open, matchedChanges, sessionId) {
         if (!open || matchedChanges.isEmpty() || diffs.isNotEmpty() || diffsLoading) {
             return@LaunchedEffect
@@ -113,13 +119,8 @@ fun ToolCallRow(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .clickable {
-                        val next = !open
-                        open = next
-                        if (next && result != null && result.omittedSize > 0 && result.resultMessageId != null) {
-                            onExpandToolCall(result.resultMessageId, call.id)
-                        }
-                    }.padding(horizontal = 2.dp, vertical = 6.dp),
+                    .clickable { open = !open }
+                    .padding(horizontal = 2.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (call.isFileTarget && filePath != null) {

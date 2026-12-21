@@ -37,6 +37,9 @@ private val turnJson = wireMoshi.adapter(WireAssistantMessage::class.java)
 private val userMessageJson = wireMoshi.adapter(WireUserMessage::class.java)
 private val queuedPromptJson = wireMoshi.adapter(console.v1.QueuedPrompt::class.java)
 
+/** The server sends only a preview of a live tool result larger than this. */
+private const val LIVE_RESULT_PREVIEW_BYTES = 4096L
+
 private fun decodeToolCall(raw: kotlinx.serialization.json.JsonElement): com.console.mobile.data.model.ToolCall? = runCatching { toolCallJson.fromJson(raw.toString()) }.getOrNull()?.toUi()
 
 private fun decodeToolResult(raw: kotlinx.serialization.json.JsonElement): com.console.mobile.data.model.ToolResult? = runCatching { toolResultJson.fromJson(raw.toString()) }.getOrNull()?.toUi()
@@ -211,7 +214,16 @@ fun applyChatEvent(
         }
         "toolExecutionStart" -> session.copy(activeToolCalls = event.calls?.mapNotNull(::decodeToolCall) ?: emptyList())
         "toolExecutionResult" -> {
-            val r = event.result?.let(::decodeToolResult) ?: return session
+            val decoded = event.result?.let(::decodeToolResult) ?: return session
+            val size = event.resultSize ?: 0L
+            val messageId = event.resultMessageId?.takeIf { it.isNotEmpty() }
+            // Left out like in a history page: the row fetches the body when opened.
+            val r =
+                if (messageId != null && size > LIVE_RESULT_PREVIEW_BYTES) {
+                    decoded.copy(omittedSize = size.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), resultMessageId = messageId)
+                } else {
+                    decoded
+                }
             updateLatestRun(session) { run -> run.copy(events = setToolCallResult(run.events, r)) }
         }
         "toolExecutionEnd" -> {

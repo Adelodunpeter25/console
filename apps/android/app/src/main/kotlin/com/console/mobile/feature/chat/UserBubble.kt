@@ -77,6 +77,8 @@ fun UserBubble(
     planMode: Boolean = false,
     source: String? = null,
     sourceProvider: String? = null,
+    /** Still on its way to the server. */
+    sending: Boolean = false,
 ) {
     val context = LocalContext.current
     var preview by remember { mutableStateOf<ByteArray?>(null) }
@@ -304,7 +306,7 @@ fun UserBubble(
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp, end = 2.dp)) {
-            Text(formatMessageTime(createdAt ?: System.currentTimeMillis()), color = NewTheme.TextMuted, fontSize = 12.sp)
+            Text(if (sending) "Sending…" else formatMessageTime(createdAt ?: System.currentTimeMillis()), color = NewTheme.TextMuted, fontSize = 12.sp)
             if (content.isNotEmpty()) {
                 CopyButton(text = content, context = context)
             }

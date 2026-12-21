@@ -53,9 +53,9 @@ class AssistRepository(
 
     /**
      * Same-project chats for `$` chat-ref suggestions, excluding the current
-     * chat. The scope comes from the current session's own header (project,
-     * falling back to cwd), matching the server's ResolveReference scope. A
-     * new chat has no server header yet, so its pending project/cwd are passed in.
+     * chat. The scope is the chat's project, falling back to its cwd, matching
+     * the server's ResolveReference scope. The composer passes both in; the
+     * chat's header is only fetched when it knows neither.
      */
     suspend fun listChatRefs(
         sessionId: String,
@@ -66,11 +66,11 @@ class AssistRepository(
         withContext(Dispatchers.IO) {
             try {
                 val api = apiFor(sessionId, newChatServerId) ?: return@withContext emptyList()
-                val newChat = isNewChatId(sessionId)
+                val known = !projectId.isNullOrBlank() || !cwd.isNullOrBlank()
                 val header =
-                    if (!newChat) {
+                    if (!known && !isNewChatId(sessionId)) {
                         try {
-                            api.getSession(sessionId, limit = 0).header
+                            api.getSessionHeader(sessionId)
                         } catch (_: Exception) {
                             null
                         }

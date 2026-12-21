@@ -5,6 +5,7 @@ import com.console.mobile.core.notification.LocalNotificationPresenter
 import com.console.mobile.core.util.changeSummary
 import com.console.mobile.data.api.ServerConnections
 import com.console.mobile.data.local.PreferencesStore
+import com.console.mobile.data.local.SavedCopies
 import com.console.mobile.data.model.ApprovalMode
 import com.console.mobile.data.model.CreateSessionDto
 import com.console.mobile.data.model.SessionDetailResponse
@@ -63,18 +64,18 @@ class SessionRepository(
     private val eventBusCursors: com.console.mobile.core.realtime.EventBusCursors? = null,
     /** Called once a session is gone for good, so chat state (and its draft) can be dropped. */
     private val onSessionGone: (String) -> Unit = {},
-    /** On the first load, waits until the account's servers are known so the
-     *  session request can carry a token. Null (tests, previews) never waits.
-     *  Skipped entirely when [hasPersistedToken] covers every saved server. */
-    private val beforeFirstLoad: (suspend () -> Unit)? = null,
-    private val hasPersistedToken: (String) -> Boolean = { false },
+    /** Returns once a request can carry a token, so none goes out without one.
+     *  Null (tests, previews) never waits. */
+    private val awaitTokens: (suspend () -> Unit)? = null,
+    /** The last lists and opened chats, shown until the server answers. */
+    private val savedCopies: SavedCopies? = null,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
 ) {
     init {
         // A run stream that reconnects past the server's replay buffer asks for
         // a transcript refetch; loadDetail merges it without disturbing the
         // live stream (loadTurns dedupes by turn id and keeps the local tail).
-        chatRepo.refetchOnStreamReset = { sessionId -> scope.launch { loadDetail(sessionId) } }
+        chatRepo.refetchOnStreamReset = { sessionId -> scope.launch { loadRecent(sessionId) } }
     }
 
     companion object {
@@ -88,99 +89,137 @@ class SessionRepository(
         /** Older-page size once the user scrolls to the top. */
         const val OLDER_PAGE = 40
 
-        /** The first loadAllServers call waits once; later refreshes never do. */
-        @Volatile private var firstLoadGateUsed = false
+        /** Turns refetched into a chat that is already loaded, when only its end can have changed. */
+        const val RECENT_TURNS = 5
+
+        /** How long a run's own stream gets to end it before the header does. */
+        const val STREAM_END_GRACE_MS = 2_000L
     }
+
+    /** The list load running for each server, so one started twice is shared. */
+    private val listJobs = java.util.concurrent.ConcurrentHashMap<String, Job>()
+
+    /** Servers whose running list load began before a change it may have missed. */
+    private val listQueued: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    /** Servers whose lists have come from the server since launch. */
+    private val listedServers: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    private fun environments() =
+        environmentsState
+            ?.state
+            ?.value
+            ?.environments
+            .orEmpty()
 
     /** Refresh every saved server's chats and projects; the jobs can be awaited. */
     fun loadAllServers(): List<Job> {
-        // The first load waits for the account's server list, so its requests
-        // carry a token instead of racing ahead. Only this entry point waits;
-        // the event bus calls loadServer directly and never blocks.
-        val envUrls =
-            environmentsState
-                ?.state
-                ?.value
-                ?.environments
-                ?.map { it.url }
-                .orEmpty()
-        // A persisted token on every saved server means no minting is needed,
-        // so waiting for the control plane would only slow the first paint.
-        val covered = envUrls.isNotEmpty() && envUrls.all(hasPersistedToken)
-        val gate = synchronized(SessionRepository::class.java) {
-            if (firstLoadGateUsed || covered) {
-                firstLoadGateUsed = true
-                null
-            } else {
-                firstLoadGateUsed = true
-                beforeFirstLoad
-            }
-        }
-        if (gate != null) {
-            return listOf(
-                scope.launch {
-                    gate()
-                    loadAllServers().forEach { it.join() }
-                },
-            )
-        }
-        val envs =
-            environmentsState
-                ?.state
-                ?.value
-                ?.environments
-                .orEmpty()
+        val envs = environments()
         connections?.sync(envs)
         return envs.mapNotNull { loadServer(it.id) }
     }
 
-    /** Refresh one server's chats and projects. */
-    fun loadServer(serverId: String): Job? {
-        val registry = connections ?: return null
-        val env =
-            environmentsState
-                ?.state
-                ?.value
-                ?.environments
-                ?.firstOrNull { it.id == serverId } ?: return null
-        val connection = registry.upsert(env)
-        return scope.launch {
-            projectState.setServerLoading(serverId, true)
-            try {
-                val (serverSessions, serverProjects) =
-                    withContext(Dispatchers.IO) {
-                        // In parallel: the list paints when the slower of the
-                        // two answers, not when both have run one after another.
-                        coroutineScope {
-                            val sessionsDeferred = async { connection.api.getSessionsWithCursor() }
-                            val projectsDeferred = async { connection.api.getProjects() }
-                            val withCursor = sessionsDeferred.await()
-                            eventBusCursors?.note(serverId, withCursor.seq)
-                            withCursor.sessions to projectsDeferred.await()
-                        }
+    /**
+     * Load the lists Home has no current answer for. A server whose event stream
+     * is up keeps its lists current by itself, so opening Home costs it nothing.
+     */
+    fun loadMissingServers() {
+        val envs = environments()
+        connections?.sync(envs)
+        for (env in envs) {
+            val online = projectState.state.value.serverHealth[env.id] == ServerHealth.Online
+            if (!online || env.id !in listedServers) loadServer(env.id)
+        }
+    }
+
+    /** The lists on screen are saved copies or missed a change; events alone will not repair them. */
+    fun needsLists(serverId: String): Boolean = serverId !in listedServers
+
+    /** Show the lists saved last time until the servers answer. */
+    fun showSavedLists() {
+        val copies = savedCopies ?: return
+        for (env in environments()) {
+            scope.launch {
+                val api = router.apiForServer(env.id) ?: return@launch
+                val saved = copies.readLists(env.id)
+                val (savedSessions, savedProjects) =
+                    withContext(Dispatchers.Default) {
+                        val list = saved.sessions?.let { raw -> runCatching { api.decodeSessionList(raw).map(::settledRow) }.getOrNull() }
+                        val projects = saved.projects?.let { raw -> runCatching { api.decodeProjects(raw) }.getOrNull() }
+                        list to projects
                     }
-                registry.report(serverId, null)
-                projectState.setServerSessions(serverId, serverSessions)
-                projectState.setServerProjects(serverId, serverProjects)
-                projectState.setServerError(serverId, null)
-                projectState.setServerHealth(serverId, ServerHealth.Online)
-                sessions.setStatuses(
-                    serverSessions.associate { h ->
-                        h.id to
-                            com.console.mobile.data.model.SessionStatus
-                                .fromValue(h.status)
-                    },
-                )
-            } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
-                registry.report(serverId, e)
-                // A list failure is a list error, not proof the server is
-                // down. The stream plus its grace window decide reachability.
-                projectState.setServerError(serverId, e.message ?: "Failed to load chats")
-            } finally {
-                projectState.setServerLoading(serverId, false)
+                if (environments().none { it.id == env.id }) return@launch
+                projectState.seedServer(env.id, savedSessions, savedProjects)
+                sessions.setStatusesSeed(savedSessions.orEmpty().associate { it.id to SessionStatus.fromValue(it.status) })
             }
         }
+    }
+
+    /** A saved row says how the chat was left, never that it is running now. */
+    private fun settledRow(item: SessionListItem): SessionListItem =
+        if (item.status != "working" && item.row_status != "running") item else item.copy(status = "idle", row_status = "quiet")
+
+    /**
+     * Refresh one server's chats and projects. A load already running is shared;
+     * [changed] says something happened since it began, so one more follows it.
+     */
+    fun loadServer(
+        serverId: String,
+        changed: Boolean = false,
+    ): Job? {
+        if (changed) listedServers.remove(serverId)
+        val registry = connections ?: return null
+        val env = environments().firstOrNull { it.id == serverId } ?: return null
+        listJobs[serverId]?.takeIf { it.isActive }?.let {
+            if (changed) listQueued.add(serverId)
+            return it
+        }
+        val connection = registry.upsert(env)
+        val job =
+            scope.launch {
+                projectState.setServerLoading(serverId, true)
+                try {
+                    awaitTokens?.invoke()
+                    val (serverSessions, serverProjects) =
+                        withContext(Dispatchers.IO) {
+                            // In parallel: the list paints when the slower of the
+                            // two answers, not when both have run one after another.
+                            coroutineScope {
+                                val sessionsDeferred =
+                                    async { connection.api.getSessionsWithCursor(onRaw = { savedCopies?.saveSessionList(serverId, it) }) }
+                                val projectsDeferred = async { connection.api.getProjects(onRaw = { savedCopies?.saveProjects(serverId, it) }) }
+                                val withCursor = sessionsDeferred.await()
+                                eventBusCursors?.note(serverId, withCursor.seq)
+                                withCursor.sessions to projectsDeferred.await()
+                            }
+                        }
+                    // Removed while the request was out: keep nothing of it, on screen or on disk.
+                    if (environments().none { it.id == serverId }) {
+                        savedCopies?.forgetServer(serverId)
+                        return@launch
+                    }
+                    registry.report(serverId, null)
+                    listedServers.add(serverId)
+                    projectState.setServerSessions(serverId, serverSessions)
+                    projectState.setServerProjects(serverId, serverProjects)
+                    projectState.setServerError(serverId, null)
+                    projectState.setServerHealth(serverId, ServerHealth.Online)
+                    sessions.setStatuses(serverSessions.associate { h -> h.id to SessionStatus.fromValue(h.status) })
+                } catch (e: Exception) {
+                    if (e is kotlinx.coroutines.CancellationException) throw e
+                    registry.report(serverId, e)
+                    // A list failure is a list error, not proof the server is
+                    // down. The stream plus its grace window decide reachability.
+                    projectState.setServerError(serverId, e.message ?: "Failed to load chats")
+                } finally {
+                    projectState.setServerLoading(serverId, false)
+                }
+            }
+        listJobs[serverId] = job
+        job.invokeOnCompletion {
+            if (listQueued.remove(serverId)) scope.launch { loadServer(serverId, changed = true) }
+        }
+        return job
     }
 
     fun envIdForSession(sessionId: String): String? = router.serverIdFor(sessionId)
@@ -838,8 +877,12 @@ class SessionRepository(
         val settled = if (header.status == "needs_attention") "done" else header.status
         projectState.patchSession(id, header.copy(unread = false, status = settled))
         try {
-            withContext(Dispatchers.IO) { router.apiFor(id).markSessionRead(id) }
-            if (force) router.serverIdFor(id)?.let { loadServer(it) }
+            val fresh =
+                withContext(Dispatchers.IO) {
+                    val api = router.apiFor(id)
+                    api.markSessionRead(id) ?: if (force) api.getSessionHeader(id) else null
+                }
+            if (fresh != null) applyHeader(id, fresh)
         } catch (e: Exception) {
             android.util.Log.d("ProjectRepository", "markSessionRead($id) failed", e)
         }
@@ -965,9 +1008,58 @@ class SessionRepository(
             chatRepo.loadQueuedPrompt(sessionId)
             detail.header
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             android.util.Log.w("SessionRepository", "loadDetail($sessionId) failed; chat keeps empty state", e)
             null
         }
+    }
+
+    /**
+     * Refetch the end of a chat that is already loaded: only the last turns can
+     * have changed, and the older ones stay as they are. Falls back to a whole
+     * page when the two do not line up.
+     */
+    suspend fun loadRecent(sessionId: String): SessionHeader? {
+        val loaded = chats.get(sessionId).turns.mapTo(HashSet()) { it.id }
+        if (loaded.isEmpty()) return loadDetail(sessionId)
+        if (!awaitOwner(sessionId)) return null
+        return try {
+            val detail = withContext(Dispatchers.IO) { router.apiFor(sessionId).getSession(sessionId, RECENT_TURNS, null) }
+            if (detail.hasMore && detail.turns.none { it.id in loaded }) return loadDetail(sessionId)
+            applyDetail(sessionId, detail)
+            // A queued prompt may have started or been dropped while nothing was streaming.
+            if (chats.get(sessionId).queuedPrompt != null) chatRepo.loadQueuedPrompt(sessionId)
+            detail.header
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            android.util.Log.w("SessionRepository", "loadRecent($sessionId) failed", e)
+            null
+        }
+    }
+
+    /**
+     * Show the copy of a chat saved when it was last opened, until the server
+     * answers. Returns whether anything was shown. Side panels, questions and
+     * queued prompts are left out: they only mean something when current.
+     */
+    suspend fun showSavedChat(sessionId: String): Boolean {
+        val copies = savedCopies ?: return false
+        val serverId = router.serverIdFor(sessionId) ?: return false
+        if (chats.get(sessionId).turns.isNotEmpty()) return false
+        val api = router.apiForServer(serverId) ?: return false
+        val saved = copies.readChat(serverId, sessionId) ?: return false
+        val b =
+            withContext(Dispatchers.Default) {
+                runCatching { api.decodeSessionBootstrap(saved.contentType, saved.bytes) }.getOrNull()
+            } ?: return false
+        val shown = chatRepo.showSavedTurns(sessionId, b.detail.turns, b.detail.hasMore, b.detail.nextCursor)
+        if (!shown) return false
+        if (sessions.views.value[sessionId] == null) sessions.setView(sessionId, viewOf(b.detail.header))
+        if (sessions.sessionChanges.value[sessionId] == null) {
+            sessions.setSessionChanges(sessionId, b.changes)
+            sessions.setChangeSummary(sessionId, b.fileChangeSummary ?: fallbackSummary(b.changes))
+        }
+        return true
     }
 
     /**
@@ -980,13 +1072,27 @@ class SessionRepository(
     suspend fun loadBootstrap(sessionId: String): SessionHeader? {
         if (!awaitOwner(sessionId)) return null
         return try {
-            val b = withContext(Dispatchers.IO) { router.apiFor(sessionId).getSessionBootstrap(sessionId) }
+            chatRepo.restoreLocalDraft(sessionId)
+            val serverId = router.serverIdFor(sessionId)
+            val b =
+                withContext(Dispatchers.IO) {
+                    router.apiFor(sessionId).getSessionBootstrap(
+                        sessionId,
+                        onRaw = { type, bytes ->
+                            // Not for a server removed (or signed out of) while this was on its way.
+                            if (serverId != null && environments().any { it.id == serverId }) {
+                                savedCopies?.saveChat(serverId, sessionId, type, bytes)
+                            }
+                        },
+                    )
+                }
             applyDetail(sessionId, b.detail)
             chatRepo.applyBootstrap(sessionId, b)
             sessions.setSessionChanges(sessionId, b.changes)
             sessions.setChangeSummary(sessionId, b.fileChangeSummary ?: fallbackSummary(b.changes))
             b.detail.header
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             android.util.Log.w("SessionRepository", "loadBootstrap($sessionId) failed; falling back", e)
             null
         }
@@ -997,8 +1103,8 @@ class SessionRepository(
         detail: SessionDetailResponse,
     ) {
         applyHeader(sessionId, detail.header)
-        chatRepo.loadTurns(sessionId, detail.turns)
-        chatRepo.setPagination(sessionId, detail.hasMore, detail.nextCursor)
+        val keptOlder = chatRepo.loadTurns(sessionId, detail.turns)
+        if (!keptOlder) chatRepo.setPagination(sessionId, detail.hasMore, detail.nextCursor)
     }
 
     /**
@@ -1172,8 +1278,10 @@ class SessionRepository(
      */
     fun applyRemoteSessionHeader(header: SessionHeader) {
         applyHeader(header.id, header)
-        if (header.status == "needs_attention" || chatRepo.hasPendingQuestions(header.id)) {
-            refreshQuestions(header.id)
+        // Only when the header and the chat disagree about an open question: the
+        // run stream normally delivers both a question and its answer.
+        if ((header.status == "needs_attention") != chatRepo.hasPendingQuestions(header.id)) {
+            refreshQuestions(header.id, open = header.status == "needs_attention")
         }
         if (header.status == "working") {
             refreshOpenChat(header.id)
@@ -1183,12 +1291,22 @@ class SessionRepository(
     }
 
     /** A missed question or resolution is only recoverable from the server's pending list. */
-    private fun refreshQuestions(sessionId: String) {
+    private fun refreshQuestions(
+        sessionId: String,
+        open: Boolean,
+    ) {
         if (appState.state.value.selectedSessionId != sessionId) return
-        scope.launch { loadBootstrap(sessionId) }
+        scope.launch {
+            // The run stream usually brings the same news within a moment.
+            delay(STREAM_END_GRACE_MS)
+            if (chatRepo.hasPendingQuestions(sessionId) != open) loadBootstrap(sessionId)
+        }
     }
 
-    /** The app returned to the foreground: the open chat's stream and transcript may be stale. */
+    /**
+     * The open chat may have missed events that will not be replayed: load it
+     * again. With a kept cursor there is no need, the replay brings it up to date.
+     */
     fun resyncOpenChat() {
         val sessionId = appState.state.value.selectedSessionId ?: return
         if (com.console.mobile.core.chat
@@ -1201,16 +1319,37 @@ class SessionRepository(
             if (header.status == "working") {
                 if (chatRepo.isRunning(sessionId)) chatRepo.reattachRun(sessionId) else chatRepo.attachServerRun(sessionId)
             } else if (chatRepo.isRunning(sessionId)) {
-                if (chatRepo.settleStaleRun(sessionId)) loadDetail(sessionId)
+                if (chatRepo.settleStaleRun(sessionId)) loadRecent(sessionId)
             }
         }
     }
 
+    /** The open chat's run stream may have died silently; reopen it from its cursor. */
+    fun reopenOpenRun() {
+        appState.state.value.selectedSessionId?.let { chatRepo.reattachRun(it) }
+    }
+
+    private val settling = mutableSetOf<String>()
+
+    /**
+     * The server says a run is over while this device still follows it. Its own
+     * stream normally ends it a moment later; only if that does not happen is
+     * the run closed here.
+     */
     private fun settleIfStale(sessionId: String) {
+        if (!settling.add(sessionId)) return
         scope.launch {
-            val confirmed = loadDetail(sessionId) ?: return@launch
-            if (confirmed.status == "working") return@launch
-            if (chatRepo.settleStaleRun(sessionId)) loadDetail(sessionId)
+            try {
+                delay(STREAM_END_GRACE_MS)
+                if (!chatRepo.isRunning(sessionId)) return@launch
+                val header = withContext(Dispatchers.IO) { router.apiFor(sessionId).getSessionHeader(sessionId) }
+                if (header.status == "working") return@launch
+                if (chatRepo.settleStaleRun(sessionId)) loadRecent(sessionId)
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+            } finally {
+                settling.remove(sessionId)
+            }
         }
     }
 
@@ -1231,7 +1370,7 @@ class SessionRepository(
         }
         scope.launch {
             try {
-                val header = loadDetail(sessionId)
+                val header = loadRecent(sessionId)
                 if (header?.status == "working") chatRepo.attachServerRun(sessionId)
             } finally {
                 busRefreshInFlight.remove(sessionId)
@@ -1249,31 +1388,30 @@ class SessionRepository(
         }
         scope.launch {
             try {
-                val detail = withContext(Dispatchers.IO) { router.apiFor(sessionId).getSession(sessionId, 1, null) }
-                applyHeader(sessionId, detail.header)
+                applyHeader(sessionId, withContext(Dispatchers.IO) { router.apiFor(sessionId).getSessionHeader(sessionId) })
             } catch (_: Exception) {
             }
         }
     }
 
+    private fun viewOf(header: SessionHeader) =
+        SessionViewState(
+            sessionModelId = header.model_id,
+            sessionProvider = header.provider,
+            sessionCwd = header.cwd,
+            approvalMode = header.approval_mode.ifBlank { ApprovalMode.PlanMode.value },
+            thinkingLevel = header.thinking_level?.takeIf { it.isNotBlank() },
+            worktreeBranch = header.worktree?.branch?.takeIf { it.isNotBlank() },
+            boxName = header.box?.name?.takeIf { it.isNotBlank() },
+            projectId = header.project_id?.takeIf { it.isNotBlank() },
+            launchError = header.launch_error?.takeIf { it.isNotBlank() },
+        )
+
     private fun applyHeader(
         sessionId: String,
         header: SessionHeader,
     ) {
-        sessions.setView(
-            sessionId,
-            SessionViewState(
-                sessionModelId = header.model_id,
-                sessionProvider = header.provider,
-                sessionCwd = header.cwd,
-                approvalMode = header.approval_mode.ifBlank { ApprovalMode.PlanMode.value },
-                thinkingLevel = header.thinking_level?.takeIf { it.isNotBlank() },
-                worktreeBranch = header.worktree?.branch?.takeIf { it.isNotBlank() },
-                boxName = header.box?.name?.takeIf { it.isNotBlank() },
-                projectId = header.project_id?.takeIf { it.isNotBlank() },
-                launchError = header.launch_error?.takeIf { it.isNotBlank() },
-            ),
-        )
+        sessions.setView(sessionId, viewOf(header))
         sessions.setStatus(
             sessionId,
             com.console.mobile.data.model.SessionStatus

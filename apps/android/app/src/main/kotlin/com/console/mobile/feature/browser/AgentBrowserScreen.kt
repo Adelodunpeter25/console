@@ -47,6 +47,7 @@ import com.console.mobile.ui.components.common.new.PageHeader
 import com.console.mobile.ui.theme.NewTheme
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.World
+import kotlinx.coroutines.isActive
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -99,8 +100,12 @@ fun AgentBrowserContent(
             ?: tabs.firstOrNull()?.id
     }
 
-    val streamUrl = remember(serverId, sessionId, shownTabId) {
-        if (serverId == null || shownTabId == null) "" else AppContainer.deviceRepository.getAgentBrowserStreamUrl(serverId, sessionId, shownTabId)
+    var streamUrl by remember(serverId, sessionId, shownTabId) { mutableStateOf("") }
+    LaunchedEffect(serverId, sessionId, shownTabId) {
+        if (serverId == null || shownTabId == null) return@LaunchedEffect
+        runCatching { AppContainer.deviceRepository.getAgentBrowserStreamUrl(serverId, sessionId, shownTabId) }
+            .onSuccess { streamUrl = it }
+            .onFailure { if (isActive) streamStatus = "error" }
     }
 
     LaunchedEffect(streamUrl, webViewRef, pageReady) {

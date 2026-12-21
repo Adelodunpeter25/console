@@ -192,12 +192,21 @@ class OkHttpConsoleApi(
         cwd: String?,
         projectId: String?,
         query: String?,
+        onRaw: (String) -> Unit,
     ): SessionListWithCursor {
         val params = mutableMapOf<String, String?>()
         if (cwd != null) params["cwd"] = cwd
         if (projectId != null) params["projectId"] = projectId
         if (!query.isNullOrBlank()) params["query"] = query
-        val raw = http.get("/api/sessions", params)
+        val raw = http.getLarge("/api/sessions", params)
+        val list = decodeSessionListWithCursor(raw)
+        onRaw(raw)
+        return list
+    }
+
+    override fun decodeSessionList(raw: String): List<console.v1.SessionListItem> = decodeSessionListWithCursor(raw).sessions
+
+    private fun decodeSessionListWithCursor(raw: String): SessionListWithCursor {
         val root =
             try {
                 ConsoleJson.parseToJsonElement(raw) as? JsonObject
@@ -303,8 +312,26 @@ class OkHttpConsoleApi(
         )
     }
 
-    override suspend fun getSessionBootstrap(id: String): SessionBootstrapResponse {
+    override suspend fun getServerFeatures(): Set<String> {
+        val root = ConsoleJson.parseToJsonElement(http.get("/api/version")) as? JsonObject ?: return emptySet()
+        val features = (root["features"] ?: (root["data"] as? JsonObject)?.get("features")) as? JsonArray ?: return emptySet()
+        return features.mapNotNullTo(HashSet()) { (it as? JsonPrimitive)?.contentOrNull }
+    }
+
+    override suspend fun getSessionBootstrap(
+        id: String,
+        onRaw: (String, ByteArray) -> Unit,
+    ): SessionBootstrapResponse {
         val (contentType, bytes) = http.getRaw("/api/sessions/${enc(id)}/bootstrap", "application/x-protobuf")
+        val decoded = decodeSessionBootstrap(contentType, bytes)
+        onRaw(contentType, bytes)
+        return decoded
+    }
+
+    override fun decodeSessionBootstrap(
+        contentType: String,
+        bytes: ByteArray,
+    ): SessionBootstrapResponse {
         if (contentType.startsWith("application/x-protobuf")) {
             val wire =
                 console.v1.SessionBootstrapResponse.ADAPTER
@@ -483,9 +510,12 @@ class OkHttpConsoleApi(
             ?: throw ApiException("Failed to unsnooze session")
     }
 
-    override suspend fun markSessionRead(id: String) {
+    override suspend fun markSessionRead(id: String): SessionHeader? {
         val raw = http.post("/api/sessions/${enc(id)}/read")
         ensureOk(raw, "mark session read")
+        return runCatching { http.unwrapOrRawAdapter(raw, sessionAdapter, "mark session read") }
+            .getOrNull()
+            ?.takeIf { it.id == id }
     }
 
     override suspend fun markSessionUnread(id: String) {
@@ -706,8 +736,14 @@ class OkHttpConsoleApi(
         ensureOk(raw, "answer question")
     }
 
-    override suspend fun getProjects(): List<ProjectInfo> {
-        val raw = http.get("/api/projects")
+    override suspend fun getProjects(onRaw: (String) -> Unit): List<ProjectInfo> {
+        val raw = http.getLarge("/api/projects")
+        val projects = decodeProjects(raw)
+        onRaw(raw)
+        return projects
+    }
+
+    override fun decodeProjects(raw: String): List<ProjectInfo> {
         // Envelope-or-raw stays kotlinx; only the payload items are Wire types.
         val element = http.unwrapOrRaw(raw, JsonElement.serializer(), "list projects")
         val array = element as? JsonArray ?: throw ApiException("Failed to list projects")
@@ -801,7 +837,7 @@ class OkHttpConsoleApi(
     }
 
     override suspend fun readFile(path: String): FsFileContent {
-        val raw = http.get("/api/fs/file", mapOf("path" to path))
+        val raw = http.getLarge("/api/fs/file", mapOf("path" to path))
         val data = http.unwrapOrRaw(raw, JsonObject.serializer(), "read file")
         return fsFileContentAdapter.fromJson(data.toString())
             ?: throw ApiException("Failed to read file")
@@ -809,7 +845,15 @@ class OkHttpConsoleApi(
 
     override suspend fun readFileRaw(path: String): ByteArray = withContext(Dispatchers.IO) { http.getBytes("/api/fs/file/raw", mapOf("path" to path)) }
 
-    override suspend fun downloadFile(path: String): ByteArray = withContext(Dispatchers.IO) { http.getBytes("/api/fs/file/download", mapOf("path" to path)) }
+    override suspend fun downloadFile(
+        path: String,
+        target: java.io.File,
+    ) = http.getToFile("/api/fs/file/download", mapOf("path" to path), target)
+
+    override suspend fun readFileRawTo(
+        path: String,
+        target: java.io.File,
+    ) = http.getToFile("/api/fs/file/raw", mapOf("path" to path), target)
 
     override fun fsMediaUrl(path: String): String = http.mediaUrl(path)
 

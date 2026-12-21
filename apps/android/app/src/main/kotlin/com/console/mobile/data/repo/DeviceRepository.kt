@@ -1,5 +1,6 @@
 package com.console.mobile.data.repo
 
+import com.console.mobile.core.net.NetworkMonitor
 import console.v1.DeviceActionRequest
 import console.v1.DeviceDescriptor
 import console.v1.DeviceDiagnostics
@@ -101,79 +102,84 @@ class DeviceRepository(
      * Authorization header, so the device token rides in the query string —
      * the server accepts it there for this upgrade only.
      */
-    fun getStreamUrl(
+    suspend fun getStreamUrl(
         serverId: String,
         id: String,
         platform: String,
-    ): String {
-        val connection = servers.requireConnection(serverId)
-        val base = connection.baseUrl().trimEnd('/')
-        val wsBase =
-            if (base.startsWith("https://", ignoreCase = true)) {
-                "wss://" + base.substring(8)
-            } else if (base.startsWith("http://", ignoreCase = true)) {
-                "ws://" + base.substring(7)
-            } else {
-                base
-            }
-        val encId = URLEncoder.encode(id, "UTF-8")
-        val encPlat = URLEncoder.encode(platform, "UTF-8")
-        val token =
-            connection
-                .authToken()
-                ?.takeIf { it.isNotBlank() }
-                ?.let { "&token=" + URLEncoder.encode(it, "UTF-8") }
-                .orEmpty()
-        // Phone screens and mobile links: 720px at 3 Mbps is plenty.
-        return "$wsBase/api/devices/$encId/stream?platform=$encPlat&max_size=720&bitrate=3000000$token"
-    }
+    ): String =
+        withContext(Dispatchers.IO) {
+            val connection = servers.requireConnection(serverId)
+            val base = connection.baseUrl().trimEnd('/')
+            val wsBase =
+                if (base.startsWith("https://", ignoreCase = true)) {
+                    "wss://" + base.substring(8)
+                } else if (base.startsWith("http://", ignoreCase = true)) {
+                    "ws://" + base.substring(7)
+                } else {
+                    base
+                }
+            val encId = URLEncoder.encode(id, "UTF-8")
+            val encPlat = URLEncoder.encode(platform, "UTF-8")
+            val token =
+                connection
+                    .authToken()
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { "&token=" + URLEncoder.encode(it, "UTF-8") }
+                    .orEmpty()
+            // Phone screens and mobile links: 720px at 3 Mbps is plenty.
+            "$wsBase/api/devices/$encId/stream?platform=$encPlat&max_size=720&bitrate=3000000$token"
+        }
 
     /** WebSocket URL for the host desktop stream; the token rides the query like [getStreamUrl]. */
-    fun getComputerStreamUrl(serverId: String): String {
-        val connection = servers.requireConnection(serverId)
-        val base = connection.baseUrl().trimEnd('/')
-        val wsBase =
-            if (base.startsWith("https://", ignoreCase = true)) {
-                "wss://" + base.substring(8)
-            } else if (base.startsWith("http://", ignoreCase = true)) {
-                "ws://" + base.substring(7)
-            } else {
-                base
-            }
-        val token =
-            connection
-                .authToken()
-                ?.takeIf { it.isNotBlank() }
-                ?.let { "?token=" + URLEncoder.encode(it, "UTF-8") }
-                .orEmpty()
-        return "$wsBase/api/computer/ws$token"
-    }
+    suspend fun getComputerStreamUrl(serverId: String): String =
+        withContext(Dispatchers.IO) {
+            val connection = servers.requireConnection(serverId)
+            val base = connection.baseUrl().trimEnd('/')
+            val wsBase =
+                if (base.startsWith("https://", ignoreCase = true)) {
+                    "wss://" + base.substring(8)
+                } else if (base.startsWith("http://", ignoreCase = true)) {
+                    "ws://" + base.substring(7)
+                } else {
+                    base
+                }
+            val token =
+                connection
+                    .authToken()
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { "&token=" + URLEncoder.encode(it, "UTF-8") }
+                    .orEmpty()
+            // A metered connection gets the smaller, slower picture; older servers ignore the flag.
+            val saver = if (NetworkMonitor.isMetered()) "1" else "0"
+            "$wsBase/api/computer/ws?saver=$saver$token"
+        }
 
     /** WebSocket URL for a chat's agent browser stream; the token rides the query like [getComputerStreamUrl]. */
-    fun getAgentBrowserStreamUrl(
+    suspend fun getAgentBrowserStreamUrl(
         serverId: String,
         sessionId: String,
         tabId: String? = null,
-    ): String {
-        val connection = servers.requireConnection(serverId)
-        val base = connection.baseUrl().trimEnd('/')
-        val wsBase =
-            if (base.startsWith("https://", ignoreCase = true)) {
-                "wss://" + base.substring(8)
-            } else if (base.startsWith("http://", ignoreCase = true)) {
-                "ws://" + base.substring(7)
-            } else {
-                base
+    ): String =
+        withContext(Dispatchers.IO) {
+            val connection = servers.requireConnection(serverId)
+            val base = connection.baseUrl().trimEnd('/')
+            val wsBase =
+                if (base.startsWith("https://", ignoreCase = true)) {
+                    "wss://" + base.substring(8)
+                } else if (base.startsWith("http://", ignoreCase = true)) {
+                    "ws://" + base.substring(7)
+                } else {
+                    base
+                }
+            val params = mutableListOf<String>()
+            connection
+                .authToken()
+                ?.takeIf { it.isNotBlank() }
+                ?.let { params.add("token=" + URLEncoder.encode(it, "UTF-8")) }
+            if (!tabId.isNullOrBlank()) {
+                params.add("tab=" + URLEncoder.encode(tabId, "UTF-8"))
             }
-        val params = mutableListOf<String>()
-        connection
-            .authToken()
-            ?.takeIf { it.isNotBlank() }
-            ?.let { params.add("token=" + URLEncoder.encode(it, "UTF-8")) }
-        if (!tabId.isNullOrBlank()) {
-            params.add("tab=" + URLEncoder.encode(tabId, "UTF-8"))
+            val qs = if (params.isEmpty()) "" else "?" + params.joinToString("&")
+            "$wsBase/api/sessions/$sessionId/browser/ws$qs"
         }
-        val qs = if (params.isEmpty()) "" else "?" + params.joinToString("&")
-        return "$wsBase/api/sessions/$sessionId/browser/ws$qs"
-    }
 }
