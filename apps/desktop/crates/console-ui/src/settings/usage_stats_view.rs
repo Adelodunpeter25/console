@@ -215,35 +215,58 @@ fn daily_chart(theme: &Theme, daily: &[UsageBucket]) -> impl IntoElement {
                 .overflow_hidden()
                 .hover(|s| s.bg(theme.overlay))
                 .tooltip(Tooltip::text(day_tooltip(b)))
+                .when(t.runs == 0, |s| {
+                    s.child(div().w_full().h(px(2.0)).bg(theme.border_strong))
+                })
                 .child(seg(t.output, theme.chart[3]))
                 .child(seg(t.input, theme.chart[2]))
                 .child(seg(t.cache_write, theme.chart[1]))
                 .child(seg(t.cache_read, theme.chart[0]))
         }));
-    let label = |text: String| {
-        div()
-            .text_size(px(11.0))
-            .text_color(theme.text_tertiary)
-            .child(text)
-    };
-    let mid = daily.len() / 2;
+    // Every bar is dated, quiet days included. A full "Dec 11" is wider than a
+    // bar once there are more than ~14 of them, so denser ranges show the day
+    // number and add the month only where it starts or changes. The 90 day chart
+    // is too dense even for that and labels every Nth bar.
+    let len = daily.len();
+    let step = if len > 31 { 8 } else { 1 };
+    let compact = len > 14;
+    let last = len.saturating_sub(1);
+    let labels = div()
+        .flex()
+        .gap(px(3.0))
+        .children(daily.iter().enumerate().map(|(i, b)| {
+            let show = i % step == 0 || i == last;
+            let new_month = i == 0 || b.key.get(8..10) == Some("01");
+            let text = if !compact || len > 31 || new_month {
+                day_label(&b.key)
+            } else {
+                b.key
+                    .get(8..)
+                    .unwrap_or("")
+                    .trim_start_matches('0')
+                    .to_string()
+            };
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .justify_center()
+                .when(show, |s| {
+                    s.child(
+                        div()
+                            .whitespace_nowrap()
+                            .text_size(px(if compact { 9.0 } else { 10.0 }))
+                            .text_color(theme.text_tertiary)
+                            .child(text),
+                    )
+                })
+        }));
     div()
         .flex()
         .flex_col()
         .gap(px(6.0))
         .child(bars)
-        .when(!daily.is_empty(), |c| {
-            c.child(
-                div()
-                    .flex()
-                    .justify_between()
-                    .child(label(day_label(&daily[0].key)))
-                    .when(daily.len() > 2, |r| {
-                        r.child(label(day_label(&daily[mid].key)))
-                    })
-                    .child(label(day_label(&daily[daily.len() - 1].key))),
-            )
-        })
+        .child(labels)
 }
 
 fn share_row(theme: &Theme, name: String, bucket: &UsageBucket, color: Hsla) -> impl IntoElement {

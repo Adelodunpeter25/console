@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -21,6 +22,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -225,17 +227,39 @@ private fun DailyChart(daily: List<UsageBucket>) {
                             .clickable { selected = if (selected == i) null else i },
                     verticalArrangement = Arrangement.Bottom,
                 ) {
+                    if (t.runs == 0) Box(modifier = Modifier.fillMaxWidth().height(2.dp).background(Color.White.copy(alpha = 0.18f)))
                     listOf(t.output to OutputColor, t.input to InputColor, t.cache_write to CacheWrite, t.cache_read to CacheRead).forEach { (v, c) ->
                         if (v > 0) Box(modifier = Modifier.fillMaxWidth().height(ChartHeight * (v.toFloat() / max)).background(c))
                     }
                 }
             }
         }
-        if (daily.isNotEmpty()) {
-            Row(modifier = Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(dayLabel(daily.first().key), color = NewTheme.TextMuted, fontSize = 11.sp)
-                if (daily.size > 2) Text(dayLabel(daily[daily.size / 2].key), color = NewTheme.TextMuted, fontSize = 11.sp)
-                Text(dayLabel(daily.last().key), color = NewTheme.TextMuted, fontSize = 11.sp)
+        // Every bar is dated, quiet days included. A week fits flat labels; anything
+        // denser turns them sideways so each bar still gets its own date. The 90 day
+        // chart is too dense even for that, so it labels every Nth bar.
+        val step = if (daily.size > 31) 6 else 1
+        val sideways = daily.size > 7
+        Row(modifier = Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+            daily.forEachIndexed { i, b ->
+                val show = i % step == 0 || i == daily.lastIndex
+                Box(
+                    modifier = Modifier.weight(1f).height(if (sideways) 38.dp else 14.dp),
+                    contentAlignment = if (sideways) Alignment.TopCenter else Alignment.Center,
+                ) {
+                    if (show) {
+                        Text(
+                            dayLabel(b.key),
+                            color = NewTheme.TextMuted,
+                            fontSize = if (sideways) 9.sp else 10.sp,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier =
+                                Modifier
+                                    .wrapContentWidth(unbounded = true)
+                                    .then(if (sideways) Modifier.padding(top = 14.dp).rotate(-90f) else Modifier),
+                        )
+                    }
+                }
             }
         }
         Row(modifier = Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
