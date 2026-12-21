@@ -4,13 +4,23 @@ import (
 	"bytes"
 	"fmt"
 	"image/png"
+	"os"
+	"strconv"
+	"sync"
 
 	"github.com/gen2brain/folio/pdf"
 )
 
-// RenderPdfPage renders one PDF page to PNG. It is used by the authenticated
-// pdf-page endpoint so chat media cards do not depend on the webview's native
-// PDF plugin.
+const maxPdfRenderCache = 16
+
+var pdfRenderCache = struct {
+	mu      sync.Mutex
+	entries map[string][]byte
+}{entries: make(map[string][]byte)}
+
+// RenderPdfPage renders one PDF page to PNG. Chat media cards use the cached
+// bytes through the authenticated pdf-page endpoint instead of depending on
+// the webview's native PDF plugin.
 func RenderPdfPage(path string, page, dpi int) ([]byte, error) {
 	if page < 1 {
 		return nil, fmt.Errorf("page must be at least 1")
@@ -21,6 +31,16 @@ func RenderPdfPage(path string, page, dpi int) ([]byte, error) {
 	if dpi > 150 {
 		dpi = 150
 	}
+
+	info, infoErr := os.Stat(path)
+	key := path + "|" + strconv.Itoa(page) + "|" + strconv.Itoa(dpi)
+	if infoErr == nil {
+		key += "|" + strconv.FormatInt(info.Size(), 10) + "|" + strconv.FormatInt(info.ModTime().UnixNano(), 10)
+	}
+	if cached, ok := pdfRenderCacheGet(key); ok {
+		return append([]byte(nil), cached...), nil
+	}
+
 	doc, err := pdf.Open(path)
 	if err != nil {
 		return nil, err
@@ -41,5 +61,26 @@ func RenderPdfPage(path string, page, dpi int) ([]byte, error) {
 	if err := png.Encode(&out, img); err != nil {
 		return nil, err
 	}
-	return out.Bytes(), nil
+	rendered := out.Bytes()
+	pdfRenderCachePut(key, rendered)
+	return append([]byte(nil), rendered...), nil
+}
+
+func pdfRenderCacheGet(key string) ([]byte, bool) {
+	pdfRenderCache.mu.Lock()
+	defer pdfRenderCache.mu.Unlock()
+	data, ok := pdfRenderCache.entries[key]
+	return data, ok
+}
+
+func pdfRenderCachePut(key string, data []byte) {
+	pdfRenderCache.mu.Lock()
+	defer pdfRenderCache.mu.Unlock()
+	if len(pdfRenderCache.entries) >= maxPdfRenderCache {
+		for old := range pdfRenderCache.entries {
+			delete(pdfRenderCache.entries, old)
+			break
+		}
+	}
+	pdfRenderCache.entries[key] = append([]byte(nil), data...)
 }

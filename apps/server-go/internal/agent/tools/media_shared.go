@@ -96,7 +96,7 @@ func resolveMediaTarget(cwd, raw string) (mediaTarget, error) {
 		return mediaTarget{}, NewToolError("%s is not a supported media file (image, PDF, audio, or video)", p)
 	}
 	var body []byte
-	if info.Size() <= maxStoredMediaBytes {
+	if kind == mediaKindImage && info.Size() <= maxStoredMediaBytes {
 		body, err = os.ReadFile(abs)
 		if err != nil {
 			return mediaTarget{}, NewToolError("cannot read %s: %v", p, err)

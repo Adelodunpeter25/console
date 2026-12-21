@@ -80,7 +80,7 @@ func pdfDisplayBlock(
 	if target.kind != mediaKindPdf || target.remote || store == nil {
 		return fallback
 	}
-	page, err := fssvc.RenderPdfPage(target.target, 1, 120)
+	page, err := fssvc.RenderPdfPage(target.target, 1, 96)
 	if err != nil {
 		return fallback
 	}
