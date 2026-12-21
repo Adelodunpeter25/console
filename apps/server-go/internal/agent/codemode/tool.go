@@ -15,7 +15,7 @@ type codeInput struct {
 type codeResetInput struct{}
 
 // ChainingHint is the one setup line under evaluation in the bench A/B.
-const ChainingHint = "Chain related steps in one call: read, decide, edit and verify together. Variables persist across calls; do not open a new code call for each step."
+const ChainingHint = "Chain related steps in one call: read, decide, edit and verify together. Variables persist across calls; do not open a new code call for each step. Start independent reads, searches, fetches and commands together with Promise.all; they run in parallel."
 
 func NewCodeTool(rt *Runtime) tools.Tool {
 	description := "Execute JavaScript in the session REPL to orchestrate file operations, shell commands, searches, and tools. " + ChainingHint +

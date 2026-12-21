@@ -6,6 +6,58 @@ const bootstrapScript = `
 (function() {
     const bridge = globalThis.__harness;
 
+    // Calls run one at a time by default. Reads, searches, fetches and shell
+    // commands that a script starts together, as in Promise.all, are collected
+    // for a moment and handed to Go as one batch, which runs them side by side.
+    // The batch settles as a whole.
+    let queue = [];
+
+    function flushQueue() {
+        const evalID = queue.length ? bridge.evalID({}) : 0;
+        // An interrupted script can leave calls behind; the next one must not
+        // run them.
+        const jobs = queue.filter(job => job.evalID === evalID);
+        queue = [];
+        if (jobs.length === 0) return;
+        if (jobs.length === 1) {
+            try {
+                jobs[0].resolve(bridge.call(jobs[0].call));
+            } catch (err) {
+                jobs[0].reject(err);
+            }
+            return;
+        }
+        let outcomes;
+        try {
+            outcomes = bridge.callAll({ calls: jobs.map(job => job.call) });
+        } catch (err) {
+            jobs.forEach(job => job.reject(err));
+            return;
+        }
+        jobs.forEach((job, i) => {
+            if (outcomes[i].error !== undefined) job.reject(new Error(outcomes[i].error));
+            else job.resolve(outcomes[i].value);
+        });
+    }
+
+    // Everything else keeps its place in the script: calls queued before it
+    // finish first.
+    function callNow(call) {
+        flushQueue();
+        return bridge.call(call);
+    }
+
+    function callTogether(call) {
+        return new Promise((resolve, reject) => {
+            queue.push({ call: call, resolve: resolve, reject: reject, evalID: bridge.evalID({}) });
+            // A few turns of the microtask queue let sibling calls join, since
+            // $ starts one turn later than file().
+            Promise.resolve().then(() => {}).then(() => {}).then(flushQueue);
+        });
+    }
+
+    const parallelTools = { readFile: true, glob: true, grep: true, listDir: true, webFetch: true, webSearch: true };
+
     // Tools answer with text or with parts. An image part comes with a text
     // part describing it, and reaches the model by itself.
     function textOf(res) {
@@ -39,7 +91,8 @@ const bootstrapScript = `
                 return undefined;
             }
             return async function(input) {
-                return await bridge.call({ tool: String(prop), input: input || {} });
+                const call = { tool: String(prop), input: input || {} };
+                return await (parallelTools[call.tool] === true ? callTogether(call) : callNow(call));
             };
         }
     });
@@ -53,7 +106,7 @@ const bootstrapScript = `
             if (a) input.startLine = a;
             if (b) input.endLine = b;
         }
-        return textOf(await bridge.call({ tool: "readFile", input: input }));
+        return textOf(await callTogether({ tool: "readFile", input: input }));
     };
     globalThis.readFile = globalThis.file;
 
@@ -73,12 +126,12 @@ const bootstrapScript = `
     }
 
     globalThis.write = async function(path, content) {
-        return await bridge.call({ tool: "writeFile", input: { path: reqStr(path, "write path"), content: reqStr(content, "write content") } });
+        return await callNow({ tool: "writeFile", input: { path: reqStr(path, "write path"), content: reqStr(content, "write content") } });
     };
     globalThis.writeFile = globalThis.write;
 
     globalThis.edit = async function(path, oldContent, newContent) {
-        return await bridge.call({
+        return await callNow({
             tool: "editFile",
             input: {
                 path: reqStr(path, "edit path"),
@@ -98,7 +151,7 @@ const bootstrapScript = `
         }
         const capped = input.maxResults === undefined;
         if (capped) input.maxResults = 20000;
-        const res = await bridge.call({ tool: "glob", input: input, data: true });
+        const res = await callTogether({ tool: "glob", input: input, data: true });
         // A silently shortened list would make a script that edits or counts
         // "all" files wrong.
         if (capped && res.truncated) {
@@ -116,23 +169,23 @@ const bootstrapScript = `
         if (input.path !== undefined && input.root === undefined) input.root = input.path;
         delete input.glob;
         delete input.path;
-        if (!takeData(input)) return await bridge.call({ tool: "grep", input: input });
+        if (!takeData(input)) return await callTogether({ tool: "grep", input: input });
         if (input.maxResults === undefined) input.maxResults = 5000;
-        const res = await bridge.call({ tool: "grep", input: input, data: true });
+        const res = await callTogether({ tool: "grep", input: input, data: true });
         return withFlags(res.matches, { truncated: res.truncated, note: res.note });
     };
 
     globalThis.list = async function(path, options) {
         const input = Object.assign({ path: String(path || ".") }, options || {});
-        return await bridge.call({ tool: "listDir", input: input, data: takeData(input) });
+        return await callTogether({ tool: "listDir", input: input, data: takeData(input) });
     };
     globalThis.listDir = globalThis.list;
 
     globalThis.fetch = async function(url, options) {
         const input = Object.assign({}, typeof url === "object" ? url : { url: String(url) }, options || {});
-        if (!takeData(input)) return textOf(await bridge.call({ tool: "webFetch", input: input }));
+        if (!takeData(input)) return textOf(await callTogether({ tool: "webFetch", input: input }));
         input.raw = true;
-        const res = await bridge.call({ tool: "webFetch", input: input, data: true });
+        const res = await callTogether({ tool: "webFetch", input: input, data: true });
         return {
             url: res.url,
             status: res.status,
@@ -147,7 +200,7 @@ const bootstrapScript = `
 
     globalThis.webSearch = async function(query, options) {
         const input = typeof query === "object" ? query : Object.assign({ query: String(query) }, options || {});
-        return textOf(await bridge.call({ tool: "webSearch", input: input }));
+        return textOf(await callTogether({ tool: "webSearch", input: input }));
     };
 
     // batchWrite(files, [options]): files is [{path, content}, ...].
@@ -158,25 +211,25 @@ const bootstrapScript = `
             return Object.assign({}, f, { path: reqStr(f.path, "batchWrite files[" + i + "].path"), content: reqStr(f.content, "batchWrite files[" + i + "].content") });
         });
         const input = Object.assign({ files: checked }, options || {});
-        return await bridge.call({ tool: "batchWrite", input: input });
+        return await callNow({ tool: "batchWrite", input: input });
     };
 
     globalThis.render = async function(input) {
-        return await bridge.call({ tool: "render", input: input });
+        return await callNow({ tool: "render", input: input });
     };
     globalThis.showMedia = async function(pathOrOpts, opts) {
         const input = typeof pathOrOpts === "object" && pathOrOpts !== null
             ? pathOrOpts
             : Object.assign({ path: String(pathOrOpts || "") }, opts || {});
-        return await bridge.call({ tool: "showMedia", input: input });
+        return await callNow({ tool: "showMedia", input: input });
     };
     globalThis.renderImage = globalThis.showMedia;
     globalThis.showImage = globalThis.showMedia;
     globalThis.viewMedia = async function(input) {
-        return await bridge.call({ tool: "viewMedia", input: input });
+        return await callNow({ tool: "viewMedia", input: input });
     };
     globalThis.renderPreview = async function(input) {
-        return await bridge.call({ tool: "preview", input: input });
+        return await callNow({ tool: "preview", input: input });
     };
 
     globalThis.readChat = async function(ref, limit) {
@@ -186,12 +239,12 @@ const bootstrapScript = `
         } else if (limit) {
             input.limit = limit;
         }
-        return await bridge.call({ tool: "readChat", input: input });
+        return await callNow({ tool: "readChat", input: input });
     };
 
     globalThis.readSkill = async function(name, options) {
         const input = Object.assign(name ? { name: String(name) } : {}, options || {});
-        return await bridge.call({ tool: "readSkill", input: input });
+        return await callNow({ tool: "readSkill", input: input });
     };
 
     globalThis.writePlan = async function(arg1, arg2) {
@@ -201,7 +254,7 @@ const bootstrapScript = `
         } else {
             input = { name: String(arg1 || ""), content: String(arg2 || "") };
         }
-        return await bridge.call({ tool: "writePlan", input: input });
+        return await callNow({ tool: "writePlan", input: input });
     };
 
     globalThis.requestFullAccess = async function(reason) {
@@ -211,7 +264,7 @@ const bootstrapScript = `
         } else {
             input = { reason: String(reason || "") };
         }
-        return await bridge.call({ tool: "requestFullAccess", input: input });
+        return await callNow({ tool: "requestFullAccess", input: input });
     };
 
     globalThis.ask = async function(question, options, isMultiSelect) {
@@ -229,12 +282,12 @@ const bootstrapScript = `
                 input.isMultiSelect = true;
             }
         }
-        return await bridge.call({ tool: "ask", input: input });
+        return await callNow({ tool: "ask", input: input });
     };
 
     globalThis.askMany = async function(questions) {
         const input = Array.isArray(questions) ? { questions: questions } : (questions || {});
-        return await bridge.call({ tool: "askMany", input: input });
+        return await callNow({ tool: "askMany", input: input });
     };
 
     // Bridge calls return plain values, so models that write
@@ -261,7 +314,7 @@ const bootstrapScript = `
                 const expr = "return await " + rootName + (path.length > 0 ? "." + path.join(".") : "") + "(" + argStr + ");";
                 const dotted = rootName + "." + path.join(".");
                 try {
-                    return soften(bridge.call({ tool: rootName, input: { code: expr }, method: path.join("."), args: args.length > 0 ? args[0] : null }));
+                    return soften(callNow({ tool: rootName, input: { code: expr }, method: path.join("."), args: args.length > 0 ? args[0] : null }));
                 } catch (e) {
                     const msg = String((e && e.message) || e);
                     if (msg.indexOf(dotted + " is not a function") >= 0) {
@@ -285,19 +338,19 @@ const bootstrapScript = `
     // browser capability
     globalThis.browser = makeSubkernelProxy("browser", function(codeOrOpts) {
         const code = typeof codeOrOpts === "string" ? codeOrOpts : (codeOrOpts && codeOrOpts.code ? codeOrOpts.code : String(codeOrOpts));
-        return bridge.call({ tool: "browser", input: { code: code } });
+        return callNow({ tool: "browser", input: { code: code } });
     });
 
     // sim capability: drives simulators and emulators.
     globalThis.sim = makeSubkernelProxy("sim", function(codeOrOpts) {
         const code = typeof codeOrOpts === "string" ? codeOrOpts : (codeOrOpts && codeOrOpts.code ? codeOrOpts.code : String(codeOrOpts));
-        return bridge.call({ tool: "sim", input: { code: code } });
+        return callNow({ tool: "sim", input: { code: code } });
     });
 
     // github capability: dynamically proxies github.pr.<method>() into the kernel.
     globalThis.github = makeSubkernelProxy("github", function(codeOrOpts) {
         const code = typeof codeOrOpts === "string" ? codeOrOpts : (codeOrOpts && codeOrOpts.code ? codeOrOpts.code : String(codeOrOpts));
-        return bridge.call({ tool: "github", input: { code: code } });
+        return callNow({ tool: "github", input: { code: code } });
     });
 
     // console desktop control plane: dynamically proxies any console.<path>() method
@@ -306,7 +359,7 @@ const bootstrapScript = `
         const originalLog = globalThis.console.log || globalThis.print;
         const consoleSubkernel = makeSubkernelProxy("console", function(codeOrOpts) {
             const code = typeof codeOrOpts === "string" ? codeOrOpts : (codeOrOpts && codeOrOpts.code ? codeOrOpts.code : String(codeOrOpts));
-            return bridge.call({ tool: "console", input: { code: code } });
+            return callNow({ tool: "console", input: { code: code } });
         });
         globalThis.console = new Proxy(consoleSubkernel, {
             get(target, prop) {
@@ -323,7 +376,10 @@ const bootstrapScript = `
         get(target, prop, receiver) {
             const v = Reflect.get(target, prop, receiver);
             if (typeof v !== "function") return v;
-            return function(...args) { return soften(v.apply(target, args)); };
+            return function(...args) {
+                flushQueue();
+                return soften(v.apply(target, args));
+            };
         }
     });
 
@@ -354,11 +410,11 @@ const bootstrapScript = `
         const input = typeof action === "object" && action !== null
             ? action
             : Object.assign({ action: String(action) }, jobId ? { jobId: String(jobId) } : {}, opts || {});
-        return textOf(await bridge.call({ tool: "bashJob", input: input }));
+        return textOf(await callNow({ tool: "bashJob", input: input }));
     };
 
     globalThis.spawnContext = async function(args) {
-        return await bridge.call({ tool: "subagent", input: args || {} });
+        return await callNow({ tool: "subagent", input: args || {} });
     };
 
     globalThis.store = async function(key, val) {
@@ -453,11 +509,11 @@ const bootstrapScript = `
 
                     const startTime = Date.now();
                     if (this.opts.background) {
-                        return textOf(bridge.call({ tool: "bash", input: input }));
+                        return textOf(callNow({ tool: "bash", input: input }));
                     }
                     let data;
                     try {
-                        data = bridge.call({ tool: "bash", input: input, data: true });
+                        data = await callTogether({ tool: "bash", input: input, data: true });
                     } catch (err) {
                         // The command gave no result: refused, cancelled or timed out.
                         if (!this._noThrow) throw err;
