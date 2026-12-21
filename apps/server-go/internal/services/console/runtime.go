@@ -29,6 +29,7 @@ type Runtime struct {
 	webhooks       *webhooks.Service
 	webhookBaseURL func() string
 	active         func(string) bool
+	settled        func(string)
 	abort          func(string) bool
 	prompt         PromptFunc
 	queue          QueueControl

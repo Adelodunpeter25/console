@@ -290,6 +290,7 @@ func (s *Service) SetConsoleServices(projects *projectssvc.ProjectService) {
 	if manager != nil {
 		manager.SetSessions(sessions, projects, s.IsActive, s.abortAndClear, s.startConsoleSession, s.promptSessionWithSource, console.QueueControl{Get: s.consoleQueued, Clear: s.ClearQueuedPrompt})
 		manager.SetBoxProvision(s.StartBoxProvision)
+		manager.SetSettled(s.NotifySessionSettled)
 		manager.SetBackgroundWork(s.BackgroundWorkManager)
 		manager.SetAutomations(s.automationStore())
 		manager.SetWebhooks(s.webhookStore())

@@ -229,3 +229,45 @@ func (r *Runtime) sessionsDelete(_ context.Context, args map[string]any) (*jsker
 	}
 	return &jskernel.Result{StructuredContent: json.RawMessage(`{"deleted":true}`)}, nil
 }
+
+func (r *Runtime) sessionsSettle(_ context.Context, args map[string]any) (*jskernel.Result, error) {
+	if err := r.requireSessions(); err != nil {
+		return nil, err
+	}
+	id, err := stringArg(args, "session_id")
+	if err != nil {
+		return nil, err
+	}
+	if id == r.sessionID {
+		return nil, fmt.Errorf("cannot settle the current session %q from inside it", id)
+	}
+	settled, err := r.sessions.Settle(id)
+	if err != nil {
+		return nil, err
+	}
+	if !settled {
+		return nil, fmt.Errorf("session %q not found", id)
+	}
+	if r.settled != nil {
+		r.settled(id)
+	}
+	return marshalResult(map[string]any{"settled": true, "session_id": id})
+}
+
+func (r *Runtime) sessionsUnsettle(_ context.Context, args map[string]any) (*jskernel.Result, error) {
+	if err := r.requireSessions(); err != nil {
+		return nil, err
+	}
+	id, err := stringArg(args, "session_id")
+	if err != nil {
+		return nil, err
+	}
+	found, err := r.sessions.Unsettle(id)
+	if err != nil {
+		return nil, err
+	}
+	if !found {
+		return nil, fmt.Errorf("session %q not found", id)
+	}
+	return marshalResult(map[string]any{"settled": false, "session_id": id})
+}
