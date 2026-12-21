@@ -49,7 +49,6 @@ fun GitHubAccountSection(serverId: String?) {
     val github = authState.github
     val connected = github?.connected == true
     var sheetOpen by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
 
     Section("Git") {
         Row(
@@ -94,7 +93,7 @@ fun GitHubAccountSection(serverId: String?) {
                                 listOf(
                                     ConfirmButton("Cancel", cancel = true),
                                     ConfirmButton("Disconnect", destructive = true, onPress = {
-                                        scope.launch {
+                                        AppContainer.actionScope.launch {
                                             try {
                                                 AppContainer.authRepository.disconnectGitHub(serverId ?: return@launch)
                                             } catch (e: Exception) {

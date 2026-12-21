@@ -50,6 +50,7 @@ import com.console.mobile.ui.components.common.new.PageHeader
 import com.console.mobile.ui.components.common.new.PageHeaderHeight
 import com.console.mobile.ui.components.common.new.ProvideHazeState
 import com.console.mobile.ui.components.common.new.ScrollThumb
+import com.console.mobile.ui.components.confirmAlert
 import com.console.mobile.ui.theme.NewTheme
 import console.v1.GitFileEntry
 import console.v1.SessionFileChange
@@ -521,11 +522,12 @@ fun ChatScreen(
                                 cwd = cwd,
                                 onOpenChange = { inspectingChange = it },
                                 onFork = { messageId ->
-                                    scope.launch {
+                                    AppContainer.actionScope.launch {
                                         try {
                                             val forked = AppContainer.sessionRepository.forkSession(sessionId, messageId)
-                                            AppContainer.appStateHolder.setSelectedSessionId(forked.id)
-                                        } catch (_: Exception) {
+                                            if (scope.isActive) AppContainer.appStateHolder.setSelectedSessionId(forked.id)
+                                        } catch (e: Exception) {
+                                            confirmAlert("Couldn't fork the chat", e.message ?: "Try again.")
                                         }
                                     }
                                 },
@@ -672,9 +674,13 @@ fun ChatScreen(
                                                     }
                                                 },
                                                 onDiscard = {
-                                                    scope.launch {
-                                                        AppContainer.sessionRepository.deleteSession(sessionId)
-                                                        leave()
+                                                    AppContainer.actionScope.launch {
+                                                        try {
+                                                            AppContainer.sessionRepository.deleteSession(sessionId)
+                                                            if (scope.isActive) leave()
+                                                        } catch (e: Exception) {
+                                                            confirmAlert("Couldn't discard the chat", e.message ?: "Try again.")
+                                                        }
                                                     }
                                                 },
                                             )
@@ -686,10 +692,12 @@ fun ChatScreen(
                                     if (isNewChat) {
                                         if (!sending) {
                                             sending = true
-                                            scope.launch {
+                                            // The app's scope: leaving right after Send must
+                                            // not stop between creating the chat and its prompt.
+                                            AppContainer.actionScope.launch {
                                                 try {
                                                     val result = AppContainer.sessionRepository.commitNewChat(sessionId)
-                                                    AppContainer.appStateHolder.setSelectedSessionId(result.sessionId)
+                                                    if (scope.isActive) AppContainer.appStateHolder.setSelectedSessionId(result.sessionId)
                                                     // A box/worktree launch runs the prompt
                                                     // server-side once its folder exists; only
                                                     // a plain chat sends its message from here.
@@ -697,7 +705,7 @@ fun ChatScreen(
                                                         AppContainer.chatRepository.sendMessage(result.sessionId, promptOverride = result.prompt)
                                                     }
                                                 } catch (e: Exception) {
-                                                    com.console.mobile.ui.components.confirmAlert(
+                                                    confirmAlert(
                                                         "Unable to start chat",
                                                         e.message?.takeIf { it.isNotBlank() }
                                                             ?: "Check the backend connection and try again.",

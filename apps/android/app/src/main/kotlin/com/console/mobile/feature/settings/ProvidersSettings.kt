@@ -293,7 +293,7 @@ fun ProvidersSettings(onBack: () -> Unit) {
                     onClick = {
                         val current = providerId
                         loggingIn = current
-                        scope.launch {
+                        AppContainer.actionScope.launch {
                             try {
                                 // LocalContext.current inside the sheet is
                                 // still the hosting Activity, which Custom
@@ -339,7 +339,7 @@ fun ProvidersSettings(onBack: () -> Unit) {
                     enabled = name.isNotBlank(),
                     onClick = {
                         renameTarget = null
-                        scope.launch {
+                        AppContainer.actionScope.launch {
                             try {
                                 AppContainer.authRepository.renameAccount(serverId ?: return@launch, rProvider, rId, name)
                             } catch (
@@ -383,7 +383,6 @@ private fun AccountSheetRow(
     onRename: () -> Unit,
 ) {
     val authState by AppContainer.authStateHolder.slices.collectFor(serverId)
-    val scope = rememberCoroutineScope()
     val accId = account.id
     val active = account.active == true
     val isEnv = account.env == true
@@ -417,7 +416,7 @@ private fun AccountSheetRow(
                             modifier =
                                 Modifier
                                     .clickable {
-                                        scope.launch {
+                                        AppContainer.actionScope.launch {
                                             try {
                                                 AppContainer.authRepository.useAccount(serverId ?: return@launch, providerId, accId)
                                             } catch (
@@ -436,7 +435,7 @@ private fun AccountSheetRow(
                         modifier =
                             Modifier
                                 .clickable {
-                                    scope.launch {
+                                    AppContainer.actionScope.launch {
                                         try {
                                             AppContainer.authRepository.removeAccount(serverId ?: return@launch, providerId, accId)
                                         } catch (
@@ -455,7 +454,7 @@ private fun AccountSheetRow(
             // Tapping the row itself switches: the same action the Use label
             // offers, and a no-op for the already-active or env account.
             if (!isEnv && !active && authState.accountBusy == null) {
-                scope.launch {
+                AppContainer.actionScope.launch {
                     try {
                         AppContainer.authRepository.useAccount(serverId ?: return@launch, providerId, accId)
                     } catch (

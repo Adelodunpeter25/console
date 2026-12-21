@@ -25,7 +25,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -71,7 +70,6 @@ fun DeletedChatsSettings(onBack: () -> Unit) {
             .settingsServerId(AppContainer.settingsSelection, envState)
     val serverName = envState.environments.firstOrNull { it.id == serverId }?.name
     var busyId by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
     val deleted = projectState.deletedSessions
 
     LaunchedEffect(serverId) { AppContainer.sessionRepository.loadDeletedSessions(serverId) }
@@ -79,7 +77,7 @@ fun DeletedChatsSettings(onBack: () -> Unit) {
     fun restore(id: String) {
         val targetServer = serverId ?: return
         busyId = id
-        scope.launch {
+        AppContainer.actionScope.launch {
             try {
                 withContext(Dispatchers.IO) { AppContainer.sessionRepository.restoreSession(id, targetServer) }
             } catch (e: Exception) {
@@ -149,7 +147,7 @@ fun DeletedChatsSettings(onBack: () -> Unit) {
                                                 ConfirmButton("Cancel", cancel = true),
                                                 ConfirmButton("Delete", destructive = true, onPress = {
                                                     busyId = item.id
-                                                    scope.launch {
+                                                    AppContainer.actionScope.launch {
                                                         try {
                                                             val targetServer = serverId ?: return@launch
                                                             withContext(
@@ -188,7 +186,7 @@ fun DeletedChatsSettings(onBack: () -> Unit) {
                                         ConfirmButton("Cancel", cancel = true),
                                         ConfirmButton("Restore All", onPress = {
                                             busyId = "all"
-                                            scope.launch {
+                                            AppContainer.actionScope.launch {
                                                 try {
                                                     val targetServer = serverId ?: return@launch
                                                     withContext(Dispatchers.IO) {
@@ -225,7 +223,7 @@ fun DeletedChatsSettings(onBack: () -> Unit) {
                                         ConfirmButton("Cancel", cancel = true),
                                         ConfirmButton("Delete All", destructive = true, onPress = {
                                             busyId = "all"
-                                            scope.launch {
+                                            AppContainer.actionScope.launch {
                                                 try {
                                                     val targetServer = serverId ?: return@launch
                                                     withContext(Dispatchers.IO) {
