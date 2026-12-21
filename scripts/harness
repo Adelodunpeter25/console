@@ -405,8 +405,8 @@ cmd_set_provider() {
     local provider="$1" value="$2" token
     token="$(jq -r '.data.token // empty' "$RUN_DIR/device.json" 2>/dev/null || true)"
     [[ -n "$token" ]] || die "harness is not running"
-    curl -fsS --max-time 5 -X PUT "http://127.0.0.1:$PORT/api/providers/$provider/credential" \\
-        -H "Authorization: Bearer $token" -H "Content-Type: application/json" \\
+    curl -fsS --max-time 5 -X PUT "http://127.0.0.1:$PORT/api/providers/$provider/credential" \
+        -H "Authorization: Bearer $token" -H "Content-Type: application/json" \
         --data "$(jq -n --arg apiKey "$value" '{apiKey:$apiKey}')"
 }
 
