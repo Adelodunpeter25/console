@@ -1616,22 +1616,22 @@ impl ConsoleDesktopApp {
             // itself stays usable via refresh.
             for _ in 0..300 {
                 tokio::time::sleep(std::time::Duration::from_millis(1000)).await;
-                let Ok(mut detail) = client.sessions.get(&session_id, None).await else {
+                let Ok(mut header) = client.sessions.header(&session_id).await else {
                     continue;
                 };
-                let mut state = detail.header.launch_state.clone();
-                let launch_error = detail.header.launch_error.clone();
+                let mut state = header.launch_state.clone();
+                let launch_error = header.launch_error.clone();
                 // An attached folder means provisioning is done even if the
                 // server's in-memory launch flag was never cleared (crash
                 // between attach and clear, or a restart). Drop the stale flag
                 // so the header applied below cannot re-show the banner.
                 let ready = (if box_launch {
-                    detail.header.r#box.is_some()
+                    header.r#box.is_some()
                 } else {
-                    detail.header.worktree.is_some()
+                    header.worktree.is_some()
                 }) && state.as_deref() != Some("failed");
                 if ready {
-                    detail.header.launch_state = None;
+                    header.launch_state = None;
                     state = None;
                 }
                 let finished = cx.update(|cx| {
@@ -1654,7 +1654,7 @@ impl ConsoleDesktopApp {
                         }
                         Some(_) => false,
                         None => {
-                            this.apply_session_header_for_pane(&pane_id, &detail.header, cx);
+                            this.apply_session_header_for_pane(&pane_id, &header, cx);
                             // The worktree moves this chat to its own desk. Reopen it
                             // there before the run streams, so live and final updates
                             // land in the transcript the user is looking at.

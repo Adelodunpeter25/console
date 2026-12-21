@@ -21,6 +21,10 @@ pub struct RunPromptDto {
     pub attachments: Option<Vec<ImageAttachment>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub annotations: Option<Vec<crate::types::agent::BrowserElementAnnotation>>,
+    /// Names this prompt across resends, so a server that already took it
+    /// answers with the same run instead of starting a second one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_message_id: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -229,6 +233,9 @@ impl BackgroundWorkOutput {
     }
 }
 
+/// The largest tool result body the server sends whole on the run stream.
+pub const LIVE_RESULT_PREVIEW_BYTES: u64 = 4096;
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum AgentSessionEvent {
@@ -276,10 +283,21 @@ pub enum AgentSessionEvent {
     },
     ToolExecutionResult {
         result: console_proto::ToolResult,
+        /// Message that will hold the full body once the tool phase is saved.
+        #[serde(default, rename = "resultMessageId")]
+        result_message_id: Option<String>,
+        /// Bytes in the full body; over [`LIVE_RESULT_PREVIEW_BYTES`] the
+        /// result carries only a preview of its start.
+        #[serde(default, rename = "resultSize")]
+        result_size: Option<u64>,
     },
     ToolExecutionEnd {
+        #[serde(default)]
         results: Vec<console_proto::ToolResult>,
     },
+    /// The gap since the last frame this client saw cannot be replayed: the
+    /// transcript has to be fetched again.
+    StreamReset,
     Compaction {
         summary: String,
         #[serde(rename = "originalMessageCount")]

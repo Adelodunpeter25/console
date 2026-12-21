@@ -230,8 +230,13 @@ impl SessionService {
     }
 
     /// `GET /api/sessions/:id/bootstrap` — header, first page of messages and
-    /// the rest of a freshly opened chat's state in a single round-trip.
-    pub async fn get_bootstrap(&self, id: &str) -> Result<SessionBootstrapResponse> {
+    /// the rest of a freshly opened chat's state in a single round-trip. The
+    /// raw protobuf body comes along so the caller can keep a copy; it is
+    /// `None` from a server that still answers in JSON.
+    pub async fn get_bootstrap(
+        &self,
+        id: &str,
+    ) -> Result<(SessionBootstrapResponse, Option<Vec<u8>>)> {
         let url = self
             .transport
             .url(&format!("/api/sessions/{id}/bootstrap"))
@@ -256,9 +261,8 @@ impl SessionService {
                 .bytes()
                 .await
                 .context("Failed to read session bootstrap")?;
-            let proto = console_proto::SessionBootstrapResponse::decode(&bytes[..])
-                .context("Failed to decode session bootstrap protobuf")?;
-            return Ok(SessionBootstrapResponse::from_proto(proto));
+            let bootstrap = Self::decode_bootstrap(&bytes)?;
+            return Ok((bootstrap, Some(bytes.to_vec())));
         }
 
         let body: ApiResponse<SessionBootstrapResponse> = self
@@ -268,12 +272,20 @@ impl SessionService {
             .context("Failed to parse session bootstrap response")?;
         if body.success {
             body.data
+                .map(|data| (data, None))
                 .ok_or_else(|| anyhow!("Session bootstrap data is missing"))
         } else {
             Err(anyhow!(body.error.unwrap_or_else(|| {
                 "Failed to get session bootstrap".into()
             })))
         }
+    }
+
+    /// Decode a protobuf bootstrap body, fresh or saved earlier.
+    pub fn decode_bootstrap(bytes: &[u8]) -> Result<SessionBootstrapResponse> {
+        let proto = console_proto::SessionBootstrapResponse::decode(bytes)
+            .context("Failed to decode session bootstrap protobuf")?;
+        Ok(SessionBootstrapResponse::from_proto(proto))
     }
 
     pub async fn get_paginated(
@@ -553,29 +565,43 @@ impl SessionService {
         }
     }
 
-    /// Reload a session until the backend has finished persisting an active run.
-    /// This is used after an SSE disconnect so the UI does not immediately
-    /// submit another prompt against a still-running server session.
-    pub async fn wait_until_settled(&self, id: &str) -> Result<SessionDetailResponse> {
-        const MAX_ATTEMPTS: usize = 120;
-        const POLL_INTERVAL: Duration = Duration::from_millis(250);
+    /// The newest `limit` turns once the backend has finished persisting a
+    /// run. While it is still writing, only the small header is polled, with a
+    /// growing delay, and a request the network drops is tried again. Returns
+    /// a still-working session after [`MAX_WAIT`].
+    pub async fn wait_until_settled(&self, id: &str, limit: u32) -> Result<SessionDetailResponse> {
+        const MAX_WAIT: Duration = Duration::from_secs(180);
+        const MAX_DELAY: Duration = Duration::from_secs(8);
+        // The final status is written just after the stream's end event.
+        tokio::time::sleep(Duration::from_millis(300)).await;
 
-        for attempt in 0..MAX_ATTEMPTS {
-            let detail = self.get(id, None).await?;
-            if detail.header.status != "working" || attempt + 1 == MAX_ATTEMPTS {
-                return Ok(detail);
+        let started = std::time::Instant::now();
+        let mut delay = Duration::from_millis(500);
+        loop {
+            let detail = self.get_paginated(id, Some(limit as usize), None).await;
+            let expired = started.elapsed() >= MAX_WAIT;
+            match detail {
+                Ok(detail) if expired || detail.header.status != "working" => return Ok(detail),
+                Err(error) if expired => return Err(error),
+                _ => {}
             }
-            tokio::time::sleep(POLL_INTERVAL).await;
+            while started.elapsed() < MAX_WAIT {
+                tokio::time::sleep(delay).await;
+                delay = (delay * 2).min(MAX_DELAY);
+                if let Ok(header) = self.header(id).await
+                    && header.status != "working"
+                {
+                    break;
+                }
+            }
         }
-
-        unreachable!("session settlement loop always returns");
     }
 
     pub async fn create(&self, payload: CreateSessionDto) -> Result<SessionHeader> {
         let url = self.transport.url("/api/sessions").await;
         let resp = self
             .transport
-            .client()
+            .slow_client()
             .post(&url)
             .headers(self.transport.build_headers().await)
             .json(&payload)
@@ -607,7 +633,7 @@ impl SessionService {
         let url = self.transport.url("/api/sessions/with-worktree").await;
         let resp = self
             .transport
-            .client()
+            .slow_client()
             .post(&url)
             .headers(self.transport.build_headers().await)
             .json(&payload)
@@ -639,7 +665,7 @@ impl SessionService {
             .await;
         let resp = self
             .transport
-            .client()
+            .slow_client()
             .post(&url)
             .headers(self.transport.build_headers().await)
             .send()
@@ -667,7 +693,7 @@ impl SessionService {
         let url = self.transport.url("/api/sessions/with-box").await;
         let resp = self
             .transport
-            .client()
+            .slow_client()
             .post(&url)
             .headers(self.transport.build_headers().await)
             .json(&payload)
@@ -700,7 +726,7 @@ impl SessionService {
             .await;
         let resp = self
             .transport
-            .client()
+            .slow_client()
             .post(&url)
             .headers(self.transport.build_headers().await)
             .send()
@@ -737,7 +763,7 @@ impl SessionService {
             .await;
         let resp = self
             .transport
-            .client()
+            .slow_client()
             .post(&url)
             .headers(self.transport.build_headers().await)
             .json(&spec)
@@ -798,7 +824,7 @@ impl SessionService {
             .await;
         let resp = self
             .transport
-            .client()
+            .slow_client()
             .post(&url)
             .headers(self.transport.build_headers().await)
             .json(&ForkSessionDto {
@@ -1041,17 +1067,18 @@ impl SessionService {
 
     /// `POST /api/sessions/:id/read` — a client showed this chat. Idempotent;
     /// also clears a lingering "needs attention" the user has now seen.
-    pub async fn mark_read(&self, id: &str) -> Result<()> {
+    /// Returns the chat's fresh header when the server sent it along.
+    pub async fn mark_read(&self, id: &str) -> Result<Option<SessionHeader>> {
         self.post_read_state(id, "read").await
     }
 
     /// `POST /api/sessions/:id/unread` — make a read chat unread again. The
     /// server refuses a running or settled chat; the caller shows the message.
     pub async fn mark_unread(&self, id: &str) -> Result<()> {
-        self.post_read_state(id, "unread").await
+        self.post_read_state(id, "unread").await.map(|_| ())
     }
 
-    async fn post_read_state(&self, id: &str, action: &str) -> Result<()> {
+    async fn post_read_state(&self, id: &str, action: &str) -> Result<Option<SessionHeader>> {
         let url = self
             .transport
             .url(&format!("/api/sessions/{id}/{action}"))
@@ -1070,7 +1097,10 @@ impl SessionService {
             .await
             .with_context(|| format!("Failed to parse mark {action} response"))?;
         if body.success {
-            Ok(())
+            Ok(body
+                .data
+                .and_then(|data| serde_json::from_value::<SessionHeader>(data).ok())
+                .filter(|header| header.id == id))
         } else {
             Err(anyhow!(body.error.unwrap_or_else(|| format!(
                 "Failed to mark session {action}"

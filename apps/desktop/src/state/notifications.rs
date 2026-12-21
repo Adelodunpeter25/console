@@ -93,10 +93,9 @@ impl ConsoleDesktopApp {
                 self.set_suggestions(&session_id, event.items.clone(), cx);
             }
             "read_state" => {
-                // Another device (or this one) read or unread a chat. Refresh
-                // that server's headers so the dot and the Dock badge follow
-                // without waiting for the poll. Cheap: one list request.
-                self.load_environment_sessions(env_id.to_string(), cx);
+                // Another device (or this one) read or unread a chat: the dot
+                // and the Dock badge follow its header.
+                self.refresh_notified_session(env_id, &session_id, cx);
             }
             "session_deleted" => {
                 // The chat was deleted (here, on another device, or by the
@@ -139,6 +138,16 @@ impl ConsoleDesktopApp {
         }
     }
 
+    /// Bring the chat a notification is about up to date, unless this server
+    /// already sent the header on the bus.
+    fn refresh_notified_session(&mut self, env_id: &str, session_id: &str, cx: &mut Context<Self>) {
+        if session_id.is_empty() {
+            self.load_environment_sessions(env_id.to_string(), cx);
+        } else if !self.bus_header_servers.contains(env_id) {
+            self.refresh_session_header(env_id, session_id, cx);
+        }
+    }
+
     fn show_session_banner(
         &mut self,
         env_id: &str,
@@ -152,7 +161,7 @@ impl ConsoleDesktopApp {
         // A banner click must find its server even for a chat the sidebar has
         // not listed yet, and a chat that just finished should show up there.
         self.record_chat_server(&session_id, env_id);
-        self.load_environment_sessions(env_id.to_string(), cx);
+        self.refresh_notified_session(env_id, &session_id, cx);
         // A focused window never posts a banner, for any chat: the sidebar
         // refresh above is the in-app update. Only a background window notifies.
         // The same identifier replaces the previous banner instead of stacking.
