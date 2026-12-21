@@ -173,7 +173,7 @@ func (b *mcpBridge) tools(ctx context.Context, args map[string]any) (*jskernel.R
 	if err := mgr.Ensure(ctx, id); err != nil {
 		return nil, err
 	}
-	remote := mgr.Tools(id)
+	remote := mcp.ModelTools(mgr.Tools(id))
 	items := make([]map[string]any, 0, len(remote))
 	for _, t := range remote {
 		items = append(items, map[string]any{
@@ -220,6 +220,9 @@ func (b *mcpBridge) call(ctx context.Context, args map[string]any) (*jskernel.Re
 			remote = t
 			break
 		}
+	}
+	if !remote.VisibleToModel() {
+		return nil, fmt.Errorf("tool %s is only callable from its MCP App view", name)
 	}
 	tier := mcp.ResolveTier(cfg, remote)
 	mode := permissions.PlanMode

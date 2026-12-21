@@ -49,6 +49,13 @@ pub fn clear_session_html_client(session_id: &str) {
     }
 }
 
+/// The chat's own server client, or the shared one when the chat has none.
+pub(crate) fn client_for_session(session_id: Option<&str>) -> Option<ConsoleClient> {
+    session_id
+        .and_then(|id| SESSION_CLIENTS.lock().ok()?.get(id).cloned())
+        .or_else(|| CLIENT.lock().ok()?.clone())
+}
+
 /// Build the authenticated `/api/fs/file/html` URL for `path` if a client is wired.
 /// `session_id` selects the chat's own server; `None` uses the shared client.
 pub async fn resolve_html_url_for_session(

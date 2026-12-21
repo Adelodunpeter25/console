@@ -89,6 +89,16 @@ internal fun console.v1.ToolResult.toUi(): ToolResult =
                     snapshotBase64 = h.snapshot?.takeIf { it.size > 0 }?.base64(),
                 )
             },
+        mcpApp =
+            mcp_app?.takeIf { it.server_id.isNotEmpty() && it.resource_uri.isNotEmpty() }?.let { a ->
+                McpAppArtifact(
+                    serverId = a.server_id,
+                    tool = a.tool_name,
+                    resourceUri = a.resource_uri,
+                    toolInput = bytesToJson(a.tool_input),
+                    toolResult = bytesToJson(a.tool_result),
+                )
+            },
     )
 
 private fun console.v1.AssistantContentPart.toUi(): MessageContent? =

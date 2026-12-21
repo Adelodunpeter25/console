@@ -285,10 +285,34 @@ func toolResultsToProto(results []tools.ToolResult) ([]*consolev1.ToolResult, er
 				Snapshot: append([]byte(nil), r.Html.Snapshot...),
 			}
 		}
+		item.McpApp = McpAppToProto(r.McpApp)
 		item.Calls = innerCallsToProto(r.Calls)
 		out = append(out, item)
 	}
 	return out, nil
+}
+
+// McpAppToProto converts an MCP App marker; nil stays nil.
+func McpAppToProto(a *tools.McpAppArtifact) *consolev1.McpAppPart {
+	if a == nil {
+		return nil
+	}
+	return &consolev1.McpAppPart{
+		ServerId: a.ServerID, ToolName: a.Tool, ResourceUri: a.ResourceURI,
+		ToolInput:  append([]byte(nil), a.Input...),
+		ToolResult: append([]byte(nil), a.Result...),
+	}
+}
+
+func protoToMcpApp(p *consolev1.McpAppPart) *tools.McpAppArtifact {
+	if p == nil || p.GetServerId() == "" || p.GetResourceUri() == "" {
+		return nil
+	}
+	return &tools.McpAppArtifact{
+		ServerID: p.GetServerId(), Tool: p.GetToolName(), ResourceURI: p.GetResourceUri(),
+		Input:  append(json.RawMessage(nil), p.GetToolInput()...),
+		Result: append(json.RawMessage(nil), p.GetToolResult()...),
+	}
 }
 
 func innerCallsToProto(calls []tools.InnerCall) []*consolev1.InnerCall {
@@ -435,7 +459,8 @@ func protoToToolResults(items []*consolev1.ToolResult) ([]tools.ToolResult, erro
 		out = append(out, tools.ToolResult{
 			ToolCallID: r.GetToolCallId(), ToolName: r.GetToolName(),
 			Content: content, IsError: r.GetIsError(), Visual: visual, Html: html,
-			Calls: protoToInnerCalls(r.GetCalls()),
+			McpApp: protoToMcpApp(r.GetMcpApp()),
+			Calls:  protoToInnerCalls(r.GetCalls()),
 		})
 	}
 	return out, nil

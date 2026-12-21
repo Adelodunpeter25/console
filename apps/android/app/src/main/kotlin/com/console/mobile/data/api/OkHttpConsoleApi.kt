@@ -1369,6 +1369,14 @@ class OkHttpConsoleApi(
         ensureOk(raw, "disconnect MCP server")
     }
 
+    override suspend fun mcpAppView(requestJson: String): String = http.post("/api/mcp/apps/view", requestJson)
+
+    override suspend fun mcpAppRpc(requestJson: String): JsonElement? {
+        // A proxied tool call can run as long as the server's own MCP call timeout.
+        val raw = http.post("/api/mcp/apps/rpc", requestJson, timeoutSeconds = 150)
+        return http.unwrap(raw, JsonElement.serializer(), "run MCP app request")
+    }
+
     override suspend fun forwardMcpOAuthCallback(
         id: String,
         payload: McpOAuthCallbackPayload,

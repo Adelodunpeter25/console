@@ -30,6 +30,7 @@ import console.v1.GitCommitsResponse
 import console.v1.GitDiffResponse
 import console.v1.GitStatusSummary
 import console.v1.McpServerStatus
+import kotlinx.serialization.json.JsonElement
 import console.v1.Model
 import console.v1.ModelFavorite
 import console.v1.ProjectInfo
@@ -492,6 +493,12 @@ interface ConsoleApi {
         id: String,
         payload: McpOAuthCallbackPayload,
     )
+
+    /** Host page that frames one MCP App view (`POST /api/mcp/apps/view`), as HTML. */
+    suspend fun mcpAppView(requestJson: String): String
+
+    /** Forwards a view's `tools/call` or `resources/read` to its own server. */
+    suspend fun mcpAppRpc(requestJson: String): JsonElement?
 
     // chat drafts (synced composer text; see proto/console/v1/draft.proto)
     suspend fun getDraft(sessionId: String): ChatDraft?

@@ -459,6 +459,15 @@ fun RunVisuals(
                     onOpenEditor = onOpenHtmlEditor,
                 )
             }
+            e.result?.mcpApp?.let {
+                com.console.mobile.feature.chat.mcpapp.McpAppCard(
+                    artifact = it,
+                    cardKey = "mcp-app:${e.call.id}",
+                    sessionId = sessionId,
+                    live = live,
+                    expandedCards = expandedHtml,
+                )
+            }
         }
     }
 }

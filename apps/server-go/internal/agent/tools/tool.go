@@ -49,6 +49,16 @@ type HtmlArtifact struct {
 	Snapshot []byte `json:"snapshot,omitempty"`
 }
 
+// McpAppArtifact marks a result an MCP App renders: the ui:// view its server
+// declared for the tool. Like HtmlArtifact it never reaches a model provider.
+type McpAppArtifact struct {
+	ServerID    string          `json:"serverId"`
+	Tool        string          `json:"tool"`
+	ResourceURI string          `json:"resourceUri"`
+	Input       json.RawMessage `json:"input,omitempty"`
+	Result      json.RawMessage `json:"result,omitempty"`
+}
+
 // ToolResult is the outcome sent back to the model.
 type ToolResult struct {
 	ToolCallID string          `json:"toolCallId"`
@@ -58,6 +68,7 @@ type ToolResult struct {
 	Args       json.RawMessage `json:"args,omitempty"`
 	Visual     *VisualArtifact `json:"visual,omitempty"`
 	Html       *HtmlArtifact   `json:"html,omitempty"`
+	McpApp     *McpAppArtifact `json:"mcpApp,omitempty"`
 	Calls      []InnerCall     `json:"calls,omitempty"`
 }
 
@@ -152,6 +163,8 @@ type Envelope struct {
 	Visual *VisualArtifact
 	// Html is a client-rendered HTML page artifact; same provider boundary.
 	Html *HtmlArtifact
+	// McpApp is an MCP App view to render the result with; same boundary.
+	McpApp *McpAppArtifact
 	// Calls lists the tool calls a code script made.
 	Calls []InnerCall
 }
