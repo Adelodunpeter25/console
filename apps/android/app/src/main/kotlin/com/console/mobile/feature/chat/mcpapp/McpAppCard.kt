@@ -86,6 +86,8 @@ fun McpAppCard(
     live: Boolean = false,
     expandedCards: MutableMap<String, Boolean> = remember { mutableStateMapOf() },
     modifier: Modifier = Modifier,
+    callId: String = "",
+    resultMessageId: String? = null,
 ) {
     LaunchedEffect(live) {
         if (live && cardKey !in expandedCards) expandedCards[cardKey] = true
@@ -136,7 +138,12 @@ fun McpAppCard(
                     )
                 }
                 if (expanded) {
-                    McpAppView(artifact = artifact, sessionId = sessionId)
+                    McpAppView(
+                        artifact = artifact,
+                        sessionId = sessionId,
+                        callId = callId,
+                        resultMessageId = resultMessageId,
+                    )
                 }
             }
         }
@@ -147,6 +154,8 @@ fun McpAppCard(
 private fun McpAppView(
     artifact: McpAppArtifact,
     sessionId: String,
+    callId: String,
+    resultMessageId: String?,
 ) {
     val localChatId = com.console.mobile.feature.chat.visual.LocalChatSessionId.current
     val chatId =
@@ -183,6 +192,10 @@ private fun McpAppView(
                 put("nonce", nonce)
                 put("toolInput", artifact.toolInput ?: JsonNull)
                 put("toolResult", artifact.toolResult ?: JsonNull)
+                // History pages leave large payloads out; the server reads them by id.
+                put("sessionId", chatId)
+                put("messageId", resultMessageId)
+                put("callId", callId)
             }
         runCatching { api.mcpAppView(request.toString()) }
             .onSuccess { page = it }
