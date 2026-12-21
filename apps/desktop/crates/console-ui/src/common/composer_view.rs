@@ -151,6 +151,7 @@ pub struct ComposerView {
     on_choose_thinking: Option<Rc<dyn Fn(ThinkingLevel, &mut Window, &mut App) + 'static>>,
     on_mic_click: Option<Rc<dyn Fn(&mut Window, &mut App) + 'static>>,
     on_mic_cancel: Option<Rc<dyn Fn(&mut Window, &mut App) + 'static>>,
+    on_mic_error_dismiss: Option<Rc<dyn Fn(&mut Window, &mut App) + 'static>>,
     on_remove_attachment: Rc<dyn Fn(usize, &mut Window, &mut App) + 'static>,
     on_preview_attachment: Rc<dyn Fn(usize, &mut Window, &mut App) + 'static>,
     on_remove_annotation: Rc<dyn Fn(usize, &mut Window, &mut App) + 'static>,
@@ -197,6 +198,7 @@ impl ComposerView {
             on_choose_thinking: None,
             on_mic_click: None,
             on_mic_cancel: None,
+            on_mic_error_dismiss: None,
             on_remove_attachment: Rc::new(|_: usize, _: &mut Window, _: &mut App| {}),
             on_preview_attachment: Rc::new(|_: usize, _: &mut Window, _: &mut App| {}),
             on_remove_annotation: Rc::new(|_: usize, _: &mut Window, _: &mut App| {}),
@@ -302,6 +304,14 @@ impl ComposerView {
 
     pub fn on_mic_cancel(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
         self.on_mic_cancel = Some(Rc::new(handler));
+        self
+    }
+
+    pub fn on_mic_error_dismiss(
+        mut self,
+        handler: impl Fn(&mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_mic_error_dismiss = Some(Rc::new(handler));
         self
     }
 
@@ -855,11 +865,32 @@ impl RenderOnce for ComposerView {
                                         )
                                     })
                                     .when_some(self.mic_error.clone(), |el, error| {
+                                        let dismiss = self.on_mic_error_dismiss.clone();
                                         el.child(
                                             div()
-                                                .text_size(px(11.5))
-                                                .text_color(theme.danger)
-                                                .child(error),
+                                                .flex()
+                                                .items_center()
+                                                .gap(px(4.0))
+                                                .child(div().text_size(px(11.5)).text_color(theme.danger).child(error))
+                                                .when_some(dismiss, |el, dismiss| {
+                                                    el.child(
+                                                        div()
+                                                            .id("mic-error-dismiss")
+                                                            .flex_none()
+                                                            .size(px(16.0))
+                                                            .rounded_full()
+                                                            .flex()
+                                                            .items_center()
+                                                            .justify_center()
+                                                            .cursor_default()
+                                                            .hover(|style| style.bg(theme.overlay_strong))
+                                                            .on_click(move |_, window, cx| {
+                                                                dismiss(window, cx);
+                                                                cx.stop_propagation();
+                                                            })
+                                                            .child(app_icon(IconName::X, 9.0, theme.text_tertiary)),
+                                                    )
+                                                }),
                                         )
                                     })
                                     .child(match run_state {

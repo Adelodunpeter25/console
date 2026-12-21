@@ -160,6 +160,15 @@ fun Composer(
     var dictationLevels by remember(sessionId) { mutableStateOf<List<Float>>(emptyList()) }
     var dictationLevel by remember(sessionId) { mutableStateOf(0.02f) }
     var dictationError by remember(sessionId) { mutableStateOf<String?>(null) }
+    // Dictation failures are transient: vanish after a few seconds like the
+    // desktop banner instead of sitting under the composer forever. Re-keyed
+    // on the message, so a newer failure restarts the countdown.
+    androidx.compose.runtime.LaunchedEffect(dictationError) {
+        if (dictationError != null) {
+            kotlinx.coroutines.delay(5000)
+            dictationError = null
+        }
+    }
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
     val recorder =
@@ -805,12 +814,25 @@ fun Composer(
                     },
                 )
                 if (dictationError != null) {
-                    Text(
-                        dictationError!!,
-                        color = NewTheme.Danger,
-                        fontSize = 12.sp,
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
-                    )
+                    ) {
+                        Text(
+                            dictationError!!,
+                            color = NewTheme.Danger,
+                            fontSize = 12.sp,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            "✕",
+                            color = NewTheme.Danger,
+                            fontSize = 12.sp,
+                            modifier =
+                                Modifier.clickable { dictationError = null }
+                                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                    }
                 }
                 val anchor = fieldCoordinates
                 if (anchor != null) {

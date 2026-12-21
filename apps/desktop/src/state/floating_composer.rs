@@ -939,6 +939,16 @@ impl ConsoleDesktopApp {
                 }
             }
         })
+        .on_dismiss_mic_error({
+            let entity = entity.clone();
+            move |_window: &mut Window, cx: &mut App| {
+                if let Some(app) = entity.upgrade() {
+                    app.update(cx, |this, cx| {
+                        this.clear_mic_error(cx);
+                    });
+                }
+            }
+        })
         .on_pick_image({
             let entity = entity.clone();
             move |_window: &mut Window, cx: &mut App| {

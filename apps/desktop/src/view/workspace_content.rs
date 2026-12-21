@@ -2309,6 +2309,16 @@ impl ConsoleDesktopApp {
                 }
             }
         })
+        .on_mic_error_dismiss({
+            let entity = entity.clone();
+            move |_w, cx| {
+                if let Some(app) = entity.upgrade() {
+                    app.update(cx, |this, cx| {
+                        this.clear_mic_error(cx);
+                    });
+                }
+            }
+        })
         .on_remove_attachment({
             let entity = entity.clone();
             let pane_id = pane_id.to_string();

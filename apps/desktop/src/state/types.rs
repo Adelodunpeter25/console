@@ -650,9 +650,11 @@ pub struct ConsoleDesktopApp {
     pub stt_waveform_level: f32,
     /// True while a finished take is being transcribed.
     pub stt_transcribing: bool,
-    /// Failure text for the recording flow, shown by the composer. Cleared
-    /// on any new action.
+    /// Failure text for the recording flow, shown by the composer. Auto-
+    /// dismisses after a few seconds like other banners (see state/errors.rs);
+    /// the generation guards against a stale timer clearing a newer error.
     pub stt_mic_error: Option<String>,
+    pub stt_mic_error_generation: u64,
     /// Device pairing state for the Servers settings page. See
     /// state/server_auth.rs.
     pub server_auth: Entity<super::server_auth::ServerAuthSettings>,

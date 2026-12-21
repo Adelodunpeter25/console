@@ -102,11 +102,15 @@ impl RunService {
             .await;
         let part = reqwest::multipart::Part::bytes(bytes).file_name(file_name.to_string());
         let form = reqwest::multipart::Form::new().part("file", part);
+        // See SttService::transcribe: the shared JSON Content-Type must
+        // not precede the multipart one or the server misses the file.
+        let mut headers = self.transport.build_headers().await;
+        headers.remove(reqwest::header::CONTENT_TYPE);
         let resp = self
             .transport
             .client()
             .post(&url)
-            .headers(self.transport.build_headers().await)
+            .headers(headers)
             .multipart(form)
             .send()
             .await

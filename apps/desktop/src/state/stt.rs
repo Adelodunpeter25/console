@@ -267,6 +267,39 @@ impl ConsoleDesktopApp {
 
     /// Mic button click: start a take when idle, stop + transcribe when
     /// recording. While a transcription is in flight the button is inert.
+    /// Show a dictation failure and schedule its auto-dismiss, mirroring the
+    /// banner logic in state/errors.rs: every mic error vanishes after a few
+    /// seconds unless a newer one replaces it first.
+    fn set_mic_error(&mut self, message: String, cx: &mut Context<Self>) {
+        self.stt_mic_error_generation = self.stt_mic_error_generation.wrapping_add(1);
+        let generation = self.stt_mic_error_generation;
+        self.stt_mic_error = Some(message);
+        cx.spawn(async move |entity, cx| {
+            cx.background_executor()
+                .timer(Duration::from_secs(5))
+                .await;
+            let _ = cx.update(|cx| {
+                if let Some(app) = entity.upgrade() {
+                    app.update(cx, |this, cx| {
+                        if this.stt_mic_error_generation == generation {
+                            this.stt_mic_error = None;
+                            cx.notify();
+                        }
+                    });
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Dismiss the mic error now (its ✕, or any new dictation action).
+    pub fn clear_mic_error(&mut self, cx: &mut Context<Self>) {
+        if self.stt_mic_error.take().is_some() {
+            self.stt_mic_error_generation = self.stt_mic_error_generation.wrapping_add(1);
+            cx.notify();
+        }
+    }
+
     pub fn toggle_stt_recording(&mut self, pane_id: String, cx: &mut Context<Self>) {
         if self.stt_transcribing {
             return;
@@ -282,14 +315,16 @@ impl ConsoleDesktopApp {
     }
 
     fn start_speech_recording(&mut self, pane_id: String, cx: &mut Context<Self>) {
-        self.stt_mic_error = None;
+        self.clear_mic_error(cx);
         let recorder = match crate::recording::Recorder::start() {
             Ok(recorder) => recorder,
             Err(error) => {
-                self.stt_mic_error = Some(format!(
-                    "Couldn't access the microphone. {error} In System Settings, allow microphone access for Console."
-                ));
-                cx.notify();
+                self.set_mic_error(
+                    format!(
+                        "Couldn't access the microphone. {error} In System Settings, allow microphone access for Console."
+                    ),
+                    cx,
+                );
                 return;
             }
         };
@@ -382,7 +417,7 @@ impl ConsoleDesktopApp {
         self.stt_recording_secs = 0;
         self.stt_waveform = std::rc::Rc::from([]);
         self.stt_waveform_level = 0.02;
-        self.stt_mic_error = None;
+        self.clear_mic_error(cx);
         cx.notify();
     }
 
@@ -399,14 +434,14 @@ impl ConsoleDesktopApp {
         let wav = match recorder.stop_into_wav() {
             Ok(wav) if !wav.is_empty() => wav,
             Ok(_) => {
-                self.stt_mic_error =
-                    Some("Nothing was recorded — check the microphone and try again.".to_string());
-                cx.notify();
+                self.set_mic_error(
+                    "Nothing was recorded — check the microphone and try again.".to_string(),
+                    cx,
+                );
                 return;
             }
             Err(error) => {
-                self.stt_mic_error = Some(error.to_string());
-                cx.notify();
+                self.set_mic_error(error.to_string(), cx);
                 return;
             }
         };
@@ -425,14 +460,16 @@ impl ConsoleDesktopApp {
                         match (result, pane_id.as_deref()) {
                             (Ok(transcript), Some(pane)) if !transcript.text.trim().is_empty() => {
                                 this.insert_transcript(pane, &transcript.text, cx);
-                                this.stt_mic_error = None;
+                                this.clear_mic_error(cx);
                             }
                             (Ok(_), _) => {
-                                this.stt_mic_error =
-                                    Some("I couldn't hear anything — try again.".to_string());
+                                this.set_mic_error(
+                                    "I couldn't hear anything — try again.".to_string(),
+                                    cx,
+                                );
                             }
                             (Err(error), _) => {
-                                this.stt_mic_error = Some(format!("Transcription failed: {error}"));
+                                this.set_mic_error(format!("Transcription failed: {error}"), cx);
                             }
                         }
                         cx.notify();

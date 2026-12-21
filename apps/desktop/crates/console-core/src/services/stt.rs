@@ -145,11 +145,16 @@ impl SttService {
             .mime_str("audio/wav")
             .context("Unsupported audio type")?;
         let form = reqwest::multipart::Form::new().part("audio", part);
+        // The shared headers carry Content-Type: application/json, which
+        // must not ride along here: a second Content-Type makes Fiber's
+        // multipart parser read the JSON one and miss the audio field.
+        let mut headers = self.transport.build_headers().await;
+        headers.remove(reqwest::header::CONTENT_TYPE);
         let resp = self
             .transport
             .client()
             .post(&url)
-            .headers(self.transport.build_headers().await)
+            .headers(headers)
             .multipart(form)
             .send()
             .await
