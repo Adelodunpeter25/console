@@ -1,7 +1,8 @@
 # Computer use
 
 Computer use is on for this session, either because the user typed
-`/computer-use <task>` or because you read this skill. If there is no task
+`/computer-use <task>` or because you read this skill. Reading this skill turns the
+tools on for your next step, not the current script. If there is no task
 yet, ask what to drive before acting.
 
 Drive the computer running Console. The `computer` tool runs synchronous
@@ -13,10 +14,38 @@ exact arguments; their result is in `.structuredContent`.
 
 ## Calling
 
+Call the tool as `computer` with a `code` string, for example from the code tool:
+
 ```js
-var apps = cua.list_apps();
-print(apps.content[0].text);
+const r = await tools.computer({code: 'var apps = cua.list_apps(); print(apps.content[0].text);'});
 ```
+
+`cua` exists only inside that script; referencing it from the code tool itself
+fails with `cua is not defined`. Variables persist between `computer` calls until
+`computer_reset` is called. Calling `computer_reset` is a separate tool call.
+
+Discover methods with `cua.list_tools()`, not `tools.listTools()` or `help()`, which
+are not part of this API:
+
+```js
+var t = cua.list_tools(); print(t.content[0].text);
+```
+
+Every method waits for its result. Arguments are one object; methods without arguments take none. Results have
+`{content, structuredContent, isError}`. Successful action results include a
+confirmation when the driver can identify the target. If `isError` is true, read the
+structured refusal or message before deciding what to do next. Keep native
+window IDs intact.
+
+### Returning a screenshot
+
+An image you only read, `print`, or `log` is never shown: you get its size and capture ID but not the picture. End the script with the image part itself so it is returned:
+
+```js
+var s = cua.get_window_state({pid: 123, window_id: 456}); s.content.find(function (c) { return c.type === 'image'; })
+```
+
+Confirm an image was returned by checking that the result contains a `{type: "image"}` part. A note reports any captured image that was not returned.
 
 Every method waits for its result. Arguments are one object; methods without arguments take none. Results have
 `{content, structuredContent, isError}`. Successful action results include a

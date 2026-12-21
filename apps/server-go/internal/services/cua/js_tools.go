@@ -33,7 +33,7 @@ type computerTool struct {
 // its variables never leak into another session's kernel.
 func NewComputerTool(manager *Manager, sessionID string) tools.Tool {
 	inner := tools.NewTool("computer",
-		"Run JavaScript against the computer with the preinstalled cua object (cua.list_apps(), cua.click({...}), ...). One call can observe, pick and act; variables persist until computer_reset. The /computer-use instructions in this conversation document the methods.",
+		"Run JavaScript against the computer with the preinstalled cua object (cua.list_apps(), cua.click({...}), ...). One call can observe, pick and act; variables persist until computer_reset. Methods are listed by cua.list_tools(); the computer-use skill documents how to use them.",
 		tools.TierExec,
 		func(ctx context.Context, in computerInput) (any, error) {
 			return nil, tools.NewToolError("computer requires call context")
