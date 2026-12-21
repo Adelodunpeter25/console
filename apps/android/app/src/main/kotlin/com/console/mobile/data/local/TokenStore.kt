@@ -75,6 +75,14 @@ class TokenStore(
 
     fun tokenFor(baseUrl: String): String? = read().servers[key(baseUrl)]?.token
 
+    /**
+     * The stored token usable for a request right now: a pairing credential
+     * (has a device id) never expires locally, an account token only while
+     * unexpired. Null means the caller should mint through the account.
+     */
+    fun requestTokenFor(baseUrl: String, nowMs: Long = System.currentTimeMillis()): String? =
+        read().servers[key(baseUrl)]?.takeIf { it.deviceId.isNotEmpty() || it.expiresAt > nowMs }?.token
+
     /** A still-valid token for `baseUrl`, or null when missing or spent. */
     fun validTokenFor(baseUrl: String, nowMs: Long): String? =
         read().servers[key(baseUrl)]?.takeIf { it.expiresAt > nowMs }?.token

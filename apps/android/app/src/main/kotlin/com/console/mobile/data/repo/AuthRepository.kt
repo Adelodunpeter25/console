@@ -165,7 +165,7 @@ class AuthRepository(
                         .url("${reachableUrl(normalized).trimEnd('/')}/api/projects")
                         .get()
                         .apply {
-                            tokenStore.tokenFor(normalized)?.let { header("Authorization", "Bearer $it") }
+                            tokenStore.requestTokenFor(normalized)?.let { header("Authorization", "Bearer $it") }
                         }.build()
                 val client =
                     OkHttpClient

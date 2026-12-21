@@ -426,7 +426,7 @@ object AppContainer {
         serverConnections =
             ServerConnections(
                 callClient = httpCallClient,
-                tokenFor = { url -> tokenStore.tokenFor(url) ?: accountRepository.tokenForUrl(url) },
+                tokenFor = { url -> tokenStore.requestTokenFor(url) ?: accountRepository.tokenForUrl(url) },
             )
         chatServerRouter =
             ChatServerRouter(
