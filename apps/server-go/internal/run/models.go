@@ -181,8 +181,8 @@ func (s *Service) roleRef(role string) string {
 }
 
 // compactionHooks builds the per-turn context management hooks: payload
-// threshold checks with structural summaries, smol-model narratives when
-// configured, and emergency recovery on context overflow.
+// threshold checks with model-written summaries (structural when that fails),
+// and emergency recovery on context overflow.
 func (s *Service) compactionHooks(sessionID string, model types.Model, systemPrompt string, defs []tools.Definition, pins *accountPins, hub *Hub) *loop.CompactionHooks {
 	options := compaction.Options{}
 	return &loop.CompactionHooks{
@@ -299,19 +299,21 @@ func (s *Service) compactHistory(ctx context.Context, sessionID string, model ty
 	return result.CompactedMessages, true
 }
 
-// summarizeCompaction produces an smol-model narrative summary when a smol
-// role is configured; false keeps the structural summary. The summarizer
-// runs under the run's pinned account.
+// summaryTimeout bounds the whole narrative summary, which the run waits for;
+// a long history takes several model calls.
+const summaryTimeout = 3 * time.Minute
+
+// summarizeCompaction produces a narrative summary with the smol role model,
+// falling back to the run model; false (failure or timeout) keeps the
+// structural summary. The summarizer runs under the run's pinned account.
 func (s *Service) summarizeCompaction(ctx context.Context, model types.Model, history []any, pins *accountPins) (string, bool) {
-	ref := s.roleRef(roles.Smol)
-	if strings.TrimSpace(ref) == "" {
-		return "", false
-	}
-	smol := roles.ResolveRoleModel(roles.Smol, model, ref)
+	smol := roles.ResolveRoleModel(roles.Smol, model, s.roleRef(roles.Smol))
 	provider, err := s.Lookup(smol.Provider)
 	if err != nil {
 		return "", false
 	}
+	ctx, cancel := context.WithTimeout(ctx, summaryTimeout)
+	defer cancel()
 	summary, err := compaction.SummarizeWithProvider(ctx, provider, smol.ID, history, "", pins.forProvider(smol.Provider))
 	if err != nil || strings.TrimSpace(summary) == "" {
 		return "", false
