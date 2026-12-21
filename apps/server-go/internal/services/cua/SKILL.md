@@ -20,10 +20,14 @@ const r = await tools.computer({code: 'var apps = cua.list_apps(); print(apps.co
 until `computerReset` is called.
 
 Discover methods once per session with `cua.list_tools()`, and keep the result.
-Look up one method's arguments with `cua.describe({name: "get_desktop_state"})`
-(also available as `cua.tool_schema`). Results are in `.structuredContent`.
+Find methods by keyword with `cua.help({query: "click"})`, and get one method's contract
+with `cua.describe({name: "get_desktop_state"})`. Both return `structuredContent` with
+`name`, `description`, and `args` (`name`, `type`, `required`, `doc`), the same shape as
+`console.describe` and `browser.describe`. Use `cua.tool_schema` only for the raw JSON Schema.
+The top-level `describe` is a different builtin and does not describe Cua methods.
 
-Each method returns `{content, structuredContent, isError}`. If `isError` is true,
+Each method returns `{content, structuredContent, isError}`. Read fields from
+`structuredContent`, not `.text`, for `describe` and `help`. If `isError` is true,
 read the refusal before deciding what to do next.
 
 ## Seeing a screenshot

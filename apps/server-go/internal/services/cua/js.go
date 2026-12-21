@@ -20,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"sort"
 	"strings"
 	"time"
 
@@ -74,6 +75,7 @@ func NewJSRuntime(caller JSCaller) (*JSRuntime, error) {
 		jskernel.Method{Name: "list_tools", Call: r.listTools},
 		jskernel.Method{Name: "tool_schema", Call: r.toolSchema},
 		jskernel.Method{Name: "describe", Call: r.describe},
+		jskernel.Method{Name: "help", Call: r.help},
 		jskernel.Method{Name: "diff_captures", Call: r.diffCapturesMethod},
 	)
 	kernel, err := jskernel.New(jskernel.Options{
@@ -150,11 +152,146 @@ func (r *JSRuntime) toolSchema(ctx context.Context, args map[string]any) (*jsker
 	return nil, jskernel.Errorf("unknown Cua Driver tool %q", name)
 }
 
-// describe returns one method's description and input schema. It is the same
-// lookup as tool_schema under a shorter name, so scripts can ask "what does
-// this take" without learning two helpers.
+// describe returns one method's contract in the same shape console.describe
+// and browser.describe use: name, description, typed args with required and
+// doc, and an example. The shape is built from the driver's JSON Schema.
 func (r *JSRuntime) describe(ctx context.Context, args map[string]any) (*jskernel.Result, error) {
-	return r.toolSchema(ctx, args)
+	name, _ := args["name"].(string)
+	if name == "" {
+		return nil, jskernel.Errorf("cua.describe needs a name; call cua.help({query}) to find one")
+	}
+	def, err := r.findDef(name)
+	if err != nil {
+		return nil, err
+	}
+	return structuredResult(map[string]any{
+		"name":        def.Name,
+		"description": def.Description,
+		"args":        schemaArgs(def.InputSchema),
+	})
+}
+
+// help lists driver methods matching every word of a query, name hits first,
+// the way console.help and browser.help do. A bare call lists everything.
+func (r *JSRuntime) help(ctx context.Context, args map[string]any) (*jskernel.Result, error) {
+	query, _ := args["query"].(string)
+	defs, err := r.caller.ListTools()
+	if err != nil {
+		return nil, err
+	}
+	type scored struct {
+		name  string
+		desc  string
+		score int
+	}
+	var hits []scored
+	for _, def := range defs {
+		score := helpScore(def, query)
+		if score == 0 {
+			continue
+		}
+		hits = append(hits, scored{name: def.Name, desc: def.Description, score: score})
+	}
+	sort.SliceStable(hits, func(i, j int) bool { return hits[i].score > hits[j].score })
+	if query != "" && len(hits) > 15 {
+		hits = hits[:15]
+	}
+	out := make([]map[string]any, 0, len(hits))
+	for _, h := range hits {
+		out = append(out, map[string]any{"name": h.name, "description": h.desc})
+	}
+	return structuredResult(map[string]any{"matches": out})
+}
+
+func (r *JSRuntime) findDef(name string) (driverDef, error) {
+	defs, err := r.caller.ListTools()
+	if err != nil {
+		return driverDef{}, err
+	}
+	for _, def := range defs {
+		if def.Name == name {
+			return driverDef{Name: def.Name, Description: def.Description, InputSchema: def.InputSchema}, nil
+		}
+	}
+	return driverDef{}, jskernel.Errorf("unknown Cua Driver method %q; call cua.help({query}) to find it", name)
+}
+
+type driverDef struct {
+	Name        string
+	Description string
+	InputSchema json.RawMessage
+}
+
+func helpScore(def ToolDef, query string) int {
+	words := strings.Fields(strings.ToLower(query))
+	if len(words) == 0 {
+		return 1
+	}
+	name := strings.ToLower(def.Name)
+	desc := strings.ToLower(def.Description)
+	score := 0
+	for _, w := range words {
+		switch {
+		case strings.Contains(name, w):
+			score += 3
+		case strings.Contains(desc, w):
+			score++
+		default:
+			return 0
+		}
+	}
+	return score
+}
+
+// schemaArgs flattens a JSON Schema object into the args list console and
+// browser describe return. Properties are sorted so the output is stable.
+func schemaArgs(raw json.RawMessage) []map[string]any {
+	var schema struct {
+		Properties map[string]struct {
+			Type        any    `json:"type"`
+			Description string `json:"description"`
+		} `json:"properties"`
+		Required []string `json:"required"`
+	}
+	if len(raw) == 0 || json.Unmarshal(raw, &schema) != nil {
+		return []map[string]any{}
+	}
+	required := make(map[string]bool, len(schema.Required))
+	for _, n := range schema.Required {
+		required[n] = true
+	}
+	names := make([]string, 0, len(schema.Properties))
+	for n := range schema.Properties {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	out := make([]map[string]any, 0, len(names))
+	for _, n := range names {
+		p := schema.Properties[n]
+		out = append(out, map[string]any{
+			"name":     n,
+			"type":     schemaTypeName(p.Type),
+			"required": required[n],
+			"doc":      p.Description,
+		})
+	}
+	return out
+}
+
+func schemaTypeName(t any) string {
+	switch v := t.(type) {
+	case string:
+		return v
+	case []any:
+		parts := make([]string, 0, len(v))
+		for _, item := range v {
+			if s, ok := item.(string); ok {
+				parts = append(parts, s)
+			}
+		}
+		return strings.Join(parts, "|")
+	}
+	return ""
 }
 
 func decodeSchema(raw json.RawMessage) any {
