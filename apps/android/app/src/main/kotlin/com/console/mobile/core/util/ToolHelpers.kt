@@ -11,7 +11,7 @@ import io.github.lyxnx.compose.ui.tablericons.outline.Code
 import io.github.lyxnx.compose.ui.tablericons.outline.FilePencil
 import io.github.lyxnx.compose.ui.tablericons.outline.FileText
 import io.github.lyxnx.compose.ui.tablericons.outline.FolderOpen
-import io.github.lyxnx.compose.ui.tablericons.outline.Globe
+import io.github.lyxnx.compose.ui.tablericons.outline.World
 import io.github.lyxnx.compose.ui.tablericons.outline.ListCheck
 import io.github.lyxnx.compose.ui.tablericons.outline.PlugConnected
 import io.github.lyxnx.compose.ui.tablericons.outline.Search
@@ -32,7 +32,7 @@ private val SERVER_KEY_ICONS: Map<String, ImageVector> =
         "file" to TablerIcons.Outline.FileText,
         "folder" to TablerIcons.Outline.FolderOpen,
         "search" to TablerIcons.Outline.Search,
-        "globe" to TablerIcons.Outline.Globe,
+        "globe" to TablerIcons.Outline.World,
         "chart" to TablerIcons.Outline.ChartBar,
         "list" to TablerIcons.Outline.ListCheck,
         "memory" to TablerIcons.Outline.Brain,

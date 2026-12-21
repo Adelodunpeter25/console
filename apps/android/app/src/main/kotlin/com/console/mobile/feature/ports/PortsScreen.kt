@@ -51,7 +51,7 @@ import com.console.mobile.ui.theme.ConsoleMonoFamily
 import com.console.mobile.ui.theme.NewTheme
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.DotsVertical
-import io.github.lyxnx.compose.ui.tablericons.outline.Globe
+import io.github.lyxnx.compose.ui.tablericons.outline.World
 import io.github.lyxnx.compose.ui.tablericons.outline.PlugConnected
 import io.github.lyxnx.compose.ui.tablericons.outline.PlugOff
 import io.github.lyxnx.compose.ui.tablericons.outline.Refresh
@@ -318,7 +318,7 @@ private fun PortRowItem(
             OverflowMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                 OverflowMenuItem(
                     label = "Open in browser",
-                    icon = TablerIcons.Outline.Globe,
+                    icon = TablerIcons.Outline.World,
                     onClick = {
                         menuOpen = false
                         onOpen()

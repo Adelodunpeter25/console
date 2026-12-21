@@ -46,7 +46,7 @@ import com.console.mobile.data.model.AgentBrowserTab
 import com.console.mobile.ui.components.common.new.PageHeader
 import com.console.mobile.ui.theme.NewTheme
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
-import io.github.lyxnx.compose.ui.tablericons.outline.Globe
+import io.github.lyxnx.compose.ui.tablericons.outline.World
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -132,7 +132,7 @@ fun AgentBrowserContent(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Icon(
-                            TablerIcons.Outline.Globe,
+                            TablerIcons.Outline.World,
                             contentDescription = null,
                             tint = if (isShown) NewTheme.Accent else NewTheme.TextMuted,
                             modifier = Modifier.size(13.dp),
@@ -152,7 +152,7 @@ fun AgentBrowserContent(
         Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
             if (tabs.isEmpty()) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Icon(TablerIcons.Outline.Globe, contentDescription = null, tint = NewTheme.TextMuted, modifier = Modifier.size(30.dp))
+                    Icon(TablerIcons.Outline.World, contentDescription = null, tint = NewTheme.TextMuted, modifier = Modifier.size(30.dp))
                     Text("No browser tab is open in this chat yet.", color = NewTheme.TextSecondary, fontSize = 13.sp)
                 }
             } else {

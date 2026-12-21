@@ -38,7 +38,7 @@ import com.console.mobile.ui.theme.NewTheme
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.Code
 import io.github.lyxnx.compose.ui.tablericons.outline.DotsVertical
-import io.github.lyxnx.compose.ui.tablericons.outline.Globe
+import io.github.lyxnx.compose.ui.tablericons.outline.World
 import io.github.lyxnx.compose.ui.tablericons.outline.Maximize
 
 /** Tallest inline frame: pages measured taller than this are capped here and
@@ -101,7 +101,7 @@ fun HtmlResultCard(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Icon(
-                        TablerIcons.Outline.Globe,
+                        TablerIcons.Outline.World,
                         contentDescription = null,
                         tint = NewTheme.Accent,
                         modifier = Modifier.size(18.dp),

@@ -68,7 +68,7 @@ import io.github.lyxnx.compose.ui.tablericons.outline.AlertTriangle
 import io.github.lyxnx.compose.ui.tablericons.outline.Code
 import io.github.lyxnx.compose.ui.tablericons.outline.DotsVertical
 import io.github.lyxnx.compose.ui.tablericons.outline.FolderOpen
-import io.github.lyxnx.compose.ui.tablericons.outline.Globe
+import io.github.lyxnx.compose.ui.tablericons.outline.World
 import io.github.lyxnx.compose.ui.tablericons.outline.Search
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -444,7 +444,7 @@ fun FilesScreen(onBack: () -> Unit) {
                                         if (preview.state.htmlAsEditor) {
                                             OverflowMenuItem(
                                                 label = "Open in browser",
-                                                icon = TablerIcons.Outline.Globe,
+                                                icon = TablerIcons.Outline.World,
                                                 onClick = {
                                                     htmlMenuOpen = false
                                                     preview.setHtmlAsEditor(false)
@@ -633,7 +633,7 @@ private fun HtmlOpenChoiceDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 OverflowMenuItem(label = "Open in editor", icon = TablerIcons.Outline.Code, onClick = onEditor)
-                OverflowMenuItem(label = "Open in browser", icon = TablerIcons.Outline.Globe, onClick = onBrowser)
+                OverflowMenuItem(label = "Open in browser", icon = TablerIcons.Outline.World, onClick = onBrowser)
             }
         },
         confirmButton = {

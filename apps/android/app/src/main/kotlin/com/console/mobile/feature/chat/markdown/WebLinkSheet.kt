@@ -18,7 +18,7 @@ import com.console.mobile.ui.components.common.new.SectionDivider
 import com.console.mobile.ui.theme.NewTheme
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.Copy
-import io.github.lyxnx.compose.ui.tablericons.outline.Globe
+import io.github.lyxnx.compose.ui.tablericons.outline.World
 
 /** http, https, ws and wss links: the ones desktop gives Copy URL / Open in browser. */
 fun isWebLink(url: String): Boolean {
@@ -56,7 +56,7 @@ fun WebLinkSheet(
                 clipboard.setText(AnnotatedString(target))
             }
             SectionDivider()
-            ActionRow(icon = TablerIcons.Outline.Globe, title = "Open in browser") {
+            ActionRow(icon = TablerIcons.Outline.World, title = "Open in browser") {
                 onDismiss()
                 uriHandler.openUri(target)
             }

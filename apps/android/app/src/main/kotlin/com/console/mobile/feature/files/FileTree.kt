@@ -44,7 +44,7 @@ import io.github.lyxnx.compose.ui.tablericons.outline.Code
 import io.github.lyxnx.compose.ui.tablericons.outline.Download
 import io.github.lyxnx.compose.ui.tablericons.outline.Folder
 import io.github.lyxnx.compose.ui.tablericons.outline.FolderOpen
-import io.github.lyxnx.compose.ui.tablericons.outline.Globe
+import io.github.lyxnx.compose.ui.tablericons.outline.World
 import io.github.lyxnx.compose.ui.tablericons.outline.Trash
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -300,7 +300,7 @@ private fun FileActionSheet(
                 )
                 OverflowMenuItem(
                     label = "Open in browser",
-                    icon = TablerIcons.Outline.Globe,
+                    icon = TablerIcons.Outline.World,
                     onClick = { onDismiss(); actions.onOpenHtmlBrowser(entry) },
                 )
             }
