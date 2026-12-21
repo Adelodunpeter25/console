@@ -19,6 +19,7 @@ fun SessionHeader.toList(): SessionListItem =
         launch_kind = launch_kind,
         pinned_at = pinned_at,
         settled_at = settled_at,
+        snoozed_until = snoozed_until,
         unread = unread,
         launch_state = launch_state,
         title_pending = title_pending,

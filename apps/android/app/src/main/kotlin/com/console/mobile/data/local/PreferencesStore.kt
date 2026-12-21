@@ -112,9 +112,9 @@ class PreferencesStore(
             prefs.edit().putStringSet(KEY_HOME_PROJECT_FILTERS, value).apply()
         }
 
-    /** Home section keys the user collapsed. Settled is collapsed until the
+    /** Home section keys the user collapsed. Settled and Snoozed are collapsed until the
      * user first toggles something. */
-    fun loadCollapsedSections(): Set<String> = prefs.getStringSet(KEY_COLLAPSED_SECTIONS, null)?.toSet() ?: setOf("settled")
+    fun loadCollapsedSections(): Set<String> = prefs.getStringSet(KEY_COLLAPSED_SECTIONS, null)?.toSet() ?: setOf("settled", "snoozed")
 
     fun saveCollapsedSections(sections: Set<String>) {
         prefs.edit().putStringSet(KEY_COLLAPSED_SECTIONS, sections).apply()

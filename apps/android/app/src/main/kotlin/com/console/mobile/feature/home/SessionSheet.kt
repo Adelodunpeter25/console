@@ -61,7 +61,6 @@ internal fun SessionActionsSheet(
     var renameOpen by remember(session.id) { mutableStateOf(false) }
     var snoozeOpen by remember(session.id) { mutableStateOf(false) }
     val isSnoozed = (session.snoozed_until ?: 0L) > System.currentTimeMillis()
-    val isRunning = session.status == "working" || session.status == "needs_attention"
     val isPinned = (session.pinned_at ?: 0L) > 0
     val isSettled = (session.settled_at ?: 0L) > 0
     BaseSheet(onDismiss = onDismiss) {
@@ -201,7 +200,6 @@ internal fun SessionActionsSheet(
     if (snoozeOpen) {
         SnoozeSheet(session = session, onDismiss = { snoozeOpen = false }, onDone = { snoozeOpen = false; onDismiss() })
     }
-    if (isRunning) { /* running chats can't snooze; server also refuses */ }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

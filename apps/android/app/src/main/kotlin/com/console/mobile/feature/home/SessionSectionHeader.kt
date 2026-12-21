@@ -26,6 +26,7 @@ internal fun sectionCollapseKey(section: GroupedProjectSection): String =
     when {
         section.projectName == "Pinned" -> "pinned"
         section.projectName == "Settled" -> "settled"
+        section.projectName == "Snoozed" -> "snoozed"
         section.projectId != null -> section.projectId
         else -> "general"
     }
@@ -54,7 +55,7 @@ internal fun SessionSectionHeader(
             color =
                 when {
                     isSearch -> NewTheme.TextPrimary
-                    section.projectName == "Settled" -> NewTheme.TextMuted
+                    section.projectName == "Settled" || section.projectName == "Snoozed" -> NewTheme.TextMuted
                     else -> NewTheme.Accent
                 },
             fontSize = 14.sp,
