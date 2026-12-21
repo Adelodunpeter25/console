@@ -12,10 +12,31 @@ use console_core::account::{
 };
 use console_ui::input::ComposerInput;
 use gpui::{AppContext, Context, Entity, Window};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// Refresh a server's token this long before it ends.
 const TOKEN_MARGIN_MS: i64 = 60_000;
+
+/// How often the open Add server dialog looks for new machines.
+const ADD_SERVER_POLL: std::time::Duration = std::time::Duration::from_secs(4);
+
+/// The open Add server dialog. Dropping it stops the checks for new machines.
+pub struct AddServer {
+    /// Servers already on the account when the dialog opened.
+    known: Option<HashSet<String>>,
+    /// Names of the servers that joined since.
+    pub joined: Vec<String>,
+    /// The command last copied, so Copy reads "Copied" until it changes.
+    pub copied: Option<String>,
+    _watch: gpui::Task<()>,
+}
+
+/// The open Rename server dialog.
+pub struct ServerRename {
+    pub id: String,
+    pub busy: bool,
+    pub error: Option<String>,
+}
 
 /// What the Account page and the login screen show. Its own entity, so a
 /// control plane reply repaints those screens, not the whole app.
@@ -29,6 +50,8 @@ pub struct AccountState {
     pub pending: Vec<PendingEnrollment>,
     pub live: HashMap<String, console_ui::settings::ServerLive>,
     pub code: Option<EnrollCode>,
+    pub add_server: Option<AddServer>,
+    pub rename_server: Option<ServerRename>,
     pub busy: bool,
     pub loading: bool,
     /// When the server list was last loaded, so opening the page again shows
@@ -710,10 +733,180 @@ impl ConsoleDesktopApp {
         .detach();
     }
 
+    pub fn open_add_server(&mut self, cx: &mut Context<Self>) {
+        let Some(session) = self.account.read(cx).session.clone() else {
+            return;
+        };
+        let watch = cx.spawn(async move |entity, cx| {
+            let api = AccountApi::default();
+            loop {
+                let servers = api.servers(&session.token).await;
+                let pending = api.pending(&session.token).await;
+                let open = cx.update(|cx| {
+                    let app = entity.upgrade()?;
+                    app.update(cx, |this, cx| this.apply_new_machines(servers, pending, cx));
+                    Some(())
+                });
+                if open.is_none() {
+                    break;
+                }
+                cx.background_executor().timer(ADD_SERVER_POLL).await;
+            }
+        });
+        self.account.update(cx, |state, cx| {
+            state.add_server = Some(AddServer {
+                known: None,
+                joined: Vec::new(),
+                copied: None,
+                _watch: watch,
+            });
+            cx.notify();
+        });
+        self.create_enroll_code(cx);
+    }
+
+    fn apply_new_machines(
+        &mut self,
+        servers: anyhow::Result<Vec<AccountServer>>,
+        pending: anyhow::Result<Vec<PendingEnrollment>>,
+        cx: &mut Context<Self>,
+    ) {
+        let list = match servers {
+            Ok(list) => list,
+            Err(error) => {
+                if account::is_unauthorized(&error) {
+                    self.account_failed(error, cx);
+                }
+                return;
+            }
+        };
+        let changed = self.account.update(cx, |state, cx| {
+            if let Ok(pending) = pending {
+                state.pending = pending;
+            }
+            if let Some(add) = state.add_server.as_mut() {
+                match &add.known {
+                    None => add.known = Some(list.iter().map(|s| s.id.clone()).collect()),
+                    Some(known) => {
+                        add.joined = list
+                            .iter()
+                            .filter(|s| !known.contains(&s.id))
+                            .map(|s| s.name.clone())
+                            .collect();
+                    }
+                }
+            }
+            cx.notify();
+            // A new server has no address until it first checks in.
+            list.len() != state.servers.len()
+                || list.iter().any(|s| {
+                    !state
+                        .servers
+                        .iter()
+                        .any(|k| k.id == s.id && k.base_url == s.base_url)
+                })
+        });
+        if changed {
+            self.refresh_account_forced(cx);
+        }
+    }
+
+    pub fn open_server_rename(&mut self, id: String, cx: &mut Context<Self>) {
+        self.account.update(cx, |state, cx| {
+            state.rename_server = Some(ServerRename {
+                id,
+                busy: false,
+                error: None,
+            });
+            cx.notify();
+        });
+    }
+
+    pub fn close_account_dialogs(&mut self, cx: &mut Context<Self>) {
+        self.account.update(cx, |state, cx| {
+            if state.add_server.is_some() || state.rename_server.is_some() {
+                state.add_server = None;
+                state.rename_server = None;
+                cx.notify();
+            }
+        });
+    }
+
+    /// Rename the server the Rename dialog is open on, for every device on the
+    /// account. The dialog stays open with the reason when that fails.
+    pub fn rename_account_server(&mut self, name: String, cx: &mut Context<Self>) {
+        let state = self.account.read(cx);
+        let Some(session) = state.session.clone() else {
+            return;
+        };
+        let Some(id) = state
+            .rename_server
+            .as_ref()
+            .filter(|rename| !rename.busy)
+            .map(|rename| rename.id.clone())
+        else {
+            return;
+        };
+        self.account.update(cx, |state, cx| {
+            if let Some(rename) = state.rename_server.as_mut() {
+                rename.busy = true;
+                rename.error = None;
+            }
+            cx.notify();
+        });
+        cx.spawn(async move |entity, cx| {
+            let result = AccountApi::default()
+                .rename_server(&session.token, &id, &name)
+                .await;
+            let _ = cx.update(|cx| {
+                if let Some(app) = entity.upgrade() {
+                    app.update(cx, |this, cx| match result {
+                        Ok(()) => this.apply_server_rename(id, name, cx),
+                        Err(error) if account::is_unauthorized(&error) => {
+                            this.account_failed(error, cx)
+                        }
+                        Err(error) => this.account.update(cx, |state, cx| {
+                            if let Some(rename) =
+                                state.rename_server.as_mut().filter(|r| r.id == id)
+                            {
+                                rename.busy = false;
+                                rename.error = Some(account::user_message(&error));
+                            }
+                            cx.notify();
+                        }),
+                    });
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn apply_server_rename(&mut self, id: String, name: String, cx: &mut Context<Self>) {
+        self.account.update(cx, |state, cx| {
+            if let Some(server) = state.servers.iter_mut().find(|s| s.id == id) {
+                server.name = name.clone();
+            }
+            if state.rename_server.as_ref().is_some_and(|r| r.id == id) {
+                state.rename_server = None;
+            }
+            cx.notify();
+        });
+        let env_id = format!("acct-{id}");
+        if let Some(env) = self.environments.iter().find(|e| e.id == env_id).cloned() {
+            self.update_environment(env_id, name, env.url, cx);
+        }
+        cx.notify();
+    }
+
     pub fn create_enroll_code(&mut self, cx: &mut Context<Self>) {
         let Some(session) = self.account.read(cx).session.clone() else {
             return;
         };
+        self.account.update(cx, |state, cx| {
+            state.code = None;
+            state.error = None;
+            cx.notify();
+        });
         cx.spawn(async move |entity, cx| {
             let result = AccountApi::default()
                 .create_enroll_code(&session.token)

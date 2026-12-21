@@ -401,6 +401,18 @@ impl AccountApi {
         .await
     }
 
+    pub async fn rename_server(&self, token: &str, server_id: &str, name: &str) -> Result<()> {
+        let _: Value = self
+            .call(
+                reqwest::Method::POST,
+                &format!("/v1/app/servers/{server_id}/rename"),
+                Some(token),
+                Some(json!({ "name": name })),
+            )
+            .await?;
+        Ok(())
+    }
+
     pub async fn revoke_server(&self, token: &str, server_id: &str) -> Result<()> {
         let _: Value = self
             .call(
