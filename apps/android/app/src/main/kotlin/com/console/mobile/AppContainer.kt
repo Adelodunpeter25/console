@@ -530,6 +530,7 @@ object AppContainer {
                 connections = serverConnections,
                 eventBusCursors = eventBusCursors,
                 onSessionGone = { chatRepository.discard(it) },
+                hasPersistedToken = { url -> accountRepository.hasPersistedToken(url) },
                 beforeFirstLoad = {
                     // The bare server list only makes tokens mintable, which
                     // also covers the event-bus stream's first connect.

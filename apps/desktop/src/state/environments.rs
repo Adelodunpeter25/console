@@ -495,6 +495,26 @@ impl ConsoleDesktopApp {
                 .refreshed_at
                 .is_some_and(|at| at.elapsed() < std::time::Duration::from_secs(60));
         drop(state);
+        // A persisted token on every saved server means no minting is needed,
+        // so waiting for the control plane would only slow the first paint.
+        if !primed && !self.environments.is_empty() {
+            let directory = crate::persistence::store::storage_directory();
+            let now = super::account::now_ms_pub();
+            let covered = self.environments.iter().all(|env| {
+                console_core::utils::server_auth_store::valid_token_for(
+                    &directory,
+                    &env.url,
+                    now + 60_000,
+                )
+                .is_some()
+            });
+            if covered {
+                for env in self.environments.clone() {
+                    self.load_environment_sessions(env.id, cx);
+                }
+                return;
+            }
+        }
         if primed {
             for env in self.environments.clone() {
                 self.load_environment_sessions(env.id, cx);

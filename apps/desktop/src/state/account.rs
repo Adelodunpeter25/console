@@ -115,6 +115,10 @@ pub async fn await_startup_ready() {
     .await;
 }
 
+pub(crate) fn now_ms_pub() -> i64 {
+    now_ms()
+}
+
 fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

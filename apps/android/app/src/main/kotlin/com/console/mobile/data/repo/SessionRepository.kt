@@ -37,6 +37,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -62,8 +64,10 @@ class SessionRepository(
     /** Called once a session is gone for good, so chat state (and its draft) can be dropped. */
     private val onSessionGone: (String) -> Unit = {},
     /** On the first load, waits until the account's servers are known so the
-     *  session request can carry a token. Null (tests, previews) never waits. */
+     *  session request can carry a token. Null (tests, previews) never waits.
+     *  Skipped entirely when [hasPersistedToken] covers every saved server. */
     private val beforeFirstLoad: (suspend () -> Unit)? = null,
+    private val hasPersistedToken: (String) -> Boolean = { false },
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
 ) {
     init {
@@ -93,8 +97,21 @@ class SessionRepository(
         // The first load waits for the account's server list, so its requests
         // carry a token instead of racing ahead. Only this entry point waits;
         // the event bus calls loadServer directly and never blocks.
+        val envUrls =
+            environmentsState
+                ?.state
+                ?.value
+                ?.environments
+                ?.map { it.url }
+                .orEmpty()
+        // A persisted token on every saved server means no minting is needed,
+        // so waiting for the control plane would only slow the first paint.
+        val covered = envUrls.isNotEmpty() && envUrls.all(hasPersistedToken)
         val gate = synchronized(SessionRepository::class.java) {
-            if (firstLoadGateUsed) null else {
+            if (firstLoadGateUsed || covered) {
+                firstLoadGateUsed = true
+                null
+            } else {
                 firstLoadGateUsed = true
                 beforeFirstLoad
             }
@@ -132,9 +149,15 @@ class SessionRepository(
             try {
                 val (serverSessions, serverProjects) =
                     withContext(Dispatchers.IO) {
-                        val withCursor = connection.api.getSessionsWithCursor()
-                        eventBusCursors?.note(serverId, withCursor.seq)
-                        withCursor.sessions to connection.api.getProjects()
+                        // In parallel: the list paints when the slower of the
+                        // two answers, not when both have run one after another.
+                        coroutineScope {
+                            val sessionsDeferred = async { connection.api.getSessionsWithCursor() }
+                            val projectsDeferred = async { connection.api.getProjects() }
+                            val withCursor = sessionsDeferred.await()
+                            eventBusCursors?.note(serverId, withCursor.seq)
+                            withCursor.sessions to projectsDeferred.await()
+                        }
                     }
                 registry.report(serverId, null)
                 projectState.setServerSessions(serverId, serverSessions)

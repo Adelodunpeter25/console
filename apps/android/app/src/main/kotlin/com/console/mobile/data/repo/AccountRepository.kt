@@ -134,6 +134,14 @@ class AccountRepository(
      *  collect rather than suspend (the event bus at startup). */
     fun serversReadyDeferred(): CompletableDeferred<Unit> = serversReady
 
+    /**
+     * True when a persisted, unexpired token already covers [url], so the
+     * first session load needs no control-plane round trip and must not wait
+     * on the startup gate. Mirrors the check in [tokenForUrl].
+     */
+    fun hasPersistedToken(url: String): Boolean =
+        tokenStore?.validTokenFor(url, System.currentTimeMillis() + 60_000) != null
+
     suspend fun devices(): List<AccountDevice> = withContext(Dispatchers.IO) { withToken { api.devices(it) } }
 
     suspend fun revokeDevice(id: String) =
