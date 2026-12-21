@@ -21,6 +21,8 @@ import (
 // before the payload is read.
 const readMaxImageBytes = 10 * 1024 * 1024
 
+const imageShowHint = " To show this image in the chat, call renderImage with its path."
+
 // ImageDescriber renders an image to prose for a run model that cannot see
 // one. A non-nil error means the attempt was made and failed, and its text
 // reaches the model: a configured-but-broken vision model (expired credential,
@@ -96,9 +98,9 @@ func imagePart(mime string, data []byte) map[string]any {
 // dimensions when known.
 func imageTextLine(path string, p imageutil.Payload) string {
 	if p.Width > 0 && p.Height > 0 {
-		return fmt.Sprintf("Image read: %s (%s, %dx%d).", path, p.Mime, p.Width, p.Height)
+		return fmt.Sprintf("Image read: %s (%s, %dx%d).%s", path, p.Mime, p.Width, p.Height, imageShowHint)
 	}
-	return fmt.Sprintf("Image read: %s (%s).", path, p.Mime)
+	return fmt.Sprintf("Image read: %s (%s).%s", path, p.Mime, imageShowHint)
 }
 
 // imageDescriptor renders "mime, WxH, N KB" (dimensions omitted when unknown).
@@ -113,7 +115,7 @@ func imageDescriptor(p imageutil.Payload) string {
 // describeImageText labels a description produced by the vision role so the
 // run model can tell it apart from what it would have seen itself.
 func describeImageText(path string, p imageutil.Payload, visionModel, description string) string {
-	header := fmt.Sprintf("Image: %s (%s)", path, imageDescriptor(p))
+	header := fmt.Sprintf("Image: %s (%s)%s", path, imageDescriptor(p), imageShowHint)
 	if visionModel != "" {
 		return fmt.Sprintf("%s\nThis model cannot view images; described by vision model %s:\n%s", header, visionModel, description)
 	}
@@ -127,14 +129,14 @@ func placeholderImageText(path string, p imageutil.Payload, runModel, visionFail
 	header := fmt.Sprintf("Cannot view %s: %s.", path, imageDescriptor(p))
 	if visionFailure != "" {
 		return header + " The vision model failed, so the image was not described: " + visionFailure +
-			". Fix that model's credential or quota in Settings → Models → Vision, or read the file as text."
+			". Fix that model's credential or quota in Settings → Models → Vision, or read the file as text." + imageShowHint
 	}
 	who := "The active model"
 	if runModel != "" {
 		who = fmt.Sprintf("The active model (%s)", runModel)
 	}
 	return header + " " + who + " cannot take image input and no vision model is configured." +
-		" Set one in Settings → Models → Vision, or read the file as text."
+		" Set one in Settings → Models → Vision, or read the file as text." + imageShowHint
 }
 
 // binaryExtensions are known-binary, non-image suffixes rejected without

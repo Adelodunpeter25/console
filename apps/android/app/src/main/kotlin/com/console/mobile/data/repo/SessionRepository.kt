@@ -61,6 +61,9 @@ class SessionRepository(
     private val eventBusCursors: com.console.mobile.core.realtime.EventBusCursors? = null,
     /** Called once a session is gone for good, so chat state (and its draft) can be dropped. */
     private val onSessionGone: (String) -> Unit = {},
+    /** On the first load, waits until the account's servers are known so the
+     *  session request can carry a token. Null (tests, previews) never waits. */
+    private val beforeFirstLoad: (suspend () -> Unit)? = null,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
 ) {
     init {
@@ -80,10 +83,30 @@ class SessionRepository(
 
         /** Older-page size once the user scrolls to the top. */
         const val OLDER_PAGE = 40
+
+        /** The first loadAllServers call waits once; later refreshes never do. */
+        @Volatile private var firstLoadGateUsed = false
     }
 
     /** Refresh every saved server's chats and projects; the jobs can be awaited. */
     fun loadAllServers(): List<Job> {
+        // The first load waits for the account's server list, so its requests
+        // carry a token instead of racing ahead. Only this entry point waits;
+        // the event bus calls loadServer directly and never blocks.
+        val gate = synchronized(SessionRepository::class.java) {
+            if (firstLoadGateUsed) null else {
+                firstLoadGateUsed = true
+                beforeFirstLoad
+            }
+        }
+        if (gate != null) {
+            return listOf(
+                scope.launch {
+                    gate()
+                    loadAllServers().forEach { it.join() }
+                },
+            )
+        }
         val envs =
             environmentsState
                 ?.state

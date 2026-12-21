@@ -7,7 +7,8 @@
 
 use super::ConsoleDesktopApp;
 use console_core::account::{
-    self, AccountApi, AccountServer, AccountSession, EnrollCode, PendingEnrollment,
+    self, AccountApi, AccountDevice, AccountServer, AccountSession, EnrollCode, PendingEnrollment,
+    ServerAddress,
 };
 use console_ui::input::ComposerInput;
 use gpui::{AppContext, Context, Entity, Window};
@@ -22,6 +23,9 @@ const TOKEN_MARGIN_MS: i64 = 60_000;
 pub struct AccountState {
     pub session: Option<AccountSession>,
     pub servers: Vec<AccountServer>,
+    /// Startup-only view: ids and addresses, fetched by the minimal endpoint.
+    pub startup_servers: Vec<ServerAddress>,
+    pub devices: Vec<AccountDevice>,
     pub pending: Vec<PendingEnrollment>,
     pub live: HashMap<String, console_ui::settings::ServerLive>,
     pub code: Option<EnrollCode>,
@@ -71,6 +75,46 @@ fn token_cache() -> &'static std::sync::Mutex<HashMap<String, (String, i64)>> {
     CACHE.get_or_init(Default::default)
 }
 
+/// Completed once the minimal startup fetch has settled (success, failure, or
+/// sign-out), so first loads can wait for it instead of racing ahead with no
+/// token. Mirrors the Android first-load gate.
+fn startup_ready() -> &'static tokio::sync::Notify {
+    static READY: std::sync::OnceLock<tokio::sync::Notify> = std::sync::OnceLock::new();
+    READY.get_or_init(tokio::sync::Notify::new)
+}
+
+fn startup_is_ready_value() -> &'static std::sync::atomic::AtomicBool {
+    static READY: std::sync::OnceLock<std::sync::atomic::AtomicBool> = std::sync::OnceLock::new();
+    READY.get_or_init(|| std::sync::atomic::AtomicBool::new(false))
+}
+
+async fn mark_startup_ready() {
+    if !startup_is_ready_value().swap(true, std::sync::atomic::Ordering::SeqCst) {
+        startup_ready().notify_waiters();
+    }
+}
+
+pub fn startup_is_ready() -> bool {
+    startup_is_ready_value().load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// Wait for the minimal startup fetch, bounded so an unreachable control plane
+/// cannot hold the first loads hostage.
+pub async fn await_startup_ready() {
+    if startup_is_ready_value().load(std::sync::atomic::Ordering::SeqCst) {
+        return;
+    }
+    let _ = tokio::time::timeout(std::time::Duration::from_secs(15), async {
+        loop {
+            if startup_is_ready_value().load(std::sync::atomic::Ordering::SeqCst) {
+                break;
+            }
+            startup_ready().notified().await;
+        }
+    })
+    .await;
+}
+
 fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -82,10 +126,31 @@ fn now_ms() -> i64 {
 /// Account tokens end after 15 minutes, so this runs before every start of a
 /// request, and the connection is rebuilt only when the token changed.
 pub async fn fresh_server_token(session: &AccountSession, server_id: &str) -> Option<String> {
+    fresh_server_token_for_url(session, server_id, None).await
+}
+
+/// As above, also persisting the minted token under `url` when given, so a
+/// warm start can reuse it without a control-plane round trip.
+pub async fn fresh_server_token_for_url(
+    session: &AccountSession,
+    server_id: &str,
+    url: Option<&str>,
+) -> Option<String> {
     if let Some((token, ends)) = token_cache().lock().ok()?.get(server_id).cloned()
         && ends - now_ms() > TOKEN_MARGIN_MS
     {
         return Some(token);
+    }
+    // A token persisted by a recent run is still good; reuse beats a mint.
+    if let Some(url) = url {
+        let directory = crate::persistence::store::storage_directory();
+        if let Some(token) = console_core::utils::server_auth_store::valid_token_for(
+            &directory,
+            url,
+            now_ms() + TOKEN_MARGIN_MS,
+        ) {
+            return Some(token);
+        }
     }
     let (token, ends) = AccountApi::default()
         .server_token(&session.token, server_id)
@@ -95,6 +160,12 @@ pub async fn fresh_server_token(session: &AccountSession, server_id: &str) -> Op
         .lock()
         .ok()?
         .insert(server_id.to_string(), (token.clone(), ends));
+    if let Some(url) = url {
+        let directory = crate::persistence::store::storage_directory();
+        let _ = console_core::utils::server_auth_store::save_account_token(
+            &directory, url, &token, ends,
+        );
+    }
     Some(token)
 }
 
@@ -118,10 +189,31 @@ pub async fn token_for_env(env_id: &str, url: &str, fallback: Option<String>) ->
     if let Some(token) = cached_token_for_env(env_id) {
         return Some(token);
     }
-    let server_id = env_id.strip_prefix("acct-")?;
+    // A persisted token from a recent run: no control plane needed at all.
     let directory = crate::persistence::store::storage_directory();
+    if let Some(token) = console_core::utils::server_auth_store::valid_token_for(
+        &directory,
+        url,
+        now_ms() + TOKEN_MARGIN_MS,
+    ) {
+        return Some(token);
+    }
+    let server_id = env_id.strip_prefix("acct-")?;
     let session = account::load_session(&directory)?;
-    fresh_server_token(&session, server_id).await
+    fresh_server_token_for_url(&session, server_id, Some(url)).await
+}
+
+/// The account server at `url` in the startup view, once it has been fetched.
+pub fn startup_server_for_url(startup: &[ServerAddress], url: String) -> Option<String> {
+    let key = url.trim().trim_end_matches('/').to_lowercase();
+    startup
+        .iter()
+        .find(|s| {
+            s.addresses()
+                .iter()
+                .any(|a| a.trim_end_matches('/').to_lowercase() == key)
+        })
+        .map(|s| s.id.clone())
 }
 
 impl ConsoleDesktopApp {
@@ -165,6 +257,38 @@ impl ConsoleDesktopApp {
         let directory = crate::persistence::store::storage_directory();
         let session = account::load_session(&directory);
         self.account.update(cx, |state, _| state.session = session);
+    }
+
+    /// The minimal startup fetch: ids and addresses only, so first loads can
+    /// mint tokens at once. The full refresh still runs afterwards for the
+    /// Account page. Settles the startup gate on success, failure, or
+    /// sign-out.
+    pub(crate) fn prime_startup_servers(&mut self, cx: &mut Context<Self>) {
+        let Some(session) = self.account.read(cx).session.clone() else {
+            cx.spawn(async move |_, _| mark_startup_ready().await)
+                .detach();
+            return;
+        };
+        cx.spawn(async move |entity, cx| {
+            let result = AccountApi::default().server_addresses(&session.token).await;
+            mark_startup_ready().await;
+            let _ = cx.update(|cx| {
+                if let Some(app) = entity.upgrade() {
+                    app.update(cx, |this, cx| match result {
+                        Ok(list) => this.account.update(cx, |state, cx| {
+                            state.startup_servers = list;
+                            cx.notify();
+                        }),
+                        Err(error) => {
+                            if account::is_unauthorized(&error) {
+                                this.forget_account(cx);
+                            }
+                        }
+                    });
+                }
+            });
+        })
+        .detach();
     }
 
     fn set_account_error(&self, error: Option<String>, cx: &mut Context<Self>) {
@@ -234,7 +358,8 @@ impl ConsoleDesktopApp {
                 if creating {
                     api.sign_up(&email, &password, &name).await?;
                 }
-                api.sign_in(&email, &password).await
+                api.sign_in(&email, &password, &device_display_name(), "desktop")
+                    .await
             }
             .await;
             let _ = cx.update(|cx| {
@@ -304,6 +429,7 @@ impl ConsoleDesktopApp {
         cx.spawn(async move |entity, cx| {
             let api = AccountApi::default();
             let servers = api.servers(&session.token).await;
+            let devices_now = api.devices(&session.token).await;
             let pending = api.pending(&session.token).await;
             let _ = cx.update(|cx| {
                 let Some(app) = entity.upgrade() else { return };
@@ -322,6 +448,9 @@ impl ConsoleDesktopApp {
                             }
                             state.refreshed_at = Some(std::time::Instant::now());
                             state.servers = list.clone();
+                            if let Ok(devices) = devices_now {
+                                state.devices = devices;
+                            }
                             if let Ok(pending) = pending {
                                 state.pending = pending;
                             }
@@ -470,7 +599,8 @@ impl ConsoleDesktopApp {
         cx: &mut Context<Self>,
     ) {
         cx.spawn(async move |_entity, _cx| {
-            if let Some(token) = fresh_server_token(&session, &server_id).await {
+            if let Some(token) = fresh_server_token_for_url(&session, &server_id, Some(&url)).await
+            {
                 let client = console_core::connections::shared()
                     .upsert(&env_id, &url, Some(token.clone()))
                     .await;
@@ -492,7 +622,9 @@ impl ConsoleDesktopApp {
                     let app = entity.upgrade()?;
                     let this = app.read(cx);
                     let session = this.account.read(cx).session.clone()?;
-                    let items: Vec<(String, String, String)> = this
+                    // Mint against the startup view when the full list has not
+                    // loaded yet, so tokens stay current before the Account page.
+                    let mut items: Vec<(String, String, String)> = this
                         .account
                         .read(cx)
                         .servers
@@ -500,13 +632,24 @@ impl ConsoleDesktopApp {
                         .filter(|s| !s.base_url.is_empty())
                         .map(|s| (format!("acct-{}", s.id), s.id.clone(), s.base_url.clone()))
                         .collect();
+                    if items.is_empty() {
+                        items = this
+                            .account
+                            .read(cx)
+                            .startup_servers
+                            .iter()
+                            .map(|s| (format!("acct-{}", s.id), s.id.clone(), s.base_url.clone()))
+                            .collect();
+                    }
                     Some((session, items))
                 });
                 let Some((session, items)) = work else {
                     continue;
                 };
                 for (env_id, server_id, url) in items {
-                    if let Some(token) = fresh_server_token(&session, &server_id).await {
+                    if let Some(token) =
+                        fresh_server_token_for_url(&session, &server_id, Some(&url)).await
+                    {
                         let client = console_core::connections::shared()
                             .upsert(&env_id, &url, Some(token.clone()))
                             .await;
@@ -514,6 +657,50 @@ impl ConsoleDesktopApp {
                     }
                 }
             }
+        })
+        .detach();
+    }
+
+    pub fn revoke_device(&mut self, device_id: String, cx: &mut Context<Self>) {
+        let Some(session) = self.account.read(cx).session.clone() else {
+            return;
+        };
+        cx.spawn(async move |entity, cx| {
+            let result = AccountApi::default()
+                .revoke_device(&session.token, &device_id)
+                .await;
+            let _ = cx.update(|cx| {
+                if let Some(app) = entity.upgrade() {
+                    app.update(cx, |this, cx| {
+                        if let Err(error) = result {
+                            this.account_failed(error, cx);
+                        }
+                        this.refresh_account_forced(cx);
+                    });
+                }
+            });
+        })
+        .detach();
+    }
+
+    pub fn revoke_other_devices(&mut self, cx: &mut Context<Self>) {
+        let Some(session) = self.account.read(cx).session.clone() else {
+            return;
+        };
+        cx.spawn(async move |entity, cx| {
+            let result = AccountApi::default()
+                .revoke_other_devices(&session.token)
+                .await;
+            let _ = cx.update(|cx| {
+                if let Some(app) = entity.upgrade() {
+                    app.update(cx, |this, cx| {
+                        if let Err(error) = result {
+                            this.account_failed(error, cx);
+                        }
+                        this.refresh_account_forced(cx);
+                    });
+                }
+            });
         })
         .detach();
     }
@@ -601,6 +788,8 @@ impl ConsoleDesktopApp {
 
     /// Drop the saved sign-in and the account's servers from this device.
     fn forget_account(&mut self, cx: &mut Context<Self>) {
+        cx.spawn(async move |_, _| mark_startup_ready().await)
+            .detach();
         let directory = crate::persistence::store::storage_directory();
         account::clear_session(&directory);
         if let Ok(mut cache) = token_cache().lock() {
@@ -622,4 +811,17 @@ impl ConsoleDesktopApp {
         });
         cx.notify();
     }
+}
+
+/** The name this install signs in as, e.g. the host name. */
+fn device_display_name() -> String {
+    std::env::var("COMPUTERNAME")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| {
+            std::env::var("HOSTNAME")
+                .ok()
+                .filter(|s| !s.trim().is_empty())
+        })
+        .unwrap_or_else(|| "Desktop".to_string())
 }

@@ -44,6 +44,9 @@ if (process.argv[3] === "account") {
 	const servers = (await call("/v1/app/servers", "GET", undefined, tok)).json.servers;
 	eq("two servers", servers.length, 2);
 	eq("server list has an address field", "base_url" in servers[0] && "iroh_url" in servers[0], true);
+	const addrs = (await call("/v1/app/server-addresses", "GET", undefined, tok)).json.servers;
+	eq("startup addresses", addrs.length, 2);
+	eq("startup addresses are minimal", Object.keys(addrs[0]).sort().join(","), "base_url,id,iroh_url,relay_url");
 	// heartbeat and token
 	const hb = await fetch(base + "/v1/servers/heartbeat", { method: "POST", headers: { authorization: `Bearer ${red.json.server_id}.${secretA}` }, body: JSON.stringify({ node_id: "n1", public_url: "https://x", version: "1" }) });
 	eq("heartbeat", hb.status, 200);
@@ -60,8 +63,25 @@ if (process.argv[3] === "account") {
 	eq("revoke", (await call(`/v1/app/servers/${red.json.server_id}/revoke`, "POST", {}, tok)).status, 200);
 	eq("revoked server gets no token", (await call("/v1/app/token", "POST", { server_id: red.json.server_id }, tok)).status, 404);
 	eq("revoked heartbeat", (await (await fetch(base + "/v1/servers/heartbeat", { method: "POST", headers: { authorization: `Bearer ${red.json.server_id}.${secretA}` }, body: "{}" })).json()).revoked, true);
-	eq("logout", (await call("/v1/auth/logout", "POST", {}, l.json.token)).status, 200);
-	eq("me after logout", (await call("/v1/me", "GET", undefined, l.json.token)).status, 401);
+	// Devices: list, name on sign-in, revoke one, revoke the rest.
+	const d1 = await call("/v1/auth/login", "POST", { email, password: "hunter2hunter2", device_name: "Smoke Phone", platform: "android" });
+	eq("device login", d1.status, 200);
+	eq("device login returns device_id", typeof d1.json.device_id, "string");
+	const devs = (await call("/v1/app/devices", "GET", undefined, d1.json.token)).json.devices;
+	eq("devices listed", Array.isArray(devs) && devs.length >= 1, true);
+	const mine = devs.find((d) => d.id === d1.json.device_id);
+	eq("device named at sign-in", mine && mine.name === "Smoke Phone" && mine.platform === "android", true);
+	eq("current device flagged", mine && mine.current === true, true);
+	const d2 = await call("/v1/auth/login", "POST", { email, password: "hunter2hunter2", device_name: "Smoke Desktop", platform: "desktop" });
+	eq("second device login", d2.status, 200);
+	eq("revoke other devices", (await call("/v1/app/devices/revoke-others", "POST", {}, d1.json.token)).status, 200);
+	eq("revoked device is signed out", (await call("/v1/me", "GET", undefined, d2.json.token)).status, 401);
+	eq("current device still signed in", (await call("/v1/me", "GET", undefined, d1.json.token)).status, 200);
+	eq("revoke one device", (await call(`/v1/app/devices/${encodeURIComponent(d1.json.device_id)}/revoke`, "POST", {}, d1.json.token)).status, 200);
+	eq("revoked-by-id device is signed out", (await call("/v1/me", "GET", undefined, d1.json.token)).status, 401);
+	const l3 = await call("/v1/auth/login", "POST", { email, password: "hunter2hunter2" });
+	eq("logout", (await call("/v1/auth/logout", "POST", {}, l3.json.token)).status, 200);
+	eq("me after logout", (await call("/v1/me", "GET", undefined, l3.json.token)).status, 401);
 	process.exit(0);
 }
 if (!base) throw new Error("usage: smoke.mjs <relay-url>");
@@ -79,7 +99,26 @@ wss.on("connection", (s) => s.on("message", (m, bin) => s.send(m, { binary: bin 
 await new Promise((r) => local.listen(0, r));
 const port = local.address().port;
 
-const reg = await (await fetch(`${base}/register`, { method: "POST", body: "{}" })).json();
+// Enrolled registration setup: /register now requires a server credential.
+var callRelay = async (path, method, body, token) => {
+	const r = await fetch(base + path, { method, headers: { "content-type": "application/json", ...(token ? { authorization: "Bearer " + token } : {}) }, body: body && JSON.stringify(body) });
+	return { status: r.status, json: await r.json().catch(() => ({})) };
+};
+var shaRelay = async (v) => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(v))), (b) => b.toString(16).padStart(2, "0")).join("");
+var emailR = `smoke-relay-${Date.now()}@example.com`;
+await callRelay("/v1/auth/signup", "POST", { email: emailR, password: "hunter2hunter2", display_name: "Relay" });
+var loginR = await callRelay("/v1/auth/login", "POST", { email: emailR, password: "hunter2hunter2" });
+var codeR = (await callRelay("/v1/app/enroll-codes", "POST", {}, loginR.json.token)).json.code;
+var secretR = "r".repeat(40);
+var redR = await callRelay("/v1/enroll/code", "POST", { code: codeR, secret_hash: await shaRelay(secretR), machine_name: "relaybox", platform: "linux" });
+var relayAuthHeaders = { authorization: `Bearer ${redR.json.account_id}.${redR.json.server_id}.${secretR}` };
+var anonReg = await fetch(`${base}/register`, { method: "POST", body: "{}" });
+var anonJson = await anonReg.json().catch(() => ({}));
+if (anonReg.status !== 401) { console.error("FAIL anonymous /register refused", anonReg.status, anonJson); process.exit(1); }
+console.log("ok   anonymous /register refused");
+var regResp = await fetch(`${base}/register`, { method: "POST", body: "{}", headers: relayAuthHeaders });
+if (regResp.status !== 200) { console.error("FAIL enrolled register", regResp.status, await regResp.text()); process.exit(1); }
+var reg = await regResp.json();
 reg.id = reg.name;
 console.log("registered", reg.url);
 
@@ -151,14 +190,14 @@ const code = await new Promise((res) => { bad.on("unexpected-response", (_q, s) 
 check("bad token rejected", code === 403, String(code));
 
 const mine = `smoke-${Math.random().toString(36).slice(2, 8)}`;
-r = await fetch(`${base}/register`, { method: "POST", body: JSON.stringify({ name: mine }) });
+r = await fetch(`${base}/register`, { method: "POST", body: JSON.stringify({ name: mine }), headers: relayAuthHeaders });
 j = await r.json();
 check("custom name", r.status === 200 && j.url === `${base}/${mine}`, JSON.stringify(j));
-r = await fetch(`${base}/register`, { method: "POST", body: JSON.stringify({ name: mine }) });
-check("duplicate name -> 409", r.status === 409);
-r = await fetch(`${base}/register`, { method: "POST", body: JSON.stringify({ name: "Bad Name!" }) });
+r = await fetch(`${base}/register`, { method: "POST", body: JSON.stringify({ name: mine }), headers: relayAuthHeaders });
+check("duplicate name -> conflict", r.status === 409, String(r.status));
+r = await fetch(`${base}/register`, { method: "POST", body: JSON.stringify({ name: "Bad Name!" }), headers: relayAuthHeaders });
 check("invalid name -> 400", r.status === 400);
-r = await fetch(`${base}/register`, { method: "POST", body: JSON.stringify({ name: "connect" }) });
+r = await fetch(`${base}/register`, { method: "POST", body: JSON.stringify({ name: "connect" }), headers: relayAuthHeaders });
 check("reserved name -> 400", r.status === 400);
 r = await fetch(port_url, { redirect: "manual" });
 check("no trailing slash redirects", r.status === 308);

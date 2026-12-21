@@ -26,6 +26,30 @@ data class AccountServer(
     val addresses: List<String> get() = listOf(irohUrl, relayUrl).filter { it.isNotBlank() }
 }
 
+/** Startup view of a server: the id token minting matches on, plus its addresses. */
+@Serializable
+data class ServerAddress(
+    val id: String,
+    @SerialName("base_url") val baseUrl: String = "",
+    @SerialName("iroh_url") val irohUrl: String = "",
+    @SerialName("relay_url") val relayUrl: String = "",
+) {
+    val addresses: List<String> get() = listOf(irohUrl, relayUrl).filter { it.isNotBlank() }
+}
+
+/** One signed-in device on the account. */
+@Serializable
+data class AccountDevice(
+    val id: String,
+    val name: String = "",
+    val platform: String = "",
+    @SerialName("user_agent") val userAgent: String = "",
+    @SerialName("created_at") val createdAt: Long = 0,
+    @SerialName("last_used_at") val lastUsedAt: Long = 0,
+    @SerialName("expires_at") val expiresAt: Long = 0,
+    val current: Boolean = false,
+)
+
 /** A machine waiting for this account to approve it. */
 @Serializable
 data class PendingEnrollment(
@@ -47,6 +71,7 @@ data class EnrollCode(
 @Serializable
 data class AccountSession(
     val token: String,
+    @SerialName("device_id") val deviceId: String = "",
     val expiresAt: Long,
     val profile: AccountProfile,
 )
@@ -65,11 +90,16 @@ class AccountException(
 @Serializable
 internal data class LoginReply(
     val token: String,
+    @SerialName("device_id") val deviceId: String = "",
     @SerialName("expires_at") val expiresAt: Long,
     val account: AccountProfile,
 )
 
 @Serializable internal data class ServersReply(val servers: List<AccountServer> = emptyList())
+
+@Serializable internal data class ServerAddressesReply(val servers: List<ServerAddress> = emptyList())
+
+@Serializable internal data class DevicesReply(val devices: List<AccountDevice> = emptyList())
 
 @Serializable internal data class EnrollmentsReply(val enrollments: List<PendingEnrollment> = emptyList())
 

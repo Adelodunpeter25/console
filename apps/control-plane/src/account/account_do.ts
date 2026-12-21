@@ -3,6 +3,9 @@ import { randomToken, sha256Hex } from "../http.ts";
 import { hashPassword, verifyPassword } from "./password.ts";
 
 var SESSION_TTL_MS = 30 * 24 * 3600 * 1000;
+/** Last-used stamps are written at most this often per session. Auth runs on
+ * every call, so stamping every time would put two writes on the hot path. */
+var LAST_USED_WRITE_MS = 5 * 60 * 1000;
 
 export type ServerRow = {
 	id: string;
@@ -27,6 +30,7 @@ export type PendingEnrollment = {
 };
 
 var SERVER_COLS = "id, name, platform, version, node_id, public_url, created_at, last_heartbeat_at, revoked_at";
+var SERVER_ADDRESS_COLS = "id, node_id, public_url";
 var REQUEST_TTL_MS = 10 * 60 * 1000;
 var HEARTBEAT_WRITE_MS = 10 * 60 * 1000;
 
@@ -35,6 +39,18 @@ export type Profile = {
 	email: string;
 	display_name: string;
 	created_at: number;
+};
+
+/** One signed-in device: a session the account can name, list and revoke. */
+export type DeviceRow = {
+	id: string;
+	name: string;
+	platform: string;
+	user_agent: string;
+	created_at: number;
+	last_used_at: number;
+	expires_at: number;
+	current: boolean;
 };
 
 /** One instance per account id. */
@@ -56,11 +72,23 @@ export class Account extends DurableObject {
 				version TEXT NOT NULL DEFAULT '', node_id TEXT NOT NULL DEFAULT '', public_url TEXT NOT NULL DEFAULT '',
 				created_at INTEGER NOT NULL, last_heartbeat_at INTEGER, revoked_at INTEGER
 			);
+			CREATE TABLE IF NOT EXISTS devices (
+				id TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '', platform TEXT NOT NULL DEFAULT '',
+				created_at INTEGER NOT NULL, last_used_at INTEGER NOT NULL, revoked_at INTEGER
+			);
 			CREATE TABLE IF NOT EXISTS enroll_requests (
 				id TEXT PRIMARY KEY, poll_hash TEXT NOT NULL, secret_hash TEXT NOT NULL, machine_name TEXT NOT NULL,
 				platform TEXT NOT NULL, ip TEXT NOT NULL, check_code TEXT NOT NULL, created_at INTEGER NOT NULL,
 				expires_at INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'pending', server_id TEXT
 			);`);
+		// Pre-column installs: add the relay binding columns once tables exist.
+		// Sessions gain a device link and a last-used stamp exactly once.
+		const scols = this.ctx.storage.sql.exec<{ name: string }>("PRAGMA table_info(auth_sessions)").toArray().map((r) => r.name);
+		if (!scols.includes("device_id")) this.ctx.storage.sql.exec("ALTER TABLE auth_sessions ADD COLUMN device_id TEXT NOT NULL DEFAULT ''");
+		if (!scols.includes("last_used_at")) this.ctx.storage.sql.exec("ALTER TABLE auth_sessions ADD COLUMN last_used_at INTEGER NOT NULL DEFAULT 0");
+		const cols = this.ctx.storage.sql.exec<{ name: string }>("PRAGMA table_info(servers)").toArray().map((r) => r.name);
+		if (!cols.includes("relay_name")) this.ctx.storage.sql.exec("ALTER TABLE servers ADD COLUMN relay_name TEXT NOT NULL DEFAULT ''");
+		if (!cols.includes("relay_token_hash")) this.ctx.storage.sql.exec("ALTER TABLE servers ADD COLUMN relay_token_hash TEXT NOT NULL DEFAULT ''");
 	}
 
 	private profile(): Profile | undefined {
@@ -80,31 +108,88 @@ export class Account extends DurableObject {
 	}
 
 	/** Returns a session token ("<accountId>.<secret>") or null on a wrong password. */
-	async login(password: string, userAgent: string): Promise<{ token: string; expires_at: number; account: Profile } | null> {
+	async login(password: string, userAgent: string, deviceName = "", devicePlatform = ""): Promise<{ token: string; expires_at: number; account: Profile; device_id: string } | null> {
 		const row = this.ctx.storage.sql.exec<{ id: string; password_hash: string }>("SELECT id, password_hash FROM accounts LIMIT 1").toArray()[0];
 		if (!row || !(await verifyPassword(password, row.password_hash))) return null;
 		const secret = randomToken();
 		const now = Date.now();
 		const expires = now + SESSION_TTL_MS;
 		const sid = crypto.randomUUID();
+		const deviceId = crypto.randomUUID();
+		const cleanName = deviceName.trim().slice(0, 80) || "This device";
+		const cleanPlatform = devicePlatform.trim().slice(0, 40);
 		this.ctx.storage.sql.exec(
-			"INSERT INTO auth_sessions (id, secret_hash, user_agent, created_at, expires_at) VALUES (?, ?, ?, ?, ?)",
-			sid, await sha256Hex(secret), userAgent.slice(0, 200), now, expires,
+			"INSERT INTO auth_sessions (id, secret_hash, user_agent, created_at, expires_at, device_id, last_used_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+			sid, await sha256Hex(secret), userAgent.slice(0, 200), now, expires, deviceId, now,
 		);
-		return { token: `${row.id}.${sid}.${secret}`, expires_at: expires, account: this.profile()! };
+		this.ctx.storage.sql.exec(
+			"INSERT INTO devices (id, name, platform, created_at, last_used_at) VALUES (?, ?, ?, ?, ?)",
+			deviceId, cleanName, cleanPlatform, now, now,
+		);
+		return { token: `${row.id}.${sid}.${secret}`, expires_at: expires, account: this.profile()!, device_id: deviceId };
 	}
 
 	async authenticate(sessionId: string, secret: string): Promise<Profile | null> {
 		const row = this.ctx.storage.sql
-			.exec<{ secret_hash: string; expires_at: number; revoked_at: number | null }>(
-				"SELECT secret_hash, expires_at, revoked_at FROM auth_sessions WHERE id = ?", sessionId)
+			.exec<{ secret_hash: string; expires_at: number; revoked_at: number | null; device_id: string; last_used_at: number }>(
+				"SELECT secret_hash, expires_at, revoked_at, device_id, last_used_at FROM auth_sessions WHERE id = ?", sessionId)
 			.toArray()[0];
 		if (!row || row.revoked_at || row.expires_at < Date.now()) return null;
-		return row.secret_hash === (await sha256Hex(secret)) ? (this.profile() ?? null) : null;
+		if (row.secret_hash !== (await sha256Hex(secret))) return null;
+		const now = Date.now();
+		if (now - (row.last_used_at ?? 0) >= LAST_USED_WRITE_MS) {
+			this.ctx.storage.sql.exec("UPDATE auth_sessions SET last_used_at = ? WHERE id = ?", now, sessionId);
+			if (row.device_id) {
+				this.ctx.storage.sql.exec("UPDATE devices SET last_used_at = ? WHERE id = ?", now, row.device_id);
+			}
+		}
+		return this.profile() ?? null;
 	}
 
 	revoke(sessionId: string): void {
 		this.ctx.storage.sql.exec("UPDATE auth_sessions SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL", Date.now(), sessionId);
+	}
+
+	/** Signed-in devices, newest sign-in last. Current is flagged for the UI. */
+	listDevices(currentSessionId: string): DeviceRow[] {
+		const rows = this.ctx.storage.sql
+			.exec<{ id: string; name: string; platform: string; user_agent: string; created_at: number; last_used_at: number; expires_at: number; device_id: string }>(
+				`SELECT s.id, s.user_agent, s.created_at, s.expires_at,
+					COALESCE(d.name, '') AS name, COALESCE(d.platform, '') AS platform,
+					COALESCE(d.last_used_at, s.last_used_at) AS last_used_at,
+					COALESCE(d.id, '') AS device_id
+				 FROM auth_sessions s LEFT JOIN devices d ON d.id = s.device_id
+				 WHERE s.revoked_at IS NULL AND s.expires_at > ? ORDER BY s.created_at`, Date.now())
+			.toArray();
+		return rows.map((r) => ({
+			id: r.device_id || r.id,
+			name: r.name || "This device",
+			platform: r.platform,
+			user_agent: r.user_agent,
+			created_at: r.created_at,
+			last_used_at: r.last_used_at,
+			expires_at: r.expires_at,
+			current: r.id === currentSessionId,
+		}));
+	}
+
+	/** Revokes one device's session. The legacy bare session id also works. */
+	revokeDevice(deviceId: string): boolean {
+		const now = Date.now();
+		const byDevice = this.ctx.storage.sql.exec(
+			"UPDATE auth_sessions SET revoked_at = ? WHERE device_id = ? AND revoked_at IS NULL", now, deviceId);
+		const bySession = byDevice.rowsWritten > 0 ? byDevice : this.ctx.storage.sql.exec(
+			"UPDATE auth_sessions SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL", now, deviceId);
+		if (bySession.rowsWritten === 0) return false;
+		this.ctx.storage.sql.exec("UPDATE devices SET revoked_at = ? WHERE id = ?", now, deviceId);
+		return true;
+	}
+
+	/** Signs out every device except the caller's own session. */
+	revokeOtherDevices(currentSessionId: string): number {
+		const r = this.ctx.storage.sql.exec(
+			"UPDATE auth_sessions SET revoked_at = ? WHERE id != ? AND revoked_at IS NULL", Date.now(), currentSessionId);
+		return r.rowsWritten;
 	}
 
 	rename(displayName: string): Profile {
@@ -125,6 +210,28 @@ export class Account extends DurableObject {
 	}
 
 	/** Creates the server record. `secretHash` is the sha256 of a secret the server generated itself. */
+	/** The relay identity a server registered, once it claims one. */
+	relayIdentity(serverId: string): { relay_name: string; relay_token_hash: string } | undefined {
+		return this.ctx.storage.sql
+			.exec<{ relay_name: string; relay_token_hash: string }>(
+				"SELECT relay_name, relay_token_hash FROM servers WHERE id = ?", serverId)
+			.toArray()[0];
+	}
+
+	/** Records a server's relay claim. The token arrives already hashed. */
+	bindRelay(serverId: string, name: string, tokenHash: string): void {
+		this.ctx.storage.sql.exec(
+			"UPDATE servers SET relay_name = ?, relay_token_hash = ? WHERE id = ?",
+			name, tokenHash, serverId);
+	}
+
+	/** Clears a dead relay claim, e.g. after the tunnel lost its name. */
+	unbindRelay(serverId: string): void {
+		this.ctx.storage.sql.exec(
+			"UPDATE servers SET relay_name = '', relay_token_hash = '' WHERE id = ?",
+			serverId);
+	}
+
 	createServer(name: string, platform: string, secretHash: string): string {
 		const id = crypto.randomUUID().replaceAll("-", "").slice(0, 12);
 		this.ctx.storage.sql.exec(
@@ -136,6 +243,11 @@ export class Account extends DurableObject {
 
 	listServers(): ServerRow[] {
 		return this.ctx.storage.sql.exec<ServerRow>(`SELECT ${SERVER_COLS} FROM servers WHERE revoked_at IS NULL ORDER BY created_at`).toArray();
+	}
+
+	/** Startup only: id plus addresses, so the app can mint tokens at once. */
+	listServerAddresses(): { id: string; node_id: string; public_url: string }[] {
+		return this.ctx.storage.sql.exec<{ id: string; node_id: string; public_url: string }>(`SELECT ${SERVER_ADDRESS_COLS} FROM servers WHERE revoked_at IS NULL ORDER BY created_at`).toArray();
 	}
 
 	getServer(id: string): ServerRow | undefined {
@@ -152,6 +264,15 @@ export class Account extends DurableObject {
 		if (r.rowsWritten === 0) return false;
 		this.ctx.storage.sql.exec("UPDATE accounts SET token_version = token_version + 1");
 		return true;
+	}
+
+	/** Verifies a server secret without touching any heartbeat state. */
+	async verifyServer(id: string, secret: string): Promise<boolean> {
+		const row = this.ctx.storage.sql
+			.exec<{ secret_hash: string; revoked_at: number | null }>(
+				"SELECT secret_hash, revoked_at FROM servers WHERE id = ?", id)
+			.toArray()[0];
+		return !!row && !row.revoked_at && row.secret_hash === (await sha256Hex(secret));
 	}
 
 	async heartbeat(id: string, secret: string, info: { name: string; node_id: string; public_url: string; version: string }) {

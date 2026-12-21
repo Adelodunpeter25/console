@@ -37,6 +37,8 @@ pub struct AccountProfile {
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct AccountSession {
     pub token: String,
+    #[serde(default)]
+    pub device_id: String,
     pub expires_at: i64,
     pub profile: AccountProfile,
 }
@@ -79,6 +81,48 @@ impl AccountServer {
             .cloned()
             .collect()
     }
+}
+
+/// Startup view of a server: only what token minting needs to match an address.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ServerAddress {
+    pub id: String,
+    #[serde(default)]
+    pub base_url: String,
+    #[serde(default)]
+    pub iroh_url: String,
+    #[serde(default)]
+    pub relay_url: String,
+}
+
+impl ServerAddress {
+    pub fn addresses(&self) -> Vec<String> {
+        [&self.iroh_url, &self.relay_url]
+            .into_iter()
+            .filter(|address| !address.is_empty())
+            .cloned()
+            .collect()
+    }
+}
+
+/// One signed-in device on the account.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct AccountDevice {
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub platform: String,
+    #[serde(default)]
+    pub user_agent: String,
+    #[serde(default)]
+    pub created_at: i64,
+    #[serde(default)]
+    pub last_used_at: i64,
+    #[serde(default)]
+    pub expires_at: i64,
+    #[serde(default)]
+    pub current: bool,
 }
 
 /// A machine waiting for this account to approve it.
@@ -206,23 +250,34 @@ impl AccountApi {
         Ok(())
     }
 
-    pub async fn sign_in(&self, email: &str, password: &str) -> Result<AccountSession> {
+    pub async fn sign_in(
+        &self,
+        email: &str,
+        password: &str,
+        device_name: &str,
+        platform: &str,
+    ) -> Result<AccountSession> {
         #[derive(Deserialize)]
         struct Reply {
             token: String,
+            #[serde(default)]
+            device_id: String,
             expires_at: i64,
             account: AccountProfile,
         }
+        let mut body = json!({ "email": email, "password": password });
+        if !device_name.trim().is_empty() {
+            body["device_name"] = json!(device_name);
+        }
+        if !platform.trim().is_empty() {
+            body["platform"] = json!(platform);
+        }
         let reply: Reply = self
-            .call(
-                reqwest::Method::POST,
-                "/v1/auth/login",
-                None,
-                Some(json!({ "email": email, "password": password })),
-            )
+            .call(reqwest::Method::POST, "/v1/auth/login", None, Some(body))
             .await?;
         Ok(AccountSession {
             token: reply.token,
+            device_id: reply.device_id,
             expires_at: reply.expires_at,
             profile: reply.account,
         })
@@ -240,6 +295,42 @@ impl AccountApi {
         Ok(())
     }
 
+    pub async fn devices(&self, token: &str) -> Result<Vec<AccountDevice>> {
+        #[derive(Deserialize)]
+        struct Reply {
+            #[serde(default)]
+            devices: Vec<AccountDevice>,
+        }
+        let reply: Reply = self
+            .call(reqwest::Method::GET, "/v1/app/devices", Some(token), None)
+            .await?;
+        Ok(reply.devices)
+    }
+
+    pub async fn revoke_device(&self, token: &str, device_id: &str) -> Result<()> {
+        let _: Value = self
+            .call(
+                reqwest::Method::POST,
+                &format!("/v1/app/devices/{device_id}/revoke"),
+                Some(token),
+                Some(json!({})),
+            )
+            .await?;
+        Ok(())
+    }
+
+    pub async fn revoke_other_devices(&self, token: &str) -> Result<()> {
+        let _: Value = self
+            .call(
+                reqwest::Method::POST,
+                "/v1/app/devices/revoke-others",
+                Some(token),
+                Some(json!({})),
+            )
+            .await?;
+        Ok(())
+    }
+
     pub async fn servers(&self, token: &str) -> Result<Vec<AccountServer>> {
         #[derive(Deserialize)]
         struct Reply {
@@ -248,6 +339,24 @@ impl AccountApi {
         }
         let reply: Reply = self
             .call(reqwest::Method::GET, "/v1/app/servers", Some(token), None)
+            .await?;
+        Ok(reply.servers)
+    }
+
+    /// Startup only: id and addresses, so tokens can be minted at once.
+    pub async fn server_addresses(&self, token: &str) -> Result<Vec<ServerAddress>> {
+        #[derive(Deserialize)]
+        struct Reply {
+            #[serde(default)]
+            servers: Vec<ServerAddress>,
+        }
+        let reply: Reply = self
+            .call(
+                reqwest::Method::GET,
+                "/v1/app/server-addresses",
+                Some(token),
+                None,
+            )
             .await?;
         Ok(reply.servers)
     }

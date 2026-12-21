@@ -48,12 +48,33 @@ class AccountApi(
             body = buildJsonObject { put("email", email); put("password", password); put("display_name", displayName) }.toString(),
         )!!.account
 
-    fun signIn(email: String, password: String): AccountSession {
+    fun signIn(
+        email: String,
+        password: String,
+        deviceName: String = "",
+        platform: String = "",
+    ): AccountSession {
         val r = call(
             "POST", "/v1/auth/login", LoginReply.serializer(),
-            body = buildJsonObject { put("email", email); put("password", password) }.toString(),
+            body = buildJsonObject {
+                put("email", email)
+                put("password", password)
+                if (deviceName.isNotBlank()) put("device_name", deviceName)
+                if (platform.isNotBlank()) put("platform", platform)
+            }.toString(),
         )!!
-        return AccountSession(r.token, r.expiresAt, r.account)
+        return AccountSession(token = r.token, deviceId = r.deviceId, expiresAt = r.expiresAt, profile = r.account)
+    }
+
+    fun devices(token: String): List<com.console.mobile.data.account.AccountDevice> =
+        call("GET", "/v1/app/devices", DevicesReply.serializer(), token)!!.devices
+
+    fun revokeDevice(token: String, deviceId: String) {
+        call<Unit>("POST", "/v1/app/devices/" + java.net.URLEncoder.encode(deviceId, "UTF-8") + "/revoke", null, token)
+    }
+
+    fun revokeOtherDevices(token: String) {
+        call<Unit>("POST", "/v1/app/devices/revoke-others", null, token)
     }
 
     fun signOut(token: String) {
@@ -63,6 +84,10 @@ class AccountApi(
     fun me(token: String): AccountProfile = call("GET", "/v1/me", AccountEnvelope.serializer(), token)!!.account
 
     fun servers(token: String): List<AccountServer> = call("GET", "/v1/app/servers", ServersReply.serializer(), token)!!.servers
+
+    /** Startup only: id and addresses, so tokens can be minted at once. */
+    fun serverAddresses(token: String): List<ServerAddress> =
+        call("GET", "/v1/app/server-addresses", ServerAddressesReply.serializer(), token)!!.servers
 
     fun renameServer(token: String, serverId: String, name: String) {
         call<Unit>("POST", "/v1/app/servers/$serverId/rename", null, token, buildJsonObject { put("name", name) }.toString())

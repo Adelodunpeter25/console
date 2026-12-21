@@ -270,6 +270,7 @@ func Run() error {
 		}
 		return info
 	}}
+	accountService = account
 	account.Start()
 	defer account.Close()
 	app, runs, shutdownAll := routes.New(routes.Config{
@@ -435,6 +436,8 @@ func startRemoteAccess(listenAddr string, ports *terminal.PortRegistry) func() {
 // module of the control plane in apps/control-plane. CONSOLE_RELAY_API points it at another relay,
 // CONSOLE_RELAY_NAME asks for a name on the first run, and CONSOLE_RELAY_API=off
 // turns it off.
+var accountService *cloudauth.Service
+
 func startPortRelay(dir string, ports *terminal.PortRegistry) func() {
 	api := os.Getenv("CONSOLE_RELAY_API")
 	switch strings.ToLower(strings.TrimSpace(api)) {
@@ -447,6 +450,12 @@ func startPortRelay(dir string, ports *terminal.PortRegistry) func() {
 		Dir:    filepath.Join(dir, "relay"),
 		Logger: slog.Default(),
 		Ports:  ports.Forwarded,
+	}
+	// /register now requires enrollment: the relay manager authenticates
+	// with this server's account credential and resumes its held name.
+	if accountService != nil {
+		manager.Credentials = accountService.Credential
+		manager.RememberRelay = accountService.RememberRelay
 	}
 	manager.OnReady = func(url string) {
 		slog.Info("port relay ready", "url", url)

@@ -25,6 +25,7 @@ import console.v1.BusEvent
 import console.v1.BusReset
 import console.v1.NotificationEvent
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -97,12 +98,26 @@ class EventBusCoordinator(
     private val resetAdapter = moshi.adapter(BusReset::class.java)
     private val notificationAdapter = moshi.adapter(NotificationEvent::class.java)
 
+    /**
+     * Holds reconciles until [ready] completes, so the first event stream
+     * does not connect tokenlessly and flash Unauthorized. The caller bounds
+     * the wait; the completion itself always arrives (see AccountRepository).
+     */
+    private var startupGate: Deferred<Unit>? = null
+
+    fun holdUntilReady(ready: Deferred<Unit>) {
+        startupGate = ready
+    }
+
     fun start() {
         scope.launch {
             environmentsState.state
                 .map { state -> state.environments.associate { it.id to it.url.trim().trimEnd('/') } }
                 .distinctUntilChanged()
-                .collect { desired -> reconcile(desired) }
+                .collect { desired ->
+                    startupGate?.await()
+                    reconcile(desired)
+                }
         }
     }
 

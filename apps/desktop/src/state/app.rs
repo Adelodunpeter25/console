@@ -917,9 +917,13 @@ impl ConsoleDesktopApp {
         // Remembered transcript scroll positions, so a chat reopens where it
         // was left rather than at the top.
         app.seed_transcript_scroll_positions(startup.transcript_scroll.as_ref());
-        app.init_environments(startup.environments.clone(), cx);
-        app.drop_pre_account_servers();
         app.load_account_session(cx);
+        app.drop_pre_account_servers();
+        // Minimal startup fetch first, so connections rebuilt by
+        // init_environments can mint tokens at once. It also settles the gate
+        // the first session loads wait on. The full refresh follows.
+        app.prime_startup_servers(cx);
+        app.init_environments(startup.environments.clone(), cx);
         app.pair_from_environment(window, cx);
         if app.is_signed_in(cx) {
             app.refresh_account(cx);

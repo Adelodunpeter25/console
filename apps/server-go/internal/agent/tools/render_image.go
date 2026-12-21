@@ -31,7 +31,7 @@ var RenderImage = NewRenderImageTool("", "", nil)
 func NewRenderImageTool(cwd, sessionID string, store func(sessionID string, body []byte) (string, error)) Tool {
 	return NewTool(
 		"renderImage",
-		"Render an image inline in the chat for the user. Accepts a workspace image path, file:// path, http(s):// URL, or data:image/... URI, with an optional title.",
+		"Show an image inline in the chat for the user. Use this when the user asks to see or show an image; reading the image file only makes it visible to you. Accepts a workspace image path, file:// path, http(s):// URL, or data:image/... URI, with an optional title.",
 		TierRead,
 		func(_ context.Context, in renderImageInput) (any, error) {
 			return executeRenderImage(cwd, sessionID, store, in)

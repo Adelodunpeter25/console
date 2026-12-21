@@ -30,6 +30,13 @@ function withAddress<T extends { node_id: string; public_url: string }>(s: T) {
 	return { ...s, base_url: iroh || s.public_url, iroh_url: iroh, relay_url: s.public_url };
 }
 
+
+/** Startup view of a server: only what token minting needs to match an address. */
+function withStartupAddress(s: { id: string; node_id: string; public_url: string }) {
+	const iroh = NODE_ID_RE.test(s.node_id) ? `console-iroh://${s.node_id}` : "";
+	return { id: s.id, base_url: iroh || s.public_url, iroh_url: iroh, relay_url: s.public_url };
+}
+
 var limited = (what: string) => fail(429, "rate_limited", `Too many ${what}. Try again later.`);
 
 function newCode(): string {
@@ -62,7 +69,7 @@ async function login(request: Request): Promise<Response> {
 	const b = await readJson(request);
 	if (!(await directory().hit(`login:${clientIp(request)}`, 20, 10 * MINUTE))) return limited("sign-in attempts");
 	const id = await directory().lookupEmail(normEmail(str(b.email)));
-	const session = id ? await account(id).login(str(b.password), request.headers.get("user-agent") ?? "") : null;
+	const session = id ? await account(id).login(str(b.password), request.headers.get("user-agent") ?? "", str(b.device_name), str(b.platform)) : null;
 	if (!session) return fail(401, "invalid_credentials", "Email or password is incorrect.");
 	return ok(session);
 }
@@ -141,7 +148,23 @@ async function appRoutes(request: Request, pathname: string): Promise<Response> 
 	const acct = account(a.accountId);
 	const method = request.method;
 
+	if (pathname === "/v1/app/devices" && method === "GET") return ok({ devices: await acct.listDevices(a.sessionId) });
+
+	const device = /^\/v1\/app\/devices\/([^/]+)\/(revoke)$/.exec(pathname);
+	if (device && method === "POST") {
+		const gone = await acct.revokeDevice(decodeURIComponent(device[1]!));
+		return gone ? ok({ ok: true }) : fail(404, "not_found", "No such device.");
+	}
+
+	if (pathname === "/v1/app/devices/revoke-others" && method === "POST") {
+		return ok({ ok: true, revoked: await acct.revokeOtherDevices(a.sessionId) });
+	}
+
 	if (pathname === "/v1/app/servers" && method === "GET") return ok({ servers: (await acct.listServers()).map(withAddress) });
+
+	// Startup only: id and addresses, no display fields. Lets a warm start
+	// mint server tokens without paying for the full list.
+	if (pathname === "/v1/app/server-addresses" && method === "GET") return ok({ servers: (await acct.listServerAddresses()).map(withStartupAddress) });
 
 	const server = /^\/v1\/app\/servers\/([0-9a-f]+)(\/(rename|revoke))?$/.exec(pathname);
 	if (server) {
@@ -196,6 +219,34 @@ async function appRoutes(request: Request, pathname: string): Promise<Response> 
 		return ok({ token, expires_at: (now + TOKEN_TTL_S) * 1000 });
 	}
 	return fail(404, "not_found", "No such route.");
+}
+
+/** Verifies a server credential without side effects. */
+export async function authenticateServer(request: Request): Promise<{ accountId: string; serverId: string } | undefined> {
+	const m = /^Bearer\s+(?:([0-9a-f-]{36})\.)?([0-9a-f]+)\.(\S+)$/i.exec(request.headers.get('authorization') ?? '');
+	if (!m) return undefined;
+	const accountId = m[1] ?? (await directory().lookupServer(m[2]!));
+	if (!accountId) return undefined;
+	const ok = await account(accountId).verifyServer(m[2]!, m[3]!);
+	return ok ? { accountId, serverId: m[2]! } : undefined;
+}
+
+/** The relay binding a server holds, for /register and the migration checks. */
+export async function serverRelayBinding(accountId: string, serverId: string): Promise<{ name: string; tokenHash: string } | undefined> {
+	const row = await account(accountId).relayIdentity(serverId);
+	if (!row || !row.relay_name) return undefined;
+	return { name: row.relay_name, tokenHash: row.relay_token_hash };
+}
+
+export async function claimServerRelay(accountId: string, serverId: string, name: string, tokenHash: string): Promise<boolean> {
+	if (!(await directory().claimRelayName(name, serverId))) return false;
+	await account(accountId).bindRelay(serverId, name, tokenHash);
+	return true;
+}
+
+export async function releaseServerRelay(accountId: string, serverId: string, name: string): Promise<void> {
+	await directory().releaseRelayName(name, serverId);
+	await account(accountId).unbindRelay(serverId);
 }
 
 export async function handleAccount(request: Request): Promise<Response | undefined> {

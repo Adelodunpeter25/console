@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.console.mobile.AppContainer
+import com.console.mobile.data.account.AccountDevice
 import com.console.mobile.data.account.AccountServer
 import com.console.mobile.data.account.EnrollCode
 import com.console.mobile.data.account.PendingEnrollment
@@ -80,6 +81,7 @@ fun AccountSettings(onBack: () -> Unit) {
     val session by repo.session.collectAsStateWithLifecycle()
     val servers by repo.servers.collectAsStateWithLifecycle()
     var pending by remember { mutableStateOf<List<PendingEnrollment>>(emptyList()) }
+    var devices by remember { mutableStateOf<List<AccountDevice>>(emptyList()) }
     var online by remember { mutableStateOf<Online>(emptyMap()) }
     var code by remember { mutableStateOf<EnrollCode?>(null) }
     var refreshing by remember { mutableStateOf(false) }
@@ -103,6 +105,7 @@ fun AccountSettings(onBack: () -> Unit) {
                 val list = repo.refreshServers()
                 runCatching { AppContainer.accountSync.sync() }
                 pending = runCatching { repo.pendingEnrollments() }.getOrDefault(pending)
+                devices = runCatching { repo.devices() }.getOrDefault(devices)
                 loadedAt = System.currentTimeMillis()
                 // Keep the last known badges while the new answers come in, so
                 // nothing flips back to "Checking" on every visit.
@@ -193,6 +196,57 @@ fun AccountSettings(onBack: () -> Unit) {
                         }
                     }
 
+                    if (devices.isNotEmpty()) {
+                        Section("Devices") {
+                            SectionCard {
+                                devices.forEachIndexed { i, d ->
+                                    if (i > 0) SectionDivider()
+                                    DeviceRow(
+                                        device = d,
+                                        onRemove = {
+                                            val label = if (d.current) "this device" else d.name
+                                            confirmAlert(
+                                                "Remove $label?",
+                                                "It will be signed out of your account.",
+                                                listOf(
+                                                    ConfirmButton("Cancel", cancel = true),
+                                                    ConfirmButton("Remove", destructive = true) {
+                                                        scope.launch {
+                                                            runCatching { repo.revokeDevice(d.id) }
+                                                                .onFailure { error = it.message }
+                                                            refresh(force = true)
+                                                        }
+                                                    },
+                                                ),
+                                            )
+                                        },
+                                    )
+                                }
+                            }
+                            ActionButton(
+                                text = "Sign out other devices",
+                                onClick = {
+                                    confirmAlert(
+                                        "Sign out other devices?",
+                                        "Every other signed-in device is signed out.",
+                                        listOf(
+                                            ConfirmButton("Cancel", cancel = true),
+                                            ConfirmButton("Sign out others", destructive = true) {
+                                                scope.launch {
+                                                    runCatching { repo.revokeOtherDevices() }
+                                                        .onFailure { error = it.message }
+                                                    refresh(force = true)
+                                                }
+                                            },
+                                        ),
+                                    )
+                                },
+                                surface = NewTheme.Raised,
+                                modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                            )
+                        }
+                    }
+
                     Section("Add a server") {
                         val c = code
                         if (c == null) {
@@ -265,6 +319,30 @@ fun AccountSettings(onBack: () -> Unit) {
                 modifier = Modifier.align(Alignment.TopCenter),
             )
         }
+    }
+}
+
+@Composable
+private fun DeviceRow(
+    device: AccountDevice,
+    onRemove: () -> Unit,
+) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(device.name, color = NewTheme.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    listOf(device.platform.takeIf { it.isNotBlank() }, "Last used " + DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(device.lastUsedAt))).filterNotNull().joinToString(" · "),
+                    color = NewTheme.TextSecondary,
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+            }
+            if (device.current) {
+                Text("This device", color = NewTheme.Success, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+            }
+        }
+        ActionButton("Remove", onRemove, kind = ActionButtonKind.Danger, compact = true, surface = NewTheme.Raised, modifier = Modifier.padding(top = 10.dp))
     }
 }
 

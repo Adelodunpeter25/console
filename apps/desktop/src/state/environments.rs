@@ -23,12 +23,8 @@ pub(crate) async fn client_for_env(env_id: &str, url: &str) -> console_core::Con
         .upsert(
             env_id,
             url,
-            super::account::token_for_env(
-                env_id,
-                url,
-                crate::persistence::server_auth_token(url),
-            )
-            .await,
+            super::account::token_for_env(env_id, url, crate::persistence::server_auth_token(url))
+                .await,
         )
         .await
 }
@@ -490,6 +486,37 @@ impl ConsoleDesktopApp {
     }
 
     pub fn load_all_environment_sessions(&mut self, cx: &mut Context<Self>) {
+        // The first load waits once for the minimal startup fetch, so its
+        // requests carry tokens instead of racing ahead. Later refreshes
+        // never wait. Mirrors the Android first-load gate.
+        let state = self.account.read(cx);
+        let primed = !state.startup_servers.is_empty()
+            || state
+                .refreshed_at
+                .is_some_and(|at| at.elapsed() < std::time::Duration::from_secs(60));
+        drop(state);
+        if primed {
+            for env in self.environments.clone() {
+                self.load_environment_sessions(env.id, cx);
+            }
+            return;
+        }
+        if !super::account::startup_is_ready() {
+            cx.spawn(async move |entity, cx| {
+                super::account::await_startup_ready().await;
+                let _ = cx.update(|cx| {
+                    if let Some(app) = entity.upgrade() {
+                        app.update(cx, |this, cx| {
+                            for env in this.environments.clone() {
+                                this.load_environment_sessions(env.id, cx);
+                            }
+                        });
+                    }
+                });
+            })
+            .detach();
+            return;
+        }
         for env in self.environments.clone() {
             self.load_environment_sessions(env.id, cx);
         }

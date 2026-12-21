@@ -174,6 +174,35 @@ func (s *Service) beat(ctx context.Context, cred *Credential) {
 	}
 }
 
+// Credential returns a copy of the enrolled credential, or nil when this
+// server is not signed in. The relay manager reads it to authenticate
+// /register and to resume the tunnel name the account already holds.
+func (s *Service) Credential() *Credential {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.cred == nil {
+		return nil
+	}
+	c := *s.cred
+	return &c
+}
+
+// RememberRelay binds a relay name/token to the credential on disk, so a
+// restarted server resumes its tunnel without registering again. Clearing
+// (empty name) forgets a dead claim so the next registration is fresh.
+func (s *Service) RememberRelay(name, token string) error {
+	s.mu.Lock()
+	if s.cred == nil {
+		s.mu.Unlock()
+		return ErrNotEnrolled
+	}
+	s.cred.RelayName = name
+	s.cred.RelayToken = token
+	c := *s.cred
+	s.mu.Unlock()
+	return SaveCredential(s.Dir, c)
+}
+
 // Authenticate verifies an account token. It reports false when this server is
 // not enrolled or revoked, so callers fall back to other credentials.
 func (s *Service) Authenticate(token string) (Claims, bool) {

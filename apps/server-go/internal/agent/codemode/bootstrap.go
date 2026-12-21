@@ -44,8 +44,16 @@ const bootstrapScript = `
     };
     globalThis.readRaw = globalThis.fileRaw;
 
+    // String(undefined) is the text "undefined", which would be written to
+    // disk as if intended. File-content arguments must be real strings:
+    // fail loud here so a typoed variable cannot corrupt a target file.
+    function reqStr(v, name) {
+        if (v === undefined || v === null) throw new TypeError(name + " is required, got " + String(v));
+        return String(v);
+    }
+
     globalThis.write = async function(path, content) {
-        return await bridge.call({ tool: "writeFile", input: { path: String(path), content: String(content) } });
+        return await bridge.call({ tool: "writeFile", input: { path: reqStr(path, "write path"), content: reqStr(content, "write content") } });
     };
     globalThis.writeFile = globalThis.write;
 
@@ -53,9 +61,9 @@ const bootstrapScript = `
         return await bridge.call({
             tool: "editFile",
             input: {
-                path: String(path),
-                oldContent: String(oldContent),
-                newContent: String(newContent)
+                path: reqStr(path, "edit path"),
+                oldContent: reqStr(oldContent, "edit oldContent"),
+                newContent: reqStr(newContent, "edit newContent")
             }
         });
     };
@@ -128,7 +136,12 @@ const bootstrapScript = `
 
     // batchWrite(files, [options]): files is [{path, content}, ...].
     globalThis.batchWrite = async function(files, options) {
-        const input = Object.assign({ files: files }, options || {});
+        if (!Array.isArray(files)) throw new TypeError("batchWrite files must be an array");
+        const checked = files.map(function(f, i) {
+            if (!f || typeof f !== "object") throw new TypeError("batchWrite files[" + i + "] must be an object");
+            return Object.assign({}, f, { path: reqStr(f.path, "batchWrite files[" + i + "].path"), content: reqStr(f.content, "batchWrite files[" + i + "].content") });
+        });
+        const input = Object.assign({ files: checked }, options || {});
         return await bridge.call({ tool: "batchWrite", input: input });
     };
 
