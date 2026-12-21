@@ -451,6 +451,7 @@ fn render_run_block(
                 view_ref.session_id.clone(),
                 app,
             )
+            .on_wheel(Some(on_wheel.clone()))
             .live(live)
         }))
         .into_any_element()
