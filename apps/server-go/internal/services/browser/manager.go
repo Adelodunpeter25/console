@@ -149,7 +149,7 @@ func (m *Manager) ensureBrowser() (context.Context, error) {
 	opts := append(chromedp.DefaultExecAllocatorOptions[:],
 		remote.WebSocket,
 		chromedp.ExecPath(bin),
-		chromedp.Flag("remote-debugging-port", cdpPort),
+		chromedp.Flag("remote-debugging-port", fmt.Sprint(cdpPort)),
 		chromedp.Flag("remote-debugging-address", "127.0.0.1"),
 		chromedp.Flag("headless", "new"),
 		chromedp.Flag("no-sandbox", true),
