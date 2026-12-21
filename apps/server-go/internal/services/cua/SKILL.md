@@ -22,7 +22,7 @@ const r = await tools.computer({code: 'var apps = cua.list_apps(); print(apps.co
 
 `cua` exists only inside that script; referencing it from the code tool itself
 fails with `cua is not defined`. Variables persist between `computer` calls until
-`computer_reset` is called. Calling `computer_reset` is a separate tool call.
+`computerReset` is called. To clear the session, call the `computerReset` tool with no arguments; it is a separate tool, not a method on `cua`. It returns "Computer-use session cleared" on success.
 
 Discover methods with `cua.list_tools()`, not `tools.listTools()` or `help()`, which
 are not part of this API:
