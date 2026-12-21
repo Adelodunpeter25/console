@@ -11,12 +11,22 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -25,11 +35,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.console.mobile.AppContainer
+import com.console.mobile.data.model.AgentBrowserTab
 import com.console.mobile.ui.components.common.new.PageHeader
 import com.console.mobile.ui.theme.NewTheme
+import io.github.lyxnx.compose.ui.tablericons.TablerIcons
+import io.github.lyxnx.compose.ui.tablericons.outline.Globe
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -55,13 +72,20 @@ private class BrowserBridge(
     }
 }
 
+/**
+ * The live agent-browser player plus its tab switcher. Shared by the
+ * full-screen route and the chat's bottom sheet: both feed it the chat's
+ * current tabs, and it shows the user's pick while that tab exists, else
+ * the server's active tab, else the first (empty state when none are open).
+ */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun AgentBrowserScreen(
+fun AgentBrowserContent(
     sessionId: String,
-    tabId: String? = null,
+    tabs: List<AgentBrowserTab>,
+    pickedTabId: String?,
+    onPickTab: (String) -> Unit,
     modifier: Modifier = Modifier,
-    onBack: (() -> Unit)? = null,
 ) {
     val server = com.console.mobile.ui.components.common.new.rememberChatServer()
     val serverId = server.serverId
@@ -69,8 +93,14 @@ fun AgentBrowserScreen(
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var pageReady by remember { mutableStateOf(false) }
 
-    val streamUrl = remember(serverId, sessionId, tabId) {
-        if (serverId == null) "" else AppContainer.deviceRepository.getAgentBrowserStreamUrl(serverId, sessionId, tabId)
+    val shownTabId = remember(tabs, pickedTabId) {
+        (if (pickedTabId != null && tabs.any { it.id == pickedTabId }) pickedTabId else null)
+            ?: tabs.firstOrNull { it.active }?.id
+            ?: tabs.firstOrNull()?.id
+    }
+
+    val streamUrl = remember(serverId, sessionId, shownTabId) {
+        if (serverId == null || shownTabId == null) "" else AppContainer.deviceRepository.getAgentBrowserStreamUrl(serverId, sessionId, shownTabId)
     }
 
     LaunchedEffect(streamUrl, webViewRef, pageReady) {
@@ -82,56 +112,130 @@ fun AgentBrowserScreen(
     }
 
     Column(modifier = modifier.fillMaxSize().background(NewTheme.Background)) {
-        PageHeader(title = "Agent browser", subtitle = server.name, onBack = onBack)
-        Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-            AndroidView(
-                factory = { ctx ->
-                    WebView(ctx).apply {
-                        settings.javaScriptEnabled = true
-                        settings.domStorageEnabled = true
-                        settings.mediaPlaybackRequiresUserGesture = false
-                        settings.cacheMode = WebSettings.LOAD_NO_CACHE
-                        settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
-                        setBackgroundColor(NewTheme.Background.value.toInt())
-                        addJavascriptInterface(BrowserBridge { s -> streamStatus = s }, "AndroidBridge")
-                        webChromeClient = object : WebChromeClient() {
-                            override fun onConsoleMessage(consoleMessage: ConsoleMessage): Boolean {
-                                Log.d("BrowserPlayer", consoleMessage.message() + " -- From line " + consoleMessage.lineNumber())
-                                return true
-                            }
-                        }
-                        webViewClient = object : WebViewClient() {
-                            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
-                                if (request.url.toString() != BROWSER_PLAYER_URL) return null
-                                return WebResourceResponse("text/html", "utf-8", view.context.assets.open(BROWSER_PLAYER_ASSET))
-                            }
-                            override fun onPageFinished(view: WebView, url: String?) {
-                                if (url == BROWSER_PLAYER_URL) pageReady = true
-                            }
-                        }
-                        loadUrl(BROWSER_PLAYER_URL)
-                        webViewRef = this
+        if (tabs.isNotEmpty()) {
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                tabs.forEach { tab ->
+                    val isShown = tab.id == shownTabId
+                    val label = tab.title.ifBlank { tab.url }.ifBlank { tab.id }
+                    Row(
+                        modifier =
+                            Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(if (isShown) NewTheme.Raised else NewTheme.SurfaceContainerLow)
+                                .clickable { onPickTab(tab.id) }
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            TablerIcons.Outline.Globe,
+                            contentDescription = null,
+                            tint = if (isShown) NewTheme.Accent else NewTheme.TextMuted,
+                            modifier = Modifier.size(13.dp),
+                        )
+                        Text(
+                            label,
+                            color = NewTheme.TextSecondary,
+                            fontSize = 12.sp,
+                            fontWeight = if (isShown) FontWeight.SemiBold else FontWeight.Normal,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
-                },
-                onRelease = { wv ->
-                    wv.destroy()
-                    if (webViewRef === wv) webViewRef = null
-                    pageReady = false
-                    streamStatus = "idle"
-                },
-                modifier = Modifier.fillMaxSize(),
-            )
-            if (streamStatus != "streaming") {
-                val msg = when (streamStatus) {
-                    "idle", "connecting" -> "Connecting to browser…"
-                    "disconnected" -> "Browser stream disconnected. Retrying…"
-                    else -> streamStatus
                 }
-                Text(text = msg, color = if (streamStatus == "disconnected" || streamStatus == "error") NewTheme.Danger else NewTheme.TextSecondary, fontSize = 13.sp)
+            }
+        }
+        Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+            if (tabs.isEmpty()) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Icon(TablerIcons.Outline.Globe, contentDescription = null, tint = NewTheme.TextMuted, modifier = Modifier.size(30.dp))
+                    Text("No browser tab is open in this chat yet.", color = NewTheme.TextSecondary, fontSize = 13.sp)
+                }
+            } else {
+                AndroidView(
+                    factory = { ctx ->
+                        WebView(ctx).apply {
+                            settings.javaScriptEnabled = true
+                            settings.domStorageEnabled = true
+                            settings.mediaPlaybackRequiresUserGesture = false
+                            settings.cacheMode = WebSettings.LOAD_NO_CACHE
+                            settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+                            setBackgroundColor(NewTheme.Background.value.toInt())
+                            addJavascriptInterface(BrowserBridge { s -> streamStatus = s }, "AndroidBridge")
+                            webChromeClient = object : WebChromeClient() {
+                                override fun onConsoleMessage(consoleMessage: ConsoleMessage): Boolean {
+                                    Log.d("BrowserPlayer", consoleMessage.message() + " -- From line " + consoleMessage.lineNumber())
+                                    return true
+                                }
+                            }
+                            webViewClient = object : WebViewClient() {
+                                override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+                                    if (request.url.toString() != BROWSER_PLAYER_URL) return null
+                                    return WebResourceResponse("text/html", "utf-8", view.context.assets.open(BROWSER_PLAYER_ASSET))
+                                }
+                                override fun onPageFinished(view: WebView, url: String?) {
+                                    if (url == BROWSER_PLAYER_URL) pageReady = true
+                                }
+                            }
+                            loadUrl(BROWSER_PLAYER_URL)
+                            webViewRef = this
+                        }
+                    },
+                    onRelease = { wv ->
+                        wv.destroy()
+                        if (webViewRef === wv) webViewRef = null
+                        pageReady = false
+                        streamStatus = "idle"
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                )
+                if (streamStatus != "streaming") {
+                    val msg =
+                        when (streamStatus) {
+                            "idle", "connecting" -> "Connecting to browser…"
+                            "disconnected" -> "Browser stream disconnected. Retrying…"
+                            else -> streamStatus
+                        }
+                    Text(text = msg, color = if (streamStatus == "disconnected" || streamStatus == "error") NewTheme.Danger else NewTheme.TextSecondary, fontSize = 13.sp)
+                }
             }
         }
     }
     DisposableEffect(Unit) {
         onDispose { webViewRef?.evaluateJavascript("window.__consoleBrowser && window.__consoleBrowser.stop()", null) }
+    }
+}
+
+@Composable
+fun AgentBrowserScreen(
+    sessionId: String,
+    tabId: String? = null,
+    modifier: Modifier = Modifier,
+    onBack: (() -> Unit)? = null,
+) {
+    val server = com.console.mobile.ui.components.common.new.rememberChatServer()
+    var pickedTabId by remember(sessionId) { mutableStateOf(tabId) }
+    var tabs by remember(sessionId) { mutableStateOf<List<AgentBrowserTab>>(emptyList()) }
+    val tabsTick by AppContainer.chatStateHolder.agentBrowserTabsTick.collectAsState()
+    LaunchedEffect(sessionId, tabsTick) {
+        val fetched =
+            runCatching {
+                AppContainer.chatServerRouter.awaitApiFor(sessionId)?.getAgentBrowserTabs(sessionId)
+            }.getOrNull()
+        if (fetched != null) tabs = fetched
+    }
+    Column(modifier = modifier.fillMaxSize().background(NewTheme.Background)) {
+        PageHeader(title = "Agent browser", subtitle = server.name, onBack = onBack)
+        AgentBrowserContent(
+            sessionId = sessionId,
+            tabs = tabs,
+            pickedTabId = pickedTabId,
+            onPickTab = { pickedTabId = it },
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+        )
     }
 }

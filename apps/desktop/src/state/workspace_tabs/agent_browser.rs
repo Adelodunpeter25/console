@@ -49,10 +49,15 @@ impl ConsoleDesktopApp {
             .unwrap_or_default();
         let key = format!("agentBrowser:{server}:{session_id}");
         if let Some(view) = self.agent_browser_views.get(&key) {
+            let tabs = self
+                .agent_browser_tabs
+                .get(session_id)
+                .cloned()
+                .unwrap_or_default();
             view.update(cx, |view, cx| {
                 view.set_client(self.client_for_server(&server));
                 view.set_tab(tab_id.map(str::to_owned));
-                let _ = cx;
+                view.set_tabs(tabs, cx);
             });
             return view.clone();
         }
@@ -66,6 +71,14 @@ impl ConsoleDesktopApp {
                 cx,
             )
         });
+        {
+            let tabs = self
+                .agent_browser_tabs
+                .get(session_id)
+                .cloned()
+                .unwrap_or_default();
+            view.update(cx, |view, cx| view.set_tabs(tabs, cx));
+        }
         self.agent_browser_views.insert(key.clone(), view.clone());
         view
     }
@@ -150,8 +163,12 @@ impl ConsoleDesktopApp {
                     app.update(cx, |this, cx| {
                         if let Some(tabs) = tabs {
                             let changed = this.agent_browser_tabs.get(&session_id) != Some(&tabs);
-                            this.agent_browser_tabs.insert(session_id.clone(), tabs);
+                            this.agent_browser_tabs.insert(session_id.clone(), tabs.clone());
                             if changed {
+                                for view in this.agent_browser_views.values() {
+                                    let session_tabs = tabs.clone();
+                                    view.update(cx, |view, cx| view.set_tabs(session_tabs, cx));
+                                }
                                 cx.notify();
                             }
                         }

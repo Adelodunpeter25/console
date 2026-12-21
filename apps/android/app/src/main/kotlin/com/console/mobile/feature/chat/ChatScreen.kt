@@ -42,6 +42,7 @@ import com.console.mobile.data.store.collectFor
 import com.console.mobile.feature.files.FilePreviewSheet
 import com.console.mobile.feature.scripts.ScriptsSheet
 import com.console.mobile.feature.subagents.SubagentDetailsSheet
+import com.console.mobile.feature.browser.AgentBrowserSheet
 import com.console.mobile.ui.components.common.new.ActionButton
 import com.console.mobile.ui.components.common.new.ChatLoadingSkeleton
 import com.console.mobile.ui.components.common.new.EmptyView
@@ -153,6 +154,8 @@ fun ChatScreen(
     var selectedSubagentId by remember(sessionId) { mutableStateOf<String?>(null) }
     var shellSheet by remember { mutableStateOf(false) }
     var automationsSheet by remember { mutableStateOf(false) }
+    var agentBrowserSheet by remember { mutableStateOf(false) }
+    var agentBrowserPickedTabId by remember { mutableStateOf<String?>(null) }
     val allAutomations by AppContainer.automationsRepository.automations.collectAsStateWithLifecycle()
     val allWebhooks by AppContainer.automationsRepository.webhooks.collectAsStateWithLifecycle()
     val sessionAutomations =
@@ -608,10 +611,7 @@ fun ChatScreen(
                             changes = changeTotals,
                             pullRequests = linkedPullRequests,
                             hasAgentBrowser = agentBrowserTabs.isNotEmpty(),
-                            onWatchLive = {
-                                val active = agentBrowserTabs.firstOrNull { it.active } ?: agentBrowserTabs.firstOrNull()
-                                onOpenAgentBrowser(sessionId, active?.id)
-                            },
+                            onWatchLive = { agentBrowserSheet = true },
                             onOpenPullRequest = { pr ->
                                 onOpenPullRequest(AppContainer.chatServerRouter.serverOrDefault(sessionId).orEmpty(), pr.repo_owner, pr.repo_name, pr.number)
                             },
@@ -740,6 +740,15 @@ fun ChatScreen(
                     works = liveShells,
                     onCancel = { workId -> AppContainer.chatRepository.cancelBackgroundWork(sessionId, workId) },
                     onDismiss = { shellSheet = false },
+                )
+            }
+            if (agentBrowserSheet) {
+                AgentBrowserSheet(
+                    sessionId = sessionId,
+                    tabs = agentBrowserTabs,
+                    pickedTabId = agentBrowserPickedTabId,
+                    onPickTab = { agentBrowserPickedTabId = it },
+                    onDismiss = { agentBrowserSheet = false },
                 )
             }
             if (automationsSheet) {

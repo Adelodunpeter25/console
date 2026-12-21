@@ -158,7 +158,7 @@ pub fn composer_pills(
     if let Some(on_watch) = watch_live {
         row = row.child(pill(
             format!("{key}-watch-live"),
-            IconName::Eye,
+            IconName::Globe,
             "Watch Browser".to_string(),
             true,
             Some(on_watch),
