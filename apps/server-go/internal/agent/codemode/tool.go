@@ -63,6 +63,7 @@ Direct tools are replaced by asynchronous JavaScript functions inside the script
 PLAN MODE: you are read-only until the user explicitly asks you to implement. Plan first; only then call await requestFullAccess("short reason") inside code and wait for approval.
 
 - Reading: file(path) is formatted for display (header + line numbers); to modify a file use fileRaw(path) or edit(), never write(p, await file(p)).
+- Editing files with template literals, dollar-brace interpolation, or regex literals: do not paste raw file text into a JS template literal — it will evaluate interpolations and cook backslash escapes (a regex backslash-s becomes a plain s, an invalid escape fails the whole call). Build old/new strings from single-quoted lines joined with newline, or escape every backtick and dollar-brace and double every backslash. Prefer small anchored edits. For read-modify-write use a function replacer (() => newText) so dollar patterns stay literal.
 - Builtins by group:
 ` + builtinGroupLines() + `
 - Discovery: call help({query}) for docs, describe({name}) for one, and tools.<name>() for harness tools.

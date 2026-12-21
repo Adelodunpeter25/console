@@ -404,10 +404,11 @@ var destructuredDeclRegex = regexp.MustCompile(`(?m)^\s*(?:var|let|const)\s+[{\[
 var identRegex = regexp.MustCompile(`^[a-zA-Z_$][a-zA-Z0-9_$]*$`)
 
 func globalExportEpilogue(code string) string {
-	matches := topLevelDeclRegex.FindAllStringSubmatch(code, -1)
+	masked := maskNonCode(code)
+	matches := topLevelDeclRegex.FindAllStringSubmatch(masked, -1)
 	var exports []string
 	seen := make(map[string]bool)
-	for _, m := range destructuredDeclRegex.FindAllStringSubmatch(code, -1) {
+	for _, m := range destructuredDeclRegex.FindAllStringSubmatch(masked, -1) {
 		for _, part := range strings.Split(m[1], ",") {
 			if i := strings.LastIndex(part, ":"); i >= 0 {
 				part = part[i+1:]
@@ -435,13 +436,209 @@ func globalExportEpilogue(code string) string {
 	return "\n" + strings.Join(exports, "\n") + "\n"
 }
 
+// maskNonCode blanks string, template, regex and comment contents
+// (newlines kept, byte length preserved) so declaration regexes cannot
+// match inside literals: replacement content mentioning const at column
+// 0 must not be rewritten to var.
+func maskNonCode(code string) string {
+	out := []byte(code)
+	mask := func(i int) {
+		if out[i] != 10 && out[i] != 13 {
+			out[i] = ' '
+		}
+	}
+	type frame struct {
+		template bool
+		sub      bool
+		braces   int
+	}
+	stack := []frame{{}}
+	var quote byte
+	regexMode, inClass, lineComment, blockComment := false, false, false, false
+	lastChar := byte(0)
+	lastWord := ""
+	isKeyword := func(w string) bool {
+		switch w {
+		case "return", "typeof", "case", "delete", "void", "in", "of", "instanceof", "new", "await", "yield", "do", "else":
+			return true
+		}
+		return false
+	}
+	isIdent := func(c byte) bool {
+		return c == '_' || c == '$' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= 128
+	}
+	regexOK := func() bool {
+		if lastWord != "" {
+			return isKeyword(lastWord)
+		}
+		switch lastChar {
+		case 0, '(', '[', '{', ',', ';', ':', '?', '!', '&', '|', '+', '-', '*', '%', '^', '~', '=', '<', '>':
+			return true
+		}
+		return false
+	}
+	valueEnd := func() { lastChar = 34; lastWord = "" }
+	for i := 0; i < len(code); i++ {
+		c := code[i]
+		top := &stack[len(stack)-1]
+		if top.template {
+			switch {
+			case c == 92:
+				mask(i)
+				if i+1 < len(code) {
+					mask(i + 1)
+					i++
+				}
+			case c == 96:
+				mask(i)
+				stack = stack[:len(stack)-1]
+				valueEnd()
+			case c == '$' && i+1 < len(code) && code[i+1] == '{':
+				mask(i)
+				mask(i + 1)
+				i++
+				stack = append(stack, frame{sub: true})
+			default:
+				mask(i)
+			}
+			continue
+		}
+		if quote != 0 {
+			switch {
+			case c == 92:
+				mask(i)
+				if i+1 < len(code) {
+					mask(i + 1)
+					i++
+				}
+			case c == quote:
+				mask(i)
+				quote = 0
+				valueEnd()
+			case c == 10:
+				quote = 0
+			default:
+				mask(i)
+			}
+			continue
+		}
+		if lineComment {
+			if c == 10 {
+				lineComment = false
+			} else {
+				mask(i)
+			}
+			continue
+		}
+		if blockComment {
+			mask(i)
+			if c == '*' && i+1 < len(code) && code[i+1] == '/' {
+				mask(i + 1)
+				i++
+				blockComment = false
+			}
+			continue
+		}
+		if regexMode {
+			switch {
+			case c == 92:
+				mask(i)
+				if i+1 < len(code) {
+					mask(i + 1)
+					i++
+				}
+			case c == 10:
+				regexMode = false
+				valueEnd()
+			case c == '[':
+				inClass = true
+				mask(i)
+			case c == ']':
+				inClass = false
+				mask(i)
+			case c == '/' && !inClass:
+				mask(i)
+				regexMode = false
+				for i+1 < len(code) && (code[i+1] >= 'a' && code[i+1] <= 'z' || code[i+1] >= 'A' && code[i+1] <= 'Z') {
+					i++
+					mask(i)
+				}
+				valueEnd()
+			default:
+				mask(i)
+			}
+			continue
+		}
+		switch {
+		case c == 39 || c == 34:
+			quote = c
+			mask(i)
+			lastWord = ""
+		case c == 96:
+			mask(i)
+			stack = append(stack, frame{template: true})
+			lastWord = ""
+		case c == '/' && i+1 < len(code) && code[i+1] == '/':
+			mask(i)
+			mask(i + 1)
+			i++
+			lineComment = true
+		case c == '/' && i+1 < len(code) && code[i+1] == '*':
+			mask(i)
+			mask(i + 1)
+			i++
+			blockComment = true
+		case c == '/' && regexOK():
+			mask(i)
+			regexMode = true
+			inClass = false
+			lastWord = ""
+		case c == '{':
+			top.braces++
+			lastChar = c
+			lastWord = ""
+		case c == '}':
+			if top.sub && top.braces == 0 {
+				mask(i)
+				stack = stack[:len(stack)-1]
+			} else {
+				top.braces--
+				lastChar = c
+				lastWord = ""
+			}
+		case isIdent(c):
+			lastWord += string([]byte{c})
+			lastChar = c
+		case c == ' ' || c == 9 || c == 10 || c == 13:
+		default:
+			lastChar = c
+			lastWord = ""
+		}
+	}
+	return string(out)
+}
+
 // replDeclRegex matches column-0 const/let declarations. In a REPL each
 // evaluation shares one global scope, so `const content = ...` on two turns
 // would throw "Identifier has already been declared"; var rebinds instead.
 var replDeclRegex = regexp.MustCompile(`(?m)^(const|let)\s+`)
 
 func relaxTopLevelDecls(code string) string {
-	return replDeclRegex.ReplaceAllString(code, "var ")
+	masked := maskNonCode(code)
+	locs := replDeclRegex.FindAllStringSubmatchIndex(masked, -1)
+	if len(locs) == 0 {
+		return code
+	}
+	var b strings.Builder
+	b.Grow(len(code))
+	last := 0
+	for _, loc := range locs {
+		b.WriteString(code[last:loc[0]])
+		b.WriteString("var ")
+		last = loc[1]
+	}
+	b.WriteString(code[last:])
+	return b.String()
 }
 
 // wrapTopLevelAwait compiles code directly as a script, or wraps top-level
