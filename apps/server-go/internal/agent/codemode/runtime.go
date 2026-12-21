@@ -744,6 +744,9 @@ const (
 	// return them: enough to see what it looked at last, without paying for
 	// every picture a loop opened.
 	maxUnreturnedImages = 2
+	// maxResultFiles caps attached PDFs, audio and video, which can be tens of
+	// megabytes each.
+	maxResultFiles = 4
 )
 
 // splitMedia picks out the media a tool returned, so attachMedia can hand it to
@@ -791,7 +794,7 @@ func attachMedia(content, media []map[string]any) []map[string]any {
 			seen[part["data"]] = true
 		}
 	}
-	images := 0
+	images, files := 0, 0
 	var added []map[string]any
 	for i := len(media) - 1; i >= 0; i-- {
 		part := media[i]
@@ -802,11 +805,16 @@ func attachMedia(content, media []map[string]any) []map[string]any {
 			if images++; images > maxUnreturnedImages {
 				continue
 			}
+		} else if files++; files > maxResultFiles {
+			continue
 		}
 		seen[part["data"]] = true
 		added = append(added, part)
 	}
 	slices.Reverse(added)
+	if omitted := files - maxResultFiles; omitted > 0 {
+		content = append(content, map[string]any{"type": "text", "text": fmt.Sprintf("[%d earlier file(s) not attached; view at most %d per call]", omitted, maxResultFiles)})
+	}
 	return append(content, added...)
 }
 

@@ -91,7 +91,8 @@ const bootstrapScript = `
                 return undefined;
             }
             return async function(input) {
-                const call = { tool: String(prop), input: input || {} };
+                // Copied, because a queued call must not see later changes to it.
+                const call = { tool: String(prop), input: Object.assign({}, input || {}) };
                 return await (parallelTools[call.tool] === true ? callTogether(call) : callNow(call));
             };
         }
@@ -481,12 +482,13 @@ const bootstrapScript = `
             stderr: stderr,
             ok: data.exitCode === 0,
             truncated: Boolean(data.truncated),
+            spillPath: data.spillPath,
             durationMs: durationMs,
             nothrow() { return this; },
             text() { return stdout; },
             json() {
                 if (data.truncated) {
-                    throw new Error("Output of " + cmd + " was too large to keep whole, so it cannot be parsed as JSON. Redirect it to a file or narrow the command.");
+                    throw new Error("Output of " + cmd + " was too large to keep whole, so it cannot be parsed as JSON" + (data.spillPath ? " (the missing start is in " + data.spillPath + ")" : "") + ". Redirect it to a file or narrow the command.");
                 }
                 return JSON.parse(stdout);
             }
