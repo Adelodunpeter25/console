@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -102,6 +104,7 @@ fun FilesScreen(onBack: () -> Unit) {
     var searching by remember { mutableStateOf(false) }
     var entries by remember { mutableStateOf<List<FsTreeEntry>>(emptyList()) }
     var entriesLoading by remember { mutableStateOf(false) }
+    var loadedRoot by remember { mutableStateOf<String?>(null) }
     var entriesError by remember { mutableStateOf<String?>(null) }
     var expanded by remember { mutableStateOf(setOf<String>()) }
     var childrenByPath by remember { mutableStateOf<Map<String, List<FsTreeEntry>>>(emptyMap()) }
@@ -128,6 +131,7 @@ fun FilesScreen(onBack: () -> Unit) {
         try {
             val res = withContext(Dispatchers.IO) { AppContainer.fsRepository.browseDirectory(serverId, projectRoot, true) }
             entries = res.entries
+            loadedRoot = projectRoot
         } catch (e: Exception) {
             entriesError = e.message ?: "Failed to load directory."
         } finally {
@@ -227,6 +231,7 @@ fun FilesScreen(onBack: () -> Unit) {
                         Dispatchers.IO,
                     ) { AppContainer.fsRepository.browseDirectory(serverId ?: error("No server is saved"), projectRoot, true) }
                 entries = res.entries
+                loadedRoot = projectRoot
                 entriesError = null
             } catch (e: Exception) {
                 entriesError = e.message
@@ -498,15 +503,17 @@ fun FilesScreen(onBack: () -> Unit) {
 
     ProvideHazeState { hazeState ->
         val pullState = rememberPullToRefreshState()
+        val loaded = loadedRoot == projectRoot
+        val refreshing = entriesLoading && (entries.isNotEmpty() || loaded)
         Box(modifier = Modifier.fillMaxSize().background(NewTheme.Black)) {
             PullToRefreshBox(
-                isRefreshing = entriesLoading && entries.isNotEmpty(),
+                isRefreshing = refreshing,
                 onRefresh = { refreshTree() },
                 state = pullState,
                 indicator = {
                     PullToRefreshDefaults.Indicator(
                         state = pullState,
-                        isRefreshing = entriesLoading && entries.isNotEmpty(),
+                        isRefreshing = refreshing,
                         modifier = Modifier.align(Alignment.TopCenter).padding(top = PageHeaderHeight),
                     )
                 },
@@ -527,7 +534,7 @@ fun FilesScreen(onBack: () -> Unit) {
                             icon = TablerIcons.Outline.FolderOpen,
                             modifier = Modifier.fillMaxSize().padding(top = PageHeaderHeight),
                         )
-                    entriesLoading && entries.isEmpty() -> LoadingState(modifier = Modifier.fillMaxSize().padding(top = PageHeaderHeight))
+                    entriesLoading && entries.isEmpty() && !loaded -> LoadingState(modifier = Modifier.fillMaxSize().padding(top = PageHeaderHeight))
                     entriesError != null && entries.isEmpty() ->
                         EmptyView(
                             title = "Couldn't load directory",
@@ -569,6 +576,16 @@ fun FilesScreen(onBack: () -> Unit) {
                             }
                         }
                     }
+                    entries.isEmpty() && loaded ->
+                        // Pull-to-refresh only sees drags from a scrollable child.
+                        Box(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                            EmptyView(
+                                title = "No files yet",
+                                description = "This project folder is empty.",
+                                icon = TablerIcons.Outline.FolderOpen,
+                                modifier = Modifier.padding(top = PageHeaderHeight),
+                            )
+                        }
                     else ->
                         LazyColumn(
                             state = treeListState,
