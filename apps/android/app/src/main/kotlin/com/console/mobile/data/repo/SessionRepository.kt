@@ -560,6 +560,7 @@ class SessionRepository(
                     draftUpdatedAt = null,
                 )
             }
+            chatRepo.noteSentAs(draftId, created.id)
             discardNewChat(draftId)
             chats.remove(draftId)
             chatRepo.clearFloatingDraft(consumedDraftId = draftId)

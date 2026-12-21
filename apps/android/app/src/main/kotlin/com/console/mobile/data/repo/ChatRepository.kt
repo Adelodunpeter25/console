@@ -108,6 +108,19 @@ class ChatRepository(
         scheduleDraftPush(sessionId)
     }
 
+    private val sentDrafts = mutableMapOf<String, String>()
+
+    /** A new chat's draft id became a real session; late results for the draft follow it. */
+    fun noteSentAs(
+        draftId: String,
+        sessionId: String,
+    ) {
+        sentDrafts[draftId] = sessionId
+    }
+
+    /** The session a new chat's draft was sent as, or [id] itself. */
+    fun sentAs(id: String): String = sentDrafts[id] ?: id
+
     /** Clear a one-shot focus request once the composer has acted on it. */
     fun consumeFocusRequest(sessionId: String) {
         chats.update(sessionId) { if (it.focusRequest > 0) it.copy(focusRequest = 0) else it }

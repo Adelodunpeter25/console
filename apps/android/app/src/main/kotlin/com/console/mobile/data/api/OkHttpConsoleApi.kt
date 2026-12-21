@@ -1145,7 +1145,7 @@ class OkHttpConsoleApi(
         fileName: String,
         contentType: String,
     ): console.v1.SttTranscript {
-        val raw = http.postMultipart("/api/stt/transcribe", "audio", fileName, audio, contentType)
+        val raw = http.awaitJob(http.postMultipart("/api/stt/transcribe?async=1", "audio", fileName, audio, contentType))
         return http.unwrapOrRawAdapter(raw, sttTranscriptAdapter, "transcribe recording")
     }
 
