@@ -912,7 +912,6 @@ impl ConsoleDesktopApp {
         // was left rather than at the top.
         app.seed_transcript_scroll_positions(startup.transcript_scroll.as_ref());
         app.load_account_session(cx);
-        app.drop_pre_account_servers();
         // Minimal startup fetch first, so connections rebuilt by
         // init_environments can mint tokens at once. It also settles the gate
         // the first session loads wait on. The full refresh follows.

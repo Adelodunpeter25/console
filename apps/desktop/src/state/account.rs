@@ -236,27 +236,6 @@ impl ConsoleDesktopApp {
         std::env::var_os("CONSOLE_HARNESS_ACCOUNT").is_some()
     }
 
-    /// One-time: servers paired before accounts existed are dropped, so only the
-    /// account's servers are used from here on.
-    pub(crate) fn drop_pre_account_servers(&mut self) {
-        let directory = crate::persistence::store::storage_directory();
-        let marker = directory.join(".account-migrated");
-        if marker.exists() {
-            return;
-        }
-        if !self.environments.is_empty() {
-            for env in std::mem::take(&mut self.environments) {
-                console_core::connections::shared().remove(&env.id);
-            }
-            self.selected_server_id = None;
-            self.last_chat_server_id = None;
-            self.save_persisted_environments();
-        }
-        let _ = console_core::utils::server_auth_store::clear_all(&directory);
-        let _ = std::fs::create_dir_all(&directory);
-        let _ = std::fs::write(marker, b"1");
-    }
-
     pub(crate) fn load_account_session(&mut self, cx: &mut Context<Self>) {
         let directory = crate::persistence::store::storage_directory();
         let session = account::load_session(&directory);

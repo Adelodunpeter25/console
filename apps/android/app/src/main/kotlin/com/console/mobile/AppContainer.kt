@@ -364,7 +364,6 @@ object AppContainer {
 
         preferencesStore = PreferencesStore(app)
         tokenStore = TokenStore(app)
-        if (preferencesStore.clearPairedServersOnce()) tokenStore.clearAllServers()
         accountRepository =
             com.console.mobile.data.repo.AccountRepository(
                 api = com.console.mobile.data.account.AccountApi(httpCallClient),
