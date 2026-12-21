@@ -7,8 +7,8 @@ use std::rc::Rc;
 use console_core::{AgentBrowserTab, ConsoleClient};
 use gpui::{
     AnyElement, App, Context, FocusHandle, Focusable, HitboxBehavior, InteractiveElement,
-    StatefulInteractiveElement,
-    IntoElement, ParentElement, Render, Styled, Window, canvas, div, prelude::FluentBuilder, px,
+    IntoElement, ParentElement, Render, StatefulInteractiveElement, Styled, Window, canvas, div,
+    prelude::FluentBuilder, px,
 };
 
 use crate::browser::host::{HostCallbacks, HostContent, SystemWebviewHost as WebviewHost};
@@ -23,12 +23,17 @@ struct Deferred {
 }
 
 impl Deferred {
-    fn update(&self, f: impl FnOnce(&mut AgentBrowserViewer, &mut Context<AgentBrowserViewer>) + 'static) {
+    fn update(
+        &self,
+        f: impl FnOnce(&mut AgentBrowserViewer, &mut Context<AgentBrowserViewer>) + 'static,
+    ) {
         let mut cx = self.cx.clone();
         let view = self.view.clone();
-        self.executor.spawn(async move {
-            let _ = view.update(&mut cx, f);
-        }).detach();
+        self.executor
+            .spawn(async move {
+                let _ = view.update(&mut cx, f);
+            })
+            .detach();
     }
 }
 
@@ -127,8 +132,7 @@ impl AgentBrowserViewer {
 
     #[cfg(not(target_os = "macos"))]
     fn build_webview(&mut self, _window: &mut Window, _cx: &mut Context<Self>) {
-        self.host_error =
-            Some("Live browser preview is currently supported on macOS.".to_string());
+        self.host_error = Some("Live browser preview is currently supported on macOS.".to_string());
     }
 
     pub fn set_client(&mut self, client: ConsoleClient) {
@@ -221,7 +225,11 @@ impl AgentBrowserViewer {
             } else {
                 tab.title.clone()
             };
-            let label = if label.is_empty() { tab.id.clone() } else { label };
+            let label = if label.is_empty() {
+                tab.id.clone()
+            } else {
+                label
+            };
             let chip_id = tab.id.clone();
             row = row.child(
                 div()
@@ -363,9 +371,11 @@ impl AgentBrowserViewer {
 
     pub fn reclaim_native_keyboard(&mut self, cx: &mut Context<Self>) {
         if let Some(host) = self.host.clone() {
-            cx.foreground_executor().spawn(async move {
-                host.focus_parent();
-            }).detach();
+            cx.foreground_executor()
+                .spawn(async move {
+                    host.focus_parent();
+                })
+                .detach();
         }
     }
 
@@ -378,7 +388,11 @@ impl AgentBrowserViewer {
         let window_focus = window.focused(cx);
         let window_focus_changed = window.focused(cx) != self.last_window_focus;
         let viewer_focused = self.focus_handle.is_focused(window);
-        if window_focus_changed && window_focus.is_some() && !viewer_focused && (natively_focused || self.was_natively_focused) {
+        if window_focus_changed
+            && window_focus.is_some()
+            && !viewer_focused
+            && (natively_focused || self.was_natively_focused)
+        {
             self.reclaim_native_keyboard(cx);
         } else if native_became_focused && !window_focus_changed && !viewer_focused {
             window.focus(&self.focus_handle, cx);
@@ -448,7 +462,12 @@ impl AgentBrowserViewer {
                         .gap(px(8.0))
                         .bg(theme.canvas)
                         .child(app_icon(IconName::Globe, 28.0, theme.text_tertiary))
-                        .child(div().text_size(px(12.0)).text_color(theme.text_tertiary).child(err)),
+                        .child(
+                            div()
+                                .text_size(px(12.0))
+                                .text_color(theme.text_tertiary)
+                                .child(err),
+                        ),
                 )
             })
             .when(waiting && host_error.is_none(), |el| {

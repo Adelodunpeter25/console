@@ -925,7 +925,6 @@ impl ConsoleDesktopApp {
         }
         app.start_account_token_loop(cx);
 
-
         app.refresh_auth_status(cx);
         // The composer's mic button reads configured straight from app state,
         // so it must be loaded without a trip through the Providers page.

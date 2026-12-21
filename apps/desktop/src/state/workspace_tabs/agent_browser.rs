@@ -86,18 +86,19 @@ impl ConsoleDesktopApp {
     /// Show each agent-browser surface only while its tab is the active tab
     /// of a visible pane and settings are closed.
     pub(crate) fn sync_agent_browser_webview(&self, cx: &mut Context<Self>) {
-        let visible_ids: std::collections::HashSet<String> = if self.settings_open || self.pull_requests_open {
-            std::collections::HashSet::new()
-        } else {
-            self.visible_leaves()
-                .iter()
-                .filter_map(|leaf| {
-                    let active_id = leaf.active_tab_id.as_deref()?;
-                    leaf.tabs.iter().find(|t| t.id() == active_id)
-                })
-                .map(|tab| tab.id())
-                .collect()
-        };
+        let visible_ids: std::collections::HashSet<String> =
+            if self.settings_open || self.pull_requests_open {
+                std::collections::HashSet::new()
+            } else {
+                self.visible_leaves()
+                    .iter()
+                    .filter_map(|leaf| {
+                        let active_id = leaf.active_tab_id.as_deref()?;
+                        leaf.tabs.iter().find(|t| t.id() == active_id)
+                    })
+                    .map(|tab| tab.id())
+                    .collect()
+            };
         for (key, view) in &self.agent_browser_views {
             let on_screen = visible_ids.contains(key);
             view.update(cx, |view, cx| view.sync_native_state(on_screen, cx));
@@ -154,7 +155,8 @@ impl ConsoleDesktopApp {
     /// Watch Browser pill follows tab changes without polling.
     pub(crate) fn refresh_agent_browser_tabs(&mut self, session_id: &str, cx: &mut Context<Self>) {
         let session_id = session_id.to_string();
-        let client = self.client_for_server(&self.env_id_for_session(&session_id).unwrap_or_default());
+        let client =
+            self.client_for_server(&self.env_id_for_session(&session_id).unwrap_or_default());
         let entity = cx.entity().downgrade();
         cx.spawn(async move |_entity, cx| {
             let tabs = client.sessions.browser_tabs(&session_id).await.ok();
@@ -163,7 +165,8 @@ impl ConsoleDesktopApp {
                     app.update(cx, |this, cx| {
                         if let Some(tabs) = tabs {
                             let changed = this.agent_browser_tabs.get(&session_id) != Some(&tabs);
-                            this.agent_browser_tabs.insert(session_id.clone(), tabs.clone());
+                            this.agent_browser_tabs
+                                .insert(session_id.clone(), tabs.clone());
                             if changed {
                                 for view in this.agent_browser_views.values() {
                                     let session_tabs = tabs.clone();
@@ -185,7 +188,9 @@ impl ConsoleDesktopApp {
         roots.iter().any(|root| {
             root.leaves().iter().any(|leaf| {
                 leaf.tabs.iter().any(|tab| match tab {
-                    WorkspaceTabConfig::Chat { session_id: sid, .. } => sid == session_id,
+                    WorkspaceTabConfig::Chat {
+                        session_id: sid, ..
+                    } => sid == session_id,
                     _ => false,
                 })
             })
@@ -200,7 +205,9 @@ impl ConsoleDesktopApp {
         for root in roots {
             if let Some(leaf) = root.leaves().iter().find(|leaf| {
                 leaf.tabs.iter().any(|tab| match tab {
-                    WorkspaceTabConfig::Chat { session_id: sid, .. } => sid == session_id,
+                    WorkspaceTabConfig::Chat {
+                        session_id: sid, ..
+                    } => sid == session_id,
                     _ => false,
                 })
             }) {

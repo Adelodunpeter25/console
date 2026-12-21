@@ -6,11 +6,11 @@
 
 use std::rc::Rc;
 
+use chrono::TimeZone as _;
 use gpui::{
     AnyElement, App, ClipboardItem, ElementId, InteractiveElement, IntoElement, ParentElement,
     Styled, Window,
 };
-use chrono::TimeZone as _;
 
 use crate::layout::sidebar::session_item::{
     DELETE_SHORTCUT_LABEL, PIN_SHORTCUT_LABEL, SETTLE_SHORTCUT_LABEL,
@@ -172,7 +172,10 @@ pub fn snooze_preset(label: &str) -> Option<i64> {
             let local = now.with_timezone(&chrono::Local);
             let tomorrow = local.date_naive().succ_opt()?;
             let naive = tomorrow.and_hms_opt(9, 0, 0)?;
-            chrono::Local.from_local_datetime(&naive).single().map(|dt| dt.timestamp_millis())
+            chrono::Local
+                .from_local_datetime(&naive)
+                .single()
+                .map(|dt| dt.timestamp_millis())
         }
         _ => None,
     }
@@ -188,7 +191,10 @@ fn snooze_panel(
     use crate::theme::Theme;
     let theme = Theme::current(cx);
     let mut card = panel(theme);
-    for (i, label) in ["30 minutes", "1 hour", "3 hours", "Tomorrow"].iter().enumerate() {
+    for (i, label) in ["30 minutes", "1 hour", "3 hours", "Tomorrow"]
+        .iter()
+        .enumerate()
+    {
         let label = *label;
         let on_snooze = on_snooze.clone();
         card = card.child(choice_row(
@@ -199,7 +205,9 @@ fn snooze_panel(
             false,
             handle,
             move |window, cx| {
-                if let Some(until) = snooze_preset(label) { on_snooze(until, window, cx); }
+                if let Some(until) = snooze_preset(label) {
+                    on_snooze(until, window, cx);
+                }
             },
         ));
     }

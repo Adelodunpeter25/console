@@ -275,9 +275,7 @@ impl ConsoleDesktopApp {
         let generation = self.stt_mic_error_generation;
         self.stt_mic_error = Some(message);
         cx.spawn(async move |entity, cx| {
-            cx.background_executor()
-                .timer(Duration::from_secs(5))
-                .await;
+            cx.background_executor().timer(Duration::from_secs(5)).await;
             let _ = cx.update(|cx| {
                 if let Some(app) = entity.upgrade() {
                     app.update(cx, |this, cx| {

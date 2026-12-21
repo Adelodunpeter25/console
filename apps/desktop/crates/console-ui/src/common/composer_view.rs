@@ -871,7 +871,12 @@ impl RenderOnce for ComposerView {
                                                 .flex()
                                                 .items_center()
                                                 .gap(px(4.0))
-                                                .child(div().text_size(px(11.5)).text_color(theme.danger).child(error))
+                                                .child(
+                                                    div()
+                                                        .text_size(px(11.5))
+                                                        .text_color(theme.danger)
+                                                        .child(error),
+                                                )
                                                 .when_some(dismiss, |el, dismiss| {
                                                     el.child(
                                                         div()
@@ -883,12 +888,18 @@ impl RenderOnce for ComposerView {
                                                             .items_center()
                                                             .justify_center()
                                                             .cursor_default()
-                                                            .hover(|style| style.bg(theme.overlay_strong))
+                                                            .hover(|style| {
+                                                                style.bg(theme.overlay_strong)
+                                                            })
                                                             .on_click(move |_, window, cx| {
                                                                 dismiss(window, cx);
                                                                 cx.stop_propagation();
                                                             })
-                                                            .child(app_icon(IconName::X, 9.0, theme.text_tertiary)),
+                                                            .child(app_icon(
+                                                                IconName::X,
+                                                                9.0,
+                                                                theme.text_tertiary,
+                                                            )),
                                                     )
                                                 }),
                                         )

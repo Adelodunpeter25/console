@@ -501,53 +501,117 @@ impl ConsoleDesktopApp {
     /// Snooze a chat until an absolute deadline (optimistic, like settle).
     /// The server refuses a running, queued, or settled chat; the local mark
     /// rolls back and the server's message shows on the error banner.
-    pub(crate) fn open_snooze_custom(&mut self, session_id: String, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn open_snooze_custom(
+        &mut self,
+        session_id: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let app = cx.entity().downgrade();
-        self.snooze_custom_panel.update(cx, |panel, cx| panel.open(session_id, app, window, cx));
+        self.snooze_custom_panel
+            .update(cx, |panel, cx| panel.open(session_id, app, window, cx));
     }
 
-    pub(crate) fn snooze_session(&mut self, session_id: String, until_ms: i64, cx: &mut Context<Self>) {
-        let Some(previous) = self.sessions_iter().find(|s| s.id == session_id)
-            .map(|s| (s.snoozed_until, s.settled_at, s.pinned_at)) else { return };
+    pub(crate) fn snooze_session(
+        &mut self,
+        session_id: String,
+        until_ms: i64,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(previous) = self
+            .sessions_iter()
+            .find(|s| s.id == session_id)
+            .map(|s| (s.snoozed_until, s.settled_at, s.pinned_at))
+        else {
+            return;
+        };
         self.update_sessions(|sessions| {
             if let Some(s) = sessions.iter_mut().find(|s| s.id == session_id) {
-                s.snoozed_until = Some(until_ms); s.settled_at = None; s.pinned_at = None;
+                s.snoozed_until = Some(until_ms);
+                s.settled_at = None;
+                s.pinned_at = None;
             }
         });
-        self.refresh_dock_badge(); cx.notify();
+        self.refresh_dock_badge();
+        cx.notify();
         let client = self.client_for_session(&session_id);
-        let entity = cx.entity().downgrade(); let sid = session_id.clone();
-        cx.spawn(async move |_e, cx| {
-            match client.sessions.snooze(&sid, until_ms).await {
-                Ok(()) => { let _ = cx.update(|cx| { if let Some(a) = entity.upgrade() { a.update(cx, |this, cx| { this.refresh_dock_badge(); cx.notify(); }); } }); }
+        let entity = cx.entity().downgrade();
+        let sid = session_id.clone();
+        cx.spawn(
+            async move |_e, cx| match client.sessions.snooze(&sid, until_ms).await {
+                Ok(()) => {
+                    let _ = cx.update(|cx| {
+                        if let Some(a) = entity.upgrade() {
+                            a.update(cx, |this, cx| {
+                                this.refresh_dock_badge();
+                                cx.notify();
+                            });
+                        }
+                    });
+                }
                 Err(error) => {
                     let msg = format!("Unable to snooze the session: {error}");
-                    let _ = cx.update(|cx| { if let Some(a) = entity.upgrade() { a.update(cx, |this, cx| {
-                        this.update_sessions(|sessions| { if let Some(s) = sessions.iter_mut().find(|s| s.id == sid) { s.snoozed_until = previous.0; s.settled_at = previous.1; s.pinned_at = previous.2; } });
-                        this.refresh_dock_badge(); this.set_error_for_session(&sid, msg, cx); cx.notify();
-                    }); } });
+                    let _ = cx.update(|cx| {
+                        if let Some(a) = entity.upgrade() {
+                            a.update(cx, |this, cx| {
+                                this.update_sessions(|sessions| {
+                                    if let Some(s) = sessions.iter_mut().find(|s| s.id == sid) {
+                                        s.snoozed_until = previous.0;
+                                        s.settled_at = previous.1;
+                                        s.pinned_at = previous.2;
+                                    }
+                                });
+                                this.refresh_dock_badge();
+                                this.set_error_for_session(&sid, msg, cx);
+                                cx.notify();
+                            });
+                        }
+                    });
                 }
-            }
-        }).detach();
+            },
+        )
+        .detach();
     }
 
     /// Bring a snoozed chat back now (optimistic, like unsettle).
     pub(crate) fn unsnooze_session(&mut self, session_id: String, cx: &mut Context<Self>) {
-        let Some(previous) = self.sessions_iter().find(|s| s.id == session_id)
-            .map(|s| s.snoozed_until) else { return };
-        self.update_sessions(|sessions| { if let Some(s) = sessions.iter_mut().find(|s| s.id == session_id) { s.snoozed_until = None; } });
-        self.refresh_dock_badge(); cx.notify();
+        let Some(previous) = self
+            .sessions_iter()
+            .find(|s| s.id == session_id)
+            .map(|s| s.snoozed_until)
+        else {
+            return;
+        };
+        self.update_sessions(|sessions| {
+            if let Some(s) = sessions.iter_mut().find(|s| s.id == session_id) {
+                s.snoozed_until = None;
+            }
+        });
+        self.refresh_dock_badge();
+        cx.notify();
         let client = self.client_for_session(&session_id);
-        let entity = cx.entity().downgrade(); let sid = session_id.clone();
+        let entity = cx.entity().downgrade();
+        let sid = session_id.clone();
         cx.spawn(async move |_e, cx| {
             if let Err(error) = client.sessions.unsnooze(&sid).await {
                 let msg = format!("Unable to unsnooze the session: {error}");
-                let _ = cx.update(|cx| { if let Some(a) = entity.upgrade() { a.update(cx, |this, cx| {
-                    this.update_sessions(|sessions| { if let Some(s) = sessions.iter_mut().find(|s| s.id == sid) { s.snoozed_until = previous; } });
-                    this.refresh_dock_badge(); this.set_error_for_session(&sid, msg, cx); cx.notify();
-                }); } });
+                let _ = cx.update(|cx| {
+                    if let Some(a) = entity.upgrade() {
+                        a.update(cx, |this, cx| {
+                            this.update_sessions(|sessions| {
+                                if let Some(s) = sessions.iter_mut().find(|s| s.id == sid) {
+                                    s.snoozed_until = previous;
+                                }
+                            });
+                            this.refresh_dock_badge();
+                            this.set_error_for_session(&sid, msg, cx);
+                            cx.notify();
+                        });
+                    }
+                });
             }
-        }).detach();
+        })
+        .detach();
     }
 
     /// The focused chat a session shortcut acts on: the active pane's chat,
@@ -784,7 +848,8 @@ impl ConsoleDesktopApp {
                                     // it) does the captured neighbour open, so
                                     // settling some other chat never steals focus.
                                     if let Some(next_id) = replacement
-                                        && this.selected_session_id.as_deref() != Some(next_id.as_str())
+                                        && this.selected_session_id.as_deref()
+                                            != Some(next_id.as_str())
                                         && this
                                             .selected_session_id
                                             .as_deref()

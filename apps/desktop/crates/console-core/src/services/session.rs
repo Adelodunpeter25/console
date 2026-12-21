@@ -138,10 +138,9 @@ impl SessionService {
         if body.success {
             Ok(body.data.unwrap_or_default())
         } else {
-            Err(anyhow!(
-                body.error
-                    .unwrap_or_else(|| "Failed to get agent browser tabs".into())
-            ))
+            Err(anyhow!(body.error.unwrap_or_else(|| {
+                "Failed to get agent browser tabs".into()
+            })))
         }
     }
 

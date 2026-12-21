@@ -122,7 +122,12 @@ impl ConsoleDesktopApp {
         .detach();
     }
 
-    fn open_launch_route(&mut self, route: &str, window: &mut gpui::Window, cx: &mut Context<Self>) {
+    fn open_launch_route(
+        &mut self,
+        route: &str,
+        window: &mut gpui::Window,
+        cx: &mut Context<Self>,
+    ) {
         use console_ui::settings::SettingsTab;
         let (name, arg) = match route.split_once(':') {
             Some((name, arg)) => (name, arg.trim()),

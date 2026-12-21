@@ -16,8 +16,7 @@ use std::rc::Rc;
 
 use gpui::{
     App, Context, FocusHandle, Focusable, HitboxBehavior, InteractiveElement, IntoElement,
-    ParentElement, Render, SharedString, Styled, Window, canvas, div,
-    px,
+    ParentElement, Render, SharedString, Styled, Window, canvas, div, px,
 };
 
 use crate::browser::host::{HostCallbacks, HostContent, SystemWebviewHost as WebviewHost};
@@ -389,7 +388,7 @@ impl Render for FileMediaView {
                             .bg(theme.overlay)
                             .text_color(theme.text_secondary)
                             .child(self.kind.label()),
-                    )
+                    ),
             )
             .child(if has_host {
                 self.render_video_area(theme)

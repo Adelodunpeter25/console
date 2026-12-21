@@ -8,7 +8,9 @@ use gpui::{
 };
 use gpui::{ListAlignment, ListState};
 
-use super::filters::{PullRequestFilters, ChecksFilter, DraftFilter, ReviewFilter, Scope, StateFilter};
+use super::filters::{
+    ChecksFilter, DraftFilter, PullRequestFilters, ReviewFilter, Scope, StateFilter,
+};
 use crate::input::{ComposerEvent, ComposerInput};
 use crate::markdown::render::{MarkdownView, TranscriptSelection};
 use crate::primitives::ContextMenuHandle;
@@ -308,11 +310,7 @@ impl PullRequestsView {
     }
 
     /// Restore saved filters (once, when the page is created) and report later changes.
-    pub fn set_filters(
-        &mut self,
-        filters: Option<PullRequestFilters>,
-        on_change: FiltersChanged,
-    ) {
+    pub fn set_filters(&mut self, filters: Option<PullRequestFilters>, on_change: FiltersChanged) {
         if let Some(f) = filters {
             self.scope = f.scope;
             self.state = f.state;

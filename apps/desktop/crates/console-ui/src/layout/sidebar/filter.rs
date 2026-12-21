@@ -375,9 +375,12 @@ pub fn filter_chips(
             .map(|e| e.name.clone())
             .unwrap_or_else(|| id.clone());
         let on_env = filter.on_env.clone();
-        chips.push(chip(theme, ElementId::Name("chip-env".into()), name, move |w, cx| {
-            (on_env)(None, w, cx)
-        }));
+        chips.push(chip(
+            theme,
+            ElementId::Name("chip-env".into()),
+            name,
+            move |w, cx| (on_env)(None, w, cx),
+        ));
     }
     let mut project_names: Vec<(String, String)> = filter
         .project

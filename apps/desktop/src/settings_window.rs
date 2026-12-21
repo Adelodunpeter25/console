@@ -3,8 +3,7 @@ use console_core::Prompt;
 use console_ui::input::ComposerInput;
 use console_ui::settings::{
     BrowserPage, BrowserProfileRow, DeletedChatsPage, IntegrationsPage, KeybindingsPage,
-    ModelsPage, ProjectsPage, ProvidersPage, SettingsShell, SettingsTab,
-    UpdatesPage, UsagePage,
+    ModelsPage, ProjectsPage, ProvidersPage, SettingsShell, SettingsTab, UpdatesPage, UsagePage,
 };
 use gpui::prelude::FluentBuilder;
 use gpui::{
@@ -333,7 +332,6 @@ impl SettingsWindow {
         cx.notify();
     }
 
-
     pub fn active_tab(&self) -> SettingsTab {
         self.active_tab
     }
@@ -352,9 +350,7 @@ impl SettingsWindow {
     /// The window root uses this to tell "close the modal" from "close the
     /// settings": one Escape must only close one thing.
     pub fn modal_open(&self) -> bool {
-        if self.mcp.is_modal_open
-            || self.prompts.is_modal_open
-        {
+        if self.mcp.is_modal_open || self.prompts.is_modal_open {
             return true;
         }
         // Rename and speech-to-text dialogs keep their state on the app, so

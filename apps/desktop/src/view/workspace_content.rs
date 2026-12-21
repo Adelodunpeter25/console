@@ -8,8 +8,8 @@ use console_ui::{
     notice_banner, queued_prompts_stack,
 };
 use gpui::{
-    App, AppContext, Context, IntoElement, ParentElement,
-    Styled, Window, div, prelude::FluentBuilder, px,
+    App, AppContext, Context, IntoElement, ParentElement, Styled, Window, div,
+    prelude::FluentBuilder, px,
 };
 use std::rc::Rc;
 
@@ -174,7 +174,13 @@ impl ConsoleDesktopApp {
             ..
         }) = active_tab
         {
-            let view = self.agent_browser_view(session_id, server_id.as_deref(), tab_id.as_deref(), window, cx);
+            let view = self.agent_browser_view(
+                session_id,
+                server_id.as_deref(),
+                tab_id.as_deref(),
+                window,
+                cx,
+            );
             view.update(cx, |view, cx| view.sync_native_state(true, cx));
             return div().size_full().child(view).into_any_element();
         }
@@ -495,7 +501,7 @@ impl ConsoleDesktopApp {
                                         .text_color(theme.text_secondary)
                                         .child(details.mime_label)
                                         .child(size_label),
-                                )
+                                ),
                         )
                         .into_any_element();
                 };
@@ -558,7 +564,8 @@ impl ConsoleDesktopApp {
                             {
                                 let Some(url) = url else {
                                     this.set_error(
-                                        "Couldn't reach the server that owns this file.".to_string(),
+                                        "Couldn't reach the server that owns this file."
+                                            .to_string(),
                                         cx,
                                     );
                                     return;
@@ -1574,7 +1581,8 @@ impl ConsoleDesktopApp {
                         this.open_agent_browser_tab(&session_id, cx);
                     });
                 }
-            }) as Rc<dyn Fn(&mut Window, &mut App) + 'static>)
+            })
+                as Rc<dyn Fn(&mut Window, &mut App) + 'static>)
         });
         let pills_key = format!("composer-pills-{pane_id}");
         let composer_pills_row = composer_pills(

@@ -345,7 +345,8 @@ pub struct ConsoleDesktopApp {
     pub computer_views: std::collections::HashMap<String, gpui::Entity<console_ui::ComputerViewer>>,
     /// One live agent-browser surface per watched chat, keyed by tab id
     /// (`agentBrowser:<server>:<session>`).
-    pub agent_browser_views: std::collections::HashMap<String, gpui::Entity<console_ui::AgentBrowserViewer>>,
+    pub agent_browser_views:
+        std::collections::HashMap<String, gpui::Entity<console_ui::AgentBrowserViewer>>,
     /// Active agent browser tab per session, as last reported by the server.
     /// Its presence is what shows the Watch-live pill.
     pub agent_browser_tabs: std::collections::HashMap<String, Vec<console_core::AgentBrowserTab>>,

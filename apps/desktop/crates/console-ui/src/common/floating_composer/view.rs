@@ -308,10 +308,7 @@ impl FloatingComposerView {
         self
     }
 
-    pub fn on_dismiss_mic_error(
-        mut self,
-        f: impl Fn(&mut Window, &mut App) + 'static,
-    ) -> Self {
+    pub fn on_dismiss_mic_error(mut self, f: impl Fn(&mut Window, &mut App) + 'static) -> Self {
         self.on_dismiss_mic_error = Rc::new(f);
         self
     }
@@ -923,7 +920,11 @@ impl FloatingComposerView {
                                                     dismiss(window, cx);
                                                     cx.stop_propagation();
                                                 })
-                                                .child(app_icon(IconName::X, 9.0, theme.text_tertiary)),
+                                                .child(app_icon(
+                                                    IconName::X,
+                                                    9.0,
+                                                    theme.text_tertiary,
+                                                )),
                                         ),
                                 )
                             })

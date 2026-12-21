@@ -72,7 +72,9 @@ pub fn is_snoozed(session: &crate::types::session::SessionListItem) -> bool {
 pub fn badge_count(sessions: &[crate::types::session::SessionListItem]) -> usize {
     sessions
         .iter()
-        .filter(|session| session.deleted_at.is_none() && session.settled_at.is_none() && !is_snoozed(session))
+        .filter(|session| {
+            session.deleted_at.is_none() && session.settled_at.is_none() && !is_snoozed(session)
+        })
         .filter(|session| session.status != "working" && session.status != "running")
         .filter(|session| session.unread || session.status == "needs_attention")
         .count()
