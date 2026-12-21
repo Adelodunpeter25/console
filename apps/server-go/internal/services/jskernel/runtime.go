@@ -156,6 +156,11 @@ type Options struct {
 	PlainResults bool
 	// MemoryLimit caps JavaScript heap allocation in bytes. Default is 128 MiB (DefaultMemoryLimit). Negative value means unbounded.
 	MemoryLimit int64
+	// Spill saves text over MaxResultText and returns its path, so the cut
+	// part can still be read. Nil drops it.
+	Spill func(text string) (path string, err error)
+	// RawStrings renders a string result as plain text instead of JSON.
+	RawStrings bool
 }
 
 // Defaults applied by New.
@@ -974,6 +979,15 @@ func (r *Runtime) capText(text string) string {
 	if len(text) <= r.opts.MaxResultText {
 		return text
 	}
+	if r.opts.Spill != nil {
+		if path, err := r.opts.Spill(text); err == nil {
+			head := r.opts.MaxResultText * 7 / 10
+			tail := r.opts.MaxResultText - head
+			return strings.ToValidUTF8(text[:head], "") +
+				fmt.Sprintf("\n\n[... %d characters left out here; the full result is saved to %s ...]\n\n", len(text)-head-tail, path) +
+				strings.ToValidUTF8(text[len(text)-tail:], "")
+		}
+	}
 	cut := len(text) - r.opts.MaxResultText
 	return text[:r.opts.MaxResultText] + fmt.Sprintf("\n… [truncated: %d more characters; request less, for example with a limit argument, or print only the fields you need]", cut)
 }
@@ -988,13 +1002,16 @@ func (r *Runtime) stringifyCompletion(completion moejs.Value) string {
 	if exported == nil {
 		return ""
 	}
+	if text, ok := exported.(string); ok && r.opts.RawStrings {
+		return text
+	}
 	exported = stripImageData(exported)
 	raw, err := json.Marshal(exported)
 	if err != nil {
 		return fmt.Sprintf("[result not shown: could not encode the final value as JSON: %v]", err)
 	}
 	text := string(raw)
-	if text == "null" || text == "{}" || text == "[]" {
+	if text == "null" || text == "{}" {
 		return ""
 	}
 	return text

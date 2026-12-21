@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/MoeForge/moego/json"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -15,6 +16,7 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/tools"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/jskernel"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/mcp"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/utils"
 )
 
 // Caller executes tool calls and exposes the tool registry.
@@ -53,6 +55,8 @@ type Options struct {
 	MCP func() *mcp.Manager
 	// Mode supplies the run's current approval mode for MCP tier checks.
 	Mode func() permissions.Mode
+	// SessionID names the folder oversized results are saved in.
+	SessionID string
 }
 
 // NewRuntime builds and initializes a persistent codemode interpreter.
@@ -123,6 +127,10 @@ func (r *Runtime) newKernel() (*jskernel.Runtime, error) {
 		Root:         "__harness",
 		PlainResults: true,
 		Timeout:      15 * time.Minute,
+		RawStrings:   true,
+		Spill: func(text string) (string, error) {
+			return utils.SpillFile(utils.SpillDir(r.opts.SessionID), "code", ".result.log", text)
+		},
 	}
 
 	kernel, err := jskernel.New(kernelOpts, methods)
@@ -201,7 +209,7 @@ func (r *Runtime) Eval(ctx context.Context, code string, timeout time.Duration) 
 	capturedMcpApp := r.mcpApp
 	r.mu.Unlock()
 
-	traceText := formatTraces(traces)
+	traceText := formatTraces(traces, evalErr != nil)
 
 	if evalErr != nil {
 		msg := evalErr.Error()
@@ -594,22 +602,57 @@ func innerCalls(traces []CallTrace) []tools.InnerCall {
 	return out
 }
 
-func formatTraces(traces []CallTrace) string {
+const (
+	// maxTraceLines caps the calls listed one by one under a result.
+	maxTraceLines = 10
+	// slowCall is the duration worth pointing out on its own line.
+	slowCall = time.Second
+)
+
+// formatTraces summarizes a script's tool calls for the model: one line of
+// counts, then only the calls that failed or were slow. A failed script lists
+// its last calls instead, since they show how far it got. Clients get the full
+// list through Envelope.Calls.
+func formatTraces(traces []CallTrace, failed bool) string {
 	if len(traces) == 0 {
 		return ""
 	}
-	lines := make([]string, 0, len(traces)+2)
-	lines = append(lines, fmt.Sprintf("--- Calls (%d) ---", len(traces)))
+	var total time.Duration
+	var order []string
+	counts := map[string]int{}
+	var listed []CallTrace
 	for _, tr := range traces {
-		durStr := fmt.Sprintf("%dms", tr.Duration.Milliseconds())
+		total += tr.Duration
+		if counts[tr.Tool] == 0 {
+			order = append(order, tr.Tool)
+		}
+		counts[tr.Tool]++
+		if failed || tr.IsError || tr.Duration >= slowCall {
+			listed = append(listed, tr)
+		}
+	}
+	sort.SliceStable(order, func(i, j int) bool { return counts[order[i]] > counts[order[j]] })
+	for i, name := range order {
+		order[i] = fmt.Sprintf("%d %s", counts[name], name)
+	}
+	noun := "calls"
+	if len(traces) == 1 {
+		noun = "call"
+	}
+	lines := []string{fmt.Sprintf("--- %d %s: %s, %dms ---", len(traces), noun, strings.Join(order, ", "), total.Milliseconds())}
+	if hidden := len(listed) - maxTraceLines; hidden > 0 {
+		lines = append(lines, fmt.Sprintf("(%d earlier not listed)", hidden))
+		listed = listed[hidden:]
+	}
+	for _, tr := range listed {
 		if tr.IsError {
 			errPreview := tr.ErrMsg
 			if len(errPreview) > 60 {
-				errPreview = errPreview[:57] + "..."
+				errPreview = strings.ToValidUTF8(errPreview[:57], "") + "..."
 			}
-			lines = append(lines, fmt.Sprintf("✗ %s (%s) — %s", tr.Summary, durStr, errPreview))
+			lines = append(lines, fmt.Sprintf("✗ %s (%dms) — %s", tr.Summary, tr.Duration.Milliseconds(), errPreview))
 		} else {
-			lines = append(lines, fmt.Sprintf("✓ %s (%s)", tr.Summary, durStr))
+			lines = append(lines, fmt.Sprintf("✓ %s (%dms)", tr.Summary, tr.Duration.Milliseconds()))
 		}
 	}
 	return strings.Join(lines, "\n")

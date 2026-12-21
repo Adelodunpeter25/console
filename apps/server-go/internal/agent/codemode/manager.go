@@ -35,7 +35,9 @@ func (m *Manager) Get(sessionID string, caller Caller) (*Runtime, error) {
 	defer m.mu.Unlock()
 
 	rt, err := m.cache.Get(sessionID, func() (*Runtime, error) {
-		return NewRuntime(caller, m.opts)
+		opts := m.opts
+		opts.SessionID = sessionID
+		return NewRuntime(caller, opts)
 	})
 	if err != nil {
 		return nil, err
