@@ -372,7 +372,7 @@ func RegisterFsRoutes(app *fiber.App, fs *fssvc.FsService, watch *fssvc.FsWatchS
 			return fail(c, fiber.StatusBadRequest, fmt.Errorf("Query parameter 'path' is required."))
 		}
 		filePath = fssvc.ResolvePath(filePath)
-		meta, err := fs.GetMediaMeta(filePath)
+		meta, err := fs.StatMedia(filePath)
 		if err != nil {
 			return fail(c, previewStatus(err), err)
 		}
@@ -388,7 +388,7 @@ func RegisterFsRoutes(app *fiber.App, fs *fssvc.FsService, watch *fssvc.FsWatchS
 		return serveMediaRange(c, filePath, meta.SizeBytes)
 	})
 
-	// GET /api/fs/file/pdf-page — one PDF page rendered to PNG. Chat media
+	// GET /api/fs/file/pdf-page — one PDF page rendered to JPEG. Chat media
 	// cards use this instead of relying on the webview's native PDF plugin.
 	h.Get("/file/pdf-page", func(c fiber.Ctx) error {
 		filePath := c.Query("path")
@@ -407,13 +407,21 @@ func RegisterFsRoutes(app *fiber.App, fs *fssvc.FsService, watch *fssvc.FsWatchS
 		if err != nil || dpi <= 0 {
 			return fail(c, fiber.StatusBadRequest, fmt.Errorf("A valid 'dpi' is required."))
 		}
+		etag, err := fssvc.PdfPageETag(filePath, page, dpi)
+		if err != nil {
+			return fail(c, fiber.StatusBadRequest, err)
+		}
+		c.Set("Cache-Control", "private, max-age=3600")
+		c.Set("ETag", etag)
+		if c.Get("If-None-Match") == etag {
+			return c.SendStatus(fiber.StatusNotModified)
+		}
 		data, err := fssvc.RenderPdfPage(filePath, page, dpi)
 		if err != nil {
 			return fail(c, fiber.StatusBadRequest, err)
 		}
-		c.Set("Content-Type", "image/png")
+		c.Set("Content-Type", "image/jpeg")
 		c.Set("Content-Length", strconv.Itoa(len(data)))
-		c.Set("Cache-Control", "private, max-age=30")
 		return c.Send(data)
 	})
 

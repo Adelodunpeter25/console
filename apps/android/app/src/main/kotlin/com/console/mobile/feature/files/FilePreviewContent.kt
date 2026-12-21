@@ -379,6 +379,7 @@ internal fun MediaPreview(
     url: String,
     isVideo: Boolean,
     modifier: Modifier = Modifier,
+    autoPlay: Boolean = isVideo,
 ) {
     val context = LocalContext.current
     val player =
@@ -386,7 +387,7 @@ internal fun MediaPreview(
             ExoPlayer.Builder(context).build().apply {
                 setMediaItem(MediaItem.fromUri(url))
                 prepare()
-                if (isVideo) playWhenReady = true
+                if (autoPlay) playWhenReady = true
             }
         }
     DisposableEffect(player) {

@@ -1,22 +1,32 @@
 package com.console.mobile.feature.chat.visual
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -29,9 +39,14 @@ import com.console.mobile.data.model.VisualParse
 import com.console.mobile.data.model.filePreviewKind
 import com.console.mobile.data.model.parseVisual
 import com.console.mobile.feature.files.FilePreviewBody
+import com.console.mobile.feature.files.MediaPreview
 import com.console.mobile.feature.files.rememberFilePreviewContext
 import com.console.mobile.feature.files.rememberFilePreviewState
 import com.console.mobile.ui.theme.NewTheme
+import io.github.lyxnx.compose.ui.tablericons.TablerIcons
+import io.github.lyxnx.compose.ui.tablericons.outline.PlayerPlay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Renders workspace image visuals (from read_file). Legacy chart/metric/table
@@ -100,46 +115,103 @@ fun VisualResultCard(
     }
 }
 
-/** Media previews are composed inline so every block is visible at once without an activation click. */
+/**
+ * Media blocks inline in the transcript. Video and audio show a play button
+ * and build their player only when tapped, so opening a chat streams nothing;
+ * PDFs render their pages inline.
+ */
 @Composable
 private fun InlineMediaPreview(
     kind: String,
     path: String,
 ) {
-    val linkContext = rememberFilePreviewContext()
-    val scope = rememberCoroutineScope()
-    val preview = rememberFilePreviewState()
-    val localPath = chatImagePath(path)
+    val localPath = chatImagePath(path) ?: return
     val fileName = mediaName(path)
     val previewKind = filePreviewKind(fileName, kind.trim().lowercase())
-    LaunchedEffect(localPath, linkContext.serverId, linkContext.projectRoot, linkContext.sessionCwd) {
-        if (localPath != null) preview.select(localPath, linkContext)
-    }
-    DisposableEffect(preview) {
-        onDispose { preview.clearSelection() }
-    }
     val mediaHeight =
         when (previewKind) {
             FilePreviewKind.AUDIO -> 96.dp
             FilePreviewKind.VIDEO -> 220.dp
             FilePreviewKind.PDF -> 420.dp
-            else -> null
+            else -> return
         }
-    if (localPath != null && mediaHeight != null) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(mediaHeight)
+            .clip(RoundedCornerShape(10.dp)),
+    ) {
+        if (previewKind == FilePreviewKind.PDF) {
+            InlinePdfPreview(fileName = fileName, path = localPath)
+        } else {
+            TapToPlayMedia(path = localPath, isVideo = previewKind == FilePreviewKind.VIDEO)
+        }
+    }
+}
+
+@Composable
+private fun InlinePdfPreview(
+    fileName: String,
+    path: String,
+) {
+    val linkContext = rememberFilePreviewContext()
+    val scope = rememberCoroutineScope()
+    val preview = rememberFilePreviewState()
+    LaunchedEffect(path, linkContext.serverId, linkContext.projectRoot, linkContext.sessionCwd) {
+        preview.select(path, linkContext)
+    }
+    DisposableEffect(preview) {
+        onDispose { preview.clearSelection() }
+    }
+    FilePreviewBody(
+        fileName = fileName,
+        path = path,
+        kind = FilePreviewKind.PDF,
+        state = preview.state,
+        scope = scope,
+        serverId = linkContext.serverId,
+        api = linkContext.api,
+    )
+}
+
+/** A play button until tapped; then the player loads and starts. */
+@Composable
+private fun TapToPlayMedia(
+    path: String,
+    isVideo: Boolean,
+) {
+    val api = rememberFilePreviewContext().api
+    var playing by remember(path) { mutableStateOf(false) }
+    var url by remember(path) { mutableStateOf<String?>(null) }
+    LaunchedEffect(playing, api, path) {
+        if (playing && url == null && api != null) {
+            url = runCatching { withContext(Dispatchers.IO) { api.fsMediaUrl(path) } }.getOrNull()
+        }
+    }
+    val ready = url
+    if (playing && ready != null) {
+        MediaPreview(url = ready, isVideo = isVideo, modifier = Modifier.fillMaxSize(), autoPlay = true)
+        return
+    }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(if (isVideo) Color.Black else NewTheme.Card)
+            .clickable(enabled = api != null, onClickLabel = "Play ${mediaName(path)}") { playing = true },
+        contentAlignment = Alignment.Center,
+    ) {
         Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .height(mediaHeight)
-                .clip(RoundedCornerShape(10.dp)),
+                .size(52.dp)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.92f)),
+            contentAlignment = Alignment.Center,
         ) {
-            FilePreviewBody(
-                fileName = fileName,
-                path = localPath,
-                kind = previewKind,
-                state = preview.state,
-                scope = scope,
-                serverId = linkContext.serverId,
-                api = linkContext.api,
+            Icon(
+                TablerIcons.Outline.PlayerPlay,
+                contentDescription = "Play",
+                tint = Color.Black,
+                modifier = Modifier.size(24.dp),
             )
         }
     }

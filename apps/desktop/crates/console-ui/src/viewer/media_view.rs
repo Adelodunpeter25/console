@@ -61,11 +61,22 @@ fn html_escape(value: &str) -> String {
 /// The player page embedded in the webview. `media_url` must already be
 /// absolute and carry its `?token=` query — the document has no other way to
 /// authenticate.
-pub fn media_page_html(kind: MediaFileKind, media_url: &str, pages: u32) -> String {
+///
+/// With `click_to_load`, video and audio show only a play button and the
+/// player is created on click, so nothing is fetched from the server until
+/// the user asks for it. Chat cards use this; file tabs load metadata up front.
+pub fn media_page_html(
+    kind: MediaFileKind,
+    media_url: &str,
+    pages: u32,
+    click_to_load: bool,
+) -> String {
     let src = html_escape(media_url);
     let body = match kind {
+        MediaFileKind::Video if click_to_load => click_to_load_player("video", &src),
+        MediaFileKind::Audio if click_to_load => click_to_load_player("audio", &src),
         MediaFileKind::Video => format!(
-            r#"<video controls autoplay muted loop playsinline preload="metadata" src="{src}" style="position:fixed;inset:0;width:100%;height:100%;object-fit:cover;background:#000"></video>"#
+            r#"<video controls playsinline preload="metadata" src="{src}" style="max-width:100%;max-height:100vh;background:#000"></video>"#
         ),
         MediaFileKind::Audio => format!(
             r#"<audio controls preload="metadata" src="{src}" style="width:min(480px,90vw)"></audio>"#
@@ -102,6 +113,36 @@ body{{flex-direction:column;gap:24px}}
 .pdf-controls button{{padding:4px 12px;border-radius:6px;border:1px solid #ccc;background:#fff;color:#333;cursor:pointer}}
 .pdf-controls button:disabled{{opacity:.4;cursor:default}}
 </style></head><body>{body}</body></html>"#
+    )
+}
+
+/// A play button that swaps itself for a playing `<video>` or `<audio>`.
+/// `src` must already be HTML-escaped.
+fn click_to_load_player(tag: &str, src: &str) -> String {
+    let (slot_style, media_style) = if tag == "video" {
+        (
+            "position:fixed;inset:0;background:#000",
+            "width:100%;height:100%;object-fit:contain;background:#000",
+        )
+    } else {
+        ("", "width:min(480px,90vw)")
+    };
+    format!(
+        r##"<div id="media-slot" data-src="{src}" style="display:flex;align-items:center;justify-content:center;{slot_style}"><button id="media-play" aria-label="Play" style="width:56px;height:56px;border-radius:28px;border:none;background:rgba(255,255,255,.92);box-shadow:0 1px 4px rgba(0,0,0,.3);cursor:pointer;display:flex;align-items:center;justify-content:center"><svg width="22" height="22" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="#111"/></svg></button></div>
+<script>
+document.getElementById('media-play').onclick = function() {{
+  var slot = document.getElementById('media-slot');
+  var el = document.createElement('{tag}');
+  el.controls = true;
+  el.autoplay = true;
+  el.setAttribute('playsinline', '');
+  el.setAttribute('style', '{media_style}');
+  el.src = slot.dataset.src;
+  slot.replaceChildren(el);
+  var playing = el.play();
+  if (playing) playing.catch(function() {{}});
+}};
+</script>"##
     )
 }
 
@@ -172,6 +213,7 @@ impl FileMediaView {
                 self.kind,
                 &self.media_url,
                 1,
+                false,
             )));
         }
         cx.notify();
@@ -202,7 +244,7 @@ impl FileMediaView {
         let content = HostContent {
             user_agent: None,
             initialization_script: None,
-            html: Some(media_page_html(self.kind, &self.media_url, 1)),
+            html: Some(media_page_html(self.kind, &self.media_url, 1, false)),
             allow_navigation: None,
             on_ipc: None,
             on_title: None,

@@ -311,6 +311,7 @@ func (a *Agent) run(ctx context.Context, sessionID string, history []any, user U
 			return
 		}
 		history = append(history, assistant)
+		dropSeenViewMedia(history)
 
 		if assistant.StopReason != StopToolUse {
 			var runUsage *RunUsage

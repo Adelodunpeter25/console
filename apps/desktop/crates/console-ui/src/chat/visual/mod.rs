@@ -147,7 +147,7 @@ fn ensure_media_host(
     let content = HostContent {
         user_agent: None,
         initialization_script: None,
-        html: Some(media_page_html(kind, url, pages)),
+        html: Some(media_page_html(kind, url, pages, true)),
         allow_navigation: None,
         on_ipc: None,
         on_title: None,

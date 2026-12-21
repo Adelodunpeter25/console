@@ -82,7 +82,11 @@ func strOrNil(v string) *string {
 	return &v
 }
 
-func registerMCPRoutes(app *fiber.App, m *mcp.Manager) {
+// mcpAppResultLoader returns the stored MCP App marker of one tool result,
+// with its full tool input and result.
+type mcpAppResultLoader func(sessionID, messageID, callID string) *consolev1.McpAppPart
+
+func registerMCPRoutes(app *fiber.App, m *mcp.Manager, loadAppResult mcpAppResultLoader) {
 	ok := func(c fiber.Ctx, data any, status ...int) error {
 		code := fiber.StatusOK
 		if len(status) > 0 {
@@ -274,7 +278,7 @@ func registerMCPRoutes(app *fiber.App, m *mcp.Manager) {
 	// view. It is a POST with normal auth on purpose: clients load the page
 	// as an HTML string, so no token sits in a URL the view could read.
 	h.Post("/apps/view", func(c fiber.Ctx) error {
-		page, err := m.RenderAppView(c.RequestCtx(), c.Body())
+		page, err := m.RenderAppView(c.RequestCtx(), fillAppViewResult(c.Body(), loadAppResult))
 		if err != nil {
 			return fail400(c, err)
 		}
@@ -296,4 +300,40 @@ func registerMCPRoutes(app *fiber.App, m *mcp.Manager) {
 }
 
 // RegisterMCPRoutes is the exported entry point (used by route tests).
-func RegisterMCPRoutes(app *fiber.App, m *mcp.Manager) { registerMCPRoutes(app, m) }
+func RegisterMCPRoutes(app *fiber.App, m *mcp.Manager) { registerMCPRoutes(app, m, nil) }
+
+// fillAppViewResult supplies the tool input and result of a view request
+// from storage. History pages leave large MCP App payloads out, so a client
+// opening an older card sends the result's ids instead of the payload.
+func fillAppViewResult(body []byte, load mcpAppResultLoader) []byte {
+	if load == nil {
+		return body
+	}
+	var req map[string]json.RawMessage
+	if json.Unmarshal(body, &req) != nil {
+		return body
+	}
+	if r := req["toolResult"]; len(r) > 0 && string(r) != "null" {
+		return body
+	}
+	var sessionID, messageID, callID string
+	_ = json.Unmarshal(req["sessionId"], &sessionID)
+	_ = json.Unmarshal(req["messageId"], &messageID)
+	_ = json.Unmarshal(req["callId"], &callID)
+	if sessionID == "" || messageID == "" || callID == "" {
+		return body
+	}
+	app := load(sessionID, messageID, callID)
+	if app == nil || len(app.GetToolResult()) == 0 {
+		return body
+	}
+	if input := app.GetToolInput(); len(input) > 0 {
+		req["toolInput"] = json.RawMessage(input)
+	}
+	req["toolResult"] = json.RawMessage(app.GetToolResult())
+	out, err := json.Marshal(req)
+	if err != nil {
+		return body
+	}
+	return out
+}

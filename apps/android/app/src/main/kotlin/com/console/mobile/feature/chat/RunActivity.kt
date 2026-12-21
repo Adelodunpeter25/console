@@ -506,6 +506,8 @@ fun RunVisuals(
                     sessionId = sessionId,
                     live = live,
                     expandedCards = expandedHtml,
+                    callId = e.call.id,
+                    resultMessageId = e.result?.resultMessageId,
                 )
             }
         }
