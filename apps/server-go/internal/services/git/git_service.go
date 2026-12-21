@@ -3,12 +3,15 @@
 package git
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -70,6 +73,60 @@ func runGitCtx(ctx context.Context, dir string, args ...string) (string, error) 
 		}
 	}
 	return string(out), err
+}
+
+// gitProgress matches git's own progress lines, e.g.
+// "Receiving objects:  45% (90/200), 1.20 MiB | 2.00 MiB/s".
+var gitProgress = regexp.MustCompile(`^(?:remote: )?([A-Z][a-z ]+):\s+(\d+)% `)
+
+// RunGitProgress runs a long git command (one given --progress) and reports
+// each phase and percentage as git prints it. The error carries git's stderr
+// without the progress lines.
+func RunGitProgress(dir string, onProgress func(phase string, percent int), args ...string) error {
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "GIT_OPTIONAL_LOCKS=0")
+	stderr, err := cmd.StderrPipe()
+	if err != nil {
+		return err
+	}
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	var kept []string
+	lines := bufio.NewScanner(stderr)
+	lines.Split(scanProgressLines)
+	for lines.Scan() {
+		line := strings.TrimSpace(lines.Text())
+		if m := gitProgress.FindStringSubmatch(line); m != nil {
+			percent, _ := strconv.Atoi(m[2])
+			onProgress(m[1], percent)
+		} else if line != "" {
+			kept = append(kept, line)
+		}
+	}
+	// A line too long to scan stops the loop; git must still be drained or it
+	// blocks on a full pipe.
+	_, _ = io.Copy(io.Discard, stderr)
+	if err := cmd.Wait(); err != nil {
+		if len(kept) > 0 {
+			return fmt.Errorf("%w: %s", err, strings.Join(kept, "\n"))
+		}
+		return err
+	}
+	return nil
+}
+
+// scanProgressLines splits on \r as well as \n: git redraws one progress line
+// in place and only ends it with \n when the phase is over.
+func scanProgressLines(data []byte, atEOF bool) (int, []byte, error) {
+	if i := bytes.IndexAny(data, "\r\n"); i >= 0 {
+		return i + 1, data[:i], nil
+	}
+	if atEOF && len(data) > 0 {
+		return len(data), data, nil
+	}
+	return 0, nil, nil
 }
 
 // repoCommonDir is where git keeps a repository's shared state: the index, the

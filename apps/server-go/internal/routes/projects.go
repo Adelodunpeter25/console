@@ -20,6 +20,7 @@ import (
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/events"
 	consolev1 "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/jobs"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/types"
 )
 
@@ -55,10 +56,20 @@ func sendProject(c fiber.Ctx, p types.ProjectInfo) error {
 // Everything else is a plain 400 — the error text is already written to be
 // displayed verbatim.
 func failProjectBootstrap(c fiber.Ctx, err error) error {
+	out := bootstrapFailed(err)
+	return c.Status(out.Status).JSON(out.Body)
+}
+
+func bootstrapFailed(err error) jobs.Outcome {
 	if errors.Is(err, projectssvc.ErrGitHubNotConnected) {
-		return c.Status(fiber.StatusConflict).JSON(fiber.Map{"success": false, "error": err.Error()})
+		return jobFailed(fiber.StatusConflict, err)
 	}
-	return fail400(c, err)
+	return jobFailed(fiber.StatusBadRequest, err)
+}
+
+// cloneProgress passes git's phases on as job progress.
+func cloneProgress(report jobs.Report) func(string, int) {
+	return func(phase string, percent int) { report(percent, phase) }
 }
 
 func RegisterProjectRoutes(app *fiber.App, projects *projectssvc.ProjectService, bootstrap *projectssvc.ProjectBootstrapService) {
@@ -135,9 +146,8 @@ func RegisterProjectRoutes(app *fiber.App, projects *projectssvc.ProjectService,
 
 	// POST /api/projects/clone — clone a remote repo, then register it.
 	//
-	// Synchronous by design (see docs/plan/new-project-dialog-plan.md): there
-	// is no job handle to stream progress or cancel against, so the dialog
-	// shows a busy state for the duration of the request.
+	// ?async=1 clones in the background and reports git's progress on the job;
+	// without it the reply waits for the whole clone, as older clients expect.
 	//
 	// parentDir is optional: the repo pickers (mobile, desktop) clone without
 	// a folder picker, and the server then chooses utils.ProjectsDir().
@@ -149,21 +159,28 @@ func RegisterProjectRoutes(app *fiber.App, projects *projectssvc.ProjectService,
 		if strings.TrimSpace(body.Url) == "" {
 			return fail400(c, fmt.Errorf("Field 'url' is required."))
 		}
-		dir, err := bootstrap.Clone(body.Url, body.ParentDir, body.GetName())
-		if err != nil {
-			return failProjectBootstrap(c, err)
-		}
-		// An explicit name is the user's choice; without one the folder name
-		// came from the URL, which is also the best display name.
-		name := body.GetName()
-		if strings.TrimSpace(name) == "" {
-			name = filepath.Base(dir)
-		}
-		project, err := writer(c).Create(projectssvc.CreateProjectOptions{Name: name, Dir: dir})
-		if err != nil {
-			return fail400(c, err)
-		}
-		return sendProject(c, project)
+		owner := writer(c)
+		return runOrStart(c, "clone", body.Url+"\x00"+body.ParentDir+"\x00"+body.GetName(), func(report jobs.Report) jobs.Outcome {
+			dir, err := bootstrap.Clone(body.Url, body.ParentDir, body.GetName(), cloneProgress(report))
+			if err != nil {
+				return bootstrapFailed(err)
+			}
+			// An explicit name is the user's choice; without one the folder name
+			// came from the URL, which is also the best display name.
+			name := body.GetName()
+			if strings.TrimSpace(name) == "" {
+				name = filepath.Base(dir)
+			}
+			project, err := owner.Create(projectssvc.CreateProjectOptions{Name: name, Dir: dir})
+			if err != nil {
+				return jobFailed(fiber.StatusBadRequest, err)
+			}
+			raw, err := protoMarshal.Marshal(projectToProto(project))
+			if err != nil {
+				return jobFailed(fiber.StatusInternalServerError, errors.New("encode failed"))
+			}
+			return jobOK(json.RawMessage(raw))
+		})
 	})
 
 	app.Delete("/api/projects/:id", func(c fiber.Ctx) error {
