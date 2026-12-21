@@ -73,6 +73,7 @@ func NewJSRuntime(caller JSCaller) (*JSRuntime, error) {
 	methods = append(methods,
 		jskernel.Method{Name: "list_tools", Call: r.listTools},
 		jskernel.Method{Name: "tool_schema", Call: r.toolSchema},
+		jskernel.Method{Name: "describe", Call: r.describe},
 		jskernel.Method{Name: "diff_captures", Call: r.diffCapturesMethod},
 	)
 	kernel, err := jskernel.New(jskernel.Options{
@@ -147,6 +148,13 @@ func (r *JSRuntime) toolSchema(ctx context.Context, args map[string]any) (*jsker
 		}
 	}
 	return nil, jskernel.Errorf("unknown Cua Driver tool %q", name)
+}
+
+// describe returns one method's description and input schema. It is the same
+// lookup as tool_schema under a shorter name, so scripts can ask "what does
+// this take" without learning two helpers.
+func (r *JSRuntime) describe(ctx context.Context, args map[string]any) (*jskernel.Result, error) {
+	return r.toolSchema(ctx, args)
 }
 
 func decodeSchema(raw json.RawMessage) any {
