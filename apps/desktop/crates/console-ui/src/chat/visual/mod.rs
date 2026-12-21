@@ -6,25 +6,24 @@ use std::sync::{LazyLock, Mutex};
 
 use console_core::{MediaKind, VisualArtifact, VisualBlock, VisualParse, parse_visual};
 use gpui::{
-    AnyElement, App, ElementId, InteractiveElement, IntoElement, MouseButton, ParentElement,
-    RenderOnce, Styled, Window, div, px,
+    AnyElement, App, ElementId, IntoElement, ParentElement, RenderOnce, Styled, Window, div, px,
 };
 #[cfg(target_os = "macos")]
 use gpui::{DispatchPhase, HitboxBehavior, MouseDownEvent, canvas};
+#[cfg(target_os = "macos")]
+use std::rc::Rc;
 
 #[cfg(target_os = "macos")]
 use crate::browser::host::{HostCallbacks, HostContent, SystemWebviewHost as WebviewHost};
 use crate::chat::html::resolve_media_url_for_session;
 use crate::markdown::file_links;
 use crate::markdown::render::TranscriptSelection;
-use crate::primitives::file_type_icon;
 use crate::theme::Theme;
 #[cfg(target_os = "macos")]
 use crate::viewer::media_view::{MediaFileKind, media_page_html};
 
 #[derive(Default)]
 struct MediaCardState {
-    active: bool,
     url: Option<String>,
     url_loading: bool,
     url_failed: bool,
@@ -82,58 +81,7 @@ fn player_kind(kind: MediaKind) -> MediaFileKind {
     }
 }
 
-#[cfg(target_os = "macos")]
-fn detach_media_host(hosts: &mut HashMap<String, Rc<WebviewHost>>, key: &str) {
-    if let Some(host) = hosts.remove(key) {
-        host.set_visible(false);
-    }
-}
-
-fn activate_media_card(key: &str) {
-    if let Ok(mut cards) = MEDIA_CARDS.lock() {
-        for (other_key, state) in cards.iter_mut() {
-            state.active = other_key == key;
-        }
-        cards.entry(key.to_owned()).or_default().active = true;
-    }
-    #[cfg(target_os = "macos")]
-    MEDIA_HOSTS.with(|hosts| {
-        let mut hosts = hosts.borrow_mut();
-        let others: Vec<String> = hosts
-            .keys()
-            .filter(|other| other.as_str() != key)
-            .cloned()
-            .collect();
-        for other in others {
-            detach_media_host(&mut hosts, &other);
-        }
-    });
-}
-
-fn deactivate_media_card(key: &str) {
-    if let Ok(mut cards) = MEDIA_CARDS.lock() {
-        if let Some(state) = cards.get_mut(key) {
-            state.active = false;
-            state.url_failed = false;
-        }
-    }
-    #[cfg(target_os = "macos")]
-    MEDIA_HOSTS.with(|hosts| {
-        let mut hosts = hosts.borrow_mut();
-        detach_media_host(&mut hosts, key);
-    });
-}
-
-fn toggle_media_card(key: &str, active: bool, cx: &mut App) {
-    if active {
-        deactivate_media_card(key);
-    } else {
-        activate_media_card(key);
-    }
-    cx.refresh_windows();
-}
-
-/// Resolve the authenticated media URL once per card, after activation.
+/// Resolve the authenticated media URL once per card, on first render.
 fn ensure_media_url(
     key: &str,
     path: &str,
@@ -256,12 +204,17 @@ fn inline_player(
                 cx,
                 move |_, _| HostGuard(guarded),
             );
+            let mut player = div().relative().rounded(px(8.0)).bg(theme.canvas);
+            player = match kind {
+                MediaKind::Video => player.w(px(720.0)).h(px(405.0)),
+                MediaKind::Audio => player.w(px(720.0)).h(px(96.0)),
+                MediaKind::Pdf => player.w(px(900.0)).h(px(520.0)),
+            };
             return div()
                 .w_full()
-                .h(px(260.0))
-                .relative()
-                .bg(theme.canvas)
-                .child(
+                .flex()
+                .justify_center()
+                .child(player.child(
                     canvas(
                         move |bounds, window, _| {
                             let visible = window.content_mask().bounds;
@@ -282,7 +235,7 @@ fn inline_player(
                     )
                     .absolute()
                     .size_full(),
-                )
+                ))
                 .into_any_element();
         }
         return div()
@@ -390,112 +343,9 @@ impl RenderOnce for VisualCard {
                             }
                             col = col.child(image);
                         }
-                        VisualBlock::Media {
-                            kind, path, label, ..
-                        } => {
-                            let kind_label = match kind {
-                                MediaKind::Pdf => "PDF",
-                                MediaKind::Audio => "Audio",
-                                MediaKind::Video => "Video",
-                            };
-                            let name = label
-                                .as_deref()
-                                .filter(|label| !label.trim().is_empty())
-                                .unwrap_or_else(|| {
-                                    path.rsplit(['/', '\\']).next().unwrap_or(path.as_ref())
-                                });
+                        VisualBlock::Media { kind, path, .. } => {
                             let key = card_key(self.session_id.as_deref(), &self.row, index);
-                            let clickable = openable_path(&path);
-                            let active = clickable
-                                && MEDIA_CARDS
-                                    .lock()
-                                    .ok()
-                                    .and_then(|cards| cards.get(&key).map(|entry| entry.active))
-                                    .unwrap_or(false);
-
-                            let mut card = div()
-                                .id(ElementId::Name(format!("media-card-{key}").into()))
-                                .w_full()
-                                .flex()
-                                .items_center()
-                                .gap(px(8.0))
-                                .rounded(px(8.0))
-                                .border_1()
-                                .border_color(theme.border)
-                                .bg(theme.inset)
-                                .px(px(10.0))
-                                .py(px(8.0))
-                                .child(file_type_icon(&path, 14.0))
-                                .child(
-                                    div()
-                                        .min_w_0()
-                                        .flex_1()
-                                        .flex()
-                                        .flex_col()
-                                        .gap(px(2.0))
-                                        .child(
-                                            div()
-                                                .text_size(px(10.0))
-                                                .font_weight(gpui::FontWeight::MEDIUM)
-                                                .text_color(theme.text_secondary)
-                                                .child(kind_label.to_string()),
-                                        )
-                                        .child(
-                                            div()
-                                                .truncate()
-                                                .text_size(px(12.5))
-                                                .text_color(theme.text)
-                                                .child(name.to_string()),
-                                        ),
-                                );
-                            if clickable {
-                                let card_toggle_key = key.clone();
-                                card = card
-                                    .cursor_pointer()
-                                    .hover(|style| style.bg(theme.overlay))
-                                    .on_mouse_down(MouseButton::Left, move |_, _, cx| {
-                                        cx.stop_propagation();
-                                        #[cfg(target_os = "macos")]
-                                        MEDIA_HOSTS.with(|hosts| {
-                                            if let Some(host) =
-                                                hosts.borrow().get(&card_toggle_key)
-                                                && host.native_focus_within()
-                                            {
-                                                host.focus_parent();
-                                            }
-                                        });
-                                        toggle_media_card(&card_toggle_key, active, cx);
-                                    });
-                                let toggle_key = key.clone();
-                                card = card.child(
-                                    div()
-                                        .id(ElementId::Name(
-                                            format!("media-toggle-{toggle_key}").into(),
-                                        ))
-                                        .px(px(6.0))
-                                        .py(px(3.0))
-                                        .rounded(px(6.0))
-                                        .hover(|style| style.bg(theme.surface))
-                                        .cursor_pointer()
-                                        .text_size(px(11.0))
-                                        .text_color(theme.text_secondary)
-                                        .child(if active { "Close" } else { "Play" })
-                                        .on_mouse_down(MouseButton::Left, move |_, _, cx| {
-                                            cx.stop_propagation();
-                                            #[cfg(target_os = "macos")]
-                                            MEDIA_HOSTS.with(|hosts| {
-                                                if let Some(host) = hosts.borrow().get(&toggle_key)
-                                                    && host.native_focus_within()
-                                                {
-                                                    host.focus_parent();
-                                                }
-                                            });
-                                            toggle_media_card(&toggle_key, active, cx);
-                                        }),
-                                );
-                            }
-                            col = col.child(card);
-                            if active {
+                            if openable_path(&path) {
                                 let media_path = file_links::resolve_file_link(&path, None, None);
                                 col = col.child(inline_player(
                                     &key,
@@ -505,6 +355,10 @@ impl RenderOnce for VisualCard {
                                     theme,
                                     window,
                                     cx,
+                                ));
+                            } else {
+                                col = col.child(div().w_full().h(px(96.0)).rounded(px(8.0)).bg(theme.inset).child(
+                                    "Media preview is available for workspace files only.",
                                 ));
                             }
                         }

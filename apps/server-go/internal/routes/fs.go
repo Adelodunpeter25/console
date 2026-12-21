@@ -11,10 +11,10 @@ package routes
 import (
 	"errors"
 	"fmt"
-	"io"
 	fssvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/fs"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/htmlrender"
 	"github.com/MoeForge/moego/json"
+	"io"
 	"mime"
 	"net/url"
 	"os"
@@ -386,6 +386,35 @@ func RegisterFsRoutes(app *fiber.App, fs *fssvc.FsService, watch *fssvc.FsWatchS
 		c.Set("Cache-Control", "private, max-age=30")
 		c.Set("ETag", etag)
 		return serveMediaRange(c, filePath, meta.SizeBytes)
+	})
+
+	// GET /api/fs/file/pdf-page — one PDF page rendered to PNG. Chat media
+	// cards use this instead of relying on the webview's native PDF plugin.
+	h.Get("/file/pdf-page", func(c fiber.Ctx) error {
+		filePath := c.Query("path")
+		if filePath == "" {
+			return fail(c, fiber.StatusBadRequest, fmt.Errorf("Query parameter 'path' is required."))
+		}
+		filePath = fssvc.ResolvePath(filePath)
+		if strings.ToLower(filepath.Ext(filePath)) != ".pdf" {
+			return fail(c, fiber.StatusBadRequest, fmt.Errorf("Only PDF files can be rendered as pages."))
+		}
+		page, err := strconv.Atoi(c.Query("page", "1"))
+		if err != nil || page < 1 {
+			return fail(c, fiber.StatusBadRequest, fmt.Errorf("A valid 'page' is required."))
+		}
+		dpi, err := strconv.Atoi(c.Query("dpi", "100"))
+		if err != nil || dpi <= 0 {
+			return fail(c, fiber.StatusBadRequest, fmt.Errorf("A valid 'dpi' is required."))
+		}
+		data, err := fssvc.RenderPdfPage(filePath, page, dpi)
+		if err != nil {
+			return fail(c, fiber.StatusBadRequest, err)
+		}
+		c.Set("Content-Type", "image/png")
+		c.Set("Content-Length", strconv.Itoa(len(data)))
+		c.Set("Cache-Control", "private, max-age=30")
+		return c.Send(data)
 	})
 
 	// GET /api/fs/file/html — sandboxed HTML page with serve-time theme/bridge

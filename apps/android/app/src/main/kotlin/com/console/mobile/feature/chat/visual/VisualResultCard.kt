@@ -1,10 +1,8 @@
 package com.console.mobile.feature.chat.visual
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -15,15 +13,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.console.mobile.core.util.chatImagePath
@@ -33,9 +28,7 @@ import com.console.mobile.data.model.VisualBlock
 import com.console.mobile.data.model.VisualParse
 import com.console.mobile.data.model.filePreviewKind
 import com.console.mobile.data.model.parseVisual
-import com.console.mobile.feature.chat.markdown.rememberChatFileLinkActions
 import com.console.mobile.feature.files.FilePreviewBody
-import com.console.mobile.feature.files.FilePreviewContext
 import com.console.mobile.feature.files.rememberFilePreviewContext
 import com.console.mobile.feature.files.rememberFilePreviewState
 import com.console.mobile.ui.theme.NewTheme
@@ -81,16 +74,10 @@ fun VisualResultCard(
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
-                    parsed.spec.blocks.forEachIndexed { index, block ->
+                    parsed.spec.blocks.forEach { block ->
                         when (block) {
                             is VisualBlock.Image -> WorkspaceImage(path = block.path, alt = block.alt, ref = block.ref)
-                            is VisualBlock.Media ->
-                                MediaCard(
-                                    kind = block.kind,
-                                    label = block.label,
-                                    path = block.path,
-                                    activeKey = "$index:${artifact.id}:${block.path}",
-                                )
+                            is VisualBlock.Media -> InlineMediaPreview(kind = block.kind, path = block.path)
                         }
                     }
                 }
@@ -113,135 +100,49 @@ fun VisualResultCard(
     }
 }
 
-/** Only one media card may hold an inline player; releasing the key tears the old one down. */
-private object ActiveInlineMedia {
-    var key by mutableStateOf<String?>(null)
-        private set
-
-    fun toggle(key: String) {
-        this.key = if (this.key == key) null else key
-    }
-
-    fun release(key: String) {
-        if (this.key == key) this.key = null
-    }
-}
-
+/** Media previews are composed inline so every block is visible at once without an activation click. */
 @Composable
-private fun MediaCard(
+private fun InlineMediaPreview(
     kind: String,
-    label: String?,
     path: String,
-    activeKey: String,
 ) {
     val linkContext = rememberFilePreviewContext()
-    val actions = rememberChatFileLinkActions(linkContext.serverId)
+    val scope = rememberCoroutineScope()
+    val preview = rememberFilePreviewState()
     val localPath = chatImagePath(path)
     val fileName = mediaName(path)
     val previewKind = filePreviewKind(fileName, kind.trim().lowercase())
-    val previewable =
-        localPath != null &&
-            (
-                previewKind == FilePreviewKind.VIDEO ||
-                    previewKind == FilePreviewKind.AUDIO ||
-                    previewKind == FilePreviewKind.PDF
-                )
-    val active = previewable && ActiveInlineMedia.key == activeKey
-    DisposableEffect(activeKey) {
-        onDispose { ActiveInlineMedia.release(activeKey) }
-    }
-    val cardClick =
-        if (previewable) {
-            val labelText = if (active) "Close preview" else "Preview $fileName"
-            Modifier.clickable(onClickLabel = labelText) { ActiveInlineMedia.toggle(activeKey) }
-        } else {
-            Modifier
-        }
-    Surface(
-        modifier = Modifier.fillMaxWidth().then(cardClick),
-        color = NewTheme.Card,
-        shape = RoundedCornerShape(10.dp),
-        border = BorderStroke(1.dp, NewTheme.CardBorder),
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Text(
-                kind.trim().uppercase().ifBlank { "MEDIA" },
-                color = NewTheme.Accent,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Medium,
-            )
-            Text(
-                label?.takeIf { it.isNotBlank() } ?: fileName,
-                color = NewTheme.TextPrimary,
-                fontSize = 13.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (localPath != null) {
-                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    if (previewable) {
-                        Text(
-                            if (active) {
-                                "Close"
-                            } else if (previewKind == FilePreviewKind.PDF) "Preview" else "Play",
-                            color = NewTheme.Accent,
-                            fontSize = 12.sp,
-                            modifier = Modifier.clickable { ActiveInlineMedia.toggle(activeKey) },
-                        )
-                    }
-                    Text(
-                        "Download",
-                        color = NewTheme.Accent,
-                        fontSize = 12.sp,
-                        modifier = Modifier.clickable { actions.download(localPath) },
-                    )
-                }
-            }
-            if (localPath != null && active) {
-                InlineMediaPreview(
-                    path = localPath,
-                    kind = previewKind,
-                    context = linkContext,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(260.dp)
-                        .padding(top = 6.dp)
-                        .clip(RoundedCornerShape(8.dp)),
-                )
-            }
-        }
-    }
-}
-
-/** The native preview is composed only while active, so idle cards never build a player or renderer. */
-@Composable
-private fun InlineMediaPreview(
-    path: String,
-    kind: FilePreviewKind,
-    context: FilePreviewContext,
-    modifier: Modifier,
-) {
-    val scope = rememberCoroutineScope()
-    val preview = rememberFilePreviewState()
-    LaunchedEffect(path, context.serverId, context.projectRoot, context.sessionCwd) {
-        preview.select(path, context)
+    LaunchedEffect(localPath, linkContext.serverId, linkContext.projectRoot, linkContext.sessionCwd) {
+        if (localPath != null) preview.select(localPath, linkContext)
     }
     DisposableEffect(preview) {
         onDispose { preview.clearSelection() }
     }
-    FilePreviewBody(
-        fileName = path.substringAfterLast('/'),
-        path = path,
-        kind = kind,
-        state = preview.state,
-        scope = scope,
-        modifier = modifier,
-        serverId = context.serverId,
-        api = context.api,
-    )
+    val mediaHeight =
+        when (previewKind) {
+            FilePreviewKind.AUDIO -> 96.dp
+            FilePreviewKind.VIDEO -> 220.dp
+            FilePreviewKind.PDF -> 420.dp
+            else -> null
+        }
+    if (localPath != null && mediaHeight != null) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(mediaHeight)
+                .clip(RoundedCornerShape(10.dp)),
+        ) {
+            FilePreviewBody(
+                fileName = fileName,
+                path = localPath,
+                kind = previewKind,
+                state = preview.state,
+                scope = scope,
+                serverId = linkContext.serverId,
+                api = linkContext.api,
+            )
+        }
+    }
 }
 
 private fun mediaName(path: String): String {

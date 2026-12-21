@@ -66,18 +66,18 @@ pub fn media_page_html(kind: MediaFileKind, media_url: &str) -> String {
     let src = html_escape(media_url);
     let body = match kind {
         MediaFileKind::Video => format!(
-            r#"<video controls playsinline preload="metadata" src="{src}" style="max-width:100%;max-height:100vh;background:#000"></video>"#
+            r#"<video controls autoplay muted loop playsinline preload="metadata" src="{src}" style="position:fixed;inset:0;width:100%;height:100%;object-fit:cover;background:#000"></video>"#
         ),
         MediaFileKind::Audio => format!(
             r#"<audio controls preload="metadata" src="{src}" style="width:min(480px,90vw)"></audio>"#
         ),
         MediaFileKind::Pdf => format!(
-            r#"<iframe src="{src}" style="position:fixed;inset:0;width:100%;height:100%;border:0;background:#525659"></iframe>"#
+            r#"<img src="{src}" style="display:block;width:100%;height:auto;margin:0 auto;background:#fff">"#
         ),
     };
     format!(
         r#"<!doctype html><html><head><meta charset="utf-8"><style>
-html,body{{margin:0;height:100%;background:#1e1e1e;display:flex;align-items:center;justify-content:center}}
+html,body{{margin:0;min-height:100%;background:#1e1e1e;display:flex;align-items:center;justify-content:center;overflow:auto}}
 body{{flex-direction:column;gap:24px}}
 </style></head><body>{body}</body></html>"#
     )
