@@ -19,6 +19,7 @@ use console_proto::FloatingDraftChoices;
 use console_core::{
     AgentMessage, ApprovalMode, CreateSessionDto, CreateWorktreeSpec, ImageAttachment,
     LaunchBoxDto, LaunchPromptDto, LaunchWorktreeDto, SelectedModel, SessionHeader, ThinkingLevel,
+    signals,
 };
 use console_ui::common::{
     BranchChoice, FloatingComposerView, FloatingSnapshot, FloatingSubmit, ModelDropdownMenu,
@@ -33,6 +34,10 @@ use super::autocomplete::FLOATING_AUTOCOMPLETE_KEY;
 /// owner rather than strictly by pane, so the card claims a key of its own and
 /// never collides with a real pane id.
 pub(crate) const FLOATING_KEY: &str = "__floating__";
+
+/// Covers a launch that changed before the wait began, a dropped event stream
+/// and older servers.
+const LAUNCH_RECHECK: std::time::Duration = std::time::Duration::from_secs(3);
 
 impl ConsoleDesktopApp {
     /// ⌘N — open the launcher instead of creating a session immediately.
@@ -1656,7 +1661,8 @@ impl ConsoleDesktopApp {
         self.delete_session(session_id, cx);
     }
 
-    /// Poll a pending box or worktree launch until it leaves provisioning.
+    /// Follow a pending box or worktree launch until it leaves provisioning.
+    /// The server reports each header change on the event bus.
     /// Ready → reopen the chat in its own desk and attach to the auto-started
     /// run. Failed → persistent error in the pane; its Retry and Discard render
     /// from the banner.
@@ -1673,8 +1679,12 @@ impl ConsoleDesktopApp {
             // Provisioning rarely outlives a few seconds; five minutes is a
             // generous ceiling before giving up on the attach — the session
             // itself stays usable via refresh.
-            for _ in 0..300 {
-                tokio::time::sleep(std::time::Duration::from_millis(1000)).await;
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(300);
+            let key = signals::session(&session_id);
+            let mut seen = signals::count(&key);
+            while std::time::Instant::now() < deadline {
+                signals::wait_for_change(&key, seen, LAUNCH_RECHECK).await;
+                seen = signals::count(&key);
                 let Ok(mut detail) = client.sessions.get(&session_id, None).await else {
                     continue;
                 };
