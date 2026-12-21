@@ -16,6 +16,22 @@ const bootstrapScript = `
         return typeof res === "object" ? JSON.stringify(res) : String(res);
     }
 
+    // {data: true} asks a builtin for typed values instead of text. It is this
+    // layer's option, so it must not reach the tool.
+    function takeData(input) {
+        const data = input.data === true;
+        delete input.data;
+        return data;
+    }
+
+    // Extra facts about a list, hidden from printing and iteration.
+    function withFlags(list, flags) {
+        for (const name in flags) {
+            Object.defineProperty(list, name, { value: flags[name], enumerable: false });
+        }
+        return list;
+    }
+
     // tools.<name>(input) dynamic Proxy
     globalThis.tools = new Proxy({}, {
         get(target, prop) {
@@ -80,23 +96,15 @@ const bootstrapScript = `
         } else if (root) {
             input.root = String(root);
         }
-        const res = await bridge.call({ tool: "glob", input: input });
-        let text = "";
-        if (typeof res === "string") {
-            text = res;
-        } else if (Array.isArray(res) && res[0] && res[0].text) {
-            text = res[0].text;
-        } else {
-            text = String(res);
+        const capped = input.maxResults === undefined;
+        if (capped) input.maxResults = 20000;
+        const res = await bridge.call({ tool: "glob", input: input, data: true });
+        // A silently shortened list would make a script that edits or counts
+        // "all" files wrong.
+        if (capped && res.truncated) {
+            throw new Error("glob(" + JSON.stringify(input.pattern) + ") matches more than " + input.maxResults + " files. Narrow the pattern or root, or pass maxResults to accept a partial list (the array then has truncated = true).");
         }
-        const lines = text.split("\n").map(l => l.trim()).filter(Boolean);
-        if (lines.length > 0 && /^(Matched|Found) \d+ file/.test(lines[0])) {
-            return lines.slice(1);
-        }
-        if (lines.length === 1 && lines[0].startsWith("No files matched")) {
-            return [];
-        }
-        return lines;
+        return withFlags(res.paths, { truncated: res.truncated });
     };
 
     globalThis.grep = async function(pattern, options) {
@@ -108,11 +116,15 @@ const bootstrapScript = `
         if (input.path !== undefined && input.root === undefined) input.root = input.path;
         delete input.glob;
         delete input.path;
-        return await bridge.call({ tool: "grep", input: input });
+        if (!takeData(input)) return await bridge.call({ tool: "grep", input: input });
+        if (input.maxResults === undefined) input.maxResults = 5000;
+        const res = await bridge.call({ tool: "grep", input: input, data: true });
+        return withFlags(res.matches, { truncated: res.truncated, note: res.note });
     };
 
     globalThis.list = async function(path, options) {
-        return await bridge.call({ tool: "listDir", input: Object.assign({ path: String(path || ".") }, options || {}) });
+        const input = Object.assign({ path: String(path || ".") }, options || {});
+        return await bridge.call({ tool: "listDir", input: input, data: takeData(input) });
     };
     globalThis.listDir = globalThis.list;
 

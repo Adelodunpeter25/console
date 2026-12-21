@@ -92,7 +92,7 @@ func readFileExecute(ctx context.Context, in readFileInput, opts ReadFileOptions
 		return nil, NewToolError("Cannot read %s: %v", in.Path, err)
 	}
 	if info.IsDir() {
-		return textResult(fmt.Sprintf("%q is a directory. Use list_dir to browse directories.", in.Path)), nil
+		return textResult(fmt.Sprintf("%q is a directory. Use listDir to browse directories.", in.Path)), nil
 	}
 	sizeBytes := info.Size()
 
@@ -296,9 +296,9 @@ type listDirInput struct {
 }
 
 type dirEntry struct {
-	Name  string
-	IsDir bool
-	Size  int64
+	Name  string `json:"name"`
+	IsDir bool   `json:"dir"`
+	Size  int64  `json:"size"`
 }
 
 // formatBytes renders a byte count as a short human-readable size.
@@ -353,7 +353,7 @@ func NewListDirTool(cwd string) Tool {
 				return nil, NewToolError("%v", err)
 			}
 			if !info.IsDir() {
-				return nil, NewToolError("%q is not a directory. Use read_file to read files.", in.Path)
+				return nil, NewToolError("%q is not a directory. Use readFile to read files.", in.Path)
 			}
 			entries, err := os.ReadDir(path)
 			if err != nil {
@@ -384,7 +384,7 @@ func NewListDirTool(cwd string) Tool {
 			if len(out) > 0 {
 				body = strings.Join(renderDirTree(out), "\n")
 			}
-			return textResult(header + body), nil
+			return Envelope{Content: textResult(header + body), Data: out}, nil
 		})
 }
 
@@ -419,38 +419,106 @@ func NewGlobTool(cwd string) Tool {
 			if maxResults <= 0 {
 				maxResults = 200
 			}
-			if fffManager != nil && fffManager.Enabled() {
-				if resolvedRoot, err := filepath.Abs(root); err == nil {
-					if lease, err := fffManager.GetOrCreate(resolvedRoot); err == nil {
-						defer lease.Release()
-						items, err := lease.Glob(in.Pattern, maxResults)
-						if err == nil {
-							matches := make([]string, 0, len(items))
-							for _, item := range items {
-								matches = append(matches, item.RelPath)
-							}
-							sort.Strings(matches)
-							return textResult(formatGlobMatches(matches, in.Pattern, resolvedRoot)), nil
-						}
-					}
+			resolvedRoot, err := filepath.Abs(root)
+			if err != nil {
+				return nil, NewToolError("Invalid root %s: %v", in.Root, err)
+			}
+			// One extra match tells a full list from a cut one.
+			matches, ok := fffGlob(resolvedRoot, in.Pattern, maxResults+1)
+			if !ok {
+				if matches, err = walkGlob(ctx, resolvedRoot, in.Pattern, maxResults+1); err != nil {
+					return nil, NewToolError("Invalid glob pattern %s: %v", in.Pattern, err)
 				}
 			}
-			// Fallback: plain filesystem glob when fff is unavailable or errors.
-			pattern := in.Pattern
-			if root != "." {
-				pattern = filepath.Join(root, in.Pattern)
-			}
-			matches, err := filepath.Glob(pattern)
-			if err != nil {
-				return nil, NewToolError("Invalid glob pattern %s: %v", in.Pattern, err)
-			}
 			sort.Strings(matches)
-			if len(matches) > maxResults {
+			truncated := len(matches) > maxResults
+			if truncated {
 				matches = matches[:maxResults]
 			}
-			resolvedRoot, _ := filepath.Abs(root)
-			return textResult(formatGlobMatches(matches, in.Pattern, resolvedRoot)), nil
+			text := formatGlobMatches(matches, in.Pattern, resolvedRoot)
+			if truncated {
+				text += fmt.Sprintf("\n(more files match; raise maxResults above %d to see them)", maxResults)
+			}
+			return Envelope{Content: textResult(text), Data: globData{Paths: matches, Truncated: truncated}}, nil
 		})
+}
+
+// globData is glob's result for code scripts.
+type globData struct {
+	Paths     []string `json:"paths"`
+	Truncated bool     `json:"truncated"`
+}
+
+// fffGlob lists matches from fff's index. ok is false when fff is unavailable
+// or refuses the pattern.
+func fffGlob(root, pattern string, limit int) (matches []string, ok bool) {
+	if fffManager == nil || !fffManager.Enabled() {
+		return nil, false
+	}
+	lease, err := fffManager.GetOrCreate(root)
+	if err != nil {
+		return nil, false
+	}
+	defer lease.Release()
+	items, err := lease.Glob(pattern, limit)
+	if err != nil {
+		return nil, false
+	}
+	matches = make([]string, 0, len(items))
+	for _, item := range items {
+		matches = append(matches, item.RelPath)
+	}
+	return matches, true
+}
+
+// walkGlob is glob without fff: it walks root and matches paths relative to it.
+func walkGlob(ctx context.Context, root, pattern string, limit int) ([]string, error) {
+	re, err := regexp.Compile(globToRegex(filepath.ToSlash(strings.TrimPrefix(pattern, "./"))))
+	if err != nil {
+		return nil, err
+	}
+	wantsHidden := strings.HasPrefix(pattern, ".") || strings.Contains(pattern, "/.")
+	matches := []string{}
+	err = walkFiles(ctx, root, wantsHidden, func(path, rel string) bool {
+		if re.MatchString(rel) {
+			matches = append(matches, rel)
+		}
+		return len(matches) < limit
+	})
+	return matches, err
+}
+
+// walkFiles visits the regular files under root that searches cover, until
+// visit returns false. rel is slash-separated and relative to root.
+func walkFiles(ctx context.Context, root string, hidden bool, visit func(path, rel string) bool) error {
+	return filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if err != nil {
+			return nil
+		}
+		if d.IsDir() {
+			if path != root && (utils.IsPathIgnored(d.Name()) || !hidden && strings.HasPrefix(d.Name(), ".")) {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !d.Type().IsRegular() {
+			return nil
+		}
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			return nil
+		}
+		if path == root {
+			rel = d.Name() // root is itself a file
+		}
+		if !visit(path, filepath.ToSlash(rel)) {
+			return filepath.SkipAll
+		}
+		return nil
+	})
 }
 
 // Glob is the unbound default (roots resolve against the process working
@@ -469,19 +537,30 @@ func formatGlobMatches(matches []string, pattern, searchRoot string) string {
 type grepInput struct {
 	Pattern         string `json:"pattern" jsonschema:"required,description=Regular expression to search for"`
 	Root            string `json:"root,omitempty" jsonschema:"description=Directory to search recursively (default: the session project directory)"`
-	Include         string `json:"include,omitempty" jsonschema:"description=File name glob filter, e.g. *.go"`
+	Include         string `json:"include,omitempty" jsonschema:"description=Only search files matching this glob: *.go matches file names; a pattern with a slash (src/**/*.ts) matches paths relative to root"`
 	MaxResults      int    `json:"maxResults,omitempty" jsonschema:"description=Maximum matches to return (default 50)"`
 	Mode            string `json:"mode,omitempty" jsonschema:"description=\"regex\" (default)\\, \"plain\"\\, or \"fuzzy\""`
 	CaseInsensitive bool   `json:"caseInsensitive,omitempty" jsonschema:"description=Case-insensitive search (legacy; prefer caseMode)"`
 	CaseMode        string `json:"caseMode,omitempty" jsonschema:"description=Case mode: smart (default)\\, sensitive\\, or insensitive"`
 	WholeWord       bool   `json:"wholeWord,omitempty" jsonschema:"description=Match whole words only (plain and regex modes)"`
-	ContextLines    int    `json:"contextLines,omitempty" jsonschema:"description=Lines of context around each match (default 2)"`
+	ContextLines    int    `json:"contextLines,omitempty" jsonschema:"description=Lines to show around each match (default 0)"`
 }
 
 type grepMatch struct {
-	Path string `json:"path"`
-	Line int    `json:"line"`
-	Text string `json:"text"`
+	Path   string   `json:"path"`
+	Line   int      `json:"line"`
+	Text   string   `json:"text"`
+	Before []string `json:"before,omitempty"`
+	After  []string `json:"after,omitempty"`
+}
+
+// grepData is grep's result for code scripts.
+type grepData struct {
+	Matches       []grepMatch `json:"matches"`
+	Truncated     bool        `json:"truncated"`
+	FilesSearched int         `json:"filesSearched"`
+	// Note says when the pattern was not searched as written.
+	Note string `json:"note,omitempty"`
 }
 
 // NewGrepTool builds grep bound to a session cwd: an omitted or relative
@@ -505,102 +584,162 @@ func NewGrepTool(cwd string) Tool {
 			if max <= 0 {
 				max = 50
 			}
-			if fffManager != nil && fffManager.Enabled() {
-				if resolvedRoot, err := filepath.Abs(root); err == nil {
-					if lease, err := fffManager.GetOrCreate(resolvedRoot); err == nil {
-						defer lease.Release()
-						mode := fff.GrepModeRegex
-						switch in.Mode {
-						case "plain":
-							mode = fff.GrepModePlain
-						case "fuzzy":
-							mode = fff.GrepModeFuzzy
-						}
-						caseMode, cmErr := fff.ParseCaseMode(in.CaseMode)
-						if cmErr != nil {
-							return nil, NewToolError("%v", cmErr)
-						}
-						if in.CaseInsensitive && caseMode == fff.CaseSmart {
-							caseMode = fff.CaseInsensitive
-						}
-						contextLines := in.ContextLines
-						if contextLines <= 0 {
-							contextLines = 2
-						}
-						result, err := lease.GrepWithOptions(in.Pattern, fff.GrepOptions{
-							Mode:         mode,
-							Case:         caseMode,
-							WholeWord:    in.WholeWord,
-							ContextLines: contextLines,
-							MaxMatches:   max,
-						})
-						if err == nil {
-							matches := make([]grepMatch, 0, len(result.Matches))
-							for _, m := range result.Matches {
-								matches = append(matches, grepMatch{
-									Path: m.RelPath, Line: int(m.LineNumber), Text: m.LineContent,
-								})
-							}
-							text := formatGrepMatches(matches, result.FilesSearched, max, in.Pattern, root)
-							if result.RegexError != nil {
-								text += fmt.Sprintf("\nNote: regex was invalid (%s); results are from a literal fallback.", result.RegexError.Message)
-							}
-							return textResult(text), nil
-						}
-					}
-				}
-			}
-			// Fallback: plain filesystem walk with Go regexp when fff is
-			// unavailable or errors. Only regex mode is meaningful here.
-			re, err := regexp.Compile(in.Pattern)
+			resolvedRoot, err := filepath.Abs(root)
 			if err != nil {
-				return nil, NewToolError("Invalid regex %s: %v", in.Pattern, err)
+				return nil, NewToolError("Invalid root %s: %v", in.Root, err)
 			}
-			var includeRe *regexp.Regexp
-			if in.Include != "" {
-				if includeRe, err = regexp.Compile(globToRegex(in.Include)); err != nil {
-					return nil, NewToolError("Invalid include filter %s: %v", in.Include, err)
+			include, err := includeFilter(in.Include)
+			if err != nil {
+				return nil, NewToolError("Invalid include filter %s: %v", in.Include, err)
+			}
+			caseMode, err := fff.ParseCaseMode(in.CaseMode)
+			if err != nil {
+				return nil, NewToolError("%v", err)
+			}
+			if in.CaseInsensitive && caseMode == fff.CaseSmart {
+				caseMode = fff.CaseInsensitive
+			}
+			// One extra match tells a full list from a cut one.
+			data, ok := fffGrep(ctx, resolvedRoot, in, caseMode, include, max+1)
+			if !ok {
+				if data, err = walkGrep(ctx, resolvedRoot, in, caseMode, include, max+1); err != nil {
+					return nil, err
 				}
 			}
-			matches := make([]grepMatch, 0)
-			filesSearched := 0
-			_ = filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
-				if err != nil {
-					return nil
-				}
-				if len(matches) >= max {
-					return filepath.SkipAll
-				}
-				if d.IsDir() {
-					if strings.HasPrefix(d.Name(), ".") || utils.IsPathIgnored(d.Name()) {
-						if path != root {
-							return filepath.SkipDir
-						}
-					}
-					return nil
-				}
-				if includeRe != nil && !includeRe.MatchString(d.Name()) {
-					return nil
-				}
-				if d.Type().IsRegular() {
-					data, rerr := os.ReadFile(path)
-					if rerr != nil || strings.ContainsRune(string(data[:min(len(data), 4096)]), 0) {
-						return nil // binary or unreadable
-					}
-					filesSearched++
-					for i, line := range strings.Split(string(data), "\n") {
-						if re.MatchString(line) {
-							matches = append(matches, grepMatch{Path: path, Line: i + 1, Text: line})
-							if len(matches) >= max {
-								return filepath.SkipAll
-							}
-						}
-					}
-				}
-				return nil
-			})
-			return textResult(formatGrepMatches(matches, filesSearched, max, in.Pattern, root)), nil
+			if len(data.Matches) > max {
+				data.Matches, data.Truncated = data.Matches[:max], true
+			}
+			text := formatGrepMatches(data, max, in.Pattern, root)
+			if data.Note != "" {
+				text += "\nNote: " + data.Note
+			}
+			return Envelope{Content: textResult(text), Data: data}, nil
 		})
+}
+
+// includeFilter compiles grep's include glob. A pattern with a slash matches
+// the path relative to the search root, any other the file name.
+func includeFilter(include string) (func(rel string) bool, error) {
+	if include == "" {
+		return func(string) bool { return true }, nil
+	}
+	include = strings.TrimPrefix(filepath.ToSlash(include), "./")
+	re, err := regexp.Compile(globToRegex(include))
+	if err != nil {
+		return nil, err
+	}
+	byPath := strings.Contains(include, "/")
+	return func(rel string) bool {
+		rel = filepath.ToSlash(rel)
+		if !byPath {
+			rel = rel[strings.LastIndexByte(rel, '/')+1:]
+		}
+		return re.MatchString(rel)
+	}, nil
+}
+
+// fffGrep searches fff's index. fff cannot filter by file, so with an include
+// filter it reads further pages until enough matches pass. ok is false when
+// fff is unavailable or fails.
+func fffGrep(ctx context.Context, root string, in grepInput, caseMode fff.CaseMode, include func(string) bool, limit int) (data grepData, ok bool) {
+	if fffManager == nil || !fffManager.Enabled() {
+		return data, false
+	}
+	lease, err := fffManager.GetOrCreate(root)
+	if err != nil {
+		return data, false
+	}
+	defer lease.Release()
+	options := fff.GrepOptions{
+		Mode: fff.GrepModeRegex, Case: caseMode, WholeWord: in.WholeWord,
+		ContextLines: max(in.ContextLines, 0), MaxMatches: limit,
+	}
+	switch in.Mode {
+	case "plain":
+		options.Mode = fff.GrepModePlain
+	case "fuzzy":
+		options.Mode = fff.GrepModeFuzzy
+	}
+	if in.Include != "" {
+		options.MaxMatches = max(limit, 1000)
+	}
+	data.Matches = []grepMatch{}
+	for {
+		page, err := lease.GrepWithOptions(in.Pattern, options)
+		if err != nil {
+			return data, false
+		}
+		data.FilesSearched += page.FilesSearched
+		if page.RegexError != nil {
+			data.Note = fmt.Sprintf("regex was invalid (%s); results are from a literal fallback.", page.RegexError.Message)
+		}
+		for _, m := range page.Matches {
+			if len(data.Matches) < limit && include(m.RelPath) {
+				data.Matches = append(data.Matches, grepMatch{
+					Path: m.RelPath, Line: int(m.LineNumber), Text: m.LineContent,
+					Before: m.ContextBefore, After: m.ContextAfter,
+				})
+			}
+		}
+		// The cursor must move forward, or a page would repeat forever.
+		if in.Include == "" || len(data.Matches) >= limit || !page.HasMore || page.NextCursor <= options.Cursor || ctx.Err() != nil {
+			return data, true
+		}
+		options.Cursor = page.NextCursor
+	}
+}
+
+// walkGrep is grep without fff: it reads the files under root with Go regexp.
+func walkGrep(ctx context.Context, root string, in grepInput, caseMode fff.CaseMode, include func(string) bool, limit int) (grepData, error) {
+	data := grepData{Matches: []grepMatch{}}
+	pattern := in.Pattern
+	switch in.Mode {
+	case "", "regex":
+	case "plain":
+		pattern = regexp.QuoteMeta(pattern)
+	default:
+		return data, NewToolError("grep mode %q needs the fff search library, which is not available here. Use mode \"regex\" or \"plain\".", in.Mode)
+	}
+	if in.WholeWord {
+		pattern = `\b(?:` + pattern + `)\b`
+	}
+	if caseMode == fff.CaseInsensitive || caseMode == fff.CaseSmart && in.Pattern == strings.ToLower(in.Pattern) {
+		pattern = "(?i)" + pattern
+	}
+	re, err := regexp.Compile(pattern)
+	if err != nil {
+		return data, NewToolError("Invalid regex %s: %v", in.Pattern, err)
+	}
+	err = walkFiles(ctx, root, false, func(path, rel string) bool {
+		if !include(rel) {
+			return true
+		}
+		content, err := os.ReadFile(path)
+		if err != nil || strings.ContainsRune(string(content[:min(len(content), 4096)]), 0) {
+			return true // binary or unreadable
+		}
+		data.FilesSearched++
+		lines := strings.Split(string(content), "\n")
+		for i, line := range lines {
+			if !re.MatchString(line) {
+				continue
+			}
+			around := max(in.ContextLines, 0)
+			data.Matches = append(data.Matches, grepMatch{
+				Path: rel, Line: i + 1, Text: line,
+				Before: lines[max(i-around, 0):i],
+				After:  lines[i+1 : min(i+1+around, len(lines))],
+			})
+			if len(data.Matches) >= limit {
+				return false
+			}
+		}
+		return true
+	})
+	if err != nil {
+		return data, NewToolError("Search stopped: %v", err)
+	}
+	return data, nil
 }
 
 // Grep is the unbound default (roots resolve against the process working
@@ -609,21 +748,20 @@ var Grep = NewGrepTool("")
 
 // formatGrepMatches renders the grep tool's result text: a header line,
 // then matches grouped by file under "── path ──" with "→ line: text" rows.
-func formatGrepMatches(matches []grepMatch, filesSearched, max int, pattern, searchPath string) string {
-	if len(matches) == 0 {
-		return fmt.Sprintf("No matches found for %q in %s\n(searched %d files)", pattern, searchPath, filesSearched)
+func formatGrepMatches(data grepData, max int, pattern, searchPath string) string {
+	if len(data.Matches) == 0 {
+		return fmt.Sprintf("No matches found for %q in %s\n(searched %d files)", pattern, searchPath, data.FilesSearched)
 	}
-	truncated := len(matches) >= max
-	lines := make([]string, 0, len(matches)+8)
-	header := fmt.Sprintf("Found %d match(es) across files", len(matches))
-	if truncated {
-		header += fmt.Sprintf(" (showing first %d)", max)
+	lines := make([]string, 0, len(data.Matches)+8)
+	header := fmt.Sprintf("Found %d match(es) across files", len(data.Matches))
+	if data.Truncated {
+		header = fmt.Sprintf("Showing the first %d matches; there are more, raise maxResults to see them", max)
 	}
-	header += fmt.Sprintf("  [searched %d files]\n", filesSearched)
+	header += fmt.Sprintf("  [searched %d files]\n", data.FilesSearched)
 	lines = append(lines, header)
 
 	currentFile := ""
-	for _, m := range matches {
+	for _, m := range data.Matches {
 		if m.Path != currentFile {
 			if currentFile != "" {
 				lines = append(lines, "")
@@ -631,21 +769,71 @@ func formatGrepMatches(matches []grepMatch, filesSearched, max int, pattern, sea
 			lines = append(lines, fmt.Sprintf("── %s ──", m.Path))
 			currentFile = m.Path
 		}
+		for i, text := range m.Before {
+			lines = append(lines, fmt.Sprintf("  %4d- %s", m.Line-len(m.Before)+i, text))
+		}
 		lines = append(lines, fmt.Sprintf("→ %4d: %s", m.Line, m.Text))
+		for i, text := range m.After {
+			lines = append(lines, fmt.Sprintf("  %4d- %s", m.Line+1+i, text))
+		}
 	}
 	return strings.Join(lines, "\n")
 }
 
-// globToRegex converts a simple *.ext glob into a name regex.
+// globToRegex converts a path glob into a regex: * and ? stay within one path
+// segment, ** crosses them, and {a,b} and [abc] mean what they do in a shell.
 func globToRegex(glob string) string {
 	var b strings.Builder
 	b.WriteString("^")
-	for _, r := range glob {
-		switch r {
+	runes := []rune(glob)
+	braces := 0
+	for i := 0; i < len(runes); i++ {
+		switch r := runes[i]; r {
 		case '*':
-			b.WriteString(".*")
+			if i+1 >= len(runes) || runes[i+1] != '*' {
+				b.WriteString("[^/]*")
+				continue
+			}
+			i++
+			if i+1 < len(runes) && runes[i+1] == '/' {
+				i++
+				b.WriteString("(?:.*/)?")
+			} else {
+				b.WriteString(".*")
+			}
 		case '?':
-			b.WriteString(".")
+			b.WriteString("[^/]")
+		case '{':
+			braces++
+			b.WriteString("(?:")
+		case '}':
+			if braces == 0 {
+				b.WriteString(`\}`)
+				continue
+			}
+			braces--
+			b.WriteString(")")
+		case ',':
+			if braces > 0 {
+				b.WriteString("|")
+			} else {
+				b.WriteString(",")
+			}
+		case '[':
+			end := i + 1
+			for end < len(runes) && runes[end] != ']' {
+				end++
+			}
+			if end == len(runes) || end == i+1 {
+				b.WriteString(`\[`)
+				continue
+			}
+			class := strings.ReplaceAll(string(runes[i+1:end]), `\`, `\\`)
+			if class[0] == '!' {
+				class = "^" + class[1:]
+			}
+			b.WriteString("[" + class + "]")
+			i = end
 		default:
 			b.WriteString(regexp.QuoteMeta(string(r)))
 		}
