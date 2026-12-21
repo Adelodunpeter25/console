@@ -25,6 +25,10 @@ var browserUpgrader = websocket.FastHTTPUpgrader{
 	},
 }
 
+// browserPingInterval spaces heartbeats: a still page produces no frames, so
+// the player needs them to tell a quiet stream from a dead one.
+const browserPingInterval = 2 * time.Second
+
 // RegisterBrowserRoutes registers the agent-browser live preview endpoints:
 // tab listing, the read-only player page, and the JPEG frame stream.
 func RegisterBrowserRoutes(app *fiber.App, mgr *browser.Manager) {
@@ -56,7 +60,7 @@ func RegisterBrowserRoutes(app *fiber.App, mgr *browser.Manager) {
 			return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"success": false, "error": err.Error()})
 		}
 
-		return browserUpgrader.Upgrade(c.RequestCtx(), func(conn *websocket.Conn) {
+		err = browserUpgrader.Upgrade(c.RequestCtx(), func(conn *websocket.Conn) {
 			defer conn.Close()
 			defer release()
 
@@ -87,10 +91,16 @@ func RegisterBrowserRoutes(app *fiber.App, mgr *browser.Manager) {
 				return
 			}
 
+			ping := time.NewTicker(browserPingInterval)
+			defer ping.Stop()
 			for {
 				select {
 				case <-ctx.Done():
 					return
+				case <-ping.C:
+					if !writeText(`{"type":"ping"}`) {
+						return
+					}
 				case frame, ok := <-frames:
 					if !ok {
 						return
@@ -101,5 +111,9 @@ func RegisterBrowserRoutes(app *fiber.App, mgr *browser.Manager) {
 				}
 			}
 		})
+		if err != nil {
+			release()
+		}
+		return err
 	})
 }

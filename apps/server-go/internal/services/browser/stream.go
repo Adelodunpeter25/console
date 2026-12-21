@@ -30,36 +30,52 @@ type tabStream struct {
 	done    chan struct{}
 	mu      sync.Mutex
 	waiters map[chan ScreencastFrame]struct{}
+	last    *ScreencastFrame
+	closed  bool
 }
 
-func (s *tabStream) subscribe() chan ScreencastFrame {
-	ch := make(chan ScreencastFrame, 2)
-	s.mu.Lock()
-	s.waiters[ch] = struct{}{}
-	s.mu.Unlock()
-	return ch
-}
-
-func (s *tabStream) unsubscribe(ch chan ScreencastFrame) {
-	s.mu.Lock()
-	delete(s.waiters, ch)
-	s.mu.Unlock()
-}
-
-func (s *tabStream) viewers() int {
+// subscribe reports false when the stream has already ended.
+func (s *tabStream) subscribe() (chan ScreencastFrame, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.closed {
+		return nil, false
+	}
+	ch := make(chan ScreencastFrame, 2)
+	// Chromium sends nothing while a page is still, so a late viewer needs
+	// the previous frame to have anything to show.
+	if s.last != nil {
+		ch <- *s.last
+	}
+	s.waiters[ch] = struct{}{}
+	return ch, true
+}
+
+// unsubscribe returns the number of viewers left.
+func (s *tabStream) unsubscribe(ch chan ScreencastFrame) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.waiters, ch)
 	return len(s.waiters)
+}
+
+// finish closes every viewer's channel so they reconnect instead of
+// waiting on a stream that has ended.
+func (s *tabStream) finish() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.closed = true
+	for ch := range s.waiters {
+		close(ch)
+		delete(s.waiters, ch)
+	}
 }
 
 func (s *tabStream) broadcast(frame ScreencastFrame) {
 	s.mu.Lock()
-	targets := make([]chan ScreencastFrame, 0, len(s.waiters))
+	defer s.mu.Unlock()
+	s.last = &frame
 	for ch := range s.waiters {
-		targets = append(targets, ch)
-	}
-	s.mu.Unlock()
-	for _, ch := range targets {
 		select {
 		case ch <- frame:
 		default:
@@ -78,74 +94,59 @@ func (s *tabStream) broadcast(frame ScreencastFrame) {
 }
 
 // SubscribeTabStream attaches a viewer to a tab's screencast, starting it
-// on the first viewer. The returned channel closes when the stream's
-// context ends (tab closed or manager shutdown); callers must call the
-// release func when done so the last viewer stops the stream.
+// on the first viewer. The returned channel closes when the stream ends
+// (tab closed, screencast failure or manager shutdown); callers must call
+// the release func when done so the last viewer stops the stream.
 func (m *Manager) SubscribeTabStream(ctx context.Context, sessionID, tabID string) (<-chan ScreencastFrame, func(), error) {
 	entry, err := m.pickTab(sessionID, tabID)
 	if err != nil {
 		return nil, nil, err
 	}
-	stream, err := m.ensureStream(entry)
-	if err != nil {
-		return nil, nil, err
+	entry.streamMu.Lock()
+	defer entry.streamMu.Unlock()
+	var ch chan ScreencastFrame
+	joined := false
+	if entry.stream != nil {
+		ch, joined = entry.stream.subscribe()
 	}
-	ch := stream.subscribe()
-	released := false
+	if !joined {
+		streamCtx, cancel := context.WithCancel(entry.ctx)
+		started := &tabStream{cancel: cancel, done: make(chan struct{}), waiters: map[chan ScreencastFrame]struct{}{}}
+		ch, _ = started.subscribe()
+		entry.stream = started
+		go func() {
+			defer close(started.done)
+			defer started.finish()
+			defer cancel()
+			m.runScreencast(streamCtx, entry, started)
+		}()
+	}
+	stream := entry.stream
+	var once sync.Once
 	release := func() {
-		if released {
-			return
-		}
-		released = true
-		stream.unsubscribe(ch)
-		if stream.viewers() == 0 {
-			m.stopStream(entry)
-		}
+		once.Do(func() {
+			entry.streamMu.Lock()
+			defer entry.streamMu.Unlock()
+			if stream.unsubscribe(ch) == 0 && entry.stream == stream {
+				entry.stopStreamLocked()
+			}
+		})
 	}
 	_ = ctx
 	return ch, release, nil
 }
 
-func (m *Manager) ensureStream(entry *tabEntry) (*tabStream, error) {
-	entry.streamMu.Lock()
-	if entry.stream != nil {
-		s := entry.stream
-		entry.streamMu.Unlock()
-		return s, nil
-	}
-	entry.streamMu.Unlock()
-
-	streamCtx, cancel := context.WithCancel(entry.ctx)
-	stream := &tabStream{cancel: cancel, done: make(chan struct{}), waiters: map[chan ScreencastFrame]struct{}{}}
-	if !m.setStreamIfAbsent(entry, stream) {
-		cancel()
-		entry.streamMu.Lock()
-		s := entry.stream
-		entry.streamMu.Unlock()
-		return s, nil
-	}
-	go func() {
-		defer close(stream.done)
-		m.runScreencast(streamCtx, entry, stream)
-	}()
-	return stream, nil
-}
-
-func (m *Manager) setStreamIfAbsent(entry *tabEntry, stream *tabStream) bool {
-	entry.streamMu.Lock()
-	defer entry.streamMu.Unlock()
-	if entry.stream != nil {
-		return false
-	}
-	entry.stream = stream
-	return true
-}
-
 func (m *Manager) stopStream(entry *tabEntry) {
 	entry.streamMu.Lock()
-	s := entry.stream
-	entry.stream = nil
-	entry.streamMu.Unlock()
+	defer entry.streamMu.Unlock()
+	entry.stopStreamLocked()
+}
+
+// stopStreamLocked waits with streamMu held: a new screencast started on the
+// same tab before the old one stops would be killed by the old one's stop.
+func (e *tabEntry) stopStreamLocked() {
+	s := e.stream
+	e.stream = nil
 	if s == nil {
 		return
 	}
