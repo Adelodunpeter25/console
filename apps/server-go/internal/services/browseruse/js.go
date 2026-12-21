@@ -576,6 +576,13 @@ func (r *JSRuntime) Eval(ctx context.Context, code string, timeout time.Duration
 	r.mu.Unlock()
 	if showTrace {
 		if trace := r.traceText(); trace != "" {
+			if value, ok := out.(jskernel.RawValue); ok {
+				raw, err := json.Marshal(value.Value)
+				if err != nil {
+					return nil, jskernel.Errorf("browser result could not be serialized: %v", err)
+				}
+				out = []map[string]any{{"type": "text", "text": string(raw)}}
+			}
 			if parts, ok := out.([]map[string]any); ok {
 				out = append(parts, map[string]any{"type": "text", "text": trace})
 			}

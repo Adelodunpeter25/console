@@ -70,6 +70,19 @@ type Result struct {
 	IsError           bool
 }
 
+// RawValue is a final value passed on as data. A nested kernel returns it, in
+// place of rendered parts, to a caller that asked with WithRawValue.
+type RawValue struct{ Value any }
+
+type rawValueKey struct{}
+
+// WithRawValue asks the kernel evaluated under ctx for its final value itself.
+// Text written for a model cannot be turned back into it: [] and "[]" look the
+// same. An evaluation that printed or produced images still returns parts.
+func WithRawValue(ctx context.Context) context.Context {
+	return context.WithValue(ctx, rawValueKey{}, true)
+}
+
 // Method is one callable installed under the runtime's root object. Name may
 // contain dots ("sessions.read") to build nested objects.
 type Method struct {
@@ -388,7 +401,7 @@ func (r *Runtime) resultObject(result *Result) (moejs.Value, error) {
 	}
 	if r.opts.PlainResults && !result.IsError && len(result.Content) == 0 && len(result.StructuredContent) > 0 {
 		var decoded any
-		if json.Unmarshal(result.StructuredContent, &decoded) == nil && decoded != nil {
+		if json.Unmarshal(result.StructuredContent, &decoded) == nil {
 			return r.rt.FromGo(decoded)
 		}
 	}
@@ -902,6 +915,11 @@ func (r *Runtime) Eval(ctx context.Context, code string, timeout time.Duration) 
 	}
 	if completionErr != nil {
 		return nil, r.failure("JavaScript error: %s", jsErrorText(completionErr))
+	}
+	if raw, _ := ctx.Value(rawValueKey{}).(bool); raw && len(r.output) == 0 && len(r.surfaced) == 0 {
+		if value, err := r.rt.ToGo(completion); err == nil && len(findImageShapes(value)) == 0 {
+			return RawValue{Value: value}, nil
+		}
 	}
 	return r.renderCompletion(completion)
 }

@@ -6,10 +6,12 @@ const bootstrapScript = `
 (function() {
     const bridge = globalThis.__harness;
 
-    // Tools answer with text, or with parts whose first one is text.
+    // Tools answer with text or with parts. An image part comes with a text
+    // part describing it, and reaches the model by itself.
     function textOf(res) {
         if (typeof res === "string") return res;
-        if (Array.isArray(res) && res.length > 0 && res[0].text !== undefined) return res[0].text;
+        const part = Array.isArray(res) && res.find(p => p && typeof p.text === "string");
+        if (part) return part.text;
         if (res && typeof res.text === "string") return res.text;
         return typeof res === "object" ? JSON.stringify(res) : String(res);
     }

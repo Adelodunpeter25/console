@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/MoeForge/moego/json"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -45,6 +46,7 @@ type Runtime struct {
 	visual *tools.VisualArtifact
 	html   *tools.HtmlArtifact
 	mcpApp *tools.McpAppArtifact
+	media  []map[string]any
 }
 
 // Options configures optional capabilities installed in the REPL.
@@ -128,6 +130,7 @@ func (r *Runtime) newKernel() (*jskernel.Runtime, error) {
 		PlainResults: true,
 		Timeout:      15 * time.Minute,
 		RawStrings:   true,
+		MaxImages:    maxResultImages,
 		Spill: func(text string) (string, error) {
 			return utils.SpillFile(utils.SpillDir(r.opts.SessionID), "code", ".result.log", text)
 		},
@@ -196,6 +199,7 @@ func (r *Runtime) Eval(ctx context.Context, code string, timeout time.Duration) 
 	r.visual = nil
 	r.html = nil
 	r.mcpApp = nil
+	r.media = nil
 	kernel := r.kernel
 	r.mu.Unlock()
 
@@ -207,6 +211,7 @@ func (r *Runtime) Eval(ctx context.Context, code string, timeout time.Duration) 
 	capturedVisual := r.visual
 	capturedHtml := r.html
 	capturedMcpApp := r.mcpApp
+	media := r.media
 	r.mu.Unlock()
 
 	traceText := formatTraces(traces, evalErr != nil)
@@ -223,7 +228,7 @@ func (r *Runtime) Eval(ctx context.Context, code string, timeout time.Duration) 
 		return tools.Envelope{Content: msg, IsError: true, Calls: innerCalls(traces)}, nil
 	}
 
-	content := contentParts(res)
+	content := attachMedia(contentParts(res), media)
 	if traceText != "" {
 		content = append(content, map[string]any{"type": "text", "text": traceText})
 	}
@@ -312,6 +317,11 @@ func (r *Runtime) dispatchCall(ctx context.Context, args map[string]any) (*jsker
 		return nil, fmt.Errorf("marshal tool input: %w", err)
 	}
 
+	// A method call on a nested kernel wants the value the method returned.
+	if method, _ := args["method"].(string); method != "" {
+		ctx = jskernel.WithRawValue(ctx)
+	}
+
 	id := generateCallID()
 	start := time.Now()
 	res, execErr := caller.Execute(ctx, tools.ToolCall{
@@ -381,12 +391,14 @@ func (r *Runtime) dispatchCall(ctx context.Context, args map[string]any) (*jsker
 	var unwrapped any
 	if useData {
 		unwrapped = res.Data
+	} else if value, ok := res.Content.(jskernel.RawValue); ok {
+		unwrapped = value.Value
 	} else if raw, _ := input["raw"].(bool); raw && toolName == "readFile" {
 		// A raw read must come back byte-for-byte; auto-parsing JSON text
 		// would reformat package.json and friends.
 		unwrapped = formatContentString(res.Content)
 	} else {
-		unwrapped = unwrapContent(res.Content)
+		unwrapped = unwrapContent(r.keepMedia(res.Content))
 	}
 	raw, marshalErr := json.Marshal(unwrapped)
 	if marshalErr != nil {
@@ -560,6 +572,86 @@ func formatContentString(content any) string {
 		return string(raw)
 	}
 	return fmt.Sprint(content)
+}
+
+const (
+	// maxResultImages caps the images one script result carries; a video sample
+	// or a PDF is many images.
+	maxResultImages = 16
+	// maxUnreturnedImages caps the images attached although the script did not
+	// return them: enough to see what it looked at last, without paying for
+	// every picture a loop opened.
+	maxUnreturnedImages = 2
+)
+
+// keepMedia remembers the media a tool returned, so attachMedia can hand it to
+// the model whatever the script does with the result. A native file is replaced
+// by a note: a script cannot use its bytes, which would only fill the heap.
+func (r *Runtime) keepMedia(content any) any {
+	var items []any
+	switch parts := content.(type) {
+	case []map[string]any:
+		for _, part := range parts {
+			items = append(items, part)
+		}
+	case []any:
+		items = parts
+	default:
+		return content
+	}
+	var kept []map[string]any
+	out := make([]any, 0, len(items))
+	files := 0
+	for _, item := range items {
+		part, _ := item.(map[string]any)
+		switch part["type"] {
+		case "image":
+			kept = append(kept, part)
+		case "file":
+			kept = append(kept, part)
+			files++
+			item = map[string]any{"type": "text", "text": fmt.Sprintf("[%v %v is attached to this result for you to read]", part["mimeType"], part["name"])}
+		}
+		out = append(out, item)
+	}
+	if len(kept) == 0 {
+		return content
+	}
+	r.mu.Lock()
+	r.media = append(r.media, kept...)
+	r.mu.Unlock()
+	if files == 0 {
+		return content
+	}
+	return out
+}
+
+// attachMedia adds the files tools returned and the newest images the script
+// did not return itself.
+func attachMedia(content, media []map[string]any) []map[string]any {
+	seen := map[any]bool{}
+	for _, part := range content {
+		if part["type"] == "image" {
+			seen[part["data"]] = true
+		}
+	}
+	images := 0
+	var added []map[string]any
+	for i := len(media) - 1; i >= 0; i-- {
+		part := media[i]
+		if seen[part["data"]] {
+			continue
+		}
+		if part["type"] == "image" {
+			if images++; images > maxUnreturnedImages {
+				continue
+			}
+		}
+		seen[part["data"]] = true
+		added = append(added, part)
+	}
+	slices.Reverse(added)
+	return append(content, added...)
 }
 
 // contentParts keeps jskernel's text and image parts intact. Flattening them
