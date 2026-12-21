@@ -31,9 +31,22 @@ import (
 // evaluation, or a refused method call. The runtime stays independent of the
 // tool framework; callers that speak its error type convert this at the
 // boundary.
-type Error struct{ Msg string }
+type Error struct {
+	Msg string
+	// Output is what the script printed before it failed.
+	Output string
+}
 
 func (e *Error) Error() string { return e.Msg }
+
+// Report is the failure as the model should read it: what the script had
+// already printed, then the error.
+func (e *Error) Report() string {
+	if e.Output == "" {
+		return e.Msg
+	}
+	return e.Output + "\n\n" + e.Msg
+}
 
 // Errorf builds a model-visible runtime failure.
 func Errorf(format string, args ...any) *Error {
@@ -825,31 +838,41 @@ func (r *Runtime) Eval(ctx context.Context, code string, timeout time.Duration) 
 	if panicked != nil {
 		if err, ok := panicked.(error); ok && errors.Is(err, moejs.ErrMemoryLimit) {
 			r.rt.ClearInterrupt()
-			return nil, Errorf("JavaScript memory limit exceeded (%d MB limit); inspect fresh state before retrying", r.opts.MemoryLimit/(1024*1024))
+			return nil, r.failure("JavaScript memory limit exceeded (%d MB limit); inspect fresh state before retrying", r.opts.MemoryLimit/(1024*1024))
 		}
 		if isInterruptErr(panicked) {
 			r.rt.ClearInterrupt()
-			return nil, Errorf("%s", r.opts.InterruptMessage)
+			return nil, r.failure("%s", r.opts.InterruptMessage)
 		}
 		panic(panicked)
 	}
 
 	if errors.Is(runErr, moejs.ErrMemoryLimit) {
 		r.rt.ClearInterrupt()
-		return nil, Errorf("JavaScript memory limit exceeded (%d MB limit); inspect fresh state before retrying", r.opts.MemoryLimit/(1024*1024))
+		return nil, r.failure("JavaScript memory limit exceeded (%d MB limit); inspect fresh state before retrying", r.opts.MemoryLimit/(1024*1024))
 	}
 
 	if isInterrupt(runErr) {
 		r.rt.ClearInterrupt()
-		return nil, Errorf("%s", r.opts.InterruptMessage)
+		return nil, r.failure("%s", r.opts.InterruptMessage)
 	}
 	if runErr != nil {
-		return nil, Errorf("JavaScript error: %s", jsErrorText(runErr))
+		return nil, r.failure("JavaScript error: %s", jsErrorText(runErr))
 	}
 	if completionErr != nil {
-		return nil, Errorf("JavaScript error: %s", jsErrorText(completionErr))
+		return nil, r.failure("JavaScript error: %s", jsErrorText(completionErr))
 	}
 	return r.renderCompletion(completion)
+}
+
+// failure builds an evaluation error that keeps what the script had printed.
+func (r *Runtime) failure(format string, args ...any) *Error {
+	err := Errorf(format, args...)
+	err.Output = r.capText(strings.Join(r.output, "\n"))
+	if n := len(r.surfaced); n > 0 {
+		err.Msg += fmt.Sprintf("\n[%d image(s) captured before the failure are not shown]", n)
+	}
+	return err
 }
 
 func isInterrupt(err error) bool {
@@ -875,9 +898,12 @@ func jsErrorText(err error) string {
 	if err == nil {
 		return ""
 	}
+	const head, tail = 1000, 3000
 	text := err.Error()
-	if len(text) > 2000 {
-		text = text[:2000] + "… [truncated]"
+	if len(text) > head+tail {
+		// The end matters as much as the start: a failed command prints its
+		// error last.
+		text = strings.ToValidUTF8(text[:head], "") + "\n… [truncated] …\n" + strings.ToValidUTF8(text[len(text)-tail:], "")
 	}
 	return text
 }
@@ -903,12 +929,17 @@ func (r *Runtime) renderCompletion(completion moejs.Value) ([]map[string]any, er
 	if strings.TrimSpace(joined) == "" && len(images) == 0 {
 		joined = "(no output)"
 	}
-	if len(joined) > r.opts.MaxResultText {
-		cut := len(joined) - r.opts.MaxResultText
-		joined = joined[:r.opts.MaxResultText] + fmt.Sprintf("\n… [truncated: %d more characters; request less, for example with a limit argument, or print only the fields you need]", cut)
-	}
-	out := []map[string]any{{"type": "text", "text": joined}}
+	out := []map[string]any{{"type": "text", "text": r.capText(joined)}}
 	return append(out, images...), nil
+}
+
+// capText bounds the text pulled out of one evaluation.
+func (r *Runtime) capText(text string) string {
+	if len(text) <= r.opts.MaxResultText {
+		return text
+	}
+	cut := len(text) - r.opts.MaxResultText
+	return text[:r.opts.MaxResultText] + fmt.Sprintf("\n… [truncated: %d more characters; request less, for example with a limit argument, or print only the fields you need]", cut)
 }
 
 // stringifyCompletion renders the completion value as JSON, which is how the

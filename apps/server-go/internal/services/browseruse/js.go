@@ -564,7 +564,7 @@ func (r *JSRuntime) Eval(ctx context.Context, code string, timeout time.Duration
 	if err != nil {
 		var kernelErr *jskernel.Error
 		if errors.As(err, &kernelErr) {
-			return nil, &jskernel.Error{Msg: kernelErr.Msg + "\n" + r.traceText()}
+			return nil, &jskernel.Error{Msg: kernelErr.Report() + "\n" + r.traceText()}
 		}
 		return nil, err
 	}

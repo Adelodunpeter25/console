@@ -205,6 +205,10 @@ func (r *Runtime) Eval(ctx context.Context, code string, timeout time.Duration) 
 
 	if evalErr != nil {
 		msg := evalErr.Error()
+		var kernelErr *jskernel.Error
+		if errors.As(evalErr, &kernelErr) {
+			msg = kernelErr.Report()
+		}
 		if traceText != "" {
 			msg += "\n\n" + traceText
 		}
