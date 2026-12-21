@@ -31,25 +31,12 @@ func (s *Service) publishFileChanges(sessionID string) {
 	events.PublishFrom(s.origin, events.EntitySessionFileChanges, sessionID, events.OpUpdated, "")
 }
 
-// storedMessage is an inserted row waiting to be published after commit.
-type storedMessage struct {
-	id   string
-	data json.RawMessage
-}
-
-// publishMessage carries the stored message body so another device can apply
-// it without refetching the whole chat. SessionID rides in the payload
-// because the envelope's id is the message id. Large bodies (tool results,
-// render specs) are left out; the client refetches the session instead.
-func (s *Service) publishMessage(sessionID, messageID string, data json.RawMessage) {
-	const maxInline = 8 << 10
-	if len(data) > maxInline {
-		data = nil
-	}
+// publishMessage announces a stored message. The envelope's id is the message
+// id, so the chat's id rides in the payload; no client reads the body here.
+func (s *Service) publishMessage(sessionID, messageID string) {
 	payload, err := json.Marshal(struct {
-		SessionID string          `json:"sessionId"`
-		Message   json.RawMessage `json:"message,omitempty"`
-	}{SessionID: sessionID, Message: data})
+		SessionID string `json:"sessionId"`
+	}{SessionID: sessionID})
 	if err != nil {
 		return
 	}
