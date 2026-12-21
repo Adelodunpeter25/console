@@ -13,6 +13,14 @@ class ChatStateHolder(
     private val _sessions = MutableStateFlow(initial)
     val sessions: StateFlow<Map<String, ChatSessionState>> = _sessions.asStateFlow()
 
+    private val _agentBrowserTabsTick = MutableStateFlow(0)
+    /** Bumped by the server's browser_tabs push; the chat screen refetches. */
+    val agentBrowserTabsTick: StateFlow<Int> = _agentBrowserTabsTick.asStateFlow()
+
+    fun bumpAgentBrowserTabs() {
+        _agentBrowserTabsTick.value += 1
+    }
+
     fun get(id: String): ChatSessionState = _sessions.value[id] ?: createChatSessionState()
 
     fun update(

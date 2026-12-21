@@ -26,7 +26,11 @@ const stealthUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleW
 
 // Manager owns a shared headless Chromium instance and per-session tab state.
 type Manager struct {
-	mu             sync.Mutex
+	mu sync.Mutex
+	// OnTabsChanged, when set, fires after a session's tab set or active
+	// tab changes. The run service wires it to a silent browser_tabs
+	// notification so clients refresh once instead of polling.
+	OnTabsChanged  func(sessionID string)
 	cdpSeq         int
 	cdpPortValue   int
 	userDataDir    string
@@ -63,6 +67,14 @@ func (m *Manager) HandlerFor(sessionID string) tools.BrowserHandler {
 }
 
 // DropSession closes all tabs owned by sessionID.
+// notifyTabsChanged fires the tab-change hook outside the lock.
+func (m *Manager) notifyTabsChanged(sessionID string) {
+	fn := m.OnTabsChanged
+	if fn != nil {
+		fn(sessionID)
+	}
+}
+
 func (m *Manager) DropSession(sessionID string) {
 	m.mu.Lock()
 	st := m.sessions[sessionID]

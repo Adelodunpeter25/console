@@ -88,6 +88,9 @@ func (m *Manager) newTab(sessionID string) (*tabEntry, error) {
 	st.tabs[id] = entry
 	st.order = append(st.order, id)
 	st.activeID = id
+	m.mu.Unlock()
+	m.notifyTabsChanged(sessionID)
+	m.mu.Lock()
 	return entry, nil
 }
 
@@ -180,11 +183,12 @@ func (m *Manager) closeTab(sessionID, tabID string) (*tabEntry, string, error) {
 	m.stopStream(entry)
 	m.abCloseSession(context.Background(), entry)
 	entry.cancel()
+	m.notifyTabsChanged(sessionID)
 	return entry, nextID, nil
 }
 
 // TabsSnapshot returns the session's open tabs from cached metadata, without
-// a CDP round-trip, so clients can poll cheaply for the Watch-live pill.
+// a CDP round-trip, so clients can refresh cheaply on a browser_tabs push.
 func (m *Manager) TabsSnapshot(sessionID string) []TabRow {
 	m.mu.Lock()
 	st := m.sessions[sessionID]

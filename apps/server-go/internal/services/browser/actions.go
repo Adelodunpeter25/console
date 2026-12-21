@@ -72,6 +72,7 @@ func (m *Manager) handle(ctx context.Context, sessionID string, req tools.Browse
 			return tools.BrowserActionResult{Error: err.Error()}, nil
 		}
 		u, t := m.refreshTabMeta(entry)
+		m.notifyTabsChanged(sessionID)
 		return tools.BrowserActionResult{
 			Result: formatTabHeader(entry.id, t, u) + "\nSwitched agent target to this tab.",
 		}, nil

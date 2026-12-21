@@ -136,92 +136,31 @@ impl ConsoleDesktopApp {
         }
     }
 
-    /// Start polling the server for a chat's open agent tabs, if not already
-    /// running. The poll only feeds the Watch-live pill: while a run is
-    /// working it keeps asking; once nothing has changed it backs off to a
-    /// slower cadence. It stops when the chat is no longer open anywhere.
-    pub(crate) fn ensure_agent_browser_poll(&mut self, session_id: &str, cx: &mut Context<Self>) {
-        if self.agent_browser_polling.contains(session_id) {
-            return;
-        }
-        self.agent_browser_polling.insert(session_id.to_string());
+    /// Fetch a chat's open agent tabs once. Called when the chat opens
+    /// and again on every `browser_tabs` push from the server, so the
+    /// Watch Browser pill follows tab changes without polling.
+    pub(crate) fn refresh_agent_browser_tabs(&mut self, session_id: &str, cx: &mut Context<Self>) {
         let session_id = session_id.to_string();
+        let client = self.client_for_server(&self.env_id_for_session(&session_id).unwrap_or_default());
         let entity = cx.entity().downgrade();
         cx.spawn(async move |_entity, cx| {
-            let mut failures = 0u32;
-            loop {
-                let (client, still_open) = match {
-                    let session_id = session_id.clone();
-                    cx.update(|cx| {
-                        entity.upgrade().map(|app| {
-                            let app = app.read(cx);
-                            (
-                                app.client_for_server(
-                                    &app.env_id_for_session(&session_id).unwrap_or_default(),
-                                ),
-                                app.session_is_open(&session_id),
-                            )
-                        })
-                    })
-                } {
-                    Some(pair) => pair,
-                    None => return,
-                };
-                if !still_open {
-                    cx.update(|cx| {
-                        if let Some(app) = entity.upgrade() {
-                            app.update(cx, |this, cx| {
-                                this.agent_browser_polling.remove(&session_id);
-                                this.agent_browser_tabs.remove(&session_id);
-                            });
-                        }
-                    });
-                    return;
-                }
-                let tabs = client.sessions.browser_tabs(&session_id).await.ok();
-                let work: bool = {
-                    let session_id = session_id.clone();
-                    cx.update(|cx| {
-                        entity.upgrade().map(|app| app.read(cx).pane_of_session(&session_id).map(|pane| app.read(cx).is_active_session_running_for_pane(&pane)).unwrap_or(false))
-                    })
-                    .unwrap_or(false)
-                };
-                cx.update(|cx| {
-                    if let Some(app) = entity.upgrade() {
-                        app.update(cx, |this, cx| {
-                            let changed = match (&tabs, this.agent_browser_tabs.get(&session_id)) {
-                                (Some(new), Some(old)) => new != old,
-                                (Some(_), None) => true,
-                                (None, Some(_)) => false,
-                                (None, None) => false,
-                            };
-                            if let Some(tabs) = &tabs {
-                                this.agent_browser_tabs.insert(session_id.clone(), tabs.clone());
-                            }
+            let tabs = client.sessions.browser_tabs(&session_id).await.ok();
+            let _ = cx.update(|cx| {
+                if let Some(app) = entity.upgrade() {
+                    app.update(cx, |this, cx| {
+                        if let Some(tabs) = tabs {
+                            let changed = this.agent_browser_tabs.get(&session_id) != Some(&tabs);
+                            this.agent_browser_tabs.insert(session_id.clone(), tabs);
                             if changed {
                                 cx.notify();
                             }
-                        });
-                    }
-                });
-                let delay_ms = match (&tabs, work) {
-                    (None, _) => std::cmp::min(1000 * (1 << failures.min(5)), 30_000),
-                    (Some(list), true) => if list.is_empty() { 2_000 } else { 1_000 },
-                    (Some(_), false) => 10_000,
-                };
-                if tabs.is_none() {
-                    failures = failures.saturating_add(1);
-                } else {
-                    failures = 0;
+                        }
+                    });
                 }
-                cx.background_executor()
-                    .timer(std::time::Duration::from_millis(delay_ms))
-                    .await;
-            }
+            });
         })
         .detach();
     }
-
     /// Whether a chat tab for this session is open in any workspace.
     pub(crate) fn session_is_open(&self, session_id: &str) -> bool {
         let mut roots: Vec<&console_core::WorkspaceNode> = vec![&self.workspace_root];

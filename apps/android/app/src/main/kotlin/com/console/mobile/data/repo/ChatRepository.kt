@@ -846,6 +846,9 @@ class ChatRepository(
     }
 
     /** Hydrate the chat's detached shell list; the chip filters it to running shells. */
+    /** Bumps the agent-browser tabs tick so an open chat refetches its tabs. */
+    fun bumpAgentBrowserTabs() = chats.bumpAgentBrowserTabs()
+
     fun loadBackgroundWork(sessionId: String) {
         scope.launch {
             try {

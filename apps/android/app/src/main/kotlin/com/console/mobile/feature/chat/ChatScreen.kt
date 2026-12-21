@@ -179,23 +179,17 @@ fun ChatScreen(
         val serverId = AppContainer.chatServerRouter.serverOrDefault(sessionId) ?: return@LaunchedEffect
         AppContainer.pullRequestRepository.sessionPullRequests(serverId, sessionId)
     }
-    // Agent browser tabs on the server: its presence shows the Watch-live
-    // pill. Polled while the chat is open; fast while a run is working.
+    // Agent browser tabs on the server: its presence shows the Watch
+    // Browser pill. Fetched once when the chat opens; the server pushes a
+    // browser_tabs signal whenever the tab set changes.
     var agentBrowserTabs by remember(sessionId) { mutableStateOf<List<com.console.mobile.data.model.AgentBrowserTab>>(emptyList()) }
-    LaunchedEffect(sessionId, chat.running) {
+    val browserTabsTick by AppContainer.chatStateHolder.agentBrowserTabsTick.collectAsStateWithLifecycle()
+    LaunchedEffect(sessionId, browserTabsTick) {
         if (sessionId == null || com.console.mobile.core.chat.isNewChatId(sessionId)) return@LaunchedEffect
-        while (true) {
-            val serverId = AppContainer.chatServerRouter.serverOrDefault(sessionId)
-            val tabs = if (serverId == null) {
-                null
-            } else {
-                runCatching {
-                    AppContainer.chatServerRouter.awaitApiFor(sessionId)?.getAgentBrowserTabs(sessionId)
-                }.getOrNull()
-            }
-            if (tabs != null) agentBrowserTabs = tabs
-            delay(if (chat.running) 2_000 else 10_000)
-        }
+        val tabs = runCatching {
+            AppContainer.chatServerRouter.awaitApiFor(sessionId)?.getAgentBrowserTabs(sessionId)
+        }.getOrNull()
+        if (tabs != null) agentBrowserTabs = tabs
     }
     // Leaving the chat pushes the draft right away instead of waiting out the debounce.
     DisposableEffect(sessionId) {

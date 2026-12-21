@@ -1342,7 +1342,7 @@ impl ConsoleDesktopApp {
         // path, this is the floor under a missed event.
         if let Some(session_id) = snapshot.session_id.as_deref() {
             self.refresh_stale_session_pull_requests(session_id, cx);
-            self.ensure_agent_browser_poll(session_id, cx);
+            self.refresh_agent_browser_tabs(session_id, cx);
         }
 
         let pane_session_id = snapshot.session_id.clone();
@@ -1565,7 +1565,7 @@ impl ConsoleDesktopApp {
             if tabs.is_empty() {
                 return None;
             }
-            self.ensure_agent_browser_poll(session_id, cx);
+            self.refresh_agent_browser_tabs(session_id, cx);
             let entity = entity.clone();
             let session_id = session_id.clone();
             Some(Rc::new(move |_window: &mut Window, cx: &mut App| {

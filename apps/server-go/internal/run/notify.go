@@ -142,6 +142,22 @@ func (s *Service) NotifyReadState(sessionID string) {
 	}
 }
 
+// BrowserTabsNotification tells connected clients a chat's agent browser
+// tabs changed, so the Watch Browser pill refreshes once instead of polling.
+// Silent signal: no banner.
+func BrowserTabsNotification(sessionID string) *consolev1.NotificationEvent {
+	return &consolev1.NotificationEvent{
+		Type: "notification", Kind: "browser_tabs", SessionId: sessionID,
+	}
+}
+
+// NotifyBrowserTabs pushes the browser-tabs signal.
+func (s *Service) NotifyBrowserTabs(sessionID string) {
+	if bus := s.notifier(); bus != nil {
+		bus.Push(BrowserTabsNotification(sessionID))
+	}
+}
+
 // SessionDeletedNotification tells connected clients a chat was deleted, so
 // they can drop its state. Silent signal, like the resume signal: no banner.
 func SessionDeletedNotification(sessionID string) *consolev1.NotificationEvent {

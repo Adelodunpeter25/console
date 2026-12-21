@@ -68,6 +68,12 @@ class NotificationCoordinator(
             scope.launch { Toast.makeText(context, event.body, Toast.LENGTH_LONG).show() }
             return
         }
+        if (event.kind == "browser_tabs") {
+            // Silent: the chat's agent browser tabs changed. Bump the tick so
+            // the chat screen refetches once instead of polling.
+            chatRepository.bumpAgentBrowserTabs()
+            return
+        }
         if (event.kind == "background_work") {
             // Silent: detached shell started, stopped or finished in the background.
             chatRepository.loadBackgroundWork(event.session_id)

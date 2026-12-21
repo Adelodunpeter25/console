@@ -121,6 +121,13 @@ impl ConsoleDesktopApp {
                 // have no chat to open.
                 self.set_error(event.body.clone(), cx);
             }
+            "browser_tabs" => {
+                // Silent: the chat's agent browser tabs changed. Refresh
+                // once so the Watch Browser pill follows without polling.
+                if !session_id.is_empty() {
+                    self.refresh_agent_browser_tabs(&session_id, cx);
+                }
+            }
             "background_work" => {
                 // Background shell status changed: refresh the session's work
                 // list so the shell pill updates immediately.

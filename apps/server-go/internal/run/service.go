@@ -169,6 +169,9 @@ func NewService(sessions *services.SessionService) *Service {
 			s.finishRun(sessionID, "needs_attention")
 		}
 	}
+	if s.browserManager != nil {
+		s.browserManager.OnTabsChanged = s.NotifyBrowserTabs
+	}
 	return s
 }
 
