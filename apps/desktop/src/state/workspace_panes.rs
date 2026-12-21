@@ -605,6 +605,9 @@ impl ConsoleDesktopApp {
             WorkspaceTabConfig::Computer { .. } => {
                 self.close_unused_server_views(cx);
             }
+            WorkspaceTabConfig::AgentBrowser { .. } => {
+                self.close_unused_agent_browser_views(cx);
+            }
             WorkspaceTabConfig::FileTree { .. } => {
                 let tab_id = tab.id();
                 let still_referenced = self

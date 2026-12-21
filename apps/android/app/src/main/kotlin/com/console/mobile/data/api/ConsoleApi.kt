@@ -1,5 +1,6 @@
 package com.console.mobile.data.api
 
+import com.console.mobile.data.model.AgentBrowserTab
 import com.console.mobile.data.model.AnswerQuestionDto
 import com.console.mobile.data.model.ApprovalModeOption
 import com.console.mobile.data.model.Automation
@@ -630,6 +631,8 @@ interface ConsoleApi {
         repo: String,
         number: Int,
     )
+
+    suspend fun getAgentBrowserTabs(sessionId: String): List<AgentBrowserTab>
 
     suspend fun getSessionPullRequests(sessionId: String): console.v1.SessionPullRequestsResponse
 

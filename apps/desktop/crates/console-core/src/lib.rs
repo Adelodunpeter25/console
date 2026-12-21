@@ -9,7 +9,8 @@ pub mod utils;
 pub use client::ConsoleClient;
 pub use connections::{FailureKind, ServerConnections, ServerStatus};
 pub use services::{
-    AssistService, AuthService, AutomationService, BusFrame, DeviceService, EventBusService,
+    AgentBrowserTab, AssistService, AuthService, AutomationService, BusFrame, DeviceService,
+    EventBusService,
     FsService, GitService, GithubNotConnected, PortService, ProjectService, PromptService,
     ProviderService, RawFileError, RunService, SessionService, UsageService, WebhookService,
     clone_project_body, init_project_body, is_github_not_connected, repo_task_body,

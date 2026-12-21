@@ -21,6 +21,18 @@ struct SessionLayoutData {
 
 const PROTO_CONTENT_TYPE: &str = "application/x-protobuf";
 
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentBrowserTab {
+    pub id: String,
+    #[serde(default)]
+    pub url: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub active: bool,
+}
+
 #[derive(Clone)]
 pub struct SessionService {
     transport: HttpTransport,
@@ -97,6 +109,38 @@ impl SessionService {
             Err(anyhow!(
                 body.error
                     .unwrap_or_else(|| "Failed to list sessions".into())
+            ))
+        }
+    }
+
+    /// The agent browser tabs open on the server for one chat.
+    pub async fn browser_tabs(&self, id: &str) -> Result<Vec<AgentBrowserTab>> {
+        let url = self
+            .transport
+            .url(&format!(
+                "/api/sessions/{}/browser/tabs",
+                urlencoding::encode(id)
+            ))
+            .await;
+        let resp = self
+            .transport
+            .client()
+            .get(&url)
+            .headers(self.transport.build_headers().await)
+            .send()
+            .await
+            .context("Failed to get agent browser tabs")?;
+        let body: ApiResponse<Vec<AgentBrowserTab>> = self
+            .transport
+            .decode_json(resp)
+            .await
+            .context("Failed to parse agent browser tabs response")?;
+        if body.success {
+            Ok(body.data.unwrap_or_default())
+        } else {
+            Err(anyhow!(
+                body.error
+                    .unwrap_or_else(|| "Failed to get agent browser tabs".into())
             ))
         }
     }

@@ -241,6 +241,7 @@ func New(cfg Config) (*fiber.App, *run.Service, func()) {
 	runSvc.SetDevices(deviceSvc)
 	registerAssistRoutes(app, services.NewSessionService(cfg.DB), fs.NewFsService(), skills.NewService())
 	registerChromeImportRoutes(app, runSvc.BrowserManager())
+	RegisterBrowserRoutes(app, runSvc.BrowserManager())
 
 	slog.Info("api routes registered")
 	// shutdown stops every process the server owns: in-flight agent runs,

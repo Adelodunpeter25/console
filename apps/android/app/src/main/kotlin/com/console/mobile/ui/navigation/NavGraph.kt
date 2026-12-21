@@ -43,6 +43,7 @@ import com.console.mobile.core.util.parseLineSuffix
 import com.console.mobile.feature.changes.ChangesScreen
 import com.console.mobile.feature.chat.ChatScreen
 import com.console.mobile.feature.chat.html.HtmlPreviewScreen
+import com.console.mobile.feature.browser.AgentBrowserScreen
 import com.console.mobile.feature.computer.ComputerScreen
 import com.console.mobile.feature.devices.DevicesScreen
 import com.console.mobile.feature.files.FilesScreen
@@ -264,6 +265,9 @@ fun AppNavGraph() {
                                     onOpenHtmlPreview = { artifact ->
                                         navController.navigate(RouteHtmlPreview(artifact.path, artifact.title)) { launchSingleTop = true }
                                     },
+                                    onOpenAgentBrowser = { sessionId, tabId ->
+                                        navController.navigate(RouteAgentBrowser(sessionId, tabId)) { launchSingleTop = true }
+                                    },
                                     onOpenPullRequest = { serverId, owner, repo, number ->
                                         navController.navigate(RoutePullRequest(serverId, owner, repo, number)) { launchSingleTop = true }
                                     },
@@ -375,6 +379,14 @@ fun AppNavGraph() {
                                 AppContainer.appStateHolder.setActiveTab(com.console.mobile.data.store.MobileTab.Chat)
                                 navController.navigate(RouteChat) { launchSingleTop = true }
                             })
+                        }
+                        composable<RouteAgentBrowser> { entry ->
+                            val route = entry.toRoute<RouteAgentBrowser>()
+                            AgentBrowserScreen(
+                                sessionId = route.sessionId,
+                                tabId = route.tabId,
+                                onBack = { navController.popBackStack() },
+                            )
                         }
                         // Ports is reached from chat's overflow menu rather than the tab
                         // bar, so back is a plain pop to wherever it was pushed from.

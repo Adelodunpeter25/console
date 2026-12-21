@@ -268,6 +268,9 @@ impl Render for ConsoleDesktopApp {
                 | Some(console_core::WorkspaceTabConfig::Computer {
                     title, project_id, ..
                 })
+                | Some(console_core::WorkspaceTabConfig::AgentBrowser {
+                    title, project_id, ..
+                })
                 | Some(console_core::WorkspaceTabConfig::PullRequest {
                     title, project_id, ..
                 }) => {

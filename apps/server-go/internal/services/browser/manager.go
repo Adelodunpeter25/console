@@ -69,6 +69,7 @@ func (m *Manager) DropSession(sessionID string) {
 		return
 	}
 	for _, tab := range st.tabs {
+		m.stopStream(tab)
 		tab.cancel()
 	}
 }
@@ -96,6 +97,7 @@ func (m *Manager) Close() {
 
 	for _, st := range sessions {
 		for _, tab := range st.tabs {
+			m.stopStream(tab)
 			tab.cancel()
 		}
 	}

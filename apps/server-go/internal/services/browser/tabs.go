@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/chromedp/cdproto/cdp"
@@ -18,7 +19,13 @@ type tabEntry struct {
 	cancel context.CancelFunc
 	url    string
 	title  string
+
+	streamMu sync.Mutex
+	stream   *tabStream
 }
+
+// TabRow is the wire shape of one open agent browser tab.
+type TabRow = tabRow
 
 type sessionTabs struct {
 	tabs     map[string]*tabEntry
@@ -166,8 +173,30 @@ func (m *Manager) closeTab(sessionID, tabID string) (*tabEntry, string, error) {
 	nextID := st.activeID
 	m.mu.Unlock()
 
+	m.stopStream(entry)
 	entry.cancel()
 	return entry, nextID, nil
+}
+
+// TabsSnapshot returns the session's open tabs from cached metadata, without
+// a CDP round-trip, so clients can poll cheaply for the Watch-live pill.
+func (m *Manager) TabsSnapshot(sessionID string) []TabRow {
+	m.mu.Lock()
+	st := m.sessions[sessionID]
+	if st == nil {
+		m.mu.Unlock()
+		return nil
+	}
+	rows := make([]TabRow, 0, len(st.order))
+	for _, id := range st.order {
+		e, ok := st.tabs[id]
+		if !ok {
+			continue
+		}
+		rows = append(rows, TabRow{ID: e.id, URL: e.url, Title: e.title, Active: e.id == st.activeID})
+	}
+	m.mu.Unlock()
+	return rows
 }
 
 func (m *Manager) listTabs(sessionID string) []tabRow {

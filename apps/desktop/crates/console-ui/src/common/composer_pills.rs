@@ -118,6 +118,7 @@ pub struct AutomationsPill {
 #[allow(clippy::type_complexity)]
 pub fn composer_pills(
     key: &str,
+    watch_live: Option<ClickHandler>,
     subagents: Option<SubagentsPill>,
     shells: Option<ShellsPill>,
     automations: Option<AutomationsPill>,
@@ -129,7 +130,8 @@ pub fn composer_pills(
     window: &mut Window,
     cx: &mut App,
 ) -> Option<Div> {
-    if subagents.is_none()
+    if watch_live.is_none()
+        && subagents.is_none()
         && shells.is_none()
         && automations.is_none()
         && pull_requests.is_empty()
@@ -152,6 +154,17 @@ pub fn composer_pills(
         .overflow_x_scroll()
         .restrict_scroll_to_axis()
         .track_scroll(scroll);
+
+    if let Some(on_watch) = watch_live {
+        row = row.child(pill(
+            format!("{key}-watch-live"),
+            IconName::Eye,
+            "Watch live".to_string(),
+            true,
+            Some(on_watch),
+            theme,
+        ));
+    }
 
     if let Some((summary, on_changes)) = changes {
         row = row.child(changes_pill(

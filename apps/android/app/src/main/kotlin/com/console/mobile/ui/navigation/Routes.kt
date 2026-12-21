@@ -18,6 +18,11 @@ import kotlinx.serialization.Serializable
 
 @Serializable object RouteComputer
 
+@Serializable data class RouteAgentBrowser(
+    val sessionId: String,
+    val tabId: String? = null,
+)
+
 @Serializable object RoutePorts
 
 @Serializable object RoutePullRequests

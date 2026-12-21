@@ -273,7 +273,14 @@ val copyComputerPlayer by tasks.registering(Copy::class) {
     rename { "player.html" }
 }
 
+val copyBrowserPlayer by tasks.registering(Copy::class) {
+    from(rootProject.file("../server-go/internal/routes/browser_player.html"))
+    into(layout.buildDirectory.dir("generated/devicePlayer/browser"))
+    rename { "player.html" }
+}
+
 tasks.matching { it.name == "preBuild" }.configureEach {
     dependsOn(copyDevicePlayer)
     dependsOn(copyComputerPlayer)
+    dependsOn(copyBrowserPlayer)
 }

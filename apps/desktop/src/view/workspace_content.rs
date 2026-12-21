@@ -167,6 +167,18 @@ impl ConsoleDesktopApp {
             return div().size_full().child(computer).into_any_element();
         }
 
+        if let Some(console_core::WorkspaceTabConfig::AgentBrowser {
+            session_id,
+            server_id,
+            tab_id,
+            ..
+        }) = active_tab
+        {
+            let view = self.agent_browser_view(session_id, server_id.as_deref(), tab_id.as_deref(), window, cx);
+            view.update(cx, |view, cx| view.sync_native_state(true, cx));
+            return div().size_full().child(view).into_any_element();
+        }
+
         if let Some(console_core::WorkspaceTabConfig::PullRequest {
             server_id,
             owner,
@@ -1330,6 +1342,7 @@ impl ConsoleDesktopApp {
         // path, this is the floor under a missed event.
         if let Some(session_id) = snapshot.session_id.as_deref() {
             self.refresh_stale_session_pull_requests(session_id, cx);
+            self.ensure_agent_browser_poll(session_id, cx);
         }
 
         let pane_session_id = snapshot.session_id.clone();
@@ -1547,9 +1560,26 @@ impl ConsoleDesktopApp {
                 }
             })
             .collect();
+        let watch_live_pill = pane_session_id.as_ref().and_then(|session_id| {
+            let tabs = self.agent_browser_tabs.get(session_id)?;
+            if tabs.is_empty() {
+                return None;
+            }
+            self.ensure_agent_browser_poll(session_id, cx);
+            let entity = entity.clone();
+            let session_id = session_id.clone();
+            Some(Rc::new(move |_window: &mut Window, cx: &mut App| {
+                if let Some(app) = entity.upgrade() {
+                    app.update(cx, |this, cx| {
+                        this.open_agent_browser_tab(&session_id, cx);
+                    });
+                }
+            }) as Rc<dyn Fn(&mut Window, &mut App) + 'static>)
+        });
         let pills_key = format!("composer-pills-{pane_id}");
         let composer_pills_row = composer_pills(
             &pills_key,
+            watch_live_pill,
             subagents_pill,
             shells_pill,
             automations_pill,

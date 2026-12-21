@@ -1,3 +1,4 @@
+mod agent_browser;
 mod browser;
 mod changes_review;
 mod chat;

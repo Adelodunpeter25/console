@@ -83,6 +83,7 @@ fun ChatScreen(
     onOpenUrl: (String) -> Unit,
     onOpenHtmlPreview: (com.console.mobile.data.model.HtmlArtifact) -> Unit = {},
     onOpenPullRequest: (String, String, String, Int) -> Unit = { _, _, _, _ -> },
+    onOpenAgentBrowser: (String, String?) -> Unit = { _, _ -> },
 ) {
     val scope = rememberCoroutineScope()
     val appState by AppContainer.appStateHolder.state.collectAsStateWithLifecycle()
@@ -177,6 +178,24 @@ fun ChatScreen(
         if (sessionId == null || com.console.mobile.core.chat.isNewChatId(sessionId)) return@LaunchedEffect
         val serverId = AppContainer.chatServerRouter.serverOrDefault(sessionId) ?: return@LaunchedEffect
         AppContainer.pullRequestRepository.sessionPullRequests(serverId, sessionId)
+    }
+    // Agent browser tabs on the server: its presence shows the Watch-live
+    // pill. Polled while the chat is open; fast while a run is working.
+    var agentBrowserTabs by remember(sessionId) { mutableStateOf<List<com.console.mobile.data.model.AgentBrowserTab>>(emptyList()) }
+    LaunchedEffect(sessionId, chat.running) {
+        if (sessionId == null || com.console.mobile.core.chat.isNewChatId(sessionId)) return@LaunchedEffect
+        while (true) {
+            val serverId = AppContainer.chatServerRouter.serverOrDefault(sessionId)
+            val tabs = if (serverId == null) {
+                null
+            } else {
+                runCatching {
+                    AppContainer.chatServerRouter.awaitApiFor(sessionId)?.getAgentBrowserTabs(sessionId)
+                }.getOrNull()
+            }
+            if (tabs != null) agentBrowserTabs = tabs
+            delay(if (chat.running) 2_000 else 10_000)
+        }
     }
     // Leaving the chat pushes the draft right away instead of waiting out the debounce.
     DisposableEffect(sessionId) {
@@ -594,6 +613,11 @@ fun ChatScreen(
                                 sessionAutomations.any { it.status == "active" } || sessionWebhooks.any { it.status == "active" },
                             changes = changeTotals,
                             pullRequests = linkedPullRequests,
+                            hasAgentBrowser = agentBrowserTabs.isNotEmpty(),
+                            onWatchLive = {
+                                val active = agentBrowserTabs.firstOrNull { it.active } ?: agentBrowserTabs.firstOrNull()
+                                onOpenAgentBrowser(sessionId, active?.id)
+                            },
                             onOpenPullRequest = { pr ->
                                 onOpenPullRequest(AppContainer.chatServerRouter.serverOrDefault(sessionId).orEmpty(), pr.repo_owner, pr.repo_name, pr.number)
                             },

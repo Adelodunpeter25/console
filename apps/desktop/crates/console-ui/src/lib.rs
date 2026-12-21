@@ -4,6 +4,7 @@
     clippy::too_many_arguments
 )]
 
+pub mod agent_browser;
 pub mod browser;
 pub mod chat;
 pub mod common;
@@ -23,6 +24,7 @@ pub mod utils;
 pub mod viewer;
 pub mod workspace;
 
+pub use agent_browser::*;
 pub use browser::*;
 pub use chat::*;
 pub use common::*;

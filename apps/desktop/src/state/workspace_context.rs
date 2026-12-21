@@ -82,6 +82,7 @@ impl ConsoleDesktopApp {
             | Some(console_core::WorkspaceTabConfig::FileTree { project_id, .. })
             | Some(console_core::WorkspaceTabConfig::Device { project_id, .. })
             | Some(console_core::WorkspaceTabConfig::Computer { project_id, .. })
+            | Some(console_core::WorkspaceTabConfig::AgentBrowser { project_id, .. })
             | Some(console_core::WorkspaceTabConfig::PullRequest { project_id, .. }) => {
                 // When focused on a tab in the workspace (Diff, Terminal, File), retain the pane's
                 // active session and its cwd so the changes inspector doesn't clear out.

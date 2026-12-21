@@ -79,6 +79,7 @@ import io.github.lyxnx.compose.ui.tablericons.outline.Bolt
 import io.github.lyxnx.compose.ui.tablericons.outline.Calendar
 import io.github.lyxnx.compose.ui.tablericons.outline.Clock
 import io.github.lyxnx.compose.ui.tablericons.outline.Edit
+import io.github.lyxnx.compose.ui.tablericons.outline.Eye
 import io.github.lyxnx.compose.ui.tablericons.outline.GitPullRequest
 import io.github.lyxnx.compose.ui.tablericons.outline.GridDots
 import io.github.lyxnx.compose.ui.tablericons.outline.PlayerPause
@@ -187,6 +188,8 @@ fun ComposerPills(
     changes: ChangeTotals,
     pullRequests: List<LinkedPullRequest> = emptyList(),
     onOpenPullRequest: (LinkedPullRequest) -> Unit = {},
+    hasAgentBrowser: Boolean = false,
+    onWatchLive: () -> Unit = {},
     onSubagents: () -> Unit,
     onShells: () -> Unit,
     onAutomations: () -> Unit = {},
@@ -197,6 +200,7 @@ fun ComposerPills(
     trailing: (@Composable () -> Unit)? = null,
 ) {
     if (subagents.isEmpty() &&
+        !hasAgentBrowser &&
         shellCount == 0 &&
         automationCount == 0 &&
         webhookCount == 0 &&
@@ -218,6 +222,14 @@ fun ComposerPills(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            if (hasAgentBrowser) {
+                ContextPill(
+                    icon = TablerIcons.Outline.Eye,
+                    text = "Watch live",
+                    running = true,
+                    onClick = onWatchLive,
+                )
+            }
             if (changes.isDrawable) {
                 ChangesPill(changes = changes, onClick = onChanges)
             }

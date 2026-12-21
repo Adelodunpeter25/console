@@ -148,4 +148,32 @@ class DeviceRepository(
                 .orEmpty()
         return "$wsBase/api/computer/ws$token"
     }
+
+    /** WebSocket URL for a chat's agent browser stream; the token rides the query like [getComputerStreamUrl]. */
+    fun getAgentBrowserStreamUrl(
+        serverId: String,
+        sessionId: String,
+        tabId: String? = null,
+    ): String {
+        val connection = servers.requireConnection(serverId)
+        val base = connection.baseUrl().trimEnd('/')
+        val wsBase =
+            if (base.startsWith("https://", ignoreCase = true)) {
+                "wss://" + base.substring(8)
+            } else if (base.startsWith("http://", ignoreCase = true)) {
+                "ws://" + base.substring(7)
+            } else {
+                base
+            }
+        val params = mutableListOf<String>()
+        connection
+            .authToken()
+            ?.takeIf { it.isNotBlank() }
+            ?.let { params.add("token=" + URLEncoder.encode(it, "UTF-8")) }
+        if (!tabId.isNullOrBlank()) {
+            params.add("tab=" + URLEncoder.encode(tabId, "UTF-8"))
+        }
+        val qs = if (params.isEmpty()) "" else "?" + params.joinToString("&")
+        return "$wsBase/api/sessions/$sessionId/browser/ws$qs"
+    }
 }

@@ -1,5 +1,6 @@
 package com.console.mobile.data.api
 
+import com.console.mobile.data.model.AgentBrowserTab
 import com.console.mobile.data.model.AnswerQuestionDto
 import com.console.mobile.data.model.ApprovalModeOption
 import com.console.mobile.data.model.Automation
@@ -1491,6 +1492,21 @@ class OkHttpConsoleApi(
     ) {
         val raw = http.patch("/api/pull-requests/${enc(owner)}/${enc(repo)}/$number", buildJsonObject { put("draft", false) }.toString())
         http.unwrapOrRaw(raw, JsonObject.serializer(), "mark the pull request ready")
+    }
+
+    override suspend fun getAgentBrowserTabs(sessionId: String): List<AgentBrowserTab> {
+        val raw = http.get("/api/sessions/${enc(sessionId)}/browser/tabs")
+        val items = http.unwrapOrRaw(raw, JsonArray.serializer(), "load agent browser tabs")
+        return items.mapNotNull { item ->
+            val obj = item as? JsonObject ?: return@mapNotNull null
+            val id = obj["id"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+            AgentBrowserTab(
+                id = id,
+                url = obj["url"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                title = obj["title"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                active = obj["active"]?.jsonPrimitive?.booleanOrNull ?: false,
+            )
+        }
     }
 
     override suspend fun getSessionPullRequests(sessionId: String): console.v1.SessionPullRequestsResponse {
