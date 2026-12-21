@@ -160,7 +160,7 @@ pub fn filter_button(
     )
 }
 
-fn panel(theme: Theme) -> gpui::Div {
+pub fn panel(theme: Theme) -> gpui::Div {
     div()
         .w(px(230.0))
         .py(px(4.0))
@@ -312,7 +312,7 @@ fn row_base(id: impl Into<ElementId>, theme: Theme) -> gpui::Stateful<gpui::Div>
         .hover(move |s| s.bg(theme.overlay))
 }
 
-fn choice_row(
+pub fn choice_row(
     id: impl Into<ElementId>,
     theme: Theme,
     dot: Option<gpui::Hsla>,

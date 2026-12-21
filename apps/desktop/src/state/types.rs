@@ -144,6 +144,7 @@ pub struct ConsoleDesktopApp {
     /// Session currently being renamed inline in the sidebar.
     pub(crate) session_rename_id: Option<String>,
     pub(crate) session_rename_input: Entity<ComposerInput>,
+    pub(crate) snooze_custom_panel: Entity<crate::state::snooze_custom::SnoozeCustomPanel>,
     pub sidebar_search_active: bool,
     pub sidebar_search_query: String,
     pub(crate) sidebar_search_input: Entity<ComposerInput>,

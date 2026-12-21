@@ -430,6 +430,9 @@ func (s *Service) unsettleOnSend(sessionID string) {
 	if unsettled {
 		slog.Info("settled chat unsettled by send", "session", sessionID)
 	}
+	if _, err := s.sessions.Unsnooze(sessionID); err != nil {
+		slog.Warn("unsnooze on send failed", "session", sessionID, "error", err)
+	}
 }
 
 // StartRun validates the first turn and drives the run chain in the

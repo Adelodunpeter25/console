@@ -224,6 +224,23 @@ pub fn settled_group_header(
     )
 }
 
+pub fn snoozed_group_header(
+    theme: Theme,
+    count: usize,
+    collapsed: bool,
+    on_toggle: ToggleFn,
+) -> impl IntoElement {
+    section_header(
+        theme,
+        "sidebar-group-header-snoozed",
+        ElementId::Name("sidebar-group-toggle-snoozed".into()),
+        "Snoozed",
+        count,
+        collapsed,
+        on_toggle,
+    )
+}
+
 /// Section header for the search results list, using the same height and
 /// typography as the other sidebar section headers.
 pub fn search_results_group_header(

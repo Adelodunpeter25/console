@@ -48,6 +48,7 @@ mod session_titles;
 mod sessions;
 mod settings;
 mod sidebar_sections;
+pub mod snooze_custom;
 mod stt;
 mod transcript_scroll;
 mod transcript_wiring;

@@ -45,7 +45,7 @@ Options (start):
   --remote MODE     CONSOLE_REMOTE value: off (default) or on
   --relay MODE      CONSOLE_RELAY value: iroh or 0 (off)
   --no-desktop      Only start the server
-  --desktop-route R     Desktop launch route (chat:<id>, settings[:<tab>], usage, pullrequests, files, terminal, changes)
+  --desktop-route R     Desktop launch route (chat:<id>, settings[:<tab>], usage, pullrequests, files, terminal, changes, snooze[:<session-id>])
   --desktop-theme T     Force the desktop theme: light or dark
   --desktop-demo        Seed extra demo chats for the desktop
   --desktop-project P   Project directory to register and seed chats in (default: repo root)
@@ -151,6 +151,27 @@ launch_mobile() {
         "${launch_args[@]}" >"$LOG_DIR/mobile-launch.log" 2>&1 || \
         die "mobile launch failed; see $LOG_DIR/mobile-launch.log"
     echo started > "$RUN_DIR/mobile.started"
+}
+
+seed_account() {
+    # The desktop is account-gated: without a saved account session it stops
+    # at the sign-in screen. Seed a dummy one (0600, like the real thing) so
+    # harness runs land in the app. The token is never sent anywhere: the
+    # harness profile uses stored device pairing, not account servers.
+    mkdir -p "$STATE_DIR"
+    local expires_ms
+    expires_ms=$(( ( $(date +%s) + 31536000 ) * 1000 ))
+    jq -n --argjson exp "$expires_ms" \
+        '{token:"harness-account-token", expires_at:$exp,
+          profile:{id:"harness-user", email:"harness@example.com", display_name:"Harness"}}' \
+        > "$STATE_DIR/account.json.tmp"
+    chmod 600 "$STATE_DIR/account.json.tmp"
+    mv "$STATE_DIR/account.json.tmp" "$STATE_DIR/account.json"
+    printf '1' > "$STATE_DIR/.account-migrated"
+    # The first-run "Getting started" panel covers the app until dismissed;
+    # mark it seen in the state document (a minimal v2 skeleton parses and
+    # gains its real environments on first pairing).
+    jq -n '{version:2, onboarding:{seen:true}}' > "$STATE_DIR/state.json"
 }
 
 seed_profile() {
@@ -307,6 +328,7 @@ cmd_start() {
     printf '%s' "$device_json" > "$RUN_DIR/device.json"
     chmod 600 "$RUN_DIR/device.json"
     seed_profile
+    seed_account
 
     if [[ "$no_desktop" == false ]]; then
         build_desktop
@@ -314,6 +336,7 @@ cmd_start() {
         CONSOLE_ENV=dev CONSOLE_STATE_DIR="$STATE_DIR" CONSOLE_BACKEND_URL="$host" \
         CONSOLE_HARNESS_HOST="$host" CONSOLE_HARNESS_GRANT="$grant" \
         CONSOLE_HARNESS_ROUTE="$DESKTOP_ROUTE" CONSOLE_THEME="$DESKTOP_THEME" \
+        CONSOLE_HARNESS_ACCOUNT=1 \
             env "${DESKTOP_ENV[@]}" "$DESKTOP_BIN" "${DESKTOP_ARGS[@]}" >"$LOG_DIR/desktop.log" 2>&1 &
         echo $! > "$RUN_DIR/desktop.pid"
         sleep 1

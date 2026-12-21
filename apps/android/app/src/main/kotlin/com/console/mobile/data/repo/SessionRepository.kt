@@ -758,6 +758,21 @@ class SessionRepository(
      * active or a prompt is queued; the exception carries its message and the
      * local mark is only applied after the call succeeds.
      */
+    suspend fun snoozeSession(id: String, untilMs: Long) = withContext(Dispatchers.IO) {
+        router.apiFor(id).snoozeSession(id, untilMs)
+        withContext(Dispatchers.Main.immediate) {
+            headerOf(id)?.let { h -> projectState.patchSession(id, h.copy(snoozed_until = untilMs, settled_at = null, pinned_at = null)) }
+        }
+        LocalNotificationPresenter.clear(AppContainer.appContext, id)
+    }
+
+    suspend fun unsnoozeSession(id: String) = withContext(Dispatchers.IO) {
+        router.apiFor(id).unsnoozeSession(id)
+        withContext(Dispatchers.Main.immediate) {
+            headerOf(id)?.let { h -> projectState.patchSession(id, h.copy(snoozed_until = null)) }
+        }
+    }
+
     suspend fun settleSession(
         id: String,
         settled: Boolean,
@@ -768,7 +783,7 @@ class SessionRepository(
                 val patch =
                     if (settled) {
                         // Pinned and settled are mutually exclusive: settling unpins.
-                        header.copy(settled_at = System.currentTimeMillis(), pinned_at = null)
+                        header.copy(settled_at = System.currentTimeMillis(), pinned_at = null, snoozed_until = null)
                     } else {
                         header.copy(settled_at = null)
                     }

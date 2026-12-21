@@ -51,6 +51,7 @@ import io.github.lyxnx.compose.ui.tablericons.outline.AlertTriangle
 import io.github.lyxnx.compose.ui.tablericons.outline.Bolt
 import io.github.lyxnx.compose.ui.tablericons.outline.Calendar
 import io.github.lyxnx.compose.ui.tablericons.outline.Check
+import io.github.lyxnx.compose.ui.tablericons.outline.Clock
 import io.github.lyxnx.compose.ui.tablericons.outline.Mail
 import io.github.lyxnx.compose.ui.tablericons.outline.MailOpened
 import io.github.lyxnx.compose.ui.tablericons.outline.Refresh
@@ -127,7 +128,7 @@ internal fun SessionRow(
                 .clip(RoundedCornerShape(16.dp))
                 .background(NewTheme.Background)
                 // Settled chats read as archived, like the desktop sidebar.
-                .alpha(if ((session.settled_at ?: 0L) > 0) SETTLED_ROW_ALPHA else 1f)
+                .alpha(if ((session.settled_at ?: 0L) > 0 || (session.snoozed_until ?: 0L) > System.currentTimeMillis()) SETTLED_ROW_ALPHA else 1f)
                 .combinedClickable(onClick = onClick, onLongClick = onLongPress)
                 .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -160,6 +161,8 @@ internal fun SessionRow(
                         tint = NewTheme.TextMuted,
                         modifier = Modifier.size(20.dp),
                     )
+                SessionRowStatus.Snoozed ->
+                    Icon(TablerIcons.Outline.Clock, contentDescription = "Snoozed", tint = NewTheme.TextMuted, modifier = Modifier.size(19.dp))
                 SessionRowStatus.Quiet ->
                     Box(
                         modifier = Modifier.size(11.dp).clip(CircleShape).background(NewTheme.TextGhost),

@@ -63,10 +63,16 @@ pub fn fresh_list_needs_read(
 /// opened). Read from the session headers, so it survives a restart and agrees
 /// with the sidebar. Settled chats are filed away and never count, and a
 /// running chat shows its spinner, not a badge.
+pub fn is_snoozed(session: &crate::types::session::SessionListItem) -> bool {
+    session
+        .snoozed_until
+        .is_some_and(|until| until > chrono::Utc::now().timestamp_millis())
+}
+
 pub fn badge_count(sessions: &[crate::types::session::SessionListItem]) -> usize {
     sessions
         .iter()
-        .filter(|session| session.deleted_at.is_none() && session.settled_at.is_none())
+        .filter(|session| session.deleted_at.is_none() && session.settled_at.is_none() && !is_snoozed(session))
         .filter(|session| session.status != "working" && session.status != "running")
         .filter(|session| session.unread || session.status == "needs_attention")
         .count()

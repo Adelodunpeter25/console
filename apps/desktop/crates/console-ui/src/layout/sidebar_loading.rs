@@ -56,6 +56,8 @@ pub fn session_loading_state(
 pub enum RowStatus {
     Running,
     NeedsAttention,
+    /// Parked until its snooze deadline: the clock.
+    Snoozed,
     /// A run finished after the chat was last shown: the dot.
     Unread,
     /// Finished and already seen: the check.
@@ -68,7 +70,14 @@ impl RowStatus {
     /// Local run and prompt state outranks the server's value, which lags until
     /// the next list refresh. The server keeps a run active while a prompt is
     /// open, so Waiting must win over Working.
-    pub fn resolve(loading_state: Option<SidebarLoadingState>, server_value: &str) -> Self {
+    pub fn resolve(
+        loading_state: Option<SidebarLoadingState>,
+        server_value: &str,
+        snoozed: bool,
+    ) -> Self {
+        if snoozed {
+            return Self::Snoozed;
+        }
         match loading_state {
             Some(SidebarLoadingState::Waiting) => Self::NeedsAttention,
             Some(SidebarLoadingState::Working { .. }) => Self::Running,
@@ -81,6 +90,7 @@ impl RowStatus {
         match normalized(value).as_str() {
             "running" | "working" => Self::Running,
             "needs_attention" | "attention" | "waiting" => Self::NeedsAttention,
+            "snoozed" => Self::Snoozed,
             "unread" => Self::Unread,
             "done" | "completed" | "settled" => Self::Done,
             _ => Self::Quiet,

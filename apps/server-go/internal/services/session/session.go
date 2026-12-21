@@ -208,12 +208,12 @@ type ListFilter struct {
 }
 
 const sessionColumns = `id, title, cwd, project_id, model_id, provider, approval_mode,
-	thinking_level, pinned_at, settled_at, created_at, updated_at, message_count, status, deleted_at,
+	thinking_level, pinned_at, settled_at, snoozed_until, created_at, updated_at, message_count, status, deleted_at,
 	worktree_path, worktree_branch, worktree_repo, box_path, box_source, box_name, last_activity_at, last_read_at`
 
 // sessionListColumns is the subset the sidebar list and its unread derivation
 // need. Header reads use sessionColumns, which also carries model settings.
-const sessionListColumns = `id, title, cwd, project_id, pinned_at, settled_at,
+const sessionListColumns = `id, title, cwd, project_id, pinned_at, settled_at, snoozed_until,
 	last_activity_at, last_read_at, created_at, updated_at, message_count, status, deleted_at,
 	worktree_path, worktree_branch, worktree_repo, box_path, box_source, box_name, provider`
 
@@ -293,11 +293,11 @@ func scanSessionRows(rows *sql.Rows) ([]types.SessionHeader, error) {
 	for rows.Next() {
 		var h types.SessionHeader
 		var projectID, thinkingLevel sql.NullString
-		var pinnedAt, settledAt, deletedAt, lastActivityAt, lastReadAt sql.NullInt64
+		var pinnedAt, settledAt, snoozedUntil, deletedAt, lastActivityAt, lastReadAt sql.NullInt64
 		var wtPath, wtBranch, wtRepo sql.NullString
 		var bxPath, bxSource, bxName sql.NullString
 		if err := rows.Scan(&h.ID, &h.Title, &h.Cwd, &projectID, &h.ModelID, &h.Provider,
-			&h.ApprovalMode, &thinkingLevel, &pinnedAt, &settledAt, &h.CreatedAt, &h.UpdatedAt, &h.MessageCount, &h.Status, &deletedAt,
+			&h.ApprovalMode, &thinkingLevel, &pinnedAt, &settledAt, &snoozedUntil, &h.CreatedAt, &h.UpdatedAt, &h.MessageCount, &h.Status, &deletedAt,
 			&wtPath, &wtBranch, &wtRepo, &bxPath, &bxSource, &bxName, &lastActivityAt, &lastReadAt); err != nil {
 			return nil, err
 		}
@@ -305,7 +305,7 @@ func scanSessionRows(rows *sql.Rows) ([]types.SessionHeader, error) {
 			v := thinkingLevel.String
 			h.ThinkingLevel = &v
 		}
-		fillSessionHeader(&h, projectID, pinnedAt, settledAt, deletedAt, lastActivityAt, lastReadAt, wtPath, wtBranch, wtRepo, bxPath, bxSource, bxName)
+		fillSessionHeader(&h, projectID, pinnedAt, settledAt, snoozedUntil, deletedAt, lastActivityAt, lastReadAt, wtPath, wtBranch, wtRepo, bxPath, bxSource, bxName)
 		h.Unread = IsUnread(h)
 		out = append(out, h)
 	}
@@ -317,22 +317,22 @@ func scanSessionListRows(rows *sql.Rows) ([]types.SessionHeader, error) {
 	for rows.Next() {
 		var h types.SessionHeader
 		var projectID sql.NullString
-		var pinnedAt, settledAt, lastActivityAt, lastReadAt, deletedAt sql.NullInt64
+		var pinnedAt, settledAt, snoozedUntil, lastActivityAt, lastReadAt, deletedAt sql.NullInt64
 		var wtPath, wtBranch, wtRepo sql.NullString
 		var bxPath, bxSource, bxName sql.NullString
-		if err := rows.Scan(&h.ID, &h.Title, &h.Cwd, &projectID, &pinnedAt, &settledAt,
+		if err := rows.Scan(&h.ID, &h.Title, &h.Cwd, &projectID, &pinnedAt, &settledAt, &snoozedUntil,
 			&lastActivityAt, &lastReadAt, &h.CreatedAt, &h.UpdatedAt, &h.MessageCount, &h.Status, &deletedAt,
 			&wtPath, &wtBranch, &wtRepo, &bxPath, &bxSource, &bxName, &h.Provider); err != nil {
 			return nil, err
 		}
-		fillSessionHeader(&h, projectID, pinnedAt, settledAt, deletedAt, lastActivityAt, lastReadAt, wtPath, wtBranch, wtRepo, bxPath, bxSource, bxName)
+		fillSessionHeader(&h, projectID, pinnedAt, settledAt, snoozedUntil, deletedAt, lastActivityAt, lastReadAt, wtPath, wtBranch, wtRepo, bxPath, bxSource, bxName)
 		h.Unread = IsUnread(h)
 		out = append(out, h)
 	}
 	return out, rows.Err()
 }
 
-func fillSessionHeader(h *types.SessionHeader, projectID sql.NullString, pinnedAt, settledAt, deletedAt, lastActivityAt, lastReadAt sql.NullInt64, wtPath, wtBranch, wtRepo, bxPath, bxSource, bxName sql.NullString) {
+func fillSessionHeader(h *types.SessionHeader, projectID sql.NullString, pinnedAt, settledAt, snoozedUntil, deletedAt, lastActivityAt, lastReadAt sql.NullInt64, wtPath, wtBranch, wtRepo, bxPath, bxSource, bxName sql.NullString) {
 	if projectID.Valid && projectID.String != "" && projectID.String != "scratch" {
 		id := projectID.String
 		h.ProjectID = &id
@@ -348,6 +348,10 @@ func fillSessionHeader(h *types.SessionHeader, projectID sql.NullString, pinnedA
 	if settledAt.Valid {
 		v := settledAt.Int64
 		h.SettledAt = &v
+	}
+	if snoozedUntil.Valid {
+		v := snoozedUntil.Int64
+		h.SnoozedUntil = &v
 	}
 	if lastActivityAt.Valid {
 		v := lastActivityAt.Int64
@@ -532,7 +536,7 @@ func (s *Service) Settle(sessionID string) (bool, error) {
 		return false, ErrSessionBusy
 	}
 	res, err := s.manager.Global().Exec(
-		`UPDATE sessions SET settled_at = COALESCE(settled_at, ?), pinned_at = NULL WHERE id = ?`,
+		`UPDATE sessions SET settled_at = COALESCE(settled_at, ?), pinned_at = NULL, snoozed_until = NULL WHERE id = ?`,
 		utils.NowMillis(), sessionID)
 	if err != nil {
 		return false, err

@@ -21,6 +21,11 @@ type SessionHeader struct {
 	// SettledAt is non-nil when the chat is settled: finished enough to sit
 	// in the collapsed Settled section, but never touched by any purge.
 	SettledAt *int64 `json:"settledAt,omitempty"`
+	// SnoozedUntil is the epoch-millis deadline while the chat is snoozed:
+	// it sits in the Snoozed section and stays quiet (no unread, no banners)
+	// until the deadline passes or a prompt is sent to it. An expired value
+	// reads as not snoozed; the sweep just clears the column.
+	SnoozedUntil *int64 `json:"snoozedUntil,omitempty"`
 	// LastActivityAt is when a run last finished or stopped to ask the user
 	// something; LastReadAt is when a client last showed the chat. Unread is
 	// derived from the two and is the only thing clients receive.

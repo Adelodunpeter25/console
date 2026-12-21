@@ -88,6 +88,9 @@ func sessionFileChangeToProto(c types.SessionFileChange) *consolev1.SessionFileC
 // needs_attention, which the run service writes while a question or permission
 // prompt is waiting even though the run is still active.
 func sessionPresentation(h types.SessionHeader, active bool) (string, *string) {
+	if session.IsSnoozed(h) {
+		return "snoozed", nil
+	}
 	status := "quiet"
 	switch {
 	case h.Status == "needs_attention" || h.Status == "waiting":
@@ -153,6 +156,9 @@ func sessionListItemToProto(h types.SessionHeader, active bool) *consolev1.Sessi
 	if h.SettledAt != nil {
 		out.SettledAt = h.SettledAt
 	}
+	if h.SnoozedUntil != nil {
+		out.SnoozedUntil = h.SnoozedUntil
+	}
 	if h.Worktree != nil {
 		out.Worktree = &consolev1.SessionWorktree{
 			Path: h.Worktree.Path, Branch: h.Worktree.Branch, Repo: h.Worktree.Repo,
@@ -199,6 +205,9 @@ func sessionHeaderToProto(h types.SessionHeader, active bool) *consolev1.Session
 	if h.SettledAt != nil {
 		out.SettledAt = h.SettledAt
 	}
+	if h.SnoozedUntil != nil {
+		out.SnoozedUntil = h.SnoozedUntil
+	}
 	out.Unread = h.Unread
 	// Provisioning state lives in the in-memory registry, not the session
 	// row. A session that already owns its box or worktree is past
@@ -233,7 +242,7 @@ func sessionHeaderToProto(h types.SessionHeader, active bool) *consolev1.Session
 // the alert within one list poll, before the user ever saw it. It clears when
 // the chat is read (session.MarkRead) or a new run starts.
 func staleRunStatus(h types.SessionHeader, active bool) bool {
-	if active {
+	if active || session.IsSnoozed(h) {
 		return false
 	}
 	switch h.Status {
@@ -737,6 +746,55 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 		return c.JSON(fiber.Map{"success": true, "data": json.RawMessage(raw)})
 	})
 
+	// POST /api/sessions/:id/snooze — park a chat until the given
+	// epoch-millis deadline. Works on a running chat too (the run continues,
+	// quietly); refused with 409 for a settled chat.
+	h.Post("/:id/snooze", func(c fiber.Ctx) error {
+		id := c.Params("id")
+		var body struct {
+			Until int64 `json:"until"`
+		}
+		if err := json.Unmarshal(c.Body(), &body); err != nil || body.Until == 0 {
+			return sessionError(c, fiber.StatusBadRequest, "Snooze needs a future time.")
+		}
+		snoozed, err := sessionWriter(c).Snooze(id, body.Until)
+		if errors.Is(err, session.ErrSessionSettled) {
+			return sessionError(c, fiber.StatusConflict, "Move this chat back to active before snoozing it.")
+		}
+		if errors.Is(err, session.ErrSnoozeInPast) {
+			return sessionError(c, fiber.StatusBadRequest, "Snooze time must be in the future.")
+		}
+		if err != nil {
+			return sessionError(c, fiber.StatusInternalServerError, err.Error())
+		}
+		if !snoozed {
+			return sessionError(c, fiber.StatusNotFound, "Session '"+id+"' not found.")
+		}
+		until := body.Until
+		raw, err := protoMarshal.Marshal(&consolev1.SessionSnoozeResponse{Id: id, Snoozed: true, SnoozedUntil: &until})
+		if err != nil {
+			return sessionError(c, fiber.StatusInternalServerError, "encode failed")
+		}
+		return c.JSON(fiber.Map{"success": true, "data": json.RawMessage(raw)})
+	})
+
+	// POST /api/sessions/:id/unsnooze — bring a snoozed chat back now.
+	h.Post("/:id/unsnooze", func(c fiber.Ctx) error {
+		id := c.Params("id")
+		unsnoozed, err := sessionWriter(c).Unsnooze(id)
+		if err != nil {
+			return sessionError(c, fiber.StatusInternalServerError, err.Error())
+		}
+		if !unsnoozed {
+			return sessionError(c, fiber.StatusNotFound, "Session '"+id+"' not found.")
+		}
+		raw, err := protoMarshal.Marshal(&consolev1.SessionSnoozeResponse{Id: id, Snoozed: false})
+		if err != nil {
+			return sessionError(c, fiber.StatusInternalServerError, "encode failed")
+		}
+		return c.JSON(fiber.Map{"success": true, "data": json.RawMessage(raw)})
+	})
+
 	// POST /api/sessions/:id/unsettle — bring a settled chat back to active.
 	h.Post("/:id/unsettle", func(c fiber.Ctx) error {
 		id := c.Params("id")
@@ -779,6 +837,9 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 		}
 		if errors.Is(err, session.ErrSessionSettled) {
 			return sessionError(c, fiber.StatusConflict, "Move this chat back to active before marking it unread.")
+		}
+		if errors.Is(err, session.ErrSessionSnoozed) {
+			return sessionError(c, fiber.StatusConflict, "This chat is snoozed; it will be unread when the snooze ends.")
 		}
 		if err != nil {
 			return sessionError(c, fiber.StatusInternalServerError, err.Error())

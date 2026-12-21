@@ -489,8 +489,9 @@ fun HomeScreen(
                                                 // Server presentation is authoritative; the
                                                 // live map only front-runs a run start or an
                                                 // open prompt before the next header lands.
+                                                val snoozedNow = (session.snoozed_until ?: 0L) > System.currentTimeMillis()
                                                 val rowStatus =
-                                                    when (sessionStatuses[session.id]) {
+                                                    if (snoozedNow) SessionRowStatus.Snoozed else when (sessionStatuses[session.id]) {
                                                         SessionStatus.Working -> SessionRowStatus.Running
                                                         SessionStatus.NeedsAttention -> SessionRowStatus.NeedsAttention
                                                         else -> SessionRowStatus.fromValue(session.row_status)
