@@ -76,9 +76,13 @@ impl UsageService {
 
     /// `GET /api/usage/stats?days=N` — Token and cache stats over the last N days.
     pub async fn get_stats(&self, days: i32) -> Result<UsageStats> {
+        use chrono::Offset;
+        let tz_offset = chrono::Local::now().offset().fix().local_minus_utc() / 60;
         let url = self
             .transport
-            .url(&format!("/api/usage/stats?days={days}"))
+            .url(&format!(
+                "/api/usage/stats?days={days}&tzOffset={tz_offset}"
+            ))
             .await;
         let resp = self
             .transport

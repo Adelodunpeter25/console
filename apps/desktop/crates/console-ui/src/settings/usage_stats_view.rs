@@ -1,8 +1,10 @@
+use crate::primitives::tooltip::Tooltip;
 use crate::theme::Theme;
 use console_core::types::{UsageBucket, UsageStats, UsageTotals};
+use gpui::prelude::FluentBuilder;
 use gpui::{
-    App, ElementId, Hsla, InteractiveElement, IntoElement, MouseButton, ParentElement, Styled,
-    Window, div, px,
+    App, ElementId, Hsla, InteractiveElement, IntoElement, MouseButton, ParentElement,
+    StatefulInteractiveElement, Styled, Window, div, px,
 };
 use std::rc::Rc;
 
@@ -155,6 +157,30 @@ fn legend(theme: &Theme) -> impl IntoElement {
     }))
 }
 
+fn day_label(key: &str) -> String {
+    chrono::NaiveDate::parse_from_str(key, "%Y-%m-%d")
+        .map(|d| d.format("%b %-d").to_string())
+        .unwrap_or_else(|_| key.to_string())
+}
+
+fn day_tooltip(b: &UsageBucket) -> String {
+    let t = totals_of(b);
+    if t.runs == 0 {
+        return format!("{}\nNo runs", day_label(&b.key));
+    }
+    format!(
+        "{}\n{} processed · {:.1}% hit rate\nCache read {}\nCache write {}\nInput {}\nOutput {}\n{} runs",
+        day_label(&b.key),
+        format_tokens(t.processed),
+        t.hit_rate,
+        format_tokens(t.cache_read),
+        format_tokens(t.cache_write),
+        format_tokens(t.input),
+        format_tokens(t.output),
+        t.runs
+    )
+}
+
 fn daily_chart(theme: &Theme, daily: &[UsageBucket]) -> impl IntoElement {
     let max = daily
         .iter()
@@ -171,25 +197,53 @@ fn daily_chart(theme: &Theme, daily: &[UsageBucket]) -> impl IntoElement {
             .h(px(value as f32 / max * CHART_HEIGHT))
             .bg(color)
     };
-    div()
+    let bars = div()
         .flex()
         .items_end()
         .gap(px(3.0))
         .h(px(CHART_HEIGHT))
-        .children(daily.iter().map(|b| {
+        .children(daily.iter().enumerate().map(|(i, b)| {
             let t = totals_of(b);
             div()
+                .id(ElementId::from(format!("usage-day-{i}")))
                 .flex_1()
+                .h_full()
                 .flex()
                 .flex_col()
                 .justify_end()
                 .rounded_t(px(2.0))
                 .overflow_hidden()
+                .hover(|s| s.bg(theme.overlay))
+                .tooltip(Tooltip::text(day_tooltip(b)))
                 .child(seg(t.output, theme.chart[3]))
                 .child(seg(t.input, theme.chart[2]))
                 .child(seg(t.cache_write, theme.chart[1]))
                 .child(seg(t.cache_read, theme.chart[0]))
-        }))
+        }));
+    let label = |text: String| {
+        div()
+            .text_size(px(11.0))
+            .text_color(theme.text_tertiary)
+            .child(text)
+    };
+    let mid = daily.len() / 2;
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(6.0))
+        .child(bars)
+        .when(!daily.is_empty(), |c| {
+            c.child(
+                div()
+                    .flex()
+                    .justify_between()
+                    .child(label(day_label(&daily[0].key)))
+                    .when(daily.len() > 2, |r| {
+                        r.child(label(day_label(&daily[mid].key)))
+                    })
+                    .child(label(day_label(&daily[daily.len() - 1].key))),
+            )
+        })
 }
 
 fn share_row(theme: &Theme, name: String, bucket: &UsageBucket, color: Hsla) -> impl IntoElement {
