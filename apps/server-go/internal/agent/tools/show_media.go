@@ -48,7 +48,11 @@ func executeShowMedia(cwd, sessionID string, store func(sessionID string, body [
 	}
 
 	block := mediaVisualBlock(target, ref)
-	block = pdfDisplayBlock(target, sessionID, store, block)
+	if target.kind == mediaKindPdf && !target.remote {
+		if pages, pageErr := fssvc.PdfPageCount(target.target); pageErr == nil {
+			block["pages"] = pages
+		}
+	}
 	spec := map[string]any{"version": 1, "blocks": []map[string]any{block}}
 	if title != "" {
 		spec["title"] = title
@@ -66,33 +70,4 @@ func executeShowMedia(cwd, sessionID string, store func(sessionID string, body [
 		Content: []map[string]any{mediaText(summary)},
 		Visual:  &VisualArtifact{Version: 1, Spec: raw},
 	}, nil
-}
-
-// pdfDisplayBlock stores a rendered first page so the transcript can use the
-// reliable image viewer. The webview PDF path is kept as fallback for older
-// messages and headless tools with no image store.
-func pdfDisplayBlock(
-	target mediaTarget,
-	sessionID string,
-	store func(sessionID string, body []byte) (string, error),
-	fallback map[string]any,
-) map[string]any {
-	if target.kind != mediaKindPdf || target.remote || store == nil {
-		return fallback
-	}
-	page, err := fssvc.RenderPdfPage(target.target, 1, 96)
-	if err != nil {
-		return fallback
-	}
-	ref, err := store(sessionID, page)
-	if err != nil || ref == "" {
-		return fallback
-	}
-	return map[string]any{
-		"type":     mediaKindImage,
-		"path":     target.target,
-		"ref":      ref,
-		"alt":      target.label,
-		"mimeType": "image/png",
-	}
 }

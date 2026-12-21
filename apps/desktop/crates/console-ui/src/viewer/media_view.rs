@@ -62,7 +62,7 @@ fn html_escape(value: &str) -> String {
 /// The player page embedded in the webview. `media_url` must already be
 /// absolute and carry its `?token=` query — the document has no other way to
 /// authenticate.
-pub fn media_page_html(kind: MediaFileKind, media_url: &str) -> String {
+pub fn media_page_html(kind: MediaFileKind, media_url: &str, pages: u32) -> String {
     let src = html_escape(media_url);
     let body = match kind {
         MediaFileKind::Video => format!(
@@ -71,14 +71,37 @@ pub fn media_page_html(kind: MediaFileKind, media_url: &str) -> String {
         MediaFileKind::Audio => format!(
             r#"<audio controls preload="metadata" src="{src}" style="width:min(480px,90vw)"></audio>"#
         ),
-        MediaFileKind::Pdf => format!(
-            r#"<img src="{src}" style="display:block;width:100%;height:auto;margin:0 auto;background:#fff">"#
-        ),
+        MediaFileKind::Pdf => {
+            let pages = pages.max(1);
+            format!(
+                r##"<a id="pdf-base" href="#" data-url="{src}" hidden></a>
+<div class="pdf-wrap"><img id="pdf-page" alt="PDF page"><div class="pdf-controls"><button id="pdf-prev">Prev</button><span id="pdf-label"></span><button id="pdf-next">Next</button></div></div>
+<script>
+const base = document.getElementById('pdf-base').dataset.url;
+const pages = {pages};
+let page = 1;
+function load() {{
+  document.getElementById('pdf-page').src = base + '&page=' + page + '&dpi=96';
+  document.getElementById('pdf-label').textContent = page + ' / ' + pages;
+  document.getElementById('pdf-prev').disabled = page <= 1;
+  document.getElementById('pdf-next').disabled = page >= pages;
+}}
+document.getElementById('pdf-prev').onclick = function() {{ if (page > 1) {{ page--; load(); }} }};
+document.getElementById('pdf-next').onclick = function() {{ if (page < pages) {{ page++; load(); }} }};
+load();
+</script>"##
+            )
+        }
     };
     format!(
         r#"<!doctype html><html><head><meta charset="utf-8"><style>
-html,body{{margin:0;min-height:100%;background:#1e1e1e;display:flex;align-items:center;justify-content:center;overflow:auto}}
+html,body{{margin:0;height:100%;background:#1e1e1e;display:flex;align-items:center;justify-content:center;overflow:hidden}}
 body{{flex-direction:column;gap:24px}}
+.pdf-wrap{{width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;background:#525659}}
+#pdf-page{{max-width:100%;max-height:calc(100% - 48px);background:#fff;box-shadow:0 4px 16px rgba(0,0,0,.35)}}
+.pdf-controls{{display:flex;align-items:center;gap:12px;color:#fff;font:13px sans-serif}}
+.pdf-controls button{{padding:4px 12px;border-radius:6px;border:1px solid #888;background:#2b2b2b;color:#fff;cursor:pointer}}
+.pdf-controls button:disabled{{opacity:.4;cursor:default}}
 </style></head><body>{body}</body></html>"#
     )
 }
@@ -149,6 +172,7 @@ impl FileMediaView {
             host.load_url(&data_url_for_html(&media_page_html(
                 self.kind,
                 &self.media_url,
+                1,
             )));
         }
         cx.notify();
@@ -179,7 +203,7 @@ impl FileMediaView {
         let content = HostContent {
             user_agent: None,
             initialization_script: None,
-            html: Some(media_page_html(self.kind, &self.media_url)),
+            html: Some(media_page_html(self.kind, &self.media_url, 1)),
             allow_navigation: None,
             on_ipc: None,
             on_title: None,

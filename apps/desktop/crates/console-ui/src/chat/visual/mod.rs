@@ -6,10 +6,10 @@ use std::sync::{LazyLock, Mutex};
 
 use console_core::{MediaKind, VisualArtifact, VisualBlock, VisualParse, parse_visual};
 use gpui::{
-    AnyElement, App, ElementId, IntoElement, ParentElement, RenderOnce, Styled, Window, div, px,
+    AnyElement, App, IntoElement, ParentElement, RenderOnce, Styled, Window, div, px,
 };
 #[cfg(target_os = "macos")]
-use gpui::{DispatchPhase, HitboxBehavior, MouseDownEvent, canvas};
+use gpui::{DispatchPhase, ElementId, HitboxBehavior, MouseDownEvent, canvas};
 #[cfg(target_os = "macos")]
 use std::rc::Rc;
 
@@ -138,6 +138,7 @@ fn ensure_media_host(
     key: &str,
     kind: MediaFileKind,
     url: &str,
+    pages: u32,
     window: &mut Window,
 ) -> Option<Rc<WebviewHost>> {
     if let Some(host) = MEDIA_HOSTS.with(|hosts| hosts.borrow().get(key).cloned()) {
@@ -146,7 +147,7 @@ fn ensure_media_host(
     let content = HostContent {
         user_agent: None,
         initialization_script: None,
-        html: Some(media_page_html(kind, url)),
+        html: Some(media_page_html(kind, url, pages)),
         allow_navigation: None,
         on_ipc: None,
         on_title: None,
@@ -168,6 +169,7 @@ fn ensure_media_host(
 fn inline_player(
     key: &str,
     kind: MediaKind,
+    _pages: u32,
     path: &str,
     session_id: Option<&str>,
     theme: Theme,
@@ -195,7 +197,7 @@ fn inline_player(
     };
     #[cfg(target_os = "macos")]
     {
-        if let Some(host) = ensure_media_host(key, player_kind(kind), &url, window) {
+        if let Some(host) = ensure_media_host(key, player_kind(kind), &url, _pages, window) {
             let guarded = host.clone();
             let paint_host = host.clone();
             let guard_key = key.to_owned();
@@ -343,13 +345,14 @@ impl RenderOnce for VisualCard {
                             }
                             col = col.child(image);
                         }
-                        VisualBlock::Media { kind, path, .. } => {
+                        VisualBlock::Media { kind, path, pages, .. } => {
                             let key = card_key(self.session_id.as_deref(), &self.row, index);
                             if openable_path(&path) {
                                 let media_path = file_links::resolve_file_link(&path, None, None);
                                 col = col.child(inline_player(
                                     &key,
                                     kind,
+                                    pages.unwrap_or(1),
                                     &media_path,
                                     self.session_id.as_deref(),
                                     theme,

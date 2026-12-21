@@ -80,9 +80,6 @@ pub async fn resolve_media_url_for_session(path: &str, session_id: Option<&str>)
     let mut url = client.fs.media_url(path, token.as_deref()).await;
     if path.rsplit('.').next().is_some_and(|ext| ext.eq_ignore_ascii_case("pdf")) {
         url = url.replace("/api/fs/file/media?", "/api/fs/file/pdf-page?");
-        if !url.contains("page=") {
-            url.push_str("&page=1&dpi=96");
-        }
     }
     url.starts_with("http").then_some(url)
 }

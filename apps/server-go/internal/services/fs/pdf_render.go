@@ -18,6 +18,16 @@ var pdfRenderCache = struct {
 	entries map[string][]byte
 }{entries: make(map[string][]byte)}
 
+// PdfPageCount returns the number of pages in a PDF.
+func PdfPageCount(path string) (int, error) {
+	doc, err := pdf.Open(path)
+	if err != nil {
+		return 0, err
+	}
+	defer doc.Close()
+	return doc.NumPages(), nil
+}
+
 // RenderPdfPage renders one PDF page to PNG. Chat media cards use the cached
 // bytes through the authenticated pdf-page endpoint instead of depending on
 // the webview's native PDF plugin.

@@ -31,6 +31,7 @@ pub enum VisualBlock {
         ref_id: Option<Arc<str>>,
         mime_type: Option<Arc<str>>,
         label: Option<Arc<str>>,
+        pages: Option<u32>,
     },
 }
 
@@ -84,6 +85,8 @@ enum WireVisualBlock {
         mime_type: Option<String>,
         #[serde(default)]
         label: Option<String>,
+        #[serde(default)]
+        pages: Option<u32>,
     },
 }
 
@@ -121,12 +124,14 @@ pub fn parse_visual(artifact: &VisualArtifact) -> VisualParse {
                                     ref_id,
                                     mime_type,
                                     label,
+                                    pages,
                                 } => VisualBlock::Media {
                                     kind,
                                     path: Arc::from(path.as_str()),
                                     ref_id: ref_id.map(|value| Arc::from(value.as_str())),
                                     mime_type: mime_type.map(|value| Arc::from(value.as_str())),
                                     label: label.map(|value| Arc::from(value.as_str())),
+                                    pages,
                                 },
                             })
                             .collect(),
