@@ -263,6 +263,11 @@ func (s *SessionService) LoadTurns(sessionID string, limit int64, before int64, 
 	return loaded, err
 }
 
+// HasMessage reports whether the session holds a stored message with this id.
+func (s *SessionService) HasMessage(sessionID, messageID string) (bool, error) {
+	return s.inner.HasMessage(sessionID, messageID)
+}
+
 func (s *SessionService) ToolResult(sessionID, messageID, callID string) (*consolev1.ToolResult, error) {
 	return s.inner.ToolResult(sessionID, messageID, callID)
 }

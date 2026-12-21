@@ -11,12 +11,14 @@ package run
 
 import (
 	"github.com/MoeForge/moego/json"
+	"strings"
 	"time"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/loop"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/tools"
 	consolev1 "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1"
 	backgroundsvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/background"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/session"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/types"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
@@ -149,6 +151,22 @@ func toolResultToProto(r tools.ToolResult) *consolev1.ToolResult {
 	}
 	out.McpApp = loop.McpAppToProto(r.McpApp)
 	return out
+}
+
+// previewContent cuts a large result body to its first text for the live
+// stream, as history pages leave such bodies out. Clients load the whole body
+// by the frame's resultMessageId when the row is opened.
+func previewContent(content []byte) []byte {
+	text := tools.ToolResultDisplayText(content)
+	const limit = 2000
+	if len(text) > limit {
+		text = strings.ToValidUTF8(text[:limit], "") + "\n… (preview; reopen the chat to see all of it)"
+	}
+	raw, err := json.Marshal(text)
+	if err != nil {
+		return nil
+	}
+	return raw
 }
 
 // SnapshotToProto converts a context-window snapshot to the canonical wire
@@ -332,21 +350,23 @@ func WireFrame(e loop.Event) (string, any, bool) {
 		if e.Result == nil {
 			return "", nil, true
 		}
-		raw, err := wireProtoMarshal.Marshal(toolResultToProto(*e.Result))
+		result := toolResultToProto(*e.Result)
+		size := len(result.Content)
+		if size > session.InlineResultLimit && e.ResultMessageID != "" {
+			result.Content = previewContent(result.Content)
+		}
+		raw, err := wireProtoMarshal.Marshal(result)
 		if err != nil {
 			return "", nil, true
 		}
-		return "toolExecutionResult", map[string]any{"type": "toolExecutionResult", "result": json.RawMessage(raw)}, false
+		return "toolExecutionResult", map[string]any{
+			"type": "toolExecutionResult", "result": json.RawMessage(raw),
+			"resultMessageId": e.ResultMessageID, "resultSize": size,
+		}, false
 	case loop.EventToolExecutionEnd:
-		results := make([]*consolev1.ToolResult, 0, len(e.Results))
-		for _, r := range e.Results {
-			results = append(results, toolResultToProto(r))
-		}
-		data, err := marshalProtoList(results)
-		if err != nil {
-			return "", nil, true
-		}
-		return "toolExecutionEnd", map[string]any{"type": "toolExecutionEnd", "results": data}, false
+		// Every result already went out in its own toolExecutionResult frame;
+		// this one only closes the phase. Clients require the key.
+		return "toolExecutionEnd", map[string]any{"type": "toolExecutionEnd", "results": []any{}}, false
 	case loop.EventTurnEnd:
 		return "turnEnd", map[string]any{"type": "turnEnd", "turnId": e.Text}, false
 	case loop.EventContextUpdate:
