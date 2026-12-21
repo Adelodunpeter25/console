@@ -1146,6 +1146,32 @@ class ChatRepository(
         return now.input.trim().isNotEmpty() || now.attachments.isNotEmpty()
     }
 
+    /**
+     * The first message of a new chat, ready to ride along with its creation.
+     * Null when the model cannot take the staged images: [startRun] owns that error.
+     */
+    fun firstPrompt(
+        serverId: String,
+        view: com.console.mobile.data.store.SessionViewState,
+        prompt: String,
+        attachments: List<ImageAttachment>,
+    ): RunPromptDto? {
+        if (attachments.isNotEmpty() && providerRepo?.supportsImages(serverId, view.sessionProvider, view.sessionModelId) == false) return null
+        return RunPromptDto(
+            prompt =
+                com.console.mobile.core.util
+                    .sentPromptText(prompt),
+            modelId = view.sessionModelId,
+            provider = view.sessionProvider,
+            approvalMode = view.approvalMode.takeIf { it.isNotBlank() },
+            thinkingLevel =
+                providerRepo?.validThinkingLevel(serverId, view.sessionProvider, view.sessionModelId, view.thinkingLevel)
+                    ?: view.thinkingLevel.takeIf { providerRepo == null },
+            attachments = attachments,
+            contextFiles = mentionPathsFor(prompt),
+        )
+    }
+
     /** Send a prompt — appends the user bubble then opens POST /run SSE (or queues if running). */
     fun sendMessage(
         sessionId: String,

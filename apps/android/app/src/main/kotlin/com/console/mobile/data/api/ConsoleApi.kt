@@ -99,6 +99,16 @@ interface ConsoleApi {
     suspend fun createSession(payload: CreateSessionDto): SessionHeader
 
     /**
+     * POST /api/sessions/with-prompt — create chat [id] and start its first run
+     * in one request. Null when the server predates the endpoint.
+     */
+    suspend fun launchPromptSession(
+        id: String,
+        payload: CreateSessionDto,
+        prompt: com.console.mobile.data.model.RunPromptDto,
+    ): SessionHeader?
+
+    /**
      * POST /api/sessions/with-worktree — instant launch: the session header
      * returns immediately, the worktree provisions and the prompt runs in the
      * background (header launchState tracks it).

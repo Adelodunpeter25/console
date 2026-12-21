@@ -367,20 +367,54 @@ class OkHttpConsoleApi(
     }
 
     override suspend fun createSession(payload: CreateSessionDto): SessionHeader {
-        var body = http.encodeBody(CreateSessionDto.serializer(), payload)
-        if (payload.clearProject) {
-            val obj =
-                kotlinx.serialization.json.Json
-                    .parseToJsonElement(body) as kotlinx.serialization.json.JsonObject
-            body =
-                kotlinx.serialization.json
-                    .JsonObject(obj + ("projectId" to kotlinx.serialization.json.JsonNull))
-                    .toString()
-        }
-        val raw = http.post("/api/sessions", body)
+        val raw = http.post("/api/sessions", createBody(payload).toString())
         val element = http.unwrap(raw, JsonElement.serializer(), "create session")
         return sessionAdapter.fromJson(element.toString())
             ?: throw ApiException("Failed to create session")
+    }
+
+    private fun createBody(payload: CreateSessionDto): kotlinx.serialization.json.JsonObject {
+        val body = ConsoleJson.encodeToJsonElement(CreateSessionDto.serializer(), payload) as kotlinx.serialization.json.JsonObject
+        if (!payload.clearProject) return body
+        return kotlinx.serialization.json.JsonObject(body + ("projectId" to kotlinx.serialization.json.JsonNull))
+    }
+
+    override suspend fun launchPromptSession(
+        id: String,
+        payload: CreateSessionDto,
+        prompt: com.console.mobile.data.model.RunPromptDto,
+    ): SessionHeader? {
+        val body =
+            kotlinx.serialization.json.JsonObject(
+                createBody(payload) +
+                    mapOf(
+                        "id" to kotlinx.serialization.json.JsonPrimitive(id),
+                        "prompt" to
+                            ConsoleJson.encodeToJsonElement(
+                                com.console.mobile.data.model.RunPromptDto
+                                    .serializer(),
+                                prompt,
+                            ),
+                    ),
+            )
+        val raw =
+            try {
+                http.post("/api/sessions/with-prompt", body.toString())
+            } catch (e: ApiException) {
+                if (e.code == "404" || e.code == "405") return null
+                throw e
+            } catch (e: java.io.IOException) {
+                // The reply was lost, not necessarily the request. Reporting a
+                // failure for a chat that did start would have it sent twice.
+                return try {
+                    getSessionHeader(id)
+                } catch (_: Exception) {
+                    throw e
+                }
+            }
+        val element = http.unwrap(raw, JsonElement.serializer(), "start chat")
+        return sessionAdapter.fromJson(element.toString())
+            ?: throw ApiException("Failed to start chat")
     }
 
     override suspend fun launchWorktreeSession(payload: com.console.mobile.data.model.LaunchWorktreeDto): SessionHeader {
