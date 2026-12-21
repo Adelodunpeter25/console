@@ -377,6 +377,7 @@ object AppContainer {
                 api = com.console.mobile.data.account.AccountApi(httpCallClient),
                 store = com.console.mobile.data.local.AccountStore(app),
                 probeClient = httpCallClient,
+                tokenStore = tokenStore,
             )
         settingsSelection =
             com.console.mobile.data.store.SettingsSelectionHolder(

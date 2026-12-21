@@ -75,6 +75,26 @@ class TokenStore(
 
     fun tokenFor(baseUrl: String): String? = read().servers[key(baseUrl)]?.token
 
+    /** A still-valid token for `baseUrl`, or null when missing or spent. */
+    fun validTokenFor(baseUrl: String, nowMs: Long): String? =
+        read().servers[key(baseUrl)]?.takeIf { it.expiresAt > nowMs }?.token
+
+    /** Stores a short-lived account token for `baseUrl` (never a pairing credential). */
+    @Synchronized
+    fun saveAccountToken(
+        baseUrl: String,
+        token: String,
+        expiresAt: Long,
+    ) {
+        val k = key(baseUrl)
+        val existing = read().servers[k]
+        // Never overwrite a pairing credential with an account token.
+        if (existing != null && existing.deviceId.isNotEmpty()) return
+        val next = read().servers.toMutableMap()
+        next[k] = StoredServerAuth(token = token, deviceId = "", deviceName = "", expiresAt = expiresAt)
+        write(ServerAuthDocument(next))
+    }
+
     fun authFor(baseUrl: String): StoredServerAuth? = read().servers[key(baseUrl)]
 
     @Synchronized

@@ -9,6 +9,8 @@ var b64url = (b: ArrayBuffer | Uint8Array | string) => {
 
 /** Singleton: global indexes (email, enrollment code, server id), rate limits and the token signing key. */
 export class Directory extends DurableObject {
+	private signingKey?: CryptoKey;
+
 	constructor(ctx: DurableObjectState, env: Cloudflare.Env) {
 		super(ctx, env);
 		ctx.storage.sql.exec(`
@@ -101,7 +103,8 @@ export class Directory extends DurableObject {
 	/** Signs claims as a compact ES256 token: header.payload.signature. */
 	async sign(claims: Record<string, unknown>): Promise<string> {
 		const { pub, priv } = await this.keys();
-		const key = await crypto.subtle.importKey("jwk", priv, { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
+		// Import once per DO instance; re-importing on every mint was pure waste.
+		const key = (this.signingKey ??= await crypto.subtle.importKey("jwk", priv, { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]));
 		const head = b64url(JSON.stringify({ alg: "ES256", typ: "JWT", kid: pub.kid }));
 		const body = b64url(JSON.stringify({ v: 1, iss: "console-control-plane", ...claims }));
 		const sig = await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, key, new TextEncoder().encode(`${head}.${body}`));

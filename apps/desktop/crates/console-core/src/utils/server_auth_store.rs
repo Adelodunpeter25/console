@@ -74,6 +74,38 @@ pub fn token_for(directory: &Path, server_url: &str) -> Option<String> {
     load_for(directory, server_url).map(|auth| auth.token)
 }
 
+/// A still-valid token for `server_url`, or None when missing or spent. A
+/// persisted account token lets a warm start skip the control plane entirely.
+pub fn valid_token_for(directory: &Path, server_url: &str, now_ms: i64) -> Option<String> {
+    load_for(directory, server_url)
+        .filter(|auth| auth.expires_at > now_ms)
+        .map(|auth| auth.token)
+}
+
+/// Stores a short-lived account token. Never overwrites a pairing credential.
+pub fn save_account_token(
+    directory: &Path,
+    server_url: &str,
+    token: &str,
+    expires_at: i64,
+) -> std::io::Result<()> {
+    if let Some(existing) = load_for(directory, server_url)
+        && !existing.device_id.is_empty()
+    {
+        return Ok(());
+    }
+    save(
+        directory,
+        server_url,
+        StoredServerAuth {
+            token: token.to_string(),
+            device_id: String::new(),
+            device_name: String::new(),
+            expires_at,
+        },
+    )
+}
+
 /// Store a credential for one server, leaving other servers untouched.
 pub fn save(directory: &Path, server_url: &str, auth: StoredServerAuth) -> std::io::Result<()> {
     let mut document = read(directory);

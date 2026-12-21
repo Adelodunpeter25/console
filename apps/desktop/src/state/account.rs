@@ -126,10 +126,31 @@ fn now_ms() -> i64 {
 /// Account tokens end after 15 minutes, so this runs before every start of a
 /// request, and the connection is rebuilt only when the token changed.
 pub async fn fresh_server_token(session: &AccountSession, server_id: &str) -> Option<String> {
+    fresh_server_token_for_url(session, server_id, None).await
+}
+
+/// As above, also persisting the minted token under `url` when given, so a
+/// warm start can reuse it without a control-plane round trip.
+pub async fn fresh_server_token_for_url(
+    session: &AccountSession,
+    server_id: &str,
+    url: Option<&str>,
+) -> Option<String> {
     if let Some((token, ends)) = token_cache().lock().ok()?.get(server_id).cloned()
         && ends - now_ms() > TOKEN_MARGIN_MS
     {
         return Some(token);
+    }
+    // A token persisted by a recent run is still good; reuse beats a mint.
+    if let Some(url) = url {
+        let directory = crate::persistence::store::storage_directory();
+        if let Some(token) = console_core::utils::server_auth_store::valid_token_for(
+            &directory,
+            url,
+            now_ms() + TOKEN_MARGIN_MS,
+        ) {
+            return Some(token);
+        }
     }
     let (token, ends) = AccountApi::default()
         .server_token(&session.token, server_id)
@@ -139,6 +160,12 @@ pub async fn fresh_server_token(session: &AccountSession, server_id: &str) -> Op
         .lock()
         .ok()?
         .insert(server_id.to_string(), (token.clone(), ends));
+    if let Some(url) = url {
+        let directory = crate::persistence::store::storage_directory();
+        let _ = console_core::utils::server_auth_store::save_account_token(
+            &directory, url, &token, ends,
+        );
+    }
     Some(token)
 }
 
@@ -162,10 +189,18 @@ pub async fn token_for_env(env_id: &str, url: &str, fallback: Option<String>) ->
     if let Some(token) = cached_token_for_env(env_id) {
         return Some(token);
     }
-    let server_id = env_id.strip_prefix("acct-")?;
+    // A persisted token from a recent run: no control plane needed at all.
     let directory = crate::persistence::store::storage_directory();
+    if let Some(token) = console_core::utils::server_auth_store::valid_token_for(
+        &directory,
+        url,
+        now_ms() + TOKEN_MARGIN_MS,
+    ) {
+        return Some(token);
+    }
+    let server_id = env_id.strip_prefix("acct-")?;
     let session = account::load_session(&directory)?;
-    fresh_server_token(&session, server_id).await
+    fresh_server_token_for_url(&session, server_id, Some(url)).await
 }
 
 /// The account server at `url` in the startup view, once it has been fetched.
@@ -553,7 +588,8 @@ impl ConsoleDesktopApp {
         cx: &mut Context<Self>,
     ) {
         cx.spawn(async move |_entity, _cx| {
-            if let Some(token) = fresh_server_token(&session, &server_id).await {
+            if let Some(token) = fresh_server_token_for_url(&session, &server_id, Some(&url)).await
+            {
                 let client = console_core::connections::shared()
                     .upsert(&env_id, &url, Some(token.clone()))
                     .await;
@@ -600,7 +636,9 @@ impl ConsoleDesktopApp {
                     continue;
                 };
                 for (env_id, server_id, url) in items {
-                    if let Some(token) = fresh_server_token(&session, &server_id).await {
+                    if let Some(token) =
+                        fresh_server_token_for_url(&session, &server_id, Some(&url)).await
+                    {
                         let client = console_core::connections::shared()
                             .upsert(&env_id, &url, Some(token.clone()))
                             .await;

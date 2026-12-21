@@ -3,6 +3,9 @@ import { randomToken, sha256Hex } from "../http.ts";
 import { hashPassword, verifyPassword } from "./password.ts";
 
 var SESSION_TTL_MS = 30 * 24 * 3600 * 1000;
+/** Last-used stamps are written at most this often per session. Auth runs on
+ * every call, so stamping every time would put two writes on the hot path. */
+var LAST_USED_WRITE_MS = 5 * 60 * 1000;
 
 export type ServerRow = {
 	id: string;
@@ -128,14 +131,17 @@ export class Account extends DurableObject {
 
 	async authenticate(sessionId: string, secret: string): Promise<Profile | null> {
 		const row = this.ctx.storage.sql
-			.exec<{ secret_hash: string; expires_at: number; revoked_at: number | null; device_id: string }>(
-				"SELECT secret_hash, expires_at, revoked_at FROM auth_sessions WHERE id = ?", sessionId)
+			.exec<{ secret_hash: string; expires_at: number; revoked_at: number | null; device_id: string; last_used_at: number }>(
+				"SELECT secret_hash, expires_at, revoked_at, device_id, last_used_at FROM auth_sessions WHERE id = ?", sessionId)
 			.toArray()[0];
 		if (!row || row.revoked_at || row.expires_at < Date.now()) return null;
 		if (row.secret_hash !== (await sha256Hex(secret))) return null;
-		this.ctx.storage.sql.exec("UPDATE auth_sessions SET last_used_at = ? WHERE id = ?", Date.now(), sessionId);
-		if (row.device_id) {
-			this.ctx.storage.sql.exec("UPDATE devices SET last_used_at = ? WHERE id = ?", Date.now(), row.device_id);
+		const now = Date.now();
+		if (now - (row.last_used_at ?? 0) >= LAST_USED_WRITE_MS) {
+			this.ctx.storage.sql.exec("UPDATE auth_sessions SET last_used_at = ? WHERE id = ?", now, sessionId);
+			if (row.device_id) {
+				this.ctx.storage.sql.exec("UPDATE devices SET last_used_at = ? WHERE id = ?", now, row.device_id);
+			}
 		}
 		return this.profile() ?? null;
 	}

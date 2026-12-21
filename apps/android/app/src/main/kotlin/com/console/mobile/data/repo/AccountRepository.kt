@@ -35,6 +35,7 @@ class AccountRepository(
     private val api: AccountApi,
     private val store: AccountStore,
     private val probeClient: OkHttpClient,
+    private val tokenStore: com.console.mobile.data.local.TokenStore? = null,
 ) {
     private val _session = MutableStateFlow(store.session())
     val session: StateFlow<AccountSession?> = _session
@@ -81,6 +82,7 @@ class AccountRepository(
         }
 
     private fun clearLocal() {
+        tokenStore?.clearAllServers()
         store.clear()
         tokens.clear()
         _session.value = null
@@ -210,14 +212,19 @@ class AccountRepository(
      * until a minute before it expires.
      */
     fun tokenForUrl(url: String): String? {
+        val now = System.currentTimeMillis()
+        // A persisted token from a recent run lets a warm start skip the
+        // control plane entirely; it is only trusted while unexpired.
+        tokenStore?.validTokenFor(url, now + 60_000)?.let { return it }
         // The startup view is enough here: minting needs only the id. The
         // full list stays for the Account page.
         val id = serverForUrl(url)?.id ?: startupServerForUrl(url)?.id ?: return null
-        val now = System.currentTimeMillis()
         tokens[id]?.takeIf { it.expiresAt - now > 60_000 }?.let { return it.token }
-        return runCatching {
-            withToken { api.serverToken(it, id) }.also { (t, exp) -> tokens[id] = CachedToken(t, exp) }.first
-        }.getOrNull()
+        val minted = runCatching {
+            withToken { api.serverToken(it, id) }.also { (t, exp) -> tokens[id] = CachedToken(t, exp) }
+        }.getOrNull() ?: return null
+        tokenStore?.saveAccountToken(url, minted.first, minted.second)
+        return minted.first
     }
 
     /**
