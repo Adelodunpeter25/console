@@ -38,6 +38,10 @@ const (
 	EntityDraft               = "draft"
 	EntitySessionPullRequests = "session_pull_requests"
 	EntitySessionFileChanges  = "session_file_changes"
+	// EntityJob and EntityMcpServer carry no payload: a client waiting on one
+	// refetches it.
+	EntityJob       = "job"
+	EntityMcpServer = "mcp_server"
 )
 
 const (

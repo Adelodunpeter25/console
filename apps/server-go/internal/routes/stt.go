@@ -3,6 +3,7 @@
 package routes
 
 import (
+	"context"
 	"errors"
 	"github.com/MoeForge/moego/json"
 	"io"
@@ -12,6 +13,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	consolev1 "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/jobs"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/stt"
 )
 
@@ -109,26 +111,28 @@ func RegisterSttRoutes(app *fiber.App, client *stt.Client) {
 			return sttAudioTooLarge(c)
 		}
 
-		text, err := client.TranscribeFile(c.Context(), audio, file.Header.Get("Content-Type"), file.Filename)
-		if err != nil {
+		contentType, filename := file.Header.Get("Content-Type"), file.Filename
+		return runOrStart(c, "transcribe", "", func(jobs.Report) jobs.Outcome {
+			text, err := client.TranscribeFile(context.Background(), audio, contentType, filename)
 			switch {
+			case err == nil:
 			case errors.Is(err, stt.ErrEmptyAudio), errors.Is(err, stt.ErrNotConfigured):
-				return fail400(c, err)
+				return jobFailed(fiber.StatusBadRequest, err)
 			case errors.Is(err, stt.ErrAudioTooLarge):
-				return sttAudioTooLarge(c)
+				return jobFailed(fiber.StatusRequestEntityTooLarge, err)
 			default:
-				return c.Status(fiber.StatusBadGateway).JSON(fiber.Map{"success": false, "error": err.Error()})
+				return jobFailed(fiber.StatusBadGateway, err)
 			}
-		}
-		status, err := stt.CurrentStatus()
-		if err != nil {
-			return sttInternalError(c, err)
-		}
-		raw, err := protoMarshal.Marshal(&consolev1.SttTranscript{Text: text, Model: status.Model})
-		if err != nil {
-			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"success": false, "error": "encode failed"})
-		}
-		return c.JSON(fiber.Map{"success": true, "data": json.RawMessage(raw)})
+			status, err := stt.CurrentStatus()
+			if err != nil {
+				return jobFailed(fiber.StatusInternalServerError, err)
+			}
+			raw, err := protoMarshal.Marshal(&consolev1.SttTranscript{Text: text, Model: status.Model})
+			if err != nil {
+				return jobFailed(fiber.StatusInternalServerError, errors.New("encode failed"))
+			}
+			return jobOK(json.RawMessage(raw))
+		})
 	})
 }
 
