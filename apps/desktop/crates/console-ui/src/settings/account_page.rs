@@ -622,6 +622,12 @@ impl RenderOnce for AddServerModal {
             .flex()
             .flex_col()
             .gap(px(12.0))
+            // First, so Approve and Decline are never below the fold.
+            .children(
+                self.pending
+                    .iter()
+                    .map(|p| pending_card(&theme, p, &self.on_resolve).flex_none()),
+            )
             .children(self.joined.iter().map(|name| {
                 div()
                     .flex()
@@ -678,12 +684,7 @@ impl RenderOnce for AddServerModal {
                     "Or run {} there and enter your account email. The machine then appears here for you to approve.",
                     self.approval_command
                 ),
-            ))
-            .children(
-                self.pending
-                    .iter()
-                    .map(|p| pending_card(&theme, p, &self.on_resolve)),
-            );
+            ));
 
         let close = self.on_close.clone();
         super::Modal {

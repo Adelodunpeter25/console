@@ -10,6 +10,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.ChevronRight
@@ -55,6 +56,7 @@ import com.console.mobile.ui.components.ConfirmButton
 import com.console.mobile.ui.components.common.new.ActionButton
 import com.console.mobile.ui.components.common.new.ActionButtonKind
 import com.console.mobile.ui.components.common.new.InlineEmptyState
+import com.console.mobile.ui.components.common.new.InlineTextInput
 import com.console.mobile.ui.components.common.new.PageBottomPadding
 import com.console.mobile.ui.components.common.new.PageHeader
 import com.console.mobile.ui.components.common.new.PageHeaderHeight
@@ -69,6 +71,7 @@ import dev.chrisbanes.haze.hazeSource
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
@@ -90,7 +93,6 @@ fun AccountSettings(onBack: () -> Unit) {
     var devices by remember { mutableStateOf<List<AccountDevice>>(emptyList()) }
     var online by remember { mutableStateOf<Online>(emptyMap()) }
     var adding by remember { mutableStateOf(false) }
-    var code by remember { mutableStateOf<EnrollCode?>(null) }
     var refreshing by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var detail by remember { mutableStateOf<String?>(null) }
@@ -132,6 +134,18 @@ fun AccountSettings(onBack: () -> Unit) {
         }
     }
 
+    fun resolve(
+        p: PendingEnrollment,
+        approve: Boolean,
+    ) {
+        scope.launch {
+            runCatching { repo.resolveEnrollment(p.id, approve) }
+                .onSuccess { pending = pending.filterNot { it.id == p.id } }
+                .onFailure { error = it.message }
+            refresh(force = true)
+        }
+    }
+
     LaunchedEffect(Unit) { refresh() }
     // A change on the details page needs a fresh list, past the window above.
 
@@ -148,6 +162,18 @@ fun AccountSettings(onBack: () -> Unit) {
     }
 
 
+    if (adding) {
+        AddServerDialog(
+            pending = pending,
+            onPending = { pending = it },
+            onResolve = ::resolve,
+            onClose = {
+                adding = false
+                refresh(force = true)
+            },
+        )
+    }
+
     ProvideHazeState { hazeState ->
         Box(modifier = Modifier.fillMaxSize().background(NewTheme.Background)) {
             PullToRefreshBox(isRefreshing = refreshing, onRefresh = { refresh(force = true) }, modifier = Modifier.fillMaxSize()) {
@@ -163,40 +189,12 @@ fun AccountSettings(onBack: () -> Unit) {
                     Profile(name = session?.profile?.displayName.orEmpty(), email = session?.profile?.email.orEmpty())
                     error?.let { Text(it, color = NewTheme.Danger, fontSize = 13.sp, modifier = Modifier.padding(top = 12.dp, start = 4.dp)) }
 
-                    pending.forEach { p ->
-                        PendingCard(p, onDone = { approve ->
-                            scope.launch {
-                                runCatching { repo.resolveEnrollment(p.id, approve) }
-                                    .onSuccess { pending = pending.filterNot { it.id == p.id } }
-                                    .onFailure { error = it.message }
-                                refresh(force = true)
-                            }
-                        })
-                    }
+                    pending.forEach { p -> PendingCard(p, onDone = { approve -> resolve(p, approve) }) }
 
                     Section(
                         "Servers",
-                        action = {
-                            QuietButton(if (adding) "Close" else "Add server") {
-                                adding = !adding
-                                code = null
-                                if (adding) {
-                                    scope.launch {
-                                        runCatching { repo.createEnrollCode() }
-                                            .onSuccess { code = it }
-                                            .onFailure {
-                                                error = it.message
-                                                adding = false
-                                            }
-                                    }
-                                }
-                            }
-                        },
+                        action = { QuietButton("Add server") { adding = true } },
                     ) {
-                        if (adding) {
-                            AddServer(code)
-                            SectionDivider()
-                        }
                         if (servers.isEmpty()) {
                             InlineEmptyState(
                                 title = if (refreshing) "Loading…" else "No servers yet",
@@ -387,46 +385,117 @@ private fun PendingCard(
     }
 }
 
-/** The command that signs a new machine in; [code] is null while it is being created. */
+/**
+ * Add a server: a command with a one-time code that joins straight away, or a
+ * plain sign-in on the machine that is approved here.
+ */
 @Composable
-private fun AddServer(code: EnrollCode?) {
+private fun AddServerDialog(
+    pending: List<PendingEnrollment>,
+    onPending: (List<PendingEnrollment>) -> Unit,
+    onResolve: (PendingEnrollment, Boolean) -> Unit,
+    onClose: () -> Unit,
+) {
+    val repo = AppContainer.accountRepository
     val context = LocalContext.current
-    Column(Modifier.fillMaxWidth().padding(18.dp)) {
-        Text("Run this on the new machine:", color = NewTheme.TextSecondary, fontSize = 13.sp)
-        val command = code?.let { "console login --code ${it.code}" }
-        Text(
-            command ?: "Creating a code…",
-            color = if (command == null) NewTheme.TextMuted else NewTheme.TextPrimary,
-            fontSize = 13.sp,
-            fontFamily = ConsoleMonoFamily,
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .padding(top = 10.dp)
-                    .background(NewTheme.Output, RoundedCornerShape(12.dp))
-                    .padding(12.dp),
-        )
-        if (code != null && command != null) {
-            Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "Works once and expires at ${DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(code.expiresAt))}",
-                    color = NewTheme.TextSecondary,
-                    fontSize = 13.sp,
-                    modifier = Modifier.weight(1f),
-                )
-                ActionButton(
-                    "Copy",
-                    {
-                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        cm.setPrimaryClip(ClipData.newPlainText("console", command))
-                        Toast.makeText(context, "Command copied", Toast.LENGTH_SHORT).show()
-                    },
-                    compact = true,
-                    surface = NewTheme.Raised,
-                )
-            }
+    val scope = rememberCoroutineScope()
+    val servers by repo.servers.collectAsStateWithLifecycle()
+    var name by remember { mutableStateOf("") }
+    var code by remember { mutableStateOf<EnrollCode?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var known by remember { mutableStateOf<Set<String>?>(null) }
+
+    fun newCode() {
+        code = null
+        error = null
+        scope.launch {
+            runCatching { repo.createEnrollCode() }
+                .onSuccess { code = it }
+                .onFailure { error = it.message }
         }
     }
+
+    LaunchedEffect(Unit) {
+        newCode()
+        while (true) {
+            runCatching { repo.refreshServers() }.onSuccess { list ->
+                val before = known
+                if (before == null) {
+                    known = list.map { it.id }.toSet()
+                } else if (list.any { it.id !in before }) {
+                    runCatching { AppContainer.accountSync.sync() }
+                }
+            }
+            runCatching { repo.pendingEnrollments() }.onSuccess(onPending)
+            delay(4_000)
+        }
+    }
+
+    fun login(flag: String): String {
+        // Pasted into an unknown shell, so only characters that are plain text
+        // inside double quotes in all of them are kept.
+        val safe = name.filter { it.isLetterOrDigit() || it in " ._-'(),&" }.trim()
+        val quoted = if (safe.isEmpty()) "" else " --name \"$safe\""
+        return "console login$flag$quoted"
+    }
+    val command = code?.let { login(" --code ${it.code}") }
+
+    AlertDialog(
+        onDismissRequest = onClose,
+        containerColor = NewTheme.Card,
+        shape = RoundedCornerShape(NewTheme.CardRadius),
+        title = { Text("Add server", color = NewTheme.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.SemiBold) },
+        confirmButton = { QuietButton("Done", onClick = onClose) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                pending.forEach { p -> PendingCard(p, onDone = { approve -> onResolve(p, approve) }) }
+                servers.filter { known?.contains(it.id) == false }.forEach {
+                    Text("${it.name} was added", color = NewTheme.Success, fontSize = 13.sp)
+                }
+                InlineTextInput(name, { name = it }, "Name (optional)", maxLines = 1)
+                Text("Run this on the new machine. It joins right away:", color = NewTheme.TextSecondary, fontSize = 13.sp)
+                Text(
+                    command ?: error ?: "Creating a code…",
+                    color =
+                        when {
+                            command != null -> NewTheme.TextPrimary
+                            error != null -> NewTheme.Danger
+                            else -> NewTheme.TextMuted
+                        },
+                    fontSize = 13.sp,
+                    fontFamily = ConsoleMonoFamily,
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .background(NewTheme.Output, RoundedCornerShape(12.dp))
+                            .padding(12.dp),
+                )
+                code?.let {
+                    Text(
+                        "Works once and expires at ${DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it.expiresAt))}",
+                        color = NewTheme.TextSecondary,
+                        fontSize = 13.sp,
+                    )
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    QuietButton("New code", onClick = ::newCode)
+                    if (command != null) {
+                        QuietButton("Copy", color = NewTheme.TextPrimary) {
+                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            cm.setPrimaryClip(ClipData.newPlainText("console", command))
+                            Toast.makeText(context, "Command copied", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+                SectionDivider()
+                Text(
+                    "Or run ${login("")} there and enter your account email. The machine then appears here for you to approve.",
+                    color = NewTheme.TextSecondary,
+                    fontSize = 13.sp,
+                )
+            }
+        },
+    )
 }
 
 @Composable
