@@ -20,10 +20,10 @@ import com.console.mobile.data.model.PairingRequest
 import com.console.mobile.data.model.PromptUpdate
 import com.console.mobile.data.model.ProviderCredentialRequest
 import com.console.mobile.data.model.RunPromptDto
-import com.console.mobile.data.model.UploadResult
 import com.console.mobile.data.model.SessionBootstrapResponse
 import com.console.mobile.data.model.SessionDetailResponse
 import com.console.mobile.data.model.UpdateSessionDto
+import com.console.mobile.data.model.UploadResult
 import com.console.mobile.data.model.WebhookSubscription
 import com.console.mobile.data.model.toUi
 import com.squareup.moshi.Moshi
@@ -407,7 +407,11 @@ class OkHttpConsoleApi(
         val raw =
             http.post(
                 "/api/sessions/with-box",
-                http.encodeBody(com.console.mobile.data.model.LaunchBoxDto.serializer(), payload),
+                http.encodeBody(
+                    com.console.mobile.data.model.LaunchBoxDto
+                        .serializer(),
+                    payload,
+                ),
             )
         val element = http.unwrap(raw, JsonElement.serializer(), "launch box session")
         return sessionAdapter.fromJson(element.toString()) ?: throw ApiException("Failed to launch box session")
@@ -462,7 +466,10 @@ class OkHttpConsoleApi(
             ?: throw ApiException("Failed to unsettle session")
     }
 
-    override suspend fun snoozeSession(id: String, untilMs: Long): SessionSnoozeResponse {
+    override suspend fun snoozeSession(
+        id: String,
+        untilMs: Long,
+    ): SessionSnoozeResponse {
         val raw = http.post("/api/sessions/${enc(id)}/snooze", "{\"until\":$untilMs}")
         val element = http.unwrap(raw, JsonElement.serializer(), "snooze session")
         return snoozeResponseAdapter.fromJson(element.toString())
@@ -1248,7 +1255,12 @@ class OkHttpConsoleApi(
     }
 
     override suspend fun getUsageStats(days: Int): UsageStats {
-        val raw = http.get("/api/usage/stats?days=$days")
+        val raw =
+            http.get(
+                "/api/usage/stats?days=$days&tzOffset=${java.util.TimeZone
+                    .getDefault()
+                    .getOffset(System.currentTimeMillis()) / 60_000}",
+            )
         val element = http.unwrap(raw, JsonElement.serializer(), "get usage stats")
         return usageStatsAdapter.fromJson(element.toString())
             ?: throw ApiException("Failed to get usage stats")
