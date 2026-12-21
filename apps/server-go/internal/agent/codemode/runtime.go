@@ -408,6 +408,12 @@ func (r *Runtime) runCall(ctx context.Context, args map[string]any) (result *jsk
 		ctx = jskernel.WithRawValue(ctx)
 	}
 
+	switch toolName {
+	case "ask", "askMany", "requestFullAccess":
+		// The user may take minutes to answer; the script should not pay.
+		defer jskernel.PauseTimeout(ctx)()
+	}
+
 	id := generateCallID()
 	start := time.Now()
 	res, execErr := caller.Execute(ctx, tools.ToolCall{

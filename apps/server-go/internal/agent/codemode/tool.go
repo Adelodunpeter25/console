@@ -9,7 +9,7 @@ import (
 
 type codeInput struct {
 	Code      string `json:"code" jsonschema:"required,description=The JavaScript code to execute in the session REPL."`
-	TimeoutMs int    `json:"timeout_ms,omitempty" jsonschema:"description=Evaluation timeout in milliseconds (default 600000, max 900000)."`
+	TimeoutMs int    `json:"timeout_ms,omitempty" jsonschema:"description=Evaluation timeout in milliseconds (default 600000, max 900000). Waiting for the user to answer does not count."`
 }
 
 type codeResetInput struct{}

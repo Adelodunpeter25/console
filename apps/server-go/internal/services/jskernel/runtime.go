@@ -804,11 +804,12 @@ func (r *Runtime) Eval(ctx context.Context, code string, timeout time.Duration) 
 	if timeout <= 0 {
 		timeout = r.opts.Timeout
 	}
-	callCtx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
 
 	r.mu.Lock()
 	defer r.mu.Unlock()
+
+	callCtx := newEvalClock(ctx, timeout)
+	defer callCtx.stop()
 
 	r.output = nil
 	r.produced.Store(0)
