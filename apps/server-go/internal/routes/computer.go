@@ -57,6 +57,7 @@ func RegisterComputerRoutes(app *fiber.App, svc *computer.Service) {
 			return fiber.ErrUpgradeRequired
 		}
 
+		saver := c.Query("saver") == "1"
 		return computerUpgrader.Upgrade(c.RequestCtx(), func(conn *websocket.Conn) {
 			defer conn.Close()
 
@@ -85,7 +86,7 @@ func RegisterComputerRoutes(app *fiber.App, svc *computer.Service) {
 			// frame. Any throttling belongs on the viewer, which can resync.
 			unsub, err := svc.Subscribe(ctx, func(kind uint32, data []byte) {
 				write(websocket.BinaryMessage, data)
-			}, writeText)
+			}, writeText, saver)
 			if err != nil {
 				slog.Error("computer: subscribe failed", "err", err)
 				return
