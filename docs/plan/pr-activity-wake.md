@@ -7,9 +7,71 @@ that session with a short, tagged prompt containing the event. The session gets
 the conversation context it already has, so it can react to review changes,
 failing checks, or a merge without the user copying links between screens.
 
-This replaces the old polling-first plan in `ci-outside-events.md` with a
+This replaces the old polling-first CI subscription plan (since deleted) with a
 webhook-first design. Console already has a public HTTPS ingress through its
 tunnel, so GitHub can POST directly to us.
+
+## Status (2026-12-21)
+
+The server side is built; the client UI for watch state and manual linking is
+not. Paths below are under `apps/server-go/internal/` unless stated.
+
+Built:
+
+- [x] One GitHub repo webhook per repo with a linked PR, created, found or
+  repaired with the stored PAT: `services/pull_request/hooks.go`
+  (`EnsureRepoHook`), `providers/github/repo_hooks.go` (`CreateRepoHook`,
+  `UpdateRepoHook`, `FindRepoHook`). State in the `github_repo_hooks` table
+  (`db/schema.go`) with `active` / `waiting` (no token or no public URL yet) /
+  `failed` (missing scope, no admin access; retried after 10 minutes).
+- [x] Hooks are ensured on link (`OnLinked` in `routes/routes.go`) and on
+  every watcher pass (`ensureHooksForLinks` in
+  `services/pull_request/watcher.go`), with URL from `defaultWebhookBaseURL`.
+- [x] Ingress on topic `github_pr` (`POST /api/webhooks/github_pr`):
+  `run/webhooks.go` (`DeliverWebhook` → `deliverGitHubPR`) calls
+  `pullrequest.HandleGitHubWebhook`, which verifies `X-Hub-Signature-256`
+  against the repo secret, ignores the connected account's own activity,
+  dedupes by `X-GitHub-Delivery` (and per head SHA for failing checks) in
+  `github_webhook_deliveries`, and wakes each linked session through
+  `promptSessionWithSource(..., "webhook", ...)` with a compact
+  `[GitHub PR activity]` prompt.
+- [x] Wake events: PR merged/closed, `CHANGES_REQUESTED` review, completed
+  `check_run` with `failure`/`timed_out`. Beyond the original plan, new human
+  PR comments also wake, batched per PR over a 30s window
+  (`queueComment`/`flushComments`).
+- [x] Agent tools: `github.pr.link` / `github.pr.unlink`
+  (`services/github/registry.go`, `pr.go`); `pr.link` reports whether the repo
+  hook is active (`LinkWithHook`).
+- [x] Wake-originated turns show a "Webhook event" badge: desktop
+  `apps/desktop/crates/console-ui/src/chat/message_bubble.rs`, Android
+  `apps/android/app/src/main/kotlin/com/console/mobile/feature/chat/UserBubble.kt`.
+- [x] Linked PRs show in chat on both apps (desktop composer chips in
+  `apps/desktop/src/view/workspace_content.rs` /
+  `console-ui/src/common/composer_pills.rs`; Android `PullRequestPill` in
+  `feature/chat/ChatBanners.kt`), and PR detail lists linked sessions.
+- [x] CI polling exists for agent-started CI watches only: `github.ci.watch`
+  (`services/pull_request/ci_watch.go`), fed by `workflow_run` webhooks and
+  by `pollCIWatches` when the hook is not active.
+
+Left:
+
+- [ ] Surface the repo hook state (`waiting` / `failed` + `last_error`) to
+  clients. It is only reported to the agent through `pr.link`; no route or
+  proto field carries it.
+- [ ] Desktop: watch toggle/state next to each linked-PR chip.
+- [ ] Android: watch state indicator next to the linked-PR pill.
+- [ ] Manual link/unlink controls in both apps. The client API calls exist
+  (desktop `console-core/src/services/pull_request.rs`
+  `link_pull_request`/`unlink_pull_request`; Android
+  `PullRequestRepository.unlinkPullRequest`, no link call yet) but no UI uses
+  them.
+- [ ] Polling fallback for PR merge/close, review and failing-check wakes on
+  repos whose hook cannot be created (section 4). Today the PR watcher only
+  publishes UI refresh events when a linked PR's state changes; it does not
+  wake sessions.
+- [ ] CI watches (`github.ci.watch`) have no client UI either; the "Watching
+  CI on owner/repo" status card from the old CI subscription plan belongs with the
+  watch-state UI above.
 
 ## Decisions
 
@@ -27,8 +89,8 @@ tunnel, so GitHub can POST directly to us.
   - PR merged or closed;
   - a new `CHANGES_REQUESTED` review;
   - checks transitioning to failing.
-  Do not wake on comments, labels, passing checks, routine edits, or arbitrary
-  PR updates.
+  Do not wake on labels, passing checks, routine edits, or arbitrary PR
+  updates. (Built later: new human comments also wake, batched per PR.)
 - **One wake per event.** Dedupe by GitHub delivery id; a redelivered webhook
   must not wake the session twice.
 - **No self-loop.** Ignore events whose actor is the connected GitHub account,
@@ -55,12 +117,19 @@ tunnel, so GitHub can POST directly to us.
   `pull_request.number` and `review.state` work without a new matcher.
 - GitHub REST calls reuse `github.LoadCredential()` and the existing REST
   client. Creating a repo webhook is another REST call with that same token.
-- Neither app exposes manual link/unlink controls yet; desktop has no linked-PR
-  pill in chat. Add those near the new watch control where practical.
+- Both apps show linked PRs in chat (desktop composer chips, Android pill).
+  Neither app exposes manual link/unlink controls yet. Add those near the new
+  watch control where practical.
 
 ## Design
 
 ### 1. Link-driven subscription lifecycle
+
+> Built differently: there is no per-session Console webhook subscription.
+> The `github_pr` topic is special-cased in `run/webhooks.go`, and the
+> sessions to wake are read from `session_pull_requests` at delivery time,
+> so unlinking (a `dismissed` row) stops wakes with no subscription to clean
+> up. The original design is kept below for reference.
 
 When a PR is linked to a session (`created`, `agent`, `manual`, or
 `branch` discovery), ensure the session has a webhook subscription for it:
@@ -81,6 +150,11 @@ GitHub repo webhook.
 
 ### 2. GitHub webhook registration
 
+> Built in `services/pull_request/hooks.go` and
+> `providers/github/repo_hooks.go`. The hook also subscribes to
+> `pull_request_review_comment`, `issue_comment` and `workflow_run`. The
+> waiting/failed state is stored but not yet surfaced in the UI.
+
 For each repo with at least one watched PR:
 
 - create (or reuse) a repo webhook via
@@ -98,6 +172,12 @@ webhook verifier already understands.
 
 ### 3. Event handling and dedupe
 
+> Built in `HandleGitHubWebhook` (`services/pull_request/hooks.go`), called
+> from `deliverGitHubPR` in `run/webhooks.go` rather than the generic
+> `DeliverWebhook` subscription path. The "session itself acted" suppression
+> is covered by the connected-account actor filter, since agent writes use the
+> same PAT.
+
 The webhook delivery handler should:
 
 - verify HMAC using the subscription secret;
@@ -111,9 +191,13 @@ The webhook delivery handler should:
 - call `DeliverWebhook`, which already wakes and tracks fire state.
 
 Do not pass the whole webhook payload to the agent. Keep the prompt focused and
-var the agent use `github.pr.read`/`comments`/`threads` if it needs detail.
+let the agent use `github.pr.read`/`comments`/`threads` if it needs detail.
 
 ### 4. Polling fallback
+
+> Not built for PR activity. Only `github.ci.watch` polls
+> (`pollCIWatches` in `services/pull_request/ci_watch.go`) when a repo hook
+> is not active.
 
 Keep the old watcher idea only as a fallback for repos where webhook creation
 is unavailable:
@@ -129,13 +213,15 @@ working.
 
 ### 5. UI
 
-- Desktop: show linked PRs in chat; add a watch toggle/state near each linked
-  PR; show linked sessions on PR detail (already present).
-- Android: the linked-PR pill exists; add a watch state indicator next to it;
-  show linked sessions on PR detail (already present).
+- Desktop: show linked PRs in chat (done: composer chips); add a watch
+  toggle/state near each linked PR (left); show linked sessions on PR detail
+  (done).
+- Android: the linked-PR pill exists; add a watch state indicator next to it
+  (left); show linked sessions on PR detail (done).
 - Show a badge on wake-originated turns so it is clear why the session
-  started. Reuse the source tag already carried by webhook prompts.
-- Add manual link/unlink controls so users can correct automatic links.
+  started (done: the "Webhook event" badge from the `webhook` source tag).
+- Add manual link/unlink controls so users can correct automatic links
+  (left; the HTTP routes and client API calls exist).
 
 ### 6. Verification
 

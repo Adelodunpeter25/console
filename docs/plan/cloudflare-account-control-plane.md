@@ -1,54 +1,86 @@
 # Cloudflare account control plane
 
-Status: implemented in large part. See the audit below; sections 9, 13 and 14 are not built.
+Status: implemented in large part. See the audit below; account skills sync (section 9),
+account settings, the local fallback token, the web dashboard (section 14) and the tests
+in section 16 are what remains. Section 13 was dropped on purpose.
 
-## Implementation audit (2026-12-20)
+## Implementation audit (2026-12-21)
 
-What this plan proposed vs what shipped. The layout (sections 4, 6.2, 6.3, 13) was
-simplified during implementation; the behaviour is what matters.
+What this plan proposed vs what shipped. The layout (sections 4, 5, 6.2, 6.3, 11, 13) was
+simplified during implementation; the behaviour is what matters. Actual layout:
+`apps/control-plane/src/{index.ts,http.ts}`, `src/account/{routes.ts,account_do.ts,directory.ts,password.ts}`,
+`src/relay/`, bindings in `apps/control-plane/cloudflare.config.ts` (ACCOUNT, DIRECTORY,
+TUNNEL; no wrangler.toml). Go: `apps/server-go/internal/cloudauth/{config,client,enroll,verify,service,platform}.go`,
+`internal/cli/commands/account.go`, `internal/routes/account.go`.
 
 **Done**
 
 - Section 5: ES256 keys in the Directory DO, served at /.well-known/console-keys and
   /v1/keys, cached by servers. No separate TokenKeys DO, no signing-key secret.
-- Section 6.1: accounts (PBKDF2, hashed sessions), servers, enrollment requests in
-  the Account DO. No app_sessions, devices, settings, skills tables.
-- Section 7 API (partial): signup/login/logout, /v1/me GET+PATCH, server list with
-  base_url/iroh_url/relay_url, rename/revoke, enroll codes, enrollment
-  request/status/redeem, heartbeat, 15-minute server tokens, keys. Rate limiting
-  is in the Directory DO.
+- Section 6.1: accounts (PBKDF2, hashed sessions), servers, devices (one row per
+  sign-in, linked from auth_sessions.device_id) and enrollment requests in the
+  Account DO. No app_sessions, settings, skills, sync_state or server_events tables.
+- Section 7 API (partial, all under /v1): auth/signup|login|logout, /v1/me GET+PATCH,
+  app/servers (base_url/iroh_url/relay_url), app/server-addresses, app/servers/:id
+  get/rename/revoke, app/enroll-codes, app/enrollments approve/reject,
+  enroll/request|status|code, servers/heartbeat, app/token (15-minute server tokens),
+  keys. Device registry: GET /v1/app/devices, POST /v1/app/devices/:id/revoke,
+  POST /v1/app/devices/revoke-others. Rate limiting is in the Directory DO.
+- Section 4.1: POST /register is closed. It needs the server credential, and the
+  tunnel name is bound to the server id (Account DO relay_name/relay_token_hash,
+  Directory relay_names); a server re-claims its own name.
 - Section 8 flows: code enrollment (console login --code) and email-request
   approval (console login, check code shown both sides), token verification on
-  the Go server. Production and preview Workers deployed, byte-identical to the repo.
+  the Go server. Production and preview Workers were deployed and matched the repo on
+  2026-12-20; deployment of the later device and /register changes was not re-checked.
 - Section 11 Go: internal/cloudauth/ (config, client, enroll, verify, service).
   Heartbeat every 5 min, one DO hop, throttled writes, cached keys, token
   version/revocation. CLI is console login / console logout, not console enroll.
 - Section 12 Desktop and Android: sign-in gate, Account page in Settings (profile,
   pending approvals, servers with live check, one-time codes, rename/remove,
-  sign out), server details page, relay fallback when iroh does not answer,
-  token renewal. Old paired servers dropped once. Desktop session is a plain
-  0600 file (Keychain deliberately not used); Android uses encrypted storage.
+  signed-in devices with revoke and sign out others, sign out), server details
+  page, relay fallback when iroh does not answer, token renewal.
+  Old paired servers dropped once. Desktop session is a plain 0600 file (Keychain
+  deliberately not used); Android uses encrypted storage.
 - Warm start: both apps prime the account server list and mint server tokens at
   startup, and the desktop fetches a token when a connection is rebuilt, so the
   session list no longer reads unauthenticated until the Account page is opened.
 
-**Not built**
+**Not built (what remains)**
 
-- Section 9: account skills sync (tables, /v1/sync/skills, console skills, mirror).
-- Section 14: web dashboard (no web/, no browser pages; approval happens in the apps).
-- Sections 7.2/7.5: account settings CRUD, device registry/list/revoke, refresh-token
-  rotation (one 30-day session token instead), revoke-all-devices.
-- Section 8.5: local fallback token (console local-access); old pairing tokens fill in.
-- Section 4.1: relay /register closure (still open to anyone who claims a name).
-- Section 15: audit log; email verification and password reset (non-goals, section 2).
+- Section 9: account skills sync. Nothing exists yet: no skills/sync_state/
+  server_sync_state tables, no /v1/sync/skills or /v1/app/skills routes, no
+  skills_revision in the heartbeat, no `console skills` commands, no
+  `~/.console/sync/skills` mirror or skill root, no skills UI in the apps.
+- Section 14: web dashboard (no `apps/control-plane/web`, no browser pages, no
+  cookies/CSRF; approval, codes and device revoke happen in the apps).
+- Section 7.2: account settings (GET/PUT settings) and the settings table.
+- Section 8.5: local fallback token (`console local-access`); old pairing tokens
+  (`console pair`) still fill this role.
+- Section 4.1: port URLs do not require an account session; the tag is still the
+  only protection.
+- Section 15: audit log. (No-store headers are set on every account JSON response.)
+- Section 16: no automated tests. apps/control-plane has no `npm test` (only
+  `npm run typecheck` and `scripts/smoke.mjs`); there are no Go tests for
+  cloudauth and no console-core account tests.
 
-**Deviations**
+**Deviations (accepted)**
 
 - Section 13: account.proto never added; clients use plain JSON models.
 - Sections 6.2/6.3: enrollment and token-keys DOs folded into Account/Directory DOs.
-- 8-char codes (XXXX-XXXX) instead of 16-20; 30-day session instead of
-  15-min access + rotated refresh; server version carries the short commit hash.
+- Section 7: routes live under /v1 (/v1/auth/*, /v1/app/*); browser enrollment is
+  POST /v1/enroll/request with the account email and a check code instead of
+  /v1/enroll/start plus an approval URL.
+- 8-char codes (XXXX-XXXX) instead of 16-20; one 30-day session token instead of
+  15-min access + rotated refresh (no refresh-token rotation); server version
+  carries the short commit hash.
+- Revoking a device or signing out other devices revokes their sessions but does not
+  bump token_version, so server tokens they already hold run out within 15 minutes.
+  Revoking a server does bump it.
+- Email verification and password reset stay out (non-goals, section 2).
 - Phase order inverted: Go and clients shipped before the web pages of Phase 1.
+- apps/control-plane/README.md still calls /register open and accounts planned; it
+  is stale.
 
 ## 0. Decisions already made
 
@@ -118,7 +150,8 @@ Flow:
 
 Add a new Cloudflare Worker project at apps/control-plane.
 
-Suggested layout:
+Suggested layout (as built the layout is smaller: see the audit at the top; new modules
+such as skills would go under `src/account/` or a new `src/<module>/`):
 
     apps/control-plane/
       src/
@@ -167,11 +200,15 @@ The **relay** module already exists in `src/relay/`. It gives a server a public 
 
 Planned changes once accounts exist:
 
-- `POST /register` stops being open. A tunnel is created for an enrolled server, authenticated by its server secret, and the tunnel name maps to the server id.
-- Opening a port URL can require an account session, so the tag stops being the only protection.
+- Done: `POST /register` is no longer open. A tunnel is created for an enrolled server, authenticated by its server secret, and the tunnel name maps to the server id.
+- Not built: opening a port URL can require an account session, so the tag stops being the only protection.
 - An artifact store can be added as another module (see the artifacts migration plan) without touching the relay.
 
 ## 5. Cloudflare bindings and secrets
+
+As built: bindings are declared in `apps/control-plane/cloudflare.config.ts` (ACCOUNT,
+DIRECTORY and TUNNEL, all SQLite), and the signing key is generated and kept in the
+Directory DO, so none of the secrets below exist. The original proposal:
 
 wrangler.toml bindings:
 
@@ -648,23 +685,17 @@ Responsibilities:
 - Verify server-scoped access tokens.
 - Produce and verify local access tokens.
 
-Files:
-
-    internal/cloudauth/config.go
-    internal/cloudauth/enroll.go
-    internal/cloudauth/heartbeat.go
-    internal/cloudauth/token.go
-    internal/cloudauth/local.go
-    internal/cloudauth/keys.go
-    internal/cloudauth/skills.go
+Files as built: config.go, client.go, enroll.go, verify.go (keys and token checks),
+service.go (heartbeat loop), platform.go. Still to add: local.go (section 8.5) and
+skills.go (section 9).
 
 CLI commands:
 
-- console enroll [--name NAME] [--code CODE]
-- console local-access [--rotate]
-- console account-status
-- console skills status|list|sync
-- console enroll --reset maybe later, only if needed
+- Built as `console login [--email E] [--code CODE] [--name NAME] [--api URL]` and
+  `console logout` (internal/cli/commands/account.go), instead of console enroll.
+- Not built: console local-access [--rotate]
+- Not built: console account-status (`console status` does not show the account link)
+- Not built: console skills status|list|sync
 
 Changes in existing files:
 
@@ -676,7 +707,7 @@ Changes in existing files:
 - internal/routes/device_auth.go: remove or retire old pairing routes as primary API. Keep only if needed for local debug during transition.
 - internal/serve/serve.go: start heartbeat goroutine after successful enrollment; do not block boot if unenrolled.
 - internal/db/schema.go: remove or ignore old auth tables for primary auth. Do not migrate old pairings.
-- internal/services/skills_service.go and internal/agent/systemprompt/skills.go: add ~/.console/sync as a user-level skill root after existing local user roots and before project roots, so account-synced skills override local user skills but project skills still win.
+- internal/services/skills/service.go and internal/agent/systemprompt/skills.go: add ~/.console/sync as a user-level skill root after existing local user roots and before project roots, so account-synced skills override local user skills but project skills still win.
 - internal/cloudauth/skills.go: watch or poll `~/.agents/skills`, parse supported markdown skill files, upload changed checksums automatically, and mirror account bundles into `~/.console/sync/skills`.
 
 Server startup behavior:
@@ -762,11 +793,19 @@ The browser approval page must show:
 
 ## 16. Verification
 
-Control plane:
+As of 2026-12-21 only the typecheck and the smoke script exist; the `npm test`, Go
+`-run Enrollment|CloudAuth|SkillsSync` and console-core `account|server_auth` tests
+below are still to be written.
+
+Control plane (today):
 
     cd apps/control-plane && npm install
+    cd apps/control-plane && npm run typecheck
+    node apps/control-plane/scripts/smoke.mjs https://control-plane-preview.<account>.workers.dev account
+
+Control plane (planned):
+
     cd apps/control-plane && npm test
-    cd apps/control-plane && npx wrangler dev
 
 Manual local checks:
 

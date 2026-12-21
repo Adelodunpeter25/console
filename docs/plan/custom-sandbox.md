@@ -9,6 +9,44 @@ The goal is not to invent a new operating system security mechanism. The goal is
 to give the rest of the application one small interface and to keep the
 platform-specific work in separate backends.
 
+## Status (2026-12-21)
+
+Partly built, as two separate mechanisms rather than the single runner this
+plan describes.
+
+Built:
+
+- **Read-only (plan mode)**: `apps/server-go/internal/agent/tools/sandbox.go`
+  with `sandboxArgv` backends in `sandbox_linux.go` (bubblewrap) and
+  `sandbox_darwin.go` (`sandbox-exec`); `sandbox_windows.go` is a stub with no
+  backend. `SandboxAvailable()` probes once with a real write, and
+  `sandboxedShellArgv` is called directly by the bash tool
+  (`internal/agent/tools/bash_tools.go`, plan mode wired in `plan_tool.go:71`).
+  Plan mode refuses background jobs. When no sandbox is available it still
+  **runs the command unsandboxed** (fails open).
+- **Workspace write boundary (session boxes only)**: `internal/box/confine.go`
+  with `confine_linux.go` (a Landlock helper run as `<binary> --box-exec`, no
+  bwrap needed), `confine_darwin.go` (`sandbox-exec` profile allowing writes
+  only under the box root) and `confine_other.go` (unsupported). It fails
+  closed (`ErrUnsupported`), probes with real inside/outside writes
+  (`box.Available`), and is applied through `box.CommandFor` by every spawn
+  path: foreground bash (`internal/services/terminal/bash_capture.go`),
+  background jobs (`bash_job_manager.go`), terminals (`pty_manager.go`) and
+  project scripts (`internal/services/projects/project_scripts_service.go`).
+  It only applies when the cwd is inside a session box; Full Access sessions
+  on a normal project folder are unconfined.
+- **Process-tree cleanup** shared by foreground and background commands lives
+  in `internal/sysproc` (`OwnGroup`, `TermTree`, `KillTree`; on Windows by
+  walking the pid tree, no Job Object).
+
+Left: the common policy/capability/result/runner types (§3, step 1); putting
+the read-only and box launchers behind that one interface (step 2);
+availability checks that return a reason and capabilities instead of a bool
+(step 3); fail-closed plan mode (step 4); any Windows backend, Job Objects
+included (step 6); behavior tests (step 7: only the manual
+`go run ./cmd/boxspike probe <folder>` exists); and the `workspace` policy for
+Full Access sessions outside boxes (step 8).
+
 ## 1. What a sandbox means here
 
 A sandbox starts a command with limits. For example:
@@ -64,18 +102,22 @@ The runner should provide operations equivalent to:
 
 ### Linux
 
-Start with the existing bubblewrap backend, but move it behind the common
-runner interface. It should be one Linux implementation, not the public API of
-the application.
+Start with the existing bubblewrap backend (`internal/agent/tools/sandbox_linux.go`),
+but move it behind the common runner interface. It should be one Linux
+implementation, not the public API of the application.
 
-Later, consider shipping a small Linux helper that uses kernel features directly
-when that is worthwhile. This still depends on the VM allowing those features.
+A small Linux helper that uses kernel features directly already exists for the
+workspace boundary: `internal/box/confine_linux.go` re-executes the server
+binary with `--box-exec` and applies Landlock before exec. It is the natural
+Linux backend for the `workspace` policy. This still depends on the VM allowing those features.
 If the kernel does not permit the requested isolation, the backend must return a
 clear unavailable result.
 
 ### macOS
 
-Keep the existing read-only implementation as the first backend. It starts the
+Keep the existing read-only implementation (`internal/agent/tools/sandbox_darwin.go`)
+as the first backend; `internal/box/confine_darwin.go` already holds the
+workspace variant of the same `sandbox-exec` profile. It starts the
 command with macOS sandbox rules that deny writes except in temporary folders.
 
 The platform backend should hide the command-line details from the rest of the
@@ -84,7 +126,9 @@ macOS mechanism becomes unreliable or insufficient.
 
 ### Windows
 
-Begin with process management and conservative restrictions:
+Nothing exists yet: `sandbox_windows.go` has no backend and
+`internal/box/confine_other.go` reports boxes unsupported. Begin with process
+management and conservative restrictions:
 
 - use a Job Object so the command and its child processes can be stopped as one
   group;
@@ -112,7 +156,9 @@ turning a supposedly safe plan-mode command into an unrestricted command.
 
 ## 6. Integration with the existing server
 
-Replace direct use of `sandboxArgv` in the bash tool with the common runner.
+Replace direct use of `sandboxedShellArgv`/`sandboxArgv` in the bash tool
+(`internal/agent/tools/bash_tools.go`) and of `box.CommandFor` in the spawn
+paths listed in the Status section with the common runner.
 Keep the existing command behavior—working directory, environment handling,
 timeouts, output truncation, aborts, and background jobs—but make the runner
 responsible for platform-specific process setup.
