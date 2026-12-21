@@ -46,7 +46,7 @@ var builtinCatalog = []builtinDoc{
 
 	{name: "render", group: "artifacts", signature: "render({html|path, title?, height?})", doc: "Publish an interactive HTML page inline in the chat."},
 	{name: "showMedia", group: "artifacts", signature: "showMedia(path, [{title}]) | showMedia({path, title?})", doc: "Show an image, PDF, audio file, or video inline in the chat. Use this when the user asks to see or show a file; reading it only puts it in your own context. Aliases: renderImage, showImage."},
-	{name: "viewMedia", group: "artifacts", signature: "viewMedia({path, objective?, startSeconds?, endSeconds?, fps?, crop?, page?, pages?})", doc: "Inspect a media file so you can answer about it: images, PDF text and pages, audio transcripts, and video frames with its audio track."},
+	{name: "viewMedia", group: "artifacts", signature: "viewMedia({path, objective?, startSeconds?, endSeconds?, fps?, crop?, page?, pages?})", doc: "Inspect a media file so you can answer about it. Sends PDFs, audio, and video natively when the model supports them, otherwise extracts text, transcripts, or frames."},
 	{name: "renderPreview", group: "artifacts", signature: "renderPreview({html|path, appearance?, click?, type?})", doc: "Verify an HTML page in the desktop browser and return a screenshot + console errors."},
 	{name: "readChat", group: "artifacts", signature: "readChat(ref, [limit]) | readChat(ref, {limit, before})", doc: "Read a previous chat transcript, most recent first; pass the returned cursor as before to read older messages."},
 	{name: "readSkill", group: "skills", signature: "readSkill([name], [{cwd}])", doc: "Read a skill's full instructions before first use; cwd sets where project-level skills are discovered (default: the session project directory)."},

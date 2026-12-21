@@ -57,7 +57,8 @@ func functionCallPart(name string, args map[string]any, id, thoughtSignature str
 
 // functionResponsePart renders a CCA functionResponse. Text travels in
 // `response.content` (flattened, so the function-response sanitizer can read
-// it) and inline images travel in `parts` so the model can view them.
+// it) and inline images or native files travel in `parts` so the model can
+// view them.
 func functionResponsePart(name, id string, content any) map[string]any {
 	items := shared.ContentItems(content)
 	response := map[string]any{}
@@ -65,7 +66,7 @@ func functionResponsePart(name, id string, content any) map[string]any {
 	var texts []string
 	for _, item := range items {
 		switch item["type"] {
-		case "image":
+		case "image", "file":
 			data, _ := item["data"].(string)
 			mime, _ := item["mimeType"].(string)
 			if data != "" && mime != "" {
@@ -83,7 +84,7 @@ func functionResponsePart(name, id string, content any) map[string]any {
 	} else {
 		text := strings.Join(texts, "\n")
 		if text == "" && len(media) > 0 {
-			text = "the tool returned an image"
+			text = "the tool returned media"
 		}
 		response["content"] = text
 	}

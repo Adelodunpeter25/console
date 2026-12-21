@@ -21,18 +21,18 @@ func newTurnTranslator(hub *Hub) *turnTranslator {
 	return &turnTranslator{hub: hub}
 }
 
-// stripResultImages returns a copy of r with inline image parts replaced by a
-// short text placeholder. Subscribers (the desktop) don't render tool-result
-// images, and multi-megabyte base64 frames stall their SSE parser. The model
-// still receives the original result.
+// stripResultImages returns a copy of r with inline image and file parts
+// replaced by a short text placeholder. Subscribers (the desktop) don't render
+// tool-result media, and multi-megabyte base64 payloads stall their SSE parser.
+// The model still receives the original result.
 func stripResultImages(r tools.ToolResult) tools.ToolResult {
-	const placeholder = "[image omitted from event stream]"
+	const placeholder = "[media omitted from event stream]"
 	switch v := r.Content.(type) {
 	case []map[string]any:
 		out := make([]map[string]any, len(v))
 		for i, item := range v {
 			out[i] = item
-			if item["type"] == "image" {
+			if item["type"] == "image" || item["type"] == "file" {
 				out[i] = map[string]any{"type": "text", "text": placeholder}
 			}
 		}
@@ -41,7 +41,7 @@ func stripResultImages(r tools.ToolResult) tools.ToolResult {
 		out := make([]any, len(v))
 		for i, item := range v {
 			out[i] = item
-			if m, ok := item.(map[string]any); ok && m["type"] == "image" {
+			if m, ok := item.(map[string]any); ok && (m["type"] == "image" || m["type"] == "file") {
 				out[i] = map[string]any{"type": "text", "text": placeholder}
 			}
 		}

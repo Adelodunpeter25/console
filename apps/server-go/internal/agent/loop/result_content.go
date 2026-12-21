@@ -1,6 +1,6 @@
 // Shared tool-result content inspection. Token estimators and compaction
-// summaries must count a result's text without its inline base64 image
-// payloads, and add a flat per-image allowance instead.
+// summaries must count a result's text without its inline base64 image or
+// file payloads, and add a flat per-media allowance instead.
 package loop
 
 // SplitImageParts returns a tool result's content with every inline image part
@@ -16,7 +16,7 @@ func SplitImageParts(content any) (any, int) {
 	case []map[string]any:
 		images := 0
 		for _, item := range v {
-			if item["type"] == "image" {
+			if isInlineMediaPart(item) {
 				images++
 			}
 		}
@@ -33,7 +33,7 @@ func SplitImageParts(content any) (any, int) {
 	case []any:
 		images := 0
 		for _, item := range v {
-			if isImagePart(item) {
+			if isInlineMediaPart(item) {
 				images++
 			}
 		}
@@ -42,7 +42,7 @@ func SplitImageParts(content any) (any, int) {
 		}
 		out := make([]any, 0, len(v)-images)
 		for _, item := range v {
-			if !isImagePart(item) {
+			if !isInlineMediaPart(item) {
 				out = append(out, item)
 			}
 		}
@@ -52,27 +52,28 @@ func SplitImageParts(content any) (any, int) {
 	}
 }
 
-// isImagePart reports whether one tool-result content item is an inline image.
-func isImagePart(part any) bool {
+// isInlineMediaPart reports whether one tool-result content item carries
+// inline bytes: an image part or a native file part.
+func isInlineMediaPart(part any) bool {
 	m, ok := part.(map[string]any)
-	return ok && m["type"] == "image"
+	return ok && (m["type"] == "image" || m["type"] == "file")
 }
 
 // StripImagePayloads returns a tool result's content with every inline image
-// part replaced by a short text placeholder naming the mime type. The base64
-// payload is dropped entirely: it is only ever useful to the model on the turn
-// that produced it, and keeping it would store megabytes per image in the
-// session database and re-upload them on every later turn.
+// or file part replaced by a short text placeholder naming the mime type. The
+// base64 payload is dropped entirely: it is only ever useful to the model on
+// the turn that produced it, and keeping it would store megabytes per file in
+// the session database and re-upload them on every later turn.
 //
-// A result with no image parts is returned unchanged, so text-only results keep
-// their exact shape.
+// A result with no inline media parts is returned unchanged, so text-only
+// results keep their exact shape.
 func StripImagePayloads(content any) any {
 	switch v := content.(type) {
 	case []map[string]any:
 		out := make([]map[string]any, 0, len(v))
 		changed := false
 		for _, item := range v {
-			if item["type"] == "image" {
+			if isInlineMediaPart(item) {
 				out = append(out, map[string]any{
 					"type": "text",
 					"text": imagePlaceholderText(item["mimeType"]),
@@ -90,7 +91,7 @@ func StripImagePayloads(content any) any {
 		out := make([]any, 0, len(v))
 		changed := false
 		for _, item := range v {
-			if isImagePart(item) {
+			if isInlineMediaPart(item) {
 				mime := ""
 				if m, ok := item.(map[string]any); ok {
 					mime, _ = m["mimeType"].(string)
@@ -114,19 +115,19 @@ func StripImagePayloads(content any) any {
 }
 
 // HasImageParts reports whether a tool result's content carries any inline
-// image part. Callers use it to tell "nothing was stripped" from "the content
+// media part. Callers use it to tell "nothing was stripped" from "the content
 // changed shape", which interface equality cannot express for slice values.
 func HasImageParts(content any) bool {
 	switch v := content.(type) {
 	case []map[string]any:
 		for _, item := range v {
-			if item["type"] == "image" {
+			if isInlineMediaPart(item) {
 				return true
 			}
 		}
 	case []any:
 		for _, item := range v {
-			if isImagePart(item) {
+			if isInlineMediaPart(item) {
 				return true
 			}
 		}
@@ -134,11 +135,11 @@ func HasImageParts(content any) bool {
 	return false
 }
 
-// imagePlaceholderText is the stand-in left behind by a stripped image. It
-// tells the model the image existed without pretending it can still see it.
+// imagePlaceholderText is the stand-in left behind by stripped inline media.
+// It tells the model the file existed without pretending it can still see it.
 func imagePlaceholderText(mime any) string {
 	if s, ok := mime.(string); ok && s != "" {
-		return "[image omitted: " + s + " image content was not retained]"
+		return "[media omitted: " + s + " content was not retained]"
 	}
-	return "[image omitted: image content was not retained]"
+	return "[media omitted: content was not retained]"
 }

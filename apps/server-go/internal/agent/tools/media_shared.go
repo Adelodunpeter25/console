@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"mime"
 	"net/url"
 	"os"
@@ -168,6 +169,28 @@ func runMediaCommand(ctx context.Context, timeout time.Duration, name string, ar
 
 func mediaText(text string) map[string]any {
 	return map[string]any{"type": "text", "text": text}
+}
+
+func nativeFilePart(data []byte, mimeType, name string) map[string]any {
+	return map[string]any{
+		"type":     "file",
+		"data":     base64.StdEncoding.EncodeToString(data),
+		"mimeType": mimeType,
+		"name":     name,
+	}
+}
+
+func readFileWithinLimit(path string, limit int) ([]byte, bool) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, false
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, int64(limit)+1))
+	if err != nil || len(data) > limit {
+		return nil, false
+	}
+	return data, true
 }
 
 func truncateMediaText(s string, limit int) string {

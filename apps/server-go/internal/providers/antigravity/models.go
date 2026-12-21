@@ -219,13 +219,19 @@ func FetchModels(ctx context.Context, client *http.Client, baseURL, accessToken 
 		if meta.MaxTokens != nil && *meta.MaxTokens > 0 {
 			contextWindow = *meta.MaxTokens
 		}
-		supportsThinking := strings.HasPrefix(id, "gemini-")
+		isGemini := strings.HasPrefix(id, "gemini-")
+		supportsThinking := isGemini
 		if meta.SupportsThinking != nil {
 			supportsThinking = *meta.SupportsThinking
 		}
 		model := types.Model{ID: id, Provider: "antigravity", ContextWindow: contextWindow}
 		if meta.SupportsImages != nil {
 			model.SupportsImages = *meta.SupportsImages
+		}
+		if isGemini {
+			model.SupportsPdfInput = true
+			model.SupportsAudioInput = true
+			model.SupportsVideoInput = true
 		}
 		if supportsThinking {
 			model.ThinkingLevels = GeminiThinkingLevels

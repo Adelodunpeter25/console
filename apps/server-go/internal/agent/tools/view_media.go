@@ -20,6 +20,8 @@ const (
 	viewMaxTranscribeSecs = 1800
 	viewTranscribeChunk   = 4 << 20
 	viewTextLimit         = 200_000
+	nativePdfLimit        = 50 << 20
+	nativeFileLimit       = 20 << 20
 )
 
 // Transcriber turns audio bytes into text. The STT client satisfies it;
@@ -30,12 +32,15 @@ type Transcriber interface {
 
 // ViewMediaOptions binds viewMedia to one run's cwd and image delivery.
 type ViewMediaOptions struct {
-	Cwd          string
-	CanSeeImages bool
-	Describer    ImageDescriber
-	RunModel     string
-	VisionModel  string
-	Transcriber  Transcriber
+	Cwd                string
+	CanSeeImages       bool
+	Describer          ImageDescriber
+	RunModel           string
+	VisionModel        string
+	Transcriber        Transcriber
+	SupportsPdfInput   bool
+	SupportsAudioInput bool
+	SupportsVideoInput bool
 }
 
 type viewMediaCrop struct {
@@ -62,7 +67,7 @@ var ViewMedia = NewViewMediaTool(ViewMediaOptions{})
 func NewViewMediaTool(opts ViewMediaOptions) Tool {
 	return NewTool(
 		"viewMedia",
-		"Inspect a media file so you can answer questions about it. Images become viewable image parts; PDFs yield text and optional page images; audio is transcribed; video yields sampled frames, an optional time range or crop, and a transcript of its audio track. Use showMedia only when the user wants the file displayed in chat.",
+		"Inspect a media file so you can answer questions about it. Images become viewable image parts. PDFs, audio, and video are sent natively when the active model accepts them; otherwise PDFs yield text and optional page images, audio is transcribed, and video yields sampled frames with an optional time range or crop. Use showMedia only when the user wants the file displayed in chat.",
 		TierRead,
 		func(ctx context.Context, in viewMediaInput) (any, error) {
 			return viewMediaExecute(ctx, opts, in)
@@ -78,6 +83,9 @@ func viewMediaExecute(ctx context.Context, opts ViewMediaOptions, in viewMediaIn
 	parts := make([]any, 0, 4)
 	if focus := strings.TrimSpace(in.Objective); focus != "" {
 		parts = append(parts, mediaText("Viewing objective: "+truncateMediaText(focus, 2000)))
+	}
+	if native, ok := nativeMediaParts(opts, target); ok {
+		return append(parts, native...), nil
 	}
 
 	switch target.kind {
@@ -97,6 +105,40 @@ func viewMediaExecute(ctx context.Context, opts ViewMediaOptions, in viewMediaIn
 		return nil, NewToolError("unsupported media type %q", target.mime)
 	}
 	return parts, nil
+}
+
+func nativeMediaParts(opts ViewMediaOptions, target mediaTarget) ([]any, bool) {
+	if target.remote {
+		return nil, false
+	}
+	var limit int
+	switch target.kind {
+	case mediaKindPdf:
+		if !opts.SupportsPdfInput {
+			return nil, false
+		}
+		limit = nativePdfLimit
+	case mediaKindAudio:
+		if !opts.SupportsAudioInput {
+			return nil, false
+		}
+		limit = nativeFileLimit
+	case mediaKindVideo:
+		if !opts.SupportsVideoInput {
+			return nil, false
+		}
+		limit = nativeFileLimit
+	default:
+		return nil, false
+	}
+	data, ok := readFileWithinLimit(target.target, limit)
+	if !ok {
+		return nil, false
+	}
+	return []any{
+		nativeFilePart(data, target.mime, target.label),
+		mediaText(fmt.Sprintf("Native %s file supplied for inspection.", target.kind)),
+	}, true
 }
 
 func viewImage(opts ViewMediaOptions, target mediaTarget) ([]any, error) {

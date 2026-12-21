@@ -212,12 +212,15 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 			toolList = append(toolList, tools.NewShowMediaTool(header.Cwd, sessionID, s.sessions.StoreImage))
 		case "viewMedia":
 			toolList = append(toolList, tools.NewViewMediaTool(tools.ViewMediaOptions{
-				Cwd:          header.Cwd,
-				CanSeeImages: model.SupportsImages && DeliversToolResultImages(providerID),
-				Describer:    s.imageDescriber(model, providerID, pins),
-				RunModel:     modelID,
-				VisionModel:  s.visionLabel(model),
-				Transcriber:  stt.NewClient(""),
+				Cwd:                header.Cwd,
+				CanSeeImages:       model.SupportsImages && DeliversToolResultImages(providerID),
+				Describer:          s.imageDescriber(model, providerID, pins),
+				RunModel:           modelID,
+				VisionModel:        s.visionLabel(model),
+				Transcriber:        stt.NewClient(""),
+				SupportsPdfInput:   model.SupportsPdfInput,
+				SupportsAudioInput: model.SupportsAudioInput,
+				SupportsVideoInput: model.SupportsVideoInput,
 			}))
 		case "listDir":
 			toolList = append(toolList, tools.NewListDirTool(header.Cwd))
