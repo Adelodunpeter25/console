@@ -192,6 +192,7 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 	// Bound before the tool list: requestFullAccess closes over both.
 	var registry *tools.Registry
 	var executor *loop.Executor
+	var loadCtx *loadContext
 	toolList := make([]tools.Tool, 0, len(tools.DefaultTools())+1)
 	for _, t := range tools.DefaultTools() {
 		switch t.Name() {
@@ -254,19 +255,23 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 	if mode == permissions.PlanMode {
 		toolList = append(toolList, tools.NewWritePlanTool(header.Cwd))
 	}
-	toolList = append(toolList, tools.NewRequestFullAccessTool(askHandler, func() error {
-		if err := s.sessions.UpdateApprovalMode(sessionID, string(permissions.FullAccess)); err != nil {
-			return err
-		}
+	raiseMode := func(registry *tools.Registry, executor *loop.Executor) {
 		// Bash is sandboxed read-only in plan mode; swap in the real one.
 		registry.Replace(tools.NewBashToolWithCwd(s.bashJobManager(), header.Cwd, sessionID, runID))
 		executor.SetMode(permissions.FullAccess)
+	}
+	grantFullAccess := func() error {
+		if err := s.sessions.UpdateApprovalMode(sessionID, string(permissions.FullAccess)); err != nil {
+			return err
+		}
+		raiseMode(registry, executor)
 		hub.Broadcast(loop.Event{
 			Kind:         loop.EventSessionApprovalModeUpdated,
 			ApprovalMode: string(permissions.FullAccess),
 		})
 		return nil
-	}, func() bool {
+	}
+	toolList = append(toolList, tools.NewRequestFullAccessTool(askHandler, grantFullAccess, func() bool {
 		return executor != nil && executor.IsPlanMode()
 	}))
 	usage := &loop.UsageTracker{}
@@ -311,12 +316,33 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 		// Visualize is excluded: a subagent transcript is folded into a
 		// summary, so a visual made there would have no card to render into.
 		ToolSource: func() []tools.Tool { return withoutTool(withoutTool(registry.Tools(), "render"), "preview") },
-		NestedTools: func(nested *tools.Registry) {
+		NestedTools: func(nested *tools.Registry, nestedExecutor *loop.Executor) error {
+			// These act on the registry or executor they were built with, so
+			// the parent's would change the parent's run instead of this one.
+			nested.Replace(tools.NewRequestFullAccessTool(askHandler, func() error {
+				if err := grantFullAccess(); err != nil {
+					return err
+				}
+				raiseMode(nested, nestedExecutor)
+				return nil
+			}, nestedExecutor.IsPlanMode))
+			nestedCtx := *loadCtx
+			nestedCtx.mode = func() string { return string(nestedExecutor.Mode()) }
+			nested.Replace(tools.NewReadSkillTool(s.readSkillCapabilities(&nestedCtx, nested), header.Cwd))
+			// File changes a subagent makes belong to the parent's turn.
+			nestedExecutor.OnBeforeExecute = executor.OnBeforeExecute
+			nestedExecutor.OnAfterExecute = executor.OnAfterExecute
 			if mcpManager != nil {
 				if lt := mcp.NewLoadToolsTool(mcpManager, nested); lt != nil {
 					nested.Add(lt)
 				}
 			}
+			rt, err := codemode.NewRuntime(nestedExecutor, codemode.Options{MCP: s.mcpManager, SessionID: sessionID})
+			if err != nil {
+				return err
+			}
+			nested.Add(codemode.NewCodeTool(rt), codemode.NewCodeResetTool(rt))
+			return nil
 		},
 		ToolDefs: func() []tools.Definition {
 			var defs []tools.Definition
@@ -369,7 +395,7 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 		}
 		return string(mode)
 	}
-	loadCtx := &loadContext{sessionID: sessionID, projectID: projectID, cwd: header.Cwd, mode: runMode, caps: caps, browserHandler: s.browserManager.HandlerFor(sessionID)}
+	loadCtx = &loadContext{sessionID: sessionID, projectID: projectID, cwd: header.Cwd, mode: runMode, caps: caps, browserHandler: s.browserManager.HandlerFor(sessionID)}
 	for _, failure := range s.loadCapabilities(loadCtx, registry) {
 		user.Content += "\n\n" + failure
 	}
