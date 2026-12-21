@@ -48,19 +48,8 @@ func InitGlobalDB(db *sql.DB) error {
 		CREATE INDEX IF NOT EXISTS idx_sessions_project_id ON sessions(project_id);
 		CREATE INDEX IF NOT EXISTS idx_sessions_updated_at ON sessions(updated_at DESC);
 
-		-- The list sorts pinned sessions first with an expression, so a plain
-		-- (pinned_at, updated_at) index cannot serve its ORDER BY.
-		CREATE INDEX IF NOT EXISTS idx_sessions_live_list
-			ON sessions(pinned_at IS NULL, pinned_at DESC, updated_at DESC)
-			WHERE deleted_at IS NULL;
 		CREATE INDEX IF NOT EXISTS idx_sessions_deleted_sweep
 			ON sessions(deleted_at) WHERE deleted_at IS NOT NULL;
-		CREATE INDEX IF NOT EXISTS idx_sessions_settled_sweep
-			ON sessions(settled_at, updated_at)
-			WHERE deleted_at IS NULL AND pinned_at IS NULL;
-		CREATE INDEX IF NOT EXISTS idx_sessions_snoozed_sweep
-			ON sessions(snoozed_until)
-			WHERE deleted_at IS NULL AND snoozed_until IS NOT NULL;
 
 		CREATE TABLE IF NOT EXISTS session_pull_requests (
 			session_id TEXT NOT NULL,
@@ -319,6 +308,23 @@ func InitGlobalDB(db *sql.DB) error {
 		if _, err := db.Exec(`ALTER TABLE sessions ADD COLUMN ` + col); err != nil {
 			return err
 		}
+	}
+	// These indexes reference columns added by the migration above, so they
+	// cannot be created in the initial batch on a pre-existing database.
+	if _, err := db.Exec(`
+		-- The list sorts pinned sessions first with an expression, so a plain
+		-- (pinned_at, updated_at) index cannot serve its ORDER BY.
+		CREATE INDEX IF NOT EXISTS idx_sessions_live_list
+			ON sessions(pinned_at IS NULL, pinned_at DESC, updated_at DESC)
+			WHERE deleted_at IS NULL;
+		CREATE INDEX IF NOT EXISTS idx_sessions_settled_sweep
+			ON sessions(settled_at, updated_at)
+			WHERE deleted_at IS NULL AND pinned_at IS NULL;
+		CREATE INDEX IF NOT EXISTS idx_sessions_snoozed_sweep
+			ON sessions(snoozed_until)
+			WHERE deleted_at IS NULL AND snoozed_until IS NOT NULL;
+	`); err != nil {
+		return err
 	}
 	if _, err := db.Exec(`UPDATE sessions SET approval_mode = 'plan-mode' WHERE approval_mode NOT IN ('plan-mode', 'full-access')`); err != nil {
 		return err
