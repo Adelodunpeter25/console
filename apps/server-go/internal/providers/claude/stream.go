@@ -142,15 +142,15 @@ func MapThinkingLevel(level string) string {
 const ClaudeCodeSystemInstruction = "You are Claude Code, Anthropic's official CLI for Claude."
 
 // BuildRequestBody assembles the Messages request: the required Claude Code
-// identity block ahead of the caller's system prompt, always-on extended
-// thinking (medium budget, interleaved beta keeps tool use working),
+// identity block ahead of the caller's system prompt, thinking (the
+// interleaved beta keeps budgeted thinking working with tool use),
 // optional effort mapping, ephemeral cache breakpoints.
 func BuildRequestBody(modelID, systemPrompt string, messages []any, toolDefs []tools.Definition, retention loop.CacheRetention, thinkingLevel string) map[string]any {
 	trimmed := strings.TrimSpace(systemPrompt)
 	body := map[string]any{
 		"model":      modelID,
 		"max_tokens": MaxOutputTokens,
-		"thinking":   map[string]any{"type": "enabled", "budget_tokens": ThinkingBudgetTokens},
+		"thinking":   thinkingConfig(modelID),
 	}
 	if effort := MapThinkingLevel(thinkingLevel); effort != "" {
 		body["output_config"] = map[string]any{"effort": effort}
@@ -384,6 +384,31 @@ func (p *Provider) doRequest(ctx context.Context, url, accessToken, sessionID st
 	return nil, fmt.Errorf("Claude request exceeded retry limit")
 }
 
+// stopError reports the stop reasons whose output must be discarded. They
+// arrive on a successful stream, so nothing else would flag them.
+func stopError(stopReason, refusalCategory string) error {
+	switch stopReason {
+	case "refusal":
+		if refusalCategory != "" {
+			return fmt.Errorf("Claude declined this request (%s). Rephrase it or pick another model.", refusalCategory)
+		}
+		return fmt.Errorf("Claude declined this request. Rephrase it or pick another model.")
+	case "schema_enforcement_failed":
+		return fmt.Errorf("Claude could not produce output matching the required schema. Try again.")
+	}
+	return nil
+}
+
+func cutOffNotice(stopReason string) string {
+	switch stopReason {
+	case "max_tokens":
+		return "\n\n_Reply cut off: output limit reached._"
+	case "model_context_window_exceeded":
+		return "\n\n_Reply cut off: the context window is full._"
+	}
+	return ""
+}
+
 // RunTurn implements loop.Provider: one streaming assistant turn.
 func (p *Provider) RunTurn(ctx context.Context, req loop.TurnRequest, events *stream.Stream[loop.Event]) error {
 	cred, err := p.loadCredential(req.AccountID)
@@ -407,6 +432,7 @@ func (p *Provider) RunTurn(ctx context.Context, req loop.TurnRequest, events *st
 
 	calls := map[int]*toolCallState{}
 	var inputUsage, outputUsage map[string]any
+	var stopReason, refusalCategory string
 
 	emitFinal := func(state *toolCallState) {
 		if state.finalized || state.id == "" || state.name == "" {
@@ -485,6 +511,12 @@ func (p *Provider) RunTurn(ctx context.Context, req loop.TurnRequest, events *st
 			if usage, ok := f.data["usage"].(map[string]any); ok {
 				outputUsage = usage
 			}
+			if delta, ok := f.data["delta"].(map[string]any); ok {
+				stopReason, _ = delta["stop_reason"].(string)
+				if details, ok := delta["stop_details"].(map[string]any); ok {
+					refusalCategory, _ = details["category"].(string)
+				}
+			}
 		}
 		return nil
 	})
@@ -505,6 +537,13 @@ func (p *Provider) RunTurn(ctx context.Context, req loop.TurnRequest, events *st
 	if parseErr != nil {
 		events.Fail(parseErr)
 		return parseErr
+	}
+	if err := stopError(stopReason, refusalCategory); err != nil {
+		events.Fail(err)
+		return err
+	}
+	if notice := cutOffNotice(stopReason); notice != "" && len(calls) == 0 {
+		events.Push(loop.Event{Kind: loop.EventText, Text: notice})
 	}
 	p.scheduleWarm(req, body, usage)
 	events.Complete()

@@ -127,9 +127,26 @@ var OAuthBetas = []string{
 // Code's own CLI (CLAUDE_CODE_MAX_OUTPUT_TOKENS).
 const MaxOutputTokens = 64_000
 
-// ThinkingBudgetTokens is the always-on extended-thinking budget (medium).
-// Must stay below MaxOutputTokens.
+// ThinkingBudgetTokens is the thinking budget (medium) for models that predate
+// adaptive thinking. Must stay below MaxOutputTokens.
 const ThinkingBudgetTokens = 8192
+
+// The minor version is capped at two digits so a date suffix
+// (claude-sonnet-4-20250514) is not read as one.
+var modelVersionPattern = regexp.MustCompile(`^claude-(?:[a-z]+-)?(\d+)(?:-(\d{1,2}))?(?:-|$)`)
+
+// thinkingConfig picks the thinking shape a model accepts: models before 4.6
+// only take a fixed budget, and newer ones reject it.
+func thinkingConfig(modelID string) map[string]any {
+	if match := modelVersionPattern.FindStringSubmatch(modelID); match != nil {
+		major, _ := strconv.Atoi(match[1])
+		minor, _ := strconv.Atoi(match[2])
+		if major < 4 || (major == 4 && minor < 6) {
+			return map[string]any{"type": "enabled", "budget_tokens": ThinkingBudgetTokens}
+		}
+	}
+	return map[string]any{"type": "adaptive"}
+}
 
 // ClaudeThinkingLevels lists the supported thinking levels: Claude
 // supports 5 levels (low..max) — no "none" or "minimal".
