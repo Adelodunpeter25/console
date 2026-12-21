@@ -103,7 +103,7 @@ func OnlyArgs(args map[string]any, allowed ...string) error {
 			}
 		}
 		if !known {
-			suggestion := closestArg(key, allowed)
+			suggestion := ClosestName(key, allowed)
 			if suggestion != "" {
 				return Errorf("unknown argument %q; did you mean %q? this method takes: %s", key, suggestion, strings.Join(allowed, ", "))
 			}
@@ -113,9 +113,9 @@ func OnlyArgs(args map[string]any, allowed ...string) error {
 	return nil
 }
 
-// closestArg finds the accepted name nearest to a misspelled one. The
+// ClosestName finds the accepted name nearest to a misspelled one. The
 // threshold is deliberately tight: a wrong hint is worse than no hint.
-func closestArg(got string, allowed []string) string {
+func ClosestName(got string, allowed []string) string {
 	best, bestDistance := "", 3
 	for _, name := range allowed {
 		d := editDistance(strings.ToLower(got), strings.ToLower(name))

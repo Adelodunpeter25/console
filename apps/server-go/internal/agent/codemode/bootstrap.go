@@ -304,7 +304,8 @@ const bootstrapScript = `
     }
 
     // Generic subkernel proxy factory for kernel-backed capabilities (browser, console, cua)
-    function makeSubkernelProxy(rootName, directCaller) {
+    // toolName is the harness tool behind the object, when it is named otherwise.
+    function makeSubkernelProxy(rootName, directCaller, toolName) {
         function createTarget(path) {
             const callable = function(...args) {
                 if (path.length === 0 && directCaller) {
@@ -314,7 +315,7 @@ const bootstrapScript = `
                 const expr = "return await " + rootName + (path.length > 0 ? "." + path.join(".") : "") + "(" + argStr + ");";
                 const dotted = rootName + "." + path.join(".");
                 try {
-                    return soften(callNow({ tool: rootName, input: { code: expr }, method: path.join("."), args: args.length > 0 ? args[0] : null }));
+                    return soften(callNow({ tool: toolName || rootName, input: { code: expr }, method: path.join("."), args: args.length > 0 ? args[0] : null }));
                 } catch (e) {
                     const msg = String((e && e.message) || e);
                     if (msg.indexOf(dotted + " is not a function") >= 0) {
@@ -352,6 +353,13 @@ const bootstrapScript = `
         const code = typeof codeOrOpts === "string" ? codeOrOpts : (codeOrOpts && codeOrOpts.code ? codeOrOpts.code : String(codeOrOpts));
         return callNow({ tool: "github", input: { code: code } });
     });
+
+    // cua capability: the object inside the computer tool.
+    globalThis.computer = function(codeOrOpts) {
+        const code = typeof codeOrOpts === "string" ? codeOrOpts : (codeOrOpts && codeOrOpts.code ? codeOrOpts.code : String(codeOrOpts));
+        return callNow({ tool: "computer", input: { code: code } });
+    };
+    globalThis.cua = makeSubkernelProxy("cua", globalThis.computer, "computer");
 
     // console desktop control plane: dynamically proxies any console.<path>() method
     // while preserving standard console.log and console.print intact.

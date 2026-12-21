@@ -117,7 +117,7 @@ func (r *Runtime) newKernel() (*jskernel.Runtime, error) {
 		{
 			Name: "describe",
 			Call: func(ctx context.Context, args map[string]any) (*jskernel.Result, error) {
-				return describeHandler(args, r.registeredTools())
+				return r.describe(ctx, args)
 			},
 		},
 		{
@@ -425,6 +425,15 @@ func (r *Runtime) runCall(ctx context.Context, args map[string]any) (result *jsk
 		return nil, nil, fmt.Errorf("marshal tool input: %w", err)
 	}
 
+	// A name that is not in this run's registry cannot be reached by any
+	// spelling, so answer with the tool that was probably meant.
+	if registry := caller.Registry(); registry != nil {
+		if _, err := registry.Get(toolName); err != nil {
+			err = toolNameError(toolName, registry.Names())
+			return nil, &CallTrace{Tool: toolName, Summary: summary, IsError: true, ErrMsg: err.Error()}, err
+		}
+	}
+
 	// A method call on a nested kernel wants the value the method returned.
 	if method, _ := args["method"].(string); method != "" {
 		ctx = jskernel.WithRawValue(ctx)
@@ -444,17 +453,6 @@ func (r *Runtime) runCall(ctx context.Context, args map[string]any) (result *jsk
 		Arguments: rawArgs,
 	})
 	dur := time.Since(start)
-
-	// A tool that is not in this run's registry cannot be reached by any name,
-	// so answer with the call that can work instead of the executor's bare
-	// rejection. Capability tools are the common case: the model tries
-	// computer(...) because the /computer-use skill talks about "the computer
-	// tool", and the only valid spelling is tools.computer(...).
-	if execErr != nil {
-		if _, getErr := caller.Registry().Get(toolName); getErr != nil {
-			execErr = toolNameError(toolName, caller.Registry().Names())
-		}
-	}
 
 	if execErr != nil {
 		return nil, &CallTrace{
@@ -521,18 +519,34 @@ func (r *Runtime) runCall(ctx context.Context, args map[string]any) (result *jsk
 	return &jskernel.Result{StructuredContent: raw}, trace, nil
 }
 
-// toolNameError explains an unreachable tool name and names the one that does
-// work. Not a builtin and not registered means the name cannot resolve under
-// any spelling, so guessing again is the only failure mode worth preventing.
+// toolNameError explains an unreachable tool name and names the one that was
+// probably meant.
 func toolNameError(name string, available []string) error {
+	if name == "computer" {
+		return errors.New("computer use is off in this chat. Read its skill with readSkill(\"computer-use\") to switch it on, then call cua.<method>() or tools.computer({code})")
+	}
+	if near := nearestName(name, available); near != "" {
+		return fmt.Errorf("%q is not a tool in this run; did you mean tools.%s(...)? describe(%q) shows its arguments", name, near, "tools."+near)
+	}
+	return fmt.Errorf("%q is not a tool in this run. listTools() shows every one, reached as tools.<name>(...)", name)
+}
+
+// nearestName finds the name a misspelled or partial one was meant to be.
+func nearestName(name string, available []string) string {
+	// Short names are within a typo of almost anything.
+	if len(name) > 3 {
+		if near := jskernel.ClosestName(name, available); near != "" {
+			return near
+		}
+	}
 	want := strings.ToLower(name)
 	for _, candidate := range available {
 		got := strings.ToLower(candidate)
 		if strings.Contains(got, want) || strings.Contains(want, got) {
-			return fmt.Errorf("%q is not a builtin and not a tool in this run. Harness tools are reached as tools.%s(...) — call tools.%s({...}), or describeTool(%q) for its schema", name, candidate, candidate, candidate)
+			return candidate
 		}
 	}
-	return fmt.Errorf("%q is not a builtin and not a tool in this run. listTools() shows every harness tool; those are reached as tools.<name>(...)", name)
+	return ""
 }
 
 // registeredTools snapshots the run's live registry for discovery answers.
@@ -548,7 +562,11 @@ func (r *Runtime) registeredTools() []registeredTool {
 	list := caller.Registry().Tools()
 	out := make([]registeredTool, 0, len(list))
 	for _, t := range list {
-		out = append(out, registeredTool{Name: t.Name(), Description: t.Description()})
+		entry := registeredTool{Name: t.Name(), Description: t.Description()}
+		if md, ok := t.(tools.MethodDescriptor); ok {
+			entry.Methods = md.Methods()
+		}
+		out = append(out, entry)
 	}
 	return out
 }
@@ -576,6 +594,37 @@ func (r *Runtime) searchTools(ctx context.Context, args map[string]any) (*jskern
 
 	raw, _ := json.Marshal(matches)
 	return &jskernel.Result{StructuredContent: raw}, nil
+}
+
+// describe implements describe(name) for every name a script can call: a
+// builtin or its alias, a tool, or one method of a tool.
+func (r *Runtime) describe(ctx context.Context, args map[string]any) (*jskernel.Result, error) {
+	name, _ := args["name"].(string)
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return nil, fmt.Errorf("describe needs a name, e.g. describe(\"edit\"); call help() to list names")
+	}
+	if d, ok := findBuiltin(name); ok {
+		return marshalDocs(builtinEntry(d))
+	}
+	registered := r.registeredTools()
+	names := make([]string, 0, len(registered))
+	bare := strings.TrimPrefix(name, "tools.")
+	for _, t := range registered {
+		names = append(names, t.Name)
+		if t.Name == bare {
+			return r.describeTool(ctx, map[string]any{"name": bare})
+		}
+		for _, signature := range t.Methods {
+			if methodName(signature) == name {
+				return marshalDocs(methodEntry(t.Name, signature))
+			}
+		}
+	}
+	if near := nearestName(bare, names); near != "" {
+		return nil, fmt.Errorf("unknown name %q; did you mean tools.%s? help({query: %q}) searches everything", name, near, bare)
+	}
+	return nil, fmt.Errorf("unknown name %q; call help({query: %q}) to find it", name, bare)
 }
 
 func (r *Runtime) describeTool(ctx context.Context, args map[string]any) (*jskernel.Result, error) {
