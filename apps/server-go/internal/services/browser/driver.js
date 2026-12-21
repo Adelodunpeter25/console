@@ -448,13 +448,8 @@
     };
 
     if (selector) {
-      let roots;
-      try {
-        roots = rootsForSelector(selector);
-      } catch (error) {
-        return error.message;
-      }
-      if (!roots.length) return 'No match for selector: ' + selector;
+      const roots = rootsForSelector(selector);
+      if (!roots.length) throw new Error('No match for selector: ' + selector);
       for (const root of roots) {
         if (seen.has(root)) continue;
         seeRoot(root);

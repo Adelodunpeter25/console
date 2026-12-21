@@ -20,8 +20,12 @@ actions too, since every low-level operation is a method here.
   its stringified result (capped at 30k chars). Use it to read page state
   no method above can express; prefer the methods above when they can.
 - Page dialogs are answered for you and reported as a `Note`: alerts are
-  accepted, `confirm` and `prompt` are dismissed. If the task needs a
-  confirm accepted, tell the user instead of retrying the click.
+  accepted, `confirm` and `prompt` are dismissed. Pass
+  `acceptDialog: true` to the click that opens one to answer OK, and only when
+  the user asked for exactly what the dialog confirms; otherwise ask first.
+- `open` and `goto` return the HTTP `status`. A missing page still opens, so
+  check for 404 or 500 before trusting what it says.
+- Only `http` and `https` pages open; local files are refused.
 - Traces are off by default: successful calls are quiet. Add `trace: true` to
   any browser call to include the action trace; failed calls include it automatically.
 - **Never** complete a purchase, send a message or email, change
@@ -56,6 +60,10 @@ check one fact), or keeping it open would leave clutter in front of the user.
 When in doubt, leave it open and say where it is; the user can see it and
 ask for it later. A full `browser_reset` also forgets your variables, so
 prefer `browser.close` for one tab.
+
+A click that opens a new tab returns its id in `newTabs`. You stay on the
+original tab: pass `{tabId}` to act on the new one, or `browser.page({tabId})`
+to move to it.
 
 `browser.page({tabId?})` attaches to an existing tab without owning it.
 `browser.close` refuses to close tabs the kernel did not open — to close

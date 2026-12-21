@@ -69,29 +69,37 @@ func (m *Manager) abAvailable() bool { return AgentBrowserPath() != "" }
 func abSession(e *tabEntry) string { return "console-" + e.id }
 
 // abRun runs one agent-browser command against a tab in --cdp mode with a
-// bounded timeout, returning combined output. A non-zero exit or timeout
-// is an error the caller turns into a fallback.
+// bounded timeout. It returns the command's result alone; warnings go to
+// stderr and would otherwise end up inside page text. A failure returns both,
+// since that is where the reason is.
 func (m *Manager) abRun(ctx context.Context, e *tabEntry, args ...string) (string, error) {
+	out, warnings, err := m.abExec(ctx, e, args...)
+	if err != nil {
+		return warnings + out, err
+	}
+	return out, nil
+}
+
+func (m *Manager) abExec(ctx context.Context, e *tabEntry, args ...string) (stdout, stderr string, err error) {
 	bin := AgentBrowserPath()
 	if bin == "" {
-		return "", fmt.Errorf("agent-browser not installed")
+		return "", "", fmt.Errorf("agent-browser not installed")
 	}
 	if e.cdpPort <= 0 {
-		return "", fmt.Errorf("tab has no CDP port")
+		return "", "", fmt.Errorf("tab has no CDP port")
 	}
 	full := append([]string{"--cdp", fmt.Sprint(e.cdpPort), "--session", abSession(e)}, args...)
 	runCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(runCtx, bin, full...)
 	cmd.Env = append(os.Environ(), "AGENT_BROWSER_PIN_TAB=1", "AGENT_BROWSER_NO_VERSION_CHECK=1")
-	var out bytes.Buffer
+	var out, warnings bytes.Buffer
 	cmd.Stdout = &out
-	cmd.Stderr = &out
-	err := cmd.Run()
-	if err != nil {
-		return out.String(), fmt.Errorf("agent-browser %s: %w", strings.Join(args, " "), err)
+	cmd.Stderr = &warnings
+	if err := cmd.Run(); err != nil {
+		return out.String(), warnings.String(), fmt.Errorf("agent-browser %s: %w", strings.Join(args, " "), err)
 	}
-	return out.String(), nil
+	return out.String(), warnings.String(), nil
 }
 
 // abEnsureBound attaches this tab's agent-browser session to the tab's own
@@ -143,11 +151,15 @@ func (m *Manager) abMeta(ctx context.Context, e *tabEntry) (string, string) {
 }
 
 // abSnapshot returns agent-browser's accessibility snapshot text.
-func (m *Manager) abSnapshot(ctx context.Context, e *tabEntry) (string, error) {
+func (m *Manager) abSnapshot(ctx context.Context, e *tabEntry, selector string) (string, error) {
 	if err := m.abEnsureBound(ctx, e); err != nil {
 		return "", err
 	}
-	return m.abRun(ctx, e, "snapshot", "-i")
+	args := []string{"snapshot", "-i"}
+	if selector != "" {
+		args = append(args, "--selector", selector)
+	}
+	return m.abRun(ctx, e, args...)
 }
 
 // abEval runs JavaScript and returns the stringified result via the driver
@@ -181,8 +193,10 @@ func (m *Manager) abNavigate(ctx context.Context, e *tabEntry, url string) error
 	if err := m.abEnsureBound(ctx, e); err != nil {
 		return err
 	}
-	_, err := m.abRun(ctx, e, "open", url)
-	return err
+	if out, err := m.abRun(ctx, e, "open", url); err != nil {
+		return fmt.Errorf("%w: %s", err, strings.TrimSpace(out))
+	}
+	return nil
 }
 
 // abInteract performs click/type against a ref or selector.
@@ -216,7 +230,9 @@ func (m *Manager) abInteract(ctx context.Context, e *tabEntry, action, ref, sele
 		out, err = m.abRun(ctx, e, "click", target)
 	case "type":
 		if ref != "" || selector != "" {
-			out, err = m.abRun(ctx, e, "fill", target, text)
+			var warnings string
+			out, warnings, err = m.abExec(ctx, e, "fill", target, text)
+			out = warnings + out
 		} else {
 			out, err = m.abRun(ctx, e, "keyboard", "type", text)
 		}
@@ -248,8 +264,10 @@ var abNotActedMessages = []string{
 // abActionError turns a failed click/type into its message, marked with
 // errAbNotActed when agent-browser says the page was not touched.
 func abActionError(out string, err error) error {
+	if i := strings.Index(out, "✗"); i >= 0 {
+		out = out[i+len("✗"):]
+	}
 	line, _, _ := strings.Cut(strings.TrimSpace(out), "\n")
-	line = strings.TrimSpace(strings.TrimPrefix(line, "✗"))
 	for _, msg := range abNotActedMessages {
 		if strings.Contains(line, msg) {
 			return fmt.Errorf("%w: %s", errAbNotActed, line)
@@ -285,7 +303,7 @@ func (m *Manager) abHandleInteraction(ctx context.Context, e *tabEntry, req tool
 	header := formatTabHeader(e.id, title, url)
 	switch req.Action {
 	case "snapshot":
-		out, err := m.abSnapshot(ctx, e)
+		out, err := m.abSnapshot(ctx, e, strings.TrimSpace(req.Selector))
 		if err != nil {
 			return tools.BrowserActionResult{}, false
 		}

@@ -28,19 +28,42 @@ func (m *Manager) handle(ctx context.Context, sessionID string, req tools.Browse
 	}
 	ctx, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
+	acts := false
+	switch req.Action {
+	case "tabs", "tabs_json":
+		m.syncTabs(ctx, sessionID)
+	case "navigate", "close_tab":
+	case "click", "type", "run_js":
+		acts = true
+		m.focusTab(ctx, sessionID, req.TabID)
+	default:
+		m.focusTab(ctx, sessionID, req.TabID)
+	}
+	endAccept := func(context.Context) {}
+	if req.AcceptDialog {
+		if entry, err := m.pickTab(sessionID, req.TabID); err == nil {
+			endAccept = entry.acceptNextDialog()
+		}
+	}
 	res, err := m.dispatch(ctx, sessionID, req)
-	res.Notes = append(res.Notes, m.takeDialogNotes(sessionID)...)
+	if res.Error != "" || err != nil {
+		done, stop := context.WithCancel(ctx)
+		stop()
+		endAccept(done)
+	} else {
+		endAccept(ctx)
+	}
+	if acts {
+		m.syncTabs(ctx, sessionID)
+	}
+	res.Notes = append(res.Notes, m.takeNotes(sessionID)...)
 	return res, err
 }
 
 func (m *Manager) dispatch(ctx context.Context, sessionID string, req tools.BrowserActionRequest) (tools.BrowserActionResult, error) {
 	switch req.Action {
 	case "tabs_json":
-		rows := m.listTabs(sessionID)
-		if rows == nil {
-			rows = []tabRow{}
-		}
-		raw, err := json.Marshal(rows)
+		raw, err := json.Marshal(m.kernelTabs(sessionID))
 		if err != nil {
 			return tools.BrowserActionResult{Error: err.Error()}, nil
 		}
@@ -276,12 +299,14 @@ func (m *Manager) resolveNavEntry(sessionID string, req tools.BrowserActionReque
 }
 
 func (m *Manager) handleNavigate(ctx context.Context, sessionID string, req tools.BrowserActionRequest) (tools.BrowserActionResult, error) {
-	targetURL := strings.TrimSpace(req.URL)
-	if targetURL == "" {
+	if strings.TrimSpace(req.URL) == "" {
 		return tools.BrowserActionResult{Error: "Missing URL for navigate action"}, nil
 	}
+	targetURL, err := navigableURL(req.URL)
+	if err != nil {
+		return tools.BrowserActionResult{Error: err.Error()}, nil
+	}
 	var entry *tabEntry
-	var err error
 	if req.NewTab {
 		entry, err = m.newTab(sessionID)
 	} else if strings.TrimSpace(req.TabID) != "" {
@@ -300,7 +325,11 @@ func (m *Manager) handleNavigate(ctx context.Context, sessionID string, req tool
 		return tools.BrowserActionResult{Error: err.Error()}, nil
 	}
 	if m.abAvailable() {
-		if err := m.abNavigate(ctx, entry, targetURL); err == nil {
+		err := m.abNavigate(ctx, entry, targetURL)
+		if emptyErrorPage(err) {
+			return m.emptyErrorResult(entry, targetURL), nil
+		}
+		if err == nil {
 			u, t := m.abMeta(ctx, entry)
 			if u == "" {
 				u = targetURL
@@ -308,7 +337,10 @@ func (m *Manager) handleNavigate(ctx context.Context, sessionID string, req tool
 			m.mu.Lock()
 			entry.url, entry.title = u, t
 			m.mu.Unlock()
-			return tools.BrowserActionResult{Result: formatTabHeader(entry.id, t, u)}, nil
+			// A command on our own connection: the status events of this page
+			// arrive before its reply.
+			m.refreshTabMeta(entry)
+			return tools.BrowserActionResult{Result: formatTabHeader(entry.id, t, u), Status: entry.httpStatus()}, nil
 		}
 	}
 
@@ -328,6 +360,9 @@ func (m *Manager) handleNavigate(ctx context.Context, sessionID string, req tool
 		title, err = chromedp.Run(entry.ctx, chromedp.Title())
 		return err
 	})
+	if emptyErrorPage(err) {
+		return m.emptyErrorResult(entry, targetURL), nil
+	}
 	if err != nil {
 		return tools.BrowserActionResult{Error: fmt.Sprintf("Failed to load %s: %v", targetURL, err)}, nil
 	}
@@ -340,7 +375,23 @@ func (m *Manager) handleNavigate(ctx context.Context, sessionID string, req tool
 	m.mu.Unlock()
 	return tools.BrowserActionResult{
 		Result: formatTabHeader(entry.id, title, liveURL),
+		Status: entry.httpStatus(),
 	}, nil
+}
+
+// emptyErrorPage reports Chromium's failure for an HTTP error with no body.
+// The server did answer, so it is a page with a status, not a broken network.
+func emptyErrorPage(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "ERR_HTTP_RESPONSE_CODE_FAILURE")
+}
+
+func (m *Manager) emptyErrorResult(entry *tabEntry, targetURL string) tools.BrowserActionResult {
+	m.refreshTabMeta(entry)
+	return tools.BrowserActionResult{
+		Result: formatTabHeader(entry.id, "", targetURL),
+		Status: entry.httpStatus(),
+		Notes:  []string{"The server answered with an HTTP error and an empty page."},
+	}
 }
 
 func (m *Manager) handleInteraction(ctx context.Context, sessionID string, req tools.BrowserActionRequest) (tools.BrowserActionResult, error) {

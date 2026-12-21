@@ -102,6 +102,12 @@ func (m *Manager) SubscribeTabStream(ctx context.Context, sessionID, tabID strin
 	if err != nil {
 		return nil, nil, err
 	}
+	// Starting a screencast brings its tab to the front.
+	m.mu.Lock()
+	if st := m.sessions[sessionID]; st != nil {
+		st.frontID = ""
+	}
+	m.mu.Unlock()
 	entry.streamMu.Lock()
 	defer entry.streamMu.Unlock()
 	var ch chan ScreencastFrame
