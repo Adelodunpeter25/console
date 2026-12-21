@@ -628,9 +628,10 @@ pub struct ConsoleDesktopApp {
     /// list is ready by the second open without a boot-time request that
     /// would race the environment's base URL.
     pub github_repos_loaded: bool,
-    /// The repo a task (clone + open or clone + select) is cloning right
-    /// now, so the footer chip and the floating card can show "Cloning
-    /// <name>…" and a second tap waits instead of firing a duplicate clone.
+    /// The status line of the clone a repo task (clone + open or clone +
+    /// select) is waiting on, like "Cloning console… 45%". The footer chip and
+    /// the floating card show it, and a second tap waits instead of firing a
+    /// duplicate clone.
     pub repo_task_cloning: Option<String>,
     /// Pasted provider API keys. See state/provider_credentials.rs.
     pub provider_credentials: Entity<super::provider_credentials::ProviderCredentialSettings>,
