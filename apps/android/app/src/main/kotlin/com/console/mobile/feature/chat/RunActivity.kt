@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.Icon
@@ -43,6 +45,7 @@ import com.console.mobile.data.model.ToolResult
 import com.console.mobile.feature.chat.markdown.CustomMarkdown
 import com.console.mobile.ui.components.BrainIcon
 import com.console.mobile.ui.components.ToolIcon
+import com.console.mobile.ui.components.common.new.BaseSheet
 import com.console.mobile.ui.theme.NewTheme
 import console.v1.SessionFileChange
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
@@ -162,12 +165,7 @@ internal fun RunActivityHeader(
         remember(activity.events) {
             activity.events.count { it is ActivityEvent.ToolCallEvent }
         }
-    val summary =
-        when (activity.status) {
-            RunStatus.Aborted -> "Aborted after ${formatDurationMs(activity.elapsedMs)}"
-            RunStatus.Failed -> "Failed after ${formatDurationMs(activity.elapsedMs)}"
-            else -> "Worked for ${formatDurationMs(activity.elapsedMs)}"
-        }
+    val summary = runSummary(activity)
     Row(
         modifier = Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(vertical = 5.dp, horizontal = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -187,6 +185,48 @@ internal fun RunActivityHeader(
             tint = NewTheme.TextMuted,
             modifier = Modifier.size(14.dp),
         )
+    }
+}
+
+internal fun runSummary(activity: RunActivityState): String =
+    when (activity.status) {
+        RunStatus.Aborted -> "Aborted after ${formatDurationMs(activity.elapsedMs)}"
+        RunStatus.Failed -> "Failed after ${formatDurationMs(activity.elapsedMs)}"
+        else -> "Worked for ${formatDurationMs(activity.elapsedMs)}"
+    }
+
+/**
+ * Full-height sheet for a finished run. Opened from the collapsed header so the
+ * long activity log does not push the transcript around. Tool rows still expand
+ * in place inside the sheet, so no second sheet is stacked on top of this one.
+ */
+@Composable
+internal fun RunActivitySheet(
+    activity: RunActivityState,
+    sessionId: String,
+    groups: List<RenderGroup>,
+    fileChanges: List<SessionFileChange>,
+    cwd: String?,
+    onExpandToolCall: (messageId: String, callId: String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    BaseSheet(
+        onDismiss = onDismiss,
+        title = runSummary(activity),
+        scrollable = false,
+        skipPartiallyExpanded = true,
+    ) {
+        LazyColumn(modifier = Modifier.weight(1f, fill = false)) {
+            items(groups, key = { it.id }) { group ->
+                RunActivityGroupItem(
+                    group = group,
+                    sessionId = sessionId,
+                    fileChanges = fileChanges,
+                    cwd = cwd,
+                    onExpandToolCall = onExpandToolCall,
+                )
+            }
+        }
     }
 }
 

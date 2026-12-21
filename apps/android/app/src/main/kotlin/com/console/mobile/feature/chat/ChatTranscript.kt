@@ -13,8 +13,11 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalTextToolbar
@@ -66,6 +69,7 @@ internal fun ChatTranscript(
         if (running) expandedRuns.clear()
     }
     val expandedHtml = remember(sessionId) { mutableStateMapOf<String, Boolean>() }
+    var sheetRunId by remember(sessionId) { mutableStateOf<String?>(null) }
     val view = LocalView.current
 
     @Suppress("DEPRECATION")
@@ -153,7 +157,13 @@ internal fun ChatTranscript(
                                     RunActivityHeader(
                                         activity = shownRun,
                                         expanded = expanded,
-                                        onToggle = { expandedRuns[run.runId] = !expanded },
+                                        onToggle = {
+                                            if (isLastTurn && running) {
+                                                expandedRuns[run.runId] = !expanded
+                                            } else {
+                                                sheetRunId = run.runId
+                                            }
+                                        },
                                     )
                                 }
                             }
@@ -220,6 +230,18 @@ internal fun ChatTranscript(
             }
         }
     }
+    val sheetRun = sheetRunId?.let { id -> turns.firstNotNullOfOrNull { it.run?.takeIf { r -> r.runId == id } } }
+    if (sheetRun != null) {
+        RunActivitySheet(
+            activity = sheetRun,
+            sessionId = sessionId,
+            groups = groupsByRun[sheetRun.runId] ?: groupEvents(sheetRun.events),
+            fileChanges = sessionChanges,
+            cwd = cwd,
+            onExpandToolCall = onExpandToolCall,
+            onDismiss = { sheetRunId = null },
+        )
+    }
 }
 
 private fun isRunExpanded(
@@ -229,10 +251,12 @@ private fun isRunExpanded(
     awaitingAnswer: Boolean,
     expandedRuns: Map<String, Boolean>,
 ): Boolean {
-    val isWorking = isLastTurn && running && run.status == RunStatus.Working
+    val live = isLastTurn && running
+    if (!live && !(isLastTurn && awaitingAnswer)) return false
+    val isWorking = live && run.status == RunStatus.Working
     return if (isWorking) {
         expandedRuns[run.runId] ?: true
     } else {
-        expandedRuns[run.runId] ?: (isLastTurn && awaitingAnswer)
+        expandedRuns[run.runId] ?: awaitingAnswer
     }
 }
