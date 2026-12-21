@@ -29,10 +29,9 @@ class AccountSync(
                 val saved = savedFor(s)
                 if (saved == null) {
                     environments.connectUrl(s.name, url)
-                } else {
+                } else if (saved.name != s.name) {
                     // The account owns the name, so a rename on another device shows up here.
-                    if (saved.name != s.name) environments.updateEnvironment(saved.id, name = s.name)
-                    environments.connectUrl(s.name, saved.url)
+                    environments.updateEnvironment(saved.id, name = s.name)
                 }
             }
         }
@@ -71,6 +70,6 @@ class AccountSync(
         val current = saved.url.trimEnd('/')
         val ordered = listOf(current) + s.addresses.filter { it.trimEnd('/') != current }
         val address = accounts.reachableAddress(ordered) ?: return
-        if (address.trimEnd('/') != current) environments.updateEnvironment(saved.id, url = address)
+        if (address.trimEnd('/') != current) environments.updateEnvironment(saved.id, url = address, sameServer = true)
     }
 }

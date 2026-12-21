@@ -58,6 +58,7 @@ func originURL(dir string) string {
 // stored, so a remote added later is picked up once the cache entry expires.
 func withProjectKey(p types.ProjectInfo) types.ProjectInfo {
 	p.ProjectKey = ProjectKey(originURL(p.Path), utils.InstallID(), p.Path)
+	p.Branch = currentBranch(p.Path)
 	return p
 }
 

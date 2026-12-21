@@ -39,7 +39,7 @@ import androidx.compose.ui.unit.sp
 import com.console.mobile.AppContainer
 import com.console.mobile.SharedNative.GitBadgeInfo
 import com.console.mobile.core.util.SEARCH_DEBOUNCE_MS
-import com.console.mobile.core.util.saveToDownloads
+import com.console.mobile.core.util.downloadToDevice
 import com.console.mobile.ui.components.ConfirmButton
 import com.console.mobile.ui.components.confirmAlert
 import com.console.mobile.core.util.closestMatch
@@ -253,10 +253,11 @@ fun FilesScreen(onBack: () -> Unit) {
         val server = serverId ?: return
         AppContainer.actionScope.launch {
             try {
-                val bytes = withContext(Dispatchers.IO) {
-                    AppContainer.fsRepository.downloadFile(server, entry.path)
+                val saved = withContext(Dispatchers.IO) {
+                    downloadToDevice(androidContext, entry.name) {
+                        AppContainer.fsRepository.downloadFile(server, entry.path, it)
+                    }
                 }
-                val saved = withContext(Dispatchers.IO) { saveToDownloads(androidContext, entry.name, bytes) }
                 confirmAlert("Downloaded ${saved.displayName}", "Saved to Downloads.")
             } catch (e: Exception) {
                 confirmAlert("Couldn't download ${entry.name}", e.message ?: "Try again.")

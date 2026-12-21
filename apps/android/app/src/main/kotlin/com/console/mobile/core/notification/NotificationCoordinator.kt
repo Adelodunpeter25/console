@@ -31,6 +31,8 @@ class NotificationCoordinator(
     internal fun handle(
         serverId: String,
         event: console.v1.NotificationEvent,
+        /** This server's session events already bring the changed header. */
+        headersPushed: Boolean = false,
     ) {
         router.noteOwner(event.session_id, serverId)
         if (event.kind == "suggestions") {
@@ -79,11 +81,6 @@ class NotificationCoordinator(
             chatRepository.loadBackgroundWork(event.session_id)
             return
         }
-        if (event.kind == "done") {
-            // Refresh sessions so the unread dot appears on Home immediately.
-            refreshLists(serverId)
-        }
-
         // Notifications post when the app is in the background or when
         // the user is looking at a different session/tab.
         val isForeground = AppForegroundTracker.isForeground.value
@@ -93,6 +90,9 @@ class NotificationCoordinator(
                 appStateHolder.state.value.selectedSessionId == event.session_id
 
         if (!viewingSameChat) {
+            // So the unread dot appears on Home at once. A chat on screen gets its
+            // header back when it reports itself read.
+            if (event.kind == "done" && !headersPushed) refreshHeader(serverId, event.session_id)
             LocalNotificationPresenter.showNotification(
                 context,
                 event.title,
@@ -102,10 +102,6 @@ class NotificationCoordinator(
                 serverId,
             )
         }
-    }
-
-    private fun refreshLists(serverId: String) {
-        sessionRepository.loadServer(serverId)
     }
 
     /** One chat's header, not the whole list: a read only changes that chat. */
@@ -120,7 +116,8 @@ class NotificationCoordinator(
                 sessionRepository.applyRemoteSessionHeader(header)
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
-                refreshLists(serverId)
+                // The server answered but not with a header: it may predate the route.
+                if (e is com.console.mobile.data.api.ApiException) sessionRepository.loadServer(serverId)
             }
         }
     }

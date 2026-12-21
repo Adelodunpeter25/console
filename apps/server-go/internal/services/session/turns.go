@@ -22,10 +22,10 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/types"
 )
 
-// inlineResultLimit is the largest tool-result body kept inside a turn.
+// InlineResultLimit is the largest tool-result body kept inside a turn.
 // Bigger bodies are dropped and fetched on expand (see ToolResult), so a
 // first page of a tool-heavy chat stays small.
-const inlineResultLimit = 4096
+const InlineResultLimit = 4096
 
 const defaultWakeLabel = "Background work completed, continuing agent"
 
@@ -157,6 +157,20 @@ func readTurnRows(conn *sql.DB, lower, before int64, id string) ([]storedRow, er
 
 // ErrToolResultNotFound is returned when a message or call id does not exist.
 var ErrToolResultNotFound = errors.New("tool result not found")
+
+// HasMessage reports whether the session holds a stored message with this id.
+func (s *Service) HasMessage(sessionID, messageID string) (bool, error) {
+	header, conn, err := s.openForRead(sessionID, true)
+	if err != nil || header == nil {
+		return false, err
+	}
+	var one int
+	err = conn.QueryRow(`SELECT 1 FROM messages WHERE id = ?`, messageID).Scan(&one)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return err == nil, err
+}
 
 // ToolResult returns the full result of one tool call from the tool-result
 // message that holds it.
@@ -387,7 +401,7 @@ func summarizeResult(res *consolev1.ToolResult) (*consolev1.ToolResult, uint32) 
 	out, size := summarizeResultBody(res)
 	// A view's input and result can run to hundreds of KB; clients opening
 	// the card send the result's ids and the server reads them from storage.
-	if app := out.GetMcpApp(); app != nil && len(app.GetToolInput())+len(app.GetToolResult()) > inlineResultLimit {
+	if app := out.GetMcpApp(); app != nil && len(app.GetToolInput())+len(app.GetToolResult()) > InlineResultLimit {
 		if out == res {
 			out = proto.Clone(res).(*consolev1.ToolResult)
 		}
@@ -400,7 +414,7 @@ func summarizeResult(res *consolev1.ToolResult) (*consolev1.ToolResult, uint32) 
 
 func summarizeResultBody(res *consolev1.ToolResult) (*consolev1.ToolResult, uint32) {
 	size := uint32(len(res.GetContent()))
-	if size > inlineResultLimit {
+	if size > InlineResultLimit {
 		out := &consolev1.ToolResult{
 			ToolCallId: res.GetToolCallId(),
 			ToolName:   res.ToolName,
@@ -410,10 +424,10 @@ func summarizeResultBody(res *consolev1.ToolResult) (*consolev1.ToolResult, uint
 			McpApp:     res.McpApp,
 			Calls:      res.Calls,
 		}
-		if out.Visual != nil && len(out.Visual.Spec) > inlineResultLimit {
+		if out.Visual != nil && len(out.Visual.Spec) > InlineResultLimit {
 			out.Visual = &consolev1.VisualPart{Version: out.Visual.Version}
 		}
-		if out.Html != nil && len(out.Html.Snapshot) > inlineResultLimit {
+		if out.Html != nil && len(out.Html.Snapshot) > InlineResultLimit {
 			out.Html = &consolev1.HtmlPart{
 				Path: out.Html.Path, Title: out.Html.Title, Height: out.Html.Height,
 			}

@@ -49,6 +49,9 @@ internal fun ChatTranscript(
     sessionChanges: List<SessionFileChange> = emptyList(),
     running: Boolean,
     awaitingAnswer: Boolean = false,
+    /** User message that has not reached the server yet. */
+    sendingMessageId: String? = null,
+    reconnecting: Boolean = false,
     isStreaming: Boolean,
     streamingText: String,
     streamingThinking: String,
@@ -122,6 +125,7 @@ internal fun ChatTranscript(
                                 MessageBubbleItem(
                                     sessionId = sessionId,
                                     item = turn.userMessage,
+                                    sending = sendingMessageId != null && turn.userMessage.id == sendingMessageId,
                                     fileChanges = emptyList(),
                                     onOpenChange = onOpenChange,
                                     onFork = onFork,
@@ -219,11 +223,13 @@ internal fun ChatTranscript(
                     }
                     val tailTurn = turns.lastOrNull()
                     val tailRun = tailTurn?.run
-                    if (running && (tailRun == null || tailRun.status == RunStatus.Working)) {
+                    // The bubble's own "Sending…" says enough until the run exists.
+                    val sending = sendingMessageId != null && tailTurn?.userMessage?.id == sendingMessageId
+                    if (running && !sending && (tailRun == null || tailRun.status == RunStatus.Working)) {
                         val startedAt = tailRun?.startedAt ?: tailTurn?.createdAt
                         val toolCount = tailRun?.events?.count { it is ActivityEvent.ToolCallEvent } ?: 0
                         item(key = "working-footer") {
-                            WorkingFooterRow(startedAt = startedAt, toolCount = toolCount)
+                            WorkingFooterRow(startedAt = startedAt, toolCount = toolCount, reconnecting = reconnecting)
                         }
                     }
                 }

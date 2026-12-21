@@ -3,8 +3,6 @@ package com.console.mobile.feature.chat
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.graphics.Matrix
-import android.media.ExifInterface
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -41,6 +39,8 @@ import coil3.request.ImageRequest
 import android.provider.OpenableColumns
 import android.webkit.MimeTypeMap
 import com.console.mobile.AppContainer
+import com.console.mobile.core.util.downscaleForUpload
+import com.console.mobile.core.util.exifMatrix
 import com.console.mobile.data.model.ImageAttachment
 import com.console.mobile.data.model.StagedFile
 import com.console.mobile.data.model.newAttachmentId
@@ -57,6 +57,9 @@ import java.io.ByteArrayOutputStream
 
 /** Per-file memory guard, not a cap on how many you can attach. */
 private const val MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
+
+/** What may be read before a photo is made smaller; the limit above holds for the result. */
+private const val MAX_IMAGE_READ_BYTES = 40 * 1024 * 1024
 private const val THUMBNAIL_MAX_PX = 256
 
 /** Thumbnails shown before the strip collapses the rest behind a "+N" card. */
@@ -126,23 +129,7 @@ private fun readGenericFile(
     uri: Uri,
 ): StagedFile? =
     try {
-        // The 50 MB cap must be enforced while streaming: readBytes() loads the
-        // whole file first, and a large video OOMs before the size check runs
-        // (Sentry CONSOLE-ANDROID-2, a 230 MB pick crashed release 575).
-        val bytes =
-            context.contentResolver.openInputStream(uri)?.use { stream ->
-                val out = java.io.ByteArrayOutputStream()
-                val buffer = ByteArray(64 * 1024)
-                var total = 0
-                while (true) {
-                    val read = stream.read(buffer)
-                    if (read < 0) break
-                    total += read
-                    if (total > MAX_GENERIC_BYTES) return null
-                    out.write(buffer, 0, read)
-                }
-                out.toByteArray()
-            } ?: return null
+        val bytes = readCapped(context, uri, MAX_GENERIC_BYTES) ?: return null
             val fileName = displayName(context, uri) ?: "upload"
             val mimeType =
                 context.contentResolver.getType(uri)?.lowercase()
@@ -153,6 +140,31 @@ private fun readGenericFile(
             StagedFile(id = newAttachmentId(), fileName = fileName, bytes = bytes, mimeType = mimeType)
     } catch (_: Exception) {
         null
+    }
+
+/**
+ * The file's bytes, or null past [limit]. The cap must be enforced while
+ * streaming: readBytes() loads the whole file first, and a large video OOMs
+ * before the size check runs (Sentry CONSOLE-ANDROID-2, a 230 MB pick crashed
+ * release 575).
+ */
+private fun readCapped(
+    context: Context,
+    uri: Uri,
+    limit: Int,
+): ByteArray? =
+    context.contentResolver.openInputStream(uri)?.use { stream ->
+        val out = ByteArrayOutputStream()
+        val buffer = ByteArray(64 * 1024)
+        var total = 0
+        while (true) {
+            val read = stream.read(buffer)
+            if (read < 0) break
+            total += read
+            if (total > limit) return null
+            out.write(buffer, 0, read)
+        }
+        out.toByteArray()
     }
 
 private fun displayName(
@@ -186,31 +198,25 @@ private fun readAttachment(
                 in supportedImageMimes -> rawMime
                 else -> return null
             }
-        context.contentResolver.openInputStream(uri)?.use { stream ->
-            val bytes = stream.readBytes()
-            // A memory guard, not a product limit: one oversized photo should not
-            // take the app down, and the user can still attach everything else.
-            if (bytes.size > MAX_ATTACHMENT_BYTES) {
-                null
-            } else {
-                ImageAttachment(
-                    id = newAttachmentId(),
-                    bytes = bytes,
-                    mimeType = mime,
-                    thumbnailBytes = thumbnailBytes(context, uri, bytes),
-                )
-            }
+        val image = readCapped(context, uri, MAX_IMAGE_READ_BYTES)?.let { downscaleForUpload(it, mime) }
+        // A memory guard, not a product limit: one oversized photo should not
+        // take the app down, and the user can still attach everything else.
+        if (image == null || image.bytes.size > MAX_ATTACHMENT_BYTES) {
+            null
+        } else {
+            ImageAttachment(
+                id = newAttachmentId(),
+                bytes = image.bytes,
+                mimeType = image.mimeType,
+                thumbnailBytes = thumbnailBytes(image.bytes),
+            )
         }
     } catch (_: Exception) {
         null
     }
 
 /** Decode one small, correctly oriented bitmap for the picker strip. */
-private fun thumbnailBytes(
-    context: Context,
-    uri: Uri,
-    bytes: ByteArray,
-): ByteArray? {
+private fun thumbnailBytes(bytes: ByteArray): ByteArray? {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
     val longest = maxOf(bounds.outWidth, bounds.outHeight)
@@ -225,21 +231,7 @@ private fun thumbnailBytes(
             bytes.size,
             BitmapFactory.Options().apply { inSampleSize = sample },
         ) ?: return null
-    val orientation =
-        try {
-            context.contentResolver.openInputStream(uri)?.use { stream ->
-                ExifInterface(stream).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
-            } ?: ExifInterface.ORIENTATION_NORMAL
-        } catch (_: Exception) {
-            ExifInterface.ORIENTATION_NORMAL
-        }
-    val bitmap =
-        when (orientation) {
-            ExifInterface.ORIENTATION_ROTATE_90 -> decoded.rotated(90f)
-            ExifInterface.ORIENTATION_ROTATE_180 -> decoded.rotated(180f)
-            ExifInterface.ORIENTATION_ROTATE_270 -> decoded.rotated(270f)
-            else -> decoded
-        }
+    val bitmap = Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, exifMatrix(bytes), true)
     val output = ByteArrayOutputStream()
     try {
         if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 82, output)) return null
@@ -249,11 +241,6 @@ private fun thumbnailBytes(
         if (bitmap !== decoded) bitmap.recycle()
         decoded.recycle()
     }
-}
-
-private fun Bitmap.rotated(degrees: Float): Bitmap {
-    val matrix = Matrix().apply { postRotate(degrees) }
-    return Bitmap.createBitmap(this, 0, 0, width, height, matrix, true)
 }
 
 /**

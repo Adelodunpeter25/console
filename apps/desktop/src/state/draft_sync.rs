@@ -437,10 +437,10 @@ impl ConsoleDesktopApp {
             .collect();
         cx.spawn(async move |entity, cx| {
             let mut all = std::collections::HashSet::new();
-            for client in clients {
-                if let Ok(ids) = client.drafts.list().await {
-                    all.extend(ids);
-                }
+            let lists =
+                futures::future::join_all(clients.iter().map(|client| client.drafts.list())).await;
+            for ids in lists.into_iter().flatten() {
+                all.extend(ids);
             }
             cx.update(|cx| {
                 if let Some(app) = entity.upgrade() {

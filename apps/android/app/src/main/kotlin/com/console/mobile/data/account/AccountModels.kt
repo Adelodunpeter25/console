@@ -97,7 +97,7 @@ internal data class LoginReply(
 
 @Serializable internal data class ServersReply(val servers: List<AccountServer> = emptyList())
 
-@Serializable internal data class ServerAddressesReply(val servers: List<ServerAddress> = emptyList())
+@Serializable data class ServerAddressesReply(val servers: List<ServerAddress> = emptyList())
 
 @Serializable internal data class DevicesReply(val devices: List<AccountDevice> = emptyList())
 

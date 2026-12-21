@@ -501,6 +501,7 @@ func InitSessionDB(db *sql.DB) error {
 			approval_mode TEXT,
 			source TEXT,
 			source_provider TEXT,
+			client_message_id TEXT,
 			created_at INTEGER NOT NULL
 		);
 		INSERT OR IGNORE INTO session_queue
@@ -576,6 +577,20 @@ func InitSessionDB(db *sql.DB) error {
 	}
 	if queueSourceProviderCount == 0 {
 		if _, err := db.Exec(`ALTER TABLE session_queue ADD COLUMN source_provider TEXT`); err != nil {
+			return err
+		}
+	}
+
+	// Additive migration: the sending client's prompt id, so a resend is still
+	// recognised while the prompt waits in the queue across a restart.
+	var queueClientMessageCount int
+	if err := db.QueryRow(
+		`SELECT COUNT(*) FROM pragma_table_info('session_queue') WHERE name = 'client_message_id'`,
+	).Scan(&queueClientMessageCount); err != nil {
+		return err
+	}
+	if queueClientMessageCount == 0 {
+		if _, err := db.Exec(`ALTER TABLE session_queue ADD COLUMN client_message_id TEXT`); err != nil {
 			return err
 		}
 	}

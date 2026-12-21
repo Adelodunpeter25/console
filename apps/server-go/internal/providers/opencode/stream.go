@@ -16,6 +16,7 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/tools"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/providers/shared"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/slowpath"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/types"
 )
 
 // Provider streams direct OpenCode Zen turns. BaseURL and HTTPClient are
@@ -63,17 +64,33 @@ func (p *Provider) RunTurn(ctx context.Context, req loop.TurnRequest, events *st
 func (p *Provider) ensureModel(ctx context.Context, modelID string) error {
 	preflightCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
+	// This runs before every model step, so a listed model must not cost a
+	// round trip. A model the cache lacks may be new: ask the server then.
+	if p.BaseURL == "" {
+		if cached, err := CachedModels(preflightCtx); err == nil && hasModel(cached, modelID) {
+			return nil
+		}
+	}
 	models, err := FetchModels(preflightCtx, p.httpClient(), p.baseURL())
 	if err != nil {
 		return fmt.Errorf("OpenCode model discovery: %w", err)
 	}
-	for _, model := range models {
-		if model.ID == modelID {
-			return nil
-		}
+	if hasModel(models, modelID) {
+		return nil
 	}
 	return fmt.Errorf("OpenCode model %q is not available in the model list", modelID)
 }
+
+func hasModel(models []types.Model, id string) bool {
+	for _, model := range models {
+		if model.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
+var gzipGate shared.GzipGate
 
 func (p *Provider) postJSON(ctx context.Context, path, conversationID string, body map[string]any) (*http.Response, error) {
 	raw, err := json.Marshal(body)
@@ -81,7 +98,31 @@ func (p *Provider) postJSON(ctx context.Context, path, conversationID string, bo
 		return nil, err
 	}
 	shared.DumpRequest("opencode", conversationID, raw)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, path, bytes.NewReader(raw))
+	wireBody, gzipped := gzipGate.Encode(raw)
+	resp, err := p.post(ctx, path, conversationID, wireBody, gzipped)
+	// Whether every OpenCode backend takes a gzip body is not documented, so a
+	// rejected one is sent again plain. Only a plain success proves gzip was
+	// the problem; a request that is bad either way leaves compression on.
+	if err == nil && gzipped && (resp.StatusCode == http.StatusBadRequest || resp.StatusCode == http.StatusUnsupportedMediaType) {
+		resp.Body.Close()
+		resp, err = p.post(ctx, path, conversationID, raw, false)
+		if err == nil && resp.StatusCode >= 200 && resp.StatusCode < 300 {
+			gzipGate.Disable()
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		err := shared.HTTPError("OpenCode", resp.StatusCode, resp.Status, resp.Body)
+		resp.Body.Close()
+		return nil, err
+	}
+	return resp, nil
+}
+
+func (p *Provider) post(ctx context.Context, path, conversationID string, body []byte, gzipped bool) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, path, bytes.NewReader(body))
 	if err != nil {
 		return nil, err
 	}
@@ -92,16 +133,10 @@ func (p *Provider) postJSON(ctx context.Context, path, conversationID string, bo
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := p.httpClient().Do(req)
-	if err != nil {
-		return nil, err
+	if gzipped {
+		req.Header.Set("Content-Encoding", "gzip")
 	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		err := shared.HTTPError("OpenCode", resp.StatusCode, resp.Status, resp.Body)
-		resp.Body.Close()
-		return nil, err
-	}
-	return resp, nil
+	return p.httpClient().Do(req)
 }
 
 // acceptsImages reports whether one model takes image input, read from the

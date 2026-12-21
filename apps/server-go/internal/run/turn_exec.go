@@ -169,6 +169,9 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 	// A turn is one user message: its index is how many user messages the
 	// session already holds (compaction never rewrites stored history).
 	turn := turnRef{Index: countUserMessages(history), UserMessageID: "msg_" + randomHex(16)}
+	if dto.ClientMessageID != "" {
+		turn.UserMessageID = clientUserMessageID(dto.ClientMessageID)
+	}
 	if dto.Synthetic && turn.Index > 0 {
 		// Wake turns belong to the user turn that started the work.
 		turn.Index--
@@ -458,7 +461,8 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 		hub.Broadcast(loop.Event{Kind: loop.EventTurnStart})
 		s.notifyResumed(sessionID, wakeMessage(dto.woken))
 	} else {
-		hub.Broadcast(loop.Event{Kind: loop.EventTurnStart, Text: dto.Text, Source: dto.Source, SourceProvider: dto.SourceProvider, User: &user})
+		wireUser := s.withImageRefs(sessionID, user)
+		hub.Broadcast(loop.Event{Kind: loop.EventTurnStart, Text: dto.Text, Source: dto.Source, SourceProvider: dto.SourceProvider, User: &wireUser})
 		if dto.Source != "" && turn.Index == 0 {
 			label := "Scheduled automation running"
 			if dto.Source == "webhook" {

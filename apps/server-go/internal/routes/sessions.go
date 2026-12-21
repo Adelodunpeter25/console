@@ -488,6 +488,13 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 	// GET /api/sessions/:id/messages/:messageId/results/:callId — the full
 	// body of a tool result that history pages leave out.
 	h.Get("/:id/messages/:messageId/results/:callId", func(c fiber.Ctx) error {
+		// The live stream names a result's message before the tool phase is
+		// saved; until then the row is missing, not interrupted.
+		if runs.IsActive(c.Params("id")) {
+			if saved, err := sessions.HasMessage(c.Params("id"), c.Params("messageId")); err == nil && !saved {
+				return sessionError(c, fiber.StatusNotFound, "Tool result is still being saved.")
+			}
+		}
 		res, err := sessions.ToolResult(c.Params("id"), c.Params("messageId"), c.Params("callId"))
 		if errors.Is(err, session.ErrToolResultNotFound) {
 			return sessionError(c, fiber.StatusNotFound, "Tool result not found.")

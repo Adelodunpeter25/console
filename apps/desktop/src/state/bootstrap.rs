@@ -191,14 +191,17 @@ impl ConsoleDesktopApp {
                 self.load_session_messages_for_pane(pane_id, session_id, cx);
             }
         }
+        if let crate::window::WindowLaunchTarget::Session(session_id) = target {
+            // Its title and project come from the list on its way.
+            self.open_when_listed = Some(session_id);
+        }
         let fallback_client = self.client.clone();
         // The server the first screen reads from: the starting rule's pick. The
-        // rest are refreshed right after, all the same way.
+        // rest are refreshed alongside, all the same way.
         let active = self
             .starting_server_id()
             .and_then(|id| self.env_url(&id).map(|url| (id, url)));
-        let boot_env_id = active.as_ref().map(|(id, _)| id.clone());
-        let target_for_bootstrap = target;
+        self.boot_server_id = active.as_ref().map(|(id, _)| id.clone());
 
         cx.spawn(async move |entity, cx| {
             // The first server's own client, not the placeholder the app was
@@ -208,62 +211,6 @@ impl ConsoleDesktopApp {
                 Some((env_id, url)) => super::environments::client_for_env(&env_id, &url).await,
                 None => fallback_client,
             };
-            match client_clone.sessions.list(None, None).await {
-                Ok(sessions) => {
-                    cx.update(|cx| {
-                        if let Some(app) = entity.upgrade() {
-                            app.update(cx, |this, cx| {
-                                if let Some(id) = &boot_env_id {
-                                    this.set_session_list(id, sessions, cx);
-                                }
-                                this.load_all_environment_sessions(cx);
-                                this.refresh_draft_session_ids(cx);
-                                // The panes' chats were loaded before this
-                                // request left: naming one of them here would
-                                // make the restore depend on this server
-                                // answering, and a restored chat may live on
-                                // another one. A list that arrives late only
-                                // resumes whichever load was still waiting.
-                                this.resume_pending_chat_loads(cx);
-                                match target_for_bootstrap {
-                                    crate::window::WindowLaunchTarget::Fresh { .. } => {
-                                        // Blank independent canvas, no session opened by default.
-                                    }
-                                    crate::window::WindowLaunchTarget::Session(session_id) => {
-                                        this.select_and_open_session(session_id, cx);
-                                    }
-                                    _ => {}
-                                }
-                                cx.notify();
-                            });
-                        }
-                    });
-                }
-                Err(error) => {
-                    let message = format!("Unable to load sessions: {error}");
-                    cx.update(|cx| {
-                        if let Some(app) = entity.upgrade() {
-                            app.update(cx, |this, cx| {
-                                let pane_ids: Vec<String> = this
-                                    .workspace_root
-                                    .leaves()
-                                    .into_iter()
-                                    .map(|leaf| leaf.id.clone())
-                                    .collect();
-                                for pane_id in pane_ids {
-                                    this.ensure_transcript_for_pane(&pane_id, cx).update(
-                                        cx,
-                                        |t, cx| {
-                                            t.set_loading(false, cx);
-                                        },
-                                    );
-                                }
-                                this.set_error(message, cx);
-                            });
-                        }
-                    });
-                }
-            }
 
             let providers_client = client_clone.clone();
             let providers_entity = entity.clone();
@@ -333,7 +280,7 @@ impl ConsoleDesktopApp {
             )
             .detach();
 
-            let favorites_client = client_clone.clone();
+            let favorites_client = client_clone;
             let favorites_entity = entity.clone();
             cx.spawn(
                 async move |cx| match favorites_client.model_favorites.list().await {
@@ -368,103 +315,57 @@ impl ConsoleDesktopApp {
                 },
             )
             .detach();
-
-            match client_clone.projects.list().await {
-                Ok(projects) => {
-                    let project_path = cx.update(|cx| {
-                        if let Some(app) = entity.upgrade() {
-                            app.update(cx, |this, cx| {
-                                if let Some(id) = &boot_env_id {
-                                    this.projects_by_env.insert(id.clone(), Rc::from(projects));
-                                }
-                                if this.selected_project_id.is_none() {
-                                    // The workspace key, so a restored worktree chat
-                                    // lands in its worktree's workspace.
-                                    this.selected_project_id = this
-                                        .selected_session_id
-                                        .as_deref()
-                                        .and_then(|sid| this.sessions_iter().find(|s| s.id == sid))
-                                        .and_then(|session| this.workspace_key_for_header(session));
-                                }
-                                let active_id = this
-                                    .active_pane_id
-                                    .clone()
-                                    .unwrap_or_else(|| "pane-main".into());
-                                if let Some(state) = this.workspace_pane_states.get_mut(&active_id)
-                                    && state.selected_project_id.is_none()
-                                {
-                                    state.selected_project_id = this.selected_project_id.clone();
-                                }
-                                let path = this
-                                    .selected_project_for_pane(&active_id)
-                                    .map(|project| project.path);
-                                cx.notify();
-                                path.map(|p| (active_id, p))
-                            })
-                        } else {
-                            None
-                        }
-                    });
-                    if let Some((active_id, path)) = project_path {
-                        let client = client_clone.clone();
-                        let entity = entity.clone();
-                        cx.spawn(async move |cx| {
-                            if let Ok(branches) = client.git.list_branches(Some(&path)).await {
-                                cx.update(|cx| {
-                                    if let Some(app) = entity.upgrade() {
-                                        app.update(cx, |this, cx| {
-                                            this.branches = Rc::from(branches.branches.clone());
-                                            this.branch_loaded = true;
-                                            this.branch_is_git_repository =
-                                                branches.is_git_repository;
-                                            if let Some(state) =
-                                                this.workspace_pane_states.get_mut(&active_id)
-                                                && state.branch_cwd.is_none()
-                                            {
-                                                state.branches = Rc::from(branches.branches);
-                                                state.branch_loaded = true;
-                                                state.branch_is_git_repository =
-                                                    branches.is_git_repository;
-                                            }
-                                            cx.notify();
-                                        });
-                                    }
-                                });
-                            }
-                        })
-                        .detach();
-                    }
-                }
-                Err(error) => {
-                    let message = format!("Unable to load projects: {error}");
-                    cx.update(|cx| {
-                        if let Some(app) = entity.upgrade() {
-                            app.update(cx, |this, cx| this.set_error(message, cx));
-                        }
-                    });
-                }
-            }
         })
         .detach();
 
-        // 5. Periodic polling for session list / working status sync across surfaces.
-        // Every saved server is refreshed, each answer checked against its own
-        // address when it lands.
+        // A safety net only: the event stream delivers changes as they happen
+        // and refetches the lists itself when it had to reset.
         cx.spawn(async move |entity, cx| {
             loop {
                 cx.background_executor()
-                    .timer(std::time::Duration::from_secs(30))
+                    .timer(std::time::Duration::from_secs(300))
                     .await;
                 let _ = cx.update(|cx| {
                     if let Some(app) = entity.upgrade() {
                         app.update(cx, |this, cx| {
-                            this.load_all_environment_sessions(cx);
-                            this.refresh_draft_session_ids(cx);
+                            if this.is_window_active {
+                                this.load_all_environment_sessions(cx);
+                                this.refresh_draft_session_ids(cx);
+                            }
                         });
                     }
                 });
             }
         })
         .detach();
+    }
+
+    /// The first screen's server has listed its chats and projects: settle
+    /// which project the desk belongs to.
+    pub(crate) fn adopt_boot_project(&mut self, cx: &mut Context<Self>) {
+        if self.selected_project_id.is_none() {
+            // The workspace key, so a restored worktree chat lands in its
+            // worktree's workspace.
+            self.selected_project_id = self
+                .selected_session_id
+                .as_deref()
+                .and_then(|sid| self.sessions_iter().find(|s| s.id == sid))
+                .and_then(|session| self.workspace_key_for_header(session));
+        }
+        let active_id = self
+            .active_pane_id
+            .clone()
+            .unwrap_or_else(|| "pane-main".into());
+        let mut needs_branches = false;
+        if let Some(state) = self.workspace_pane_states.get_mut(&active_id) {
+            if state.selected_project_id.is_none() {
+                state.selected_project_id = self.selected_project_id.clone();
+            }
+            needs_branches = state.branch_cwd.is_none();
+        }
+        if needs_branches && let Some(project) = self.selected_project_for_pane(&active_id) {
+            self.reload_branches_for_pane(active_id, project.path, cx);
+        }
+        cx.notify();
     }
 }

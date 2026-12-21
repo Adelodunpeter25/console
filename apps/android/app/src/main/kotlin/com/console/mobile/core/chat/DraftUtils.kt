@@ -249,12 +249,8 @@ fun projectForSession(
  */
 fun sessionBranch(
     worktreeBranch: String?,
-    projectId: String?,
-    projectBranches: Map<String, String>,
-): String? {
-    worktreeBranch?.takeIf { it.isNotBlank() }?.let { return it }
-    return projectId?.let { projectBranches[it] }?.ifBlank { null }
-}
+    projectBranch: String?,
+): String? = worktreeBranch?.takeIf { it.isNotBlank() } ?: projectBranch?.ifBlank { null }
 
 /**
  * Placeholder titles the server's autotitle treats as unset. Kept for

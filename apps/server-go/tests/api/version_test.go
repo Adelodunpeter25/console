@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 
 	"github.com/gofiber/fiber/v3"
@@ -57,7 +58,7 @@ func TestVersionEndpointMatchesFixture(t *testing.T) {
 		t.Fatalf("shape drift: got %v want %v", actual, want)
 	}
 	for k, v := range want {
-		if actual[k] != v {
+		if !reflect.DeepEqual(actual[k], v) {
 			t.Fatalf("field %s: got %v want %v", k, actual[k], v)
 		}
 	}

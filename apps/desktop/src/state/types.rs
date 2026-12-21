@@ -319,6 +319,13 @@ pub struct ConsoleDesktopApp {
     /// from it (`?since=`) instead of replaying the whole buffer; the server
     /// answers a cursor that fell out of its buffer with a reset frame.
     pub run_last_seq: std::collections::HashMap<String, u64>,
+    /// The last prompt of each chat that failed to send, so sending it again
+    /// unchanged reuses its id and the server can tell it is the same one.
+    pub(crate) unsent_prompts: std::collections::HashMap<String, console_core::RunPromptDto>,
+    /// Chats whose finished run is being brought in line with the server.
+    pub(crate) settling_runs: std::collections::HashSet<String>,
+    /// Pictures being uploaded ahead of the prompt that will name them.
+    pub(crate) image_uploads: std::collections::HashMap<u64, super::attachments::ImageUpload>,
     /// A stream burst can contain many provider chunks. The render loop uses
     /// this latch to publish at most one transcript repaint per cadence window.
     pub(crate) stream_render_pending: std::collections::HashMap<String, bool>,
@@ -392,6 +399,14 @@ pub struct ConsoleDesktopApp {
         std::collections::HashMap<String, Vec<console_core::WebhookSubscription>>,
     /// Trailing-debounce latch so bursts of fs events fetch the tree once.
     pub(crate) fs_tree_fetch_pending: bool,
+    /// The folder being listed now, and whether it was asked for again since.
+    pub(crate) file_tree_fetch_inflight: Option<String>,
+    pub(crate) file_tree_fetch_queued: bool,
+    pub(crate) file_tree_fetched_at: Option<std::time::Instant>,
+    /// Folder and content hash of the listing on screen.
+    pub(crate) file_tree_signature: Option<(String, u64)>,
+    /// The file watch stream is connected right now.
+    pub(crate) file_tree_fs_live: bool,
     /// Fetched file list for each open "View all" review tab, keyed by the tab
     /// id (`changesReview:<sessionId>:<commit|worktree>`). Git supplies the rows
     /// (status numstat, or `git show --numstat` for a commit); diffs are fetched
@@ -736,6 +751,19 @@ pub struct ConsoleDesktopApp {
     /// not one each.
     pub(crate) session_reload_inflight: std::collections::HashSet<String>,
     pub(crate) session_reload_queued: std::collections::HashSet<String>,
+    /// Servers whose chat list failed to load and is about to be tried again.
+    pub(crate) session_reload_retry: std::collections::HashSet<String>,
+    /// Header fetches under way, by (server, chat); true when the chat changed
+    /// again since the request left.
+    pub(crate) session_header_refresh: std::collections::HashMap<(String, String), bool>,
+    /// Servers seen to send a chat's header along with its bus events.
+    pub(crate) bus_header_servers: std::collections::HashSet<String>,
+    /// Servers whose lists changed since they were last saved to disk.
+    pub(crate) list_save_pending: std::collections::HashSet<String>,
+    /// The server the first screen reads from, until its first list lands.
+    pub(crate) boot_server_id: Option<String>,
+    /// A chat this window was opened for, until some list names it.
+    pub(crate) open_when_listed: Option<String>,
     /// Open chats whose transcript is being refreshed from a bus event, and
     /// those asked again while it was: a burst of messages costs one request.
     pub(crate) transcript_refresh_inflight: std::collections::HashSet<String>,

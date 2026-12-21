@@ -59,7 +59,7 @@ func TestProjectProtoCarriesTheProjectKey(t *testing.T) {
 	raw, err := protojson.Marshal(&consolev1.ProjectInfo{
 		Id: "p1", Name: "demo", Path: "/tmp/demo",
 		CreatedAt: 1700000000000, UpdatedAt: 1700000000001,
-		ProjectKey: "remote:github.com/owner/repo",
+		ProjectKey: "remote:github.com/owner/repo", Branch: "main",
 	})
 	if err != nil {
 		t.Fatal(err)

@@ -47,7 +47,7 @@ impl McpService {
         let url = self.transport.url("/api/mcp/servers").await;
         let resp = self
             .transport
-            .client()
+            .slow_client()
             .post(&url)
             .headers(self.transport.build_headers().await)
             .json(server)
@@ -112,7 +112,7 @@ impl McpService {
             .await;
         let mut req = self
             .transport
-            .client()
+            .slow_client()
             .post(&url)
             .headers(self.transport.build_headers().await);
         if let Some(redirect_uri) = redirect_uri {
@@ -238,7 +238,7 @@ impl McpService {
         let url = self.transport.url("/api/mcp/apps/view").await;
         let resp = self
             .transport
-            .client()
+            .slow_client()
             .post(&url)
             .headers(self.transport.build_headers().await)
             .json(request)
@@ -258,7 +258,7 @@ impl McpService {
         let url = self.transport.url("/api/mcp/apps/rpc").await;
         let resp = self
             .transport
-            .client()
+            .slow_client()
             .post(&url)
             .headers(self.transport.build_headers().await)
             .json(request)

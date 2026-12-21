@@ -66,7 +66,7 @@ impl ConsoleDesktopApp {
         // This server has now said what it holds, so the sweeps that read every
         // server's list may trust it, and its chats are known to live here —
         // which is what lets the next launch fetch them before any list answers.
-        self.answered_servers.insert(env_id.to_string());
+        let first_answer = self.answered_servers.insert(env_id.to_string());
         let mut owners_changed = false;
         for session in &sessions {
             if self.session_env_hint.get(&session.id).map(String::as_str) != Some(env_id) {
@@ -112,6 +112,86 @@ impl ConsoleDesktopApp {
         }
         // A list landed, so a chat waiting for its owner may be loadable now.
         self.resume_pending_chat_loads(cx);
+        self.schedule_list_save(env_id, cx);
+        if first_answer {
+            // Drafts only show for chats a list has named.
+            self.refresh_draft_session_ids(cx);
+        }
+        if let Some(wanted) = self.open_when_listed.take() {
+            if self.find_session(&wanted).is_some() {
+                self.select_and_open_session(wanted, cx);
+            } else {
+                self.open_when_listed = Some(wanted);
+            }
+        }
+    }
+
+    /// Save a server's lists for the next launch, a moment after they stop
+    /// changing.
+    pub(crate) fn schedule_list_save(&mut self, env_id: &str, cx: &mut Context<Self>) {
+        const LIST_SAVE_DELAY: std::time::Duration = std::time::Duration::from_secs(5);
+        if !self.list_save_pending.insert(env_id.to_string()) {
+            return;
+        }
+        let env_id = env_id.to_string();
+        cx.spawn(async move |entity, cx| {
+            cx.background_executor().timer(LIST_SAVE_DELAY).await;
+            cx.update(|cx| {
+                let Some(app) = entity.upgrade() else { return };
+                app.update(cx, |this, _| {
+                    this.list_save_pending.remove(&env_id);
+                    // Removed meanwhile, or nothing fresh to save yet.
+                    if this.env_url(&env_id).is_none() || !this.answered_servers.contains(&env_id) {
+                        return;
+                    }
+                    if let Some(sessions) = this.sessions_by_env.get(&env_id) {
+                        crate::persistence::cache::save_sessions(&env_id, sessions.to_vec());
+                    }
+                    if let Some(projects) = this.projects_by_env.get(&env_id) {
+                        crate::persistence::cache::save_projects(&env_id, projects.to_vec());
+                    }
+                });
+            });
+        })
+        .detach();
+    }
+
+    /// Show every server's saved lists until its own answer arrives.
+    pub(crate) fn paint_saved_lists(&mut self, cx: &mut Context<Self>) {
+        for env in &self.environments {
+            let env_id = env.id.clone();
+            cx.spawn(async move |entity, cx| {
+                let server_id = env_id.clone();
+                let (sessions, projects) = cx
+                    .background_executor()
+                    .spawn(async move { crate::persistence::cache::load_lists(&server_id) })
+                    .await;
+                cx.update(|cx| {
+                    let Some(app) = entity.upgrade() else { return };
+                    app.update(cx, |this, cx| {
+                        if this.answered_servers.contains(&env_id)
+                            || this.env_url(&env_id).is_none()
+                        {
+                            return;
+                        }
+                        if let Some(projects) = projects
+                            && !this.projects_by_env.contains_key(&env_id)
+                        {
+                            this.projects_by_env
+                                .insert(env_id.clone(), Rc::from(projects));
+                        }
+                        if let Some(sessions) = sessions
+                            && !this.sessions_by_env.contains_key(&env_id)
+                        {
+                            this.sessions_by_env
+                                .insert(env_id.clone(), Rc::from(sessions));
+                        }
+                        cx.notify();
+                    });
+                });
+            })
+            .detach();
+        }
     }
 
     /// Load every pane's chat that was waiting for its server to be known.
@@ -1819,11 +1899,9 @@ impl ConsoleDesktopApp {
     /// The window just came to the front: the chat in the active pane is now in
     /// front of the user, so whatever finished while they were away is seen.
     ///
-    /// The read is forced rather than gated on the local list. A run that ended
-    /// while the window was in the background made the chat unread on the
-    /// server, but the app only heard "the run ended" and still holds
-    /// `unread: false`, so a gated report would skip it. One idempotent request
-    /// per window focus is cheap, and the server ignores it for a read chat.
+    /// Skipped for a chat already read: the event stream keeps headers current
+    /// in the background too, and one that turns up unread later is reported
+    /// when it lands.
     pub(crate) fn report_read_for_active_chat(&mut self, cx: &mut Context<Self>) {
         let Some(session_id) = self
             .active_pane_id
@@ -1832,7 +1910,7 @@ impl ConsoleDesktopApp {
         else {
             return;
         };
-        self.force_session_read(&session_id, cx);
+        self.report_session_read(&session_id, cx);
     }
 
     /// Tell the server this chat was shown, which clears its unread dot (and a
@@ -1907,7 +1985,7 @@ impl ConsoleDesktopApp {
 
     /// Like [`Self::report_session_read`] but always calls the server: the
     /// local header may not know yet that the run just made the chat unread.
-    fn force_session_read(&mut self, session_id: &str, cx: &mut Context<Self>) {
+    pub(crate) fn force_session_read(&mut self, session_id: &str, cx: &mut Context<Self>) {
         self.update_sessions(|sessions| {
             if let Some(session) = sessions.iter_mut().find(|session| session.id == session_id) {
                 session.unread = false;
@@ -1920,11 +1998,18 @@ impl ConsoleDesktopApp {
         let session_id = session_id.to_string();
         cx.spawn(
             async move |entity, cx| match client.sessions.mark_read(&session_id).await {
-                Ok(()) => {
+                Ok(header) => {
                     cx.update(|cx| {
-                        if let Some(app) = entity.upgrade() {
-                            app.update(cx, |this, cx| this.load_sessions(cx));
-                        }
+                        let Some(app) = entity.upgrade() else { return };
+                        app.update(cx, |this, cx| {
+                            let Some(env_id) = this.env_id_for_session(&session_id) else {
+                                return;
+                            };
+                            match header {
+                                Some(header) => this.upsert_session_header(&env_id, header, cx),
+                                None => this.refresh_session_header(&env_id, &session_id, cx),
+                            }
+                        });
                     });
                 }
                 Err(error) => log::warn!("mark read failed for {session_id}: {error}"),
@@ -2016,6 +2101,10 @@ impl ConsoleDesktopApp {
                     t.set_loading(true, cx);
                 });
         }
+        // Turns whether the reply below has already been applied, so a saved copy
+        // read from disk late never covers it.
+        let fresh_landed = Rc::new(std::cell::Cell::new(false));
+        self.paint_saved_chat(&pane_id, &session_id, fresh_landed.clone(), cx);
         // Nothing says which server owns this chat yet. Restored desks and
         // linked chats are named before any server has listed them, and asking
         // "the server in front" would fetch a chat that lives elsewhere and get
@@ -2034,12 +2123,13 @@ impl ConsoleDesktopApp {
         console_ui::chat::set_session_image_client(&session_id, &client);
         console_ui::chat::set_session_html_client(&session_id, &client);
         let saved_position = self.transcript_scroll_positions.get(&session_id).cloned();
+        let run_token = self.current_run_token_for_session(&session_id);
         cx.spawn(async move |entity, cx| {
             // One round-trip carries the header, first message page and the
             // rest of the chat's state, so the transcript is measured once.
             let bootstrap = client.sessions.get_bootstrap(&session_id).await;
             match bootstrap {
-                Ok(bootstrap) => {
+                Ok((bootstrap, body)) => {
                     let detail = bootstrap.detail;
                     cx.update(|cx| {
                         if let Some(app) = entity.upgrade() {
@@ -2051,7 +2141,28 @@ impl ConsoleDesktopApp {
                                 {
                                     return;
                                 }
+                                fresh_landed.set(true);
+                                if let Some(body) = body
+                                    && let Some(env_id) = this.env_id_for_session(&session_id)
+                                {
+                                    crate::persistence::cache::save_chat(
+                                        &env_id,
+                                        &session_id,
+                                        body,
+                                    );
+                                }
                                 this.chat_load_retried.remove(&session_id);
+                                // With a copy of this chat already on screen, the
+                                // row the user has scrolled to wins over the
+                                // remembered one. Read before the header below
+                                // names this chat as the one shown.
+                                let already_painted = {
+                                    let transcript = this.ensure_transcript_for_pane(&pane_id, cx);
+                                    let transcript = transcript.read(cx);
+                                    transcript.turn_count() > 0
+                                        && transcript.session_id().as_deref()
+                                            == Some(session_id.as_str())
+                                };
                                 this.apply_session_header_for_pane(&pane_id, &detail.header, cx);
                                 let composer = this.composer_for_pane(&pane_id);
                                 let transcript = this.ensure_transcript_for_pane(&pane_id, cx);
@@ -2059,61 +2170,36 @@ impl ConsoleDesktopApp {
                                     .is_session_running(&session_id)
                                     .then(|| this.running_sessions.get(&session_id).copied())
                                     .flatten();
+                                // A prompt sent from here since the request
+                                // left is not in this page yet.
+                                let sent_meanwhile = running_started_at.is_some()
+                                    && this.current_run_token_for_session(&session_id) != run_token;
+                                // One that was sent and finished since is not
+                                // in it either.
+                                let ran_meanwhile = running_started_at.is_none()
+                                    && this.current_run_token_for_session(&session_id) != run_token;
 
                                 composer.update(cx, |input, cx| {
                                     input
                                         .set_prompt_history(user_prompt_history(&detail.turns), cx);
                                 });
-                                let app_entity_for_older = entity.clone();
+                                this.wire_transcript_paging(&pane_id, &transcript, cx);
                                 transcript.update(cx, |t, cx| {
                                     t.set_session_changes(Rc::from(bootstrap.changes), cx);
                                     t.set_file_change_summary(
                                         bootstrap.file_change_summary.clone(),
                                         cx,
                                     );
-                                    t.set_turns(detail.turns, cx);
                                     t.set_pagination(detail.has_more, detail.next_cursor);
-                                    let pane_for_older = pane_id.clone();
-                                    let app_entity = app_entity_for_older.clone();
-                                    t.set_on_load_older(move |_window, cx| {
-                                        if let Some(app) = app_entity.upgrade() {
-                                            app.update(cx, |this, cx| {
-                                                this.load_older_messages_for_pane(
-                                                    pane_for_older.clone(),
-                                                    cx,
-                                                );
-                                            });
-                                        }
-                                    });
-                                    let pane_for_prompts = pane_id.clone();
-                                    let app_for_prompts = app_entity_for_older.clone();
-                                    t.set_on_request_prompts(move |_window, cx| {
-                                        if let Some(app) = app_for_prompts.upgrade() {
-                                            app.update(cx, |this, cx| {
-                                                this.load_prompts_for_pane(
-                                                    pane_for_prompts.clone(),
-                                                    cx,
-                                                );
-                                            });
-                                        }
-                                    });
-                                    let pane_for_jump = pane_id.clone();
-                                    let app_for_jump = app_entity_for_older.clone();
-                                    t.set_on_jump_to_prompt(move |from_end, _window, cx| {
-                                        if let Some(app) = app_for_jump.upgrade() {
-                                            app.update(cx, |this, cx| {
-                                                this.jump_to_prompt_for_pane(
-                                                    pane_for_jump.clone(),
-                                                    from_end,
-                                                    cx,
-                                                );
-                                            });
-                                        }
-                                    });
+                                    if sent_meanwhile {
+                                        t.replace_history_before_live_turn(detail.turns, cx);
+                                        return;
+                                    }
+                                    t.set_turns(detail.turns, cx);
                                     if let Some(started_at) = running_started_at {
                                         t.resume_streaming(started_at, cx);
                                     }
-                                    if let Some(position) = saved_position {
+                                    if !already_painted && let Some(position) = saved_position {
                                         t.restore_scroll_anchor(
                                             position.message_id.as_deref(),
                                             position.row_index,
@@ -2179,6 +2265,9 @@ impl ConsoleDesktopApp {
                                         Some(console_core::AskQuestionRequest::from_proto(q)),
                                     );
                                 }
+                                if ran_meanwhile {
+                                    this.refresh_open_session_transcript(&session_id, cx);
+                                }
 
                                 cx.notify();
                             });
@@ -2206,6 +2295,118 @@ impl ConsoleDesktopApp {
                     });
                 }
             }
+        })
+        .detach();
+    }
+
+    /// Let a transcript ask for older pages, the prompt list and prompt jumps.
+    fn wire_transcript_paging(
+        &mut self,
+        pane_id: &str,
+        transcript: &gpui::Entity<console_ui::TranscriptView>,
+        cx: &mut Context<Self>,
+    ) {
+        let app = cx.entity().downgrade();
+        let pane_id = pane_id.to_string();
+        transcript.update(cx, |t, _| {
+            let app_for_older = app.clone();
+            let pane_for_older = pane_id.clone();
+            t.set_on_load_older(move |_window, cx| {
+                if let Some(app) = app_for_older.upgrade() {
+                    app.update(cx, |this, cx| {
+                        this.load_older_messages_for_pane(pane_for_older.clone(), cx);
+                    });
+                }
+            });
+            let app_for_prompts = app.clone();
+            let pane_for_prompts = pane_id.clone();
+            t.set_on_request_prompts(move |_window, cx| {
+                if let Some(app) = app_for_prompts.upgrade() {
+                    app.update(cx, |this, cx| {
+                        this.load_prompts_for_pane(pane_for_prompts.clone(), cx);
+                    });
+                }
+            });
+            t.set_on_jump_to_prompt(move |from_end, _window, cx| {
+                if let Some(app) = app.upgrade() {
+                    app.update(cx, |this, cx| {
+                        this.jump_to_prompt_for_pane(pane_id.clone(), from_end, cx);
+                    });
+                }
+            });
+        });
+    }
+
+    /// Fill an empty pane with the copy of the chat saved last time while the
+    /// fresh one is on its way. Only what is safe to show stale: never a
+    /// running state, a pending question, a queued prompt or a draft.
+    fn paint_saved_chat(
+        &mut self,
+        pane_id: &str,
+        session_id: &str,
+        fresh_landed: Rc<std::cell::Cell<bool>>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.is_session_running(session_id) {
+            return;
+        }
+        let Some(env_id) = self.env_id_for_session(session_id) else {
+            return;
+        };
+        let pane_id = pane_id.to_string();
+        let session_id = session_id.to_string();
+        let saved_position = self.transcript_scroll_positions.get(&session_id).cloned();
+        cx.spawn(async move |entity, cx| {
+            let wanted = session_id.clone();
+            let saved = cx
+                .background_executor()
+                .spawn(async move { crate::persistence::cache::load_chat(&env_id, &wanted) })
+                .await;
+            let Some(saved) = saved else { return };
+            cx.update(|cx| {
+                let Some(app) = entity.upgrade() else { return };
+                app.update(cx, |this, cx| {
+                    let transcript = this.ensure_transcript_for_pane(&pane_id, cx);
+                    let already_painted = {
+                        let transcript = transcript.read(cx);
+                        transcript.turn_count() > 0
+                            && transcript.session_id().as_deref() == Some(session_id.as_str())
+                    };
+                    if fresh_landed.get()
+                        || already_painted
+                        || this.is_session_running(&session_id)
+                        || this.active_session_for_pane(&pane_id).as_deref()
+                            != Some(session_id.as_str())
+                    {
+                        return;
+                    }
+                    let detail = saved.detail;
+                    let history = user_prompt_history(&detail.turns);
+                    this.composer_for_pane(&pane_id)
+                        .update(cx, |input, cx| input.set_prompt_history(history, cx));
+                    let cwd = (!detail.header.cwd.is_empty()).then(|| detail.header.cwd.clone());
+                    transcript.update(cx, |t, cx| {
+                        t.set_session_id(Some(session_id.clone()));
+                        t.set_session_cwd(cwd);
+                        t.set_session_changes(Rc::from(saved.changes), cx);
+                        t.set_file_change_summary(saved.file_change_summary, cx);
+                        t.set_turns(detail.turns, cx);
+                        // The saved cursor may be old; older pages wait for the
+                        // fresh one.
+                        t.set_pagination(false, None);
+                        if let Some(position) = saved_position {
+                            t.restore_scroll_anchor(
+                                position.message_id.as_deref(),
+                                position.row_index,
+                                position.offset_in_row,
+                                position.at_tail,
+                                cx,
+                            );
+                        }
+                    });
+                    cx.notify();
+                });
+            });
         })
         .detach();
     }

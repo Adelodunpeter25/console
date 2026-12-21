@@ -4,7 +4,9 @@
 // closes or loses its connection right after Send cannot leave an empty chat
 // with the message unsent. The body is POST /api/sessions plus a `prompt`
 // object shaped like the run body; the reply is the new session's header, and
-// clients attach to the run through GET /api/sessions/:id/run/stream.
+// clients attach to the run through GET /api/sessions/:id/run/stream. Repeating
+// a launch with the same `id` and `prompt.clientMessageId` answers with the chat
+// the first one started.
 package routes
 
 import (
@@ -36,27 +38,52 @@ func RegisterPromptLaunchRoutes(app *fiber.App, sessions *services.SessionServic
 		}
 		req.ProjectNull = bodyFieldIsNull(c.Body(), "projectId")
 
-		header, err := sessions.WithOrigin(deviceOrigin(c)).Create(req)
-		if err != nil {
-			return sessionError(c, fiber.StatusInternalServerError, err.Error())
-		}
-		prompt, err := bodyToPrompt(header.ID, first.Prompt)
-		if err == nil {
-			_, err = runs.StartRun(header.ID, prompt)
-		}
-		if err != nil {
-			// The client still holds the message and will offer it again, so
-			// the empty chat goes rather than piling up on every retry.
-			if _, delErr := sessions.SoftDelete(header.ID); delErr != nil {
-				slog.Warn("prompt launch: could not remove the empty chat", "session", header.ID, "error", delErr)
-			} else if _, delErr := sessions.PermanentDelete(header.ID); delErr != nil {
-				slog.Warn("prompt launch: could not remove the empty chat", "session", header.ID, "error", delErr)
+		var header types.SessionHeader
+		start := func() error {
+			// A chat left by a launch the server died in the middle of is reused.
+			if req.ID != "" {
+				prior, err := sessions.Header(req.ID)
+				if err != nil {
+					return err
+				}
+				if prior != nil && first.Prompt.ClientMessageID != "" {
+					header = *prior
+				}
 			}
+			created := header.ID == ""
+			if created {
+				var err error
+				if header, err = sessions.WithOrigin(deviceOrigin(c)).Create(req); err != nil {
+					return err
+				}
+			}
+			prompt, err := bodyToPrompt(header.ID, first.Prompt)
+			if err == nil {
+				_, err = runs.StartRun(header.ID, prompt)
+			}
+			if err != nil && created {
+				// The client still holds the message and will offer it again, so
+				// the empty chat goes rather than piling up on every retry.
+				if _, delErr := sessions.SoftDelete(header.ID); delErr != nil {
+					slog.Warn("prompt launch: could not remove the empty chat", "session", header.ID, "error", delErr)
+				} else if _, delErr := sessions.PermanentDelete(header.ID); delErr != nil {
+					slog.Warn("prompt launch: could not remove the empty chat", "session", header.ID, "error", delErr)
+				}
+			}
+			return err
+		}
+		repeated, err := runs.LaunchOnce(req.ID, strings.TrimSpace(first.Prompt.ClientMessageID), start)
+		if err != nil {
 			return sessionError(c, fiber.StatusBadRequest, err.Error())
+		}
+		if repeated {
+			header.ID = req.ID
 		}
 
 		if fresh, err := sessions.Header(header.ID); err == nil && fresh != nil {
 			header = *fresh
+		} else if repeated {
+			return sessionError(c, fiber.StatusConflict, "This chat was already started and has since been deleted.")
 		}
 		raw, err := protoMarshal.Marshal(sessionHeaderToProto(header, runs.IsActive(header.ID)))
 		if err != nil {

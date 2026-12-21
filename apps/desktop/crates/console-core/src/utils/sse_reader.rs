@@ -6,7 +6,30 @@ use serde::de::DeserializeOwned;
 
 use crate::types::events::AgentSessionEvent;
 
+/// The server pings its live streams every 15 s; three missed pings mean the
+/// connection is dead even though the socket still looks open.
+const SSE_IDLE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(45);
+
 pub struct SseStreamReader;
+
+/// The response's bytes, ended with an error once nothing at all, not even a
+/// ping, has arrived for [`SSE_IDLE_TIMEOUT`].
+pub fn live_bytes(response: Response) -> impl Stream<Item = std::io::Result<Vec<u8>>> + Send {
+    let stream = Box::pin(response.bytes_stream());
+    futures_util::stream::unfold(Some(stream), |state| async move {
+        let mut stream = state?;
+        match tokio::time::timeout(SSE_IDLE_TIMEOUT, stream.next()).await {
+            Ok(Some(Ok(bytes))) => Some((Ok(bytes.to_vec()), Some(stream))),
+            Ok(Some(Err(error))) => Some((Err(std::io::Error::other(error)), None)),
+            Ok(None) => None,
+            Err(_) => {
+                let error =
+                    std::io::Error::new(std::io::ErrorKind::TimedOut, "the stream went quiet");
+                Some((Err(error), None))
+            }
+        }
+    })
+}
 
 /// One raw SSE frame: the optional event name, its resume cursor, and its data.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -26,8 +49,7 @@ impl SseStreamReader {
     pub fn parse_run_stream(
         response: Response,
     ) -> impl Stream<Item = Result<(Option<u64>, AgentSessionEvent)>> {
-        response
-            .bytes_stream()
+        live_bytes(response)
             .eventsource()
             .filter_map(|item| async move {
                 let event = match item.context("SSE stream connection error") {
@@ -43,6 +65,8 @@ impl SseStreamReader {
             })
     }
 
+    /// For streams the server does not ping (script runs), so silence here
+    /// says nothing and no idle limit applies.
     pub fn parse_typed_stream<T: DeserializeOwned + Send + 'static>(
         response: Response,
     ) -> impl Stream<Item = Result<T>> {
@@ -62,8 +86,7 @@ impl SseStreamReader {
     /// (the server-wide bus sends `bus` and `reset`) need the name to pick a
     /// payload type; [`parse_typed_stream`] flattens it away.
     pub fn parse_named_stream(response: Response) -> impl Stream<Item = Result<NamedEvent>> {
-        response
-            .bytes_stream()
+        live_bytes(response)
             .eventsource()
             .filter_map(|item| async move {
                 let event = match item.context("SSE stream connection error") {

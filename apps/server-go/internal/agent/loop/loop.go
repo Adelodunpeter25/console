@@ -170,6 +170,9 @@ type Event struct {
 	Part    any                `json:"-"`
 	Calls   []tools.ToolCall   `json:"-"`
 	Results []tools.ToolResult `json:"-"`
+	// ResultMessageID accompanies EventToolResult: the id the tool-result
+	// message is stored under, so a client can fetch the full body later.
+	ResultMessageID string `json:"-"`
 	// ThoughtSignature accompanies EventText for Gemini's reasoning-
 	// continuity token. Unused by Claude/Codex.
 	ThoughtSignature string `json:"-"`
@@ -334,6 +337,7 @@ func (a *Agent) run(ctx context.Context, sessionID string, history []any, user U
 			}
 		}
 		results := make([]tools.ToolResult, 0, calls)
+		resultID := newMessageID()
 		for _, part := range assistant.Content {
 			if callPart, ok := part.(ToolCallPart); ok {
 				result, err := a.executor.Execute(ctx, callPart.Call)
@@ -346,12 +350,12 @@ func (a *Agent) run(ctx context.Context, sessionID string, history []any, user U
 					a.ToolStats.Record(result)
 				}
 				if len(results) < calls {
-					events.Push(Event{Kind: EventToolResult, Result: &results[len(results)-1]})
+					events.Push(Event{Kind: EventToolResult, Result: &results[len(results)-1], ResultMessageID: resultID})
 				}
 			}
 		}
 		if calls > 0 {
-			events.Push(Event{Kind: EventToolResult, Result: &results[calls-1]})
+			events.Push(Event{Kind: EventToolResult, Result: &results[calls-1], ResultMessageID: resultID})
 		}
 		resultMsg := ToolResultMessage{Role: RoleToolResult, Results: results}
 		resultBytes, err := ToProtoBytes(resultMsg)
@@ -360,7 +364,7 @@ func (a *Agent) run(ctx context.Context, sessionID string, history []any, user U
 			return
 		}
 		if err := a.persist(sessionID, types.AgentMessage{
-			ID:   newMessageID(),
+			ID:   resultID,
 			Role: string(RoleToolResult),
 			Data: resultBytes,
 		}); err != nil {

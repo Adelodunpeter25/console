@@ -155,7 +155,7 @@ impl ProjectService {
         let url = self.transport.url("/api/projects/init").await;
         let resp = self
             .transport
-            .client()
+            .slow_client()
             .post(&url)
             .headers(self.transport.build_headers().await)
             .json(&init_project_body(name, parent_dir))
@@ -195,7 +195,7 @@ impl ProjectService {
         let endpoint = self.transport.url("/api/projects/clone?async=1").await;
         let resp = self
             .transport
-            .client()
+            .slow_client()
             .post(&endpoint)
             .headers(self.transport.build_headers().await)
             .json(&clone_project_body(url, parent_dir, name))
@@ -256,7 +256,7 @@ impl ProjectService {
         let endpoint = self.transport.url("/api/sessions/from-repo?async=1").await;
         let resp = self
             .transport
-            .client()
+            .slow_client()
             .post(&endpoint)
             .headers(self.transport.build_headers().await)
             .json(&body)

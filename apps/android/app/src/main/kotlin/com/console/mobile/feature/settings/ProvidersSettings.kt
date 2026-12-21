@@ -132,7 +132,7 @@ fun ProvidersSettings(onBack: () -> Unit) {
                     val id = serverId
                     if (id == null) return@PullToRefreshBox
                     refreshing = true
-                    AppContainer.providerRepository.loadProviders(id)
+                    AppContainer.providerRepository.loadProviders(id, withModels = true)
                     AppContainer.authRepository.loadStatus(id)
                     scope.launch {
                         AppContainer.authRepository.loadProviderCredentials(id)

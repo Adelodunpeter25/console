@@ -46,6 +46,7 @@ class ProjectFixtureTest {
     fun decodesTheProjectKey() {
         val msg = projectAdapter.fromJson(fixture("project_keyed.json"))!!
         assertEquals("remote:github.com/owner/repo", msg.project_key)
+        assertEquals("main", msg.branch)
         val items = listAdapter.fromJson(fixture("list_keyed.json"))!!
         assertEquals("remote:github.com/owner/repo", items[0].project_key)
     }

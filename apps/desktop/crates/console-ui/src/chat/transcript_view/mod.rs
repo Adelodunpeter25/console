@@ -183,6 +183,10 @@ pub struct TranscriptView {
     loading: bool,
     /// Whether a pagination fetch is in flight.
     loading_older: bool,
+    /// A check for older pages is queued for the frame after this layout.
+    older_check_pending: bool,
+    /// Set after a failed page fetch: holds the next try back for a moment.
+    older_retry: Option<Task<()>>,
     on_load_older: Option<Rc<dyn Fn(&mut Window, &mut App) + 'static>>,
     /// Opens the image preview modal with the decoded image when the user
     /// clicks an image inside a message bubble.
@@ -269,6 +273,8 @@ impl TranscriptView {
             next_cursor: None,
             loading: false,
             loading_older: false,
+            older_check_pending: false,
+            older_retry: None,
             on_load_older: None,
             on_preview_image: None,
             on_view_subagent: None,
@@ -345,32 +351,27 @@ impl TranscriptView {
 }
 
 impl Render for TranscriptView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::current(cx);
         let selection = self.selection.clone();
         let entity = cx.entity().downgrade();
         let is_streaming = self.is_streaming;
 
-        // Auto-load older when scrolled near the top (covers wheel, scrollbar,
-        // touch).
-        if self.has_more && !self.loading_older && !self.turns.is_empty() {
-            let top = self.list_state.logical_scroll_top();
-            if top.item_ix <= 5 {
-                self.loading_older = true;
-                if let Some(handler) = self.on_load_older.clone() {
-                    let window_handle = _window.window_handle();
-                    cx.spawn(async move |_, cx| {
-                        // Defer to next frame to avoid re-entrancy during render
-                        cx.background_executor()
-                            .timer(std::time::Duration::from_millis(16))
-                            .await;
-                        let _ = cx.update_window(window_handle, |_, window, cx| {
-                            handler(window, cx);
-                        });
-                    })
-                    .detach();
+        // Decided after this frame's layout: before it, rows just installed have
+        // no height yet and any page looks too short to scroll.
+        if self.has_more && !self.loading_older && !self.older_check_pending {
+            // Reading the offset here is what makes a scroll render this view
+            // again; the check below reads it too late to count.
+            let _ = self.list_state.logical_scroll_top();
+            self.older_check_pending = true;
+            let view = cx.entity().downgrade();
+            window.on_next_frame(move |window, cx| {
+                let Some(view) = view.upgrade() else { return };
+                let load = view.update(cx, |this, _| this.take_older_load());
+                if let Some(load) = load {
+                    load(window, cx);
                 }
-            }
+            });
         }
 
         // The Copy/Cite popup shows while a settled selection exists and its

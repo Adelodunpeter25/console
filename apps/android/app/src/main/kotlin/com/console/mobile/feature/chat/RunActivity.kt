@@ -279,6 +279,7 @@ internal fun RunActivityGroupItem(
 fun WorkingFooterRow(
     startedAt: Long?,
     toolCount: Int,
+    reconnecting: Boolean = false,
 ) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(startedAt) {
@@ -312,7 +313,7 @@ fun WorkingFooterRow(
         )
         Spacer(Modifier.width(8.dp))
         Text(
-            "Working for ${formatDurationMs(elapsed)}",
+            if (reconnecting) "Reconnecting… still working" else "Working for ${formatDurationMs(elapsed)}",
             color = NewTheme.TextPrimary,
             fontSize = 12.5.sp,
             fontWeight = FontWeight.SemiBold,

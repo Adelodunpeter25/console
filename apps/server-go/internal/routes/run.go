@@ -33,7 +33,8 @@ type runPromptBody struct {
 		Path     string `json:"path"`
 		MimeType string `json:"mimeType"`
 	} `json:"attachments"`
-	Annotations []types.BrowserAnnotation `json:"annotations"`
+	Annotations     []types.BrowserAnnotation `json:"annotations"`
+	ClientMessageID string                    `json:"clientMessageId"`
 }
 
 // bodyToPrompt builds the run prompt. An attachment is either inline base64
@@ -44,7 +45,7 @@ func bodyToPrompt(sessionID string, body runPromptBody) (run.Prompt, error) {
 		Text: strings.TrimSpace(body.Prompt), ContextFiles: body.ContextFiles,
 		ModelID: body.ModelID, Provider: body.Provider,
 		ApprovalMode: body.ApprovalMode, Thinking: body.Thinking,
-		Annotations: body.Annotations,
+		Annotations: body.Annotations, ClientMessageID: strings.TrimSpace(body.ClientMessageID),
 	}
 	for _, a := range body.Attachments {
 		data := a.Data
@@ -75,9 +76,17 @@ func RegisterRunRoutes(app *fiber.App, runs *run.Service) {
 		if promptErr != nil {
 			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"success": false, "error": promptErr.Error()})
 		}
-		hub, err := runs.StartRun(sessionID, prompt)
+		hub, repeated, err := runs.SendRun(sessionID, prompt)
 		if err != nil {
 			switch {
+			case errors.Is(err, run.ErrAlreadySent):
+				// The first response was lost and the run is over: tell the
+				// client to refetch, then end like any finished run.
+				return streamSSEFrom(c, slowpath.SourceRun, func(sse *sseStream) {
+					if sse.Send("streamReset", `{"type":"streamReset"}`) == nil {
+						_ = sse.Send("sessionEnd", `{"type":"sessionEnd"}`)
+					}
+				})
 			case errors.Is(err, run.ErrActive):
 				return c.Status(fiber.StatusConflict).JSON(fiber.Map{"success": false, "error": err.Error()})
 			case errors.Is(err, run.ErrNoSession):
@@ -89,7 +98,11 @@ func RegisterRunRoutes(app *fiber.App, runs *run.Service) {
 			}
 		}
 		return streamSSEFrom(c, slowpath.SourceRun, func(sse *sseStream) {
-			pumpHub(sse, hub, nil)
+			var since *int64
+			if repeated {
+				since = new(int64)
+			}
+			pumpHub(sse, hub, since)
 		})
 	})
 
@@ -109,7 +122,10 @@ func RegisterRunRoutes(app *fiber.App, runs *run.Service) {
 		}
 		hub := runs.Hub(sessionID)
 		if hub == nil && since != nil {
-			hub = runs.SettledHub(sessionID)
+			// A client that already saw the end must hear 409, or it reconnects.
+			if settled := runs.SettledHub(sessionID); settled != nil && settled.HasAfter(*since) {
+				hub = settled
+			}
 		}
 		if hub == nil {
 			return c.Status(fiber.StatusConflict).JSON(fiber.Map{"success": false, "error": "No active run for session '" + sessionID + "'."})
@@ -296,7 +312,7 @@ func RegisterRunRoutes(app *fiber.App, runs *run.Service) {
 		if promptErr != nil {
 			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"success": false, "error": promptErr.Error()})
 		}
-		queued, err := runs.QueuePrompt(sessionID, prompt)
+		queued, err := runs.SendQueue(sessionID, prompt)
 		if err != nil {
 			return queueError(c, sessionID, err)
 		}
@@ -399,7 +415,7 @@ func RegisterRunRoutes(app *fiber.App, runs *run.Service) {
 		if promptErr != nil {
 			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"success": false, "error": promptErr.Error()})
 		}
-		steered, err := runs.Steer(sessionID, prompt)
+		steered, err := runs.SendSteer(sessionID, prompt)
 		if err != nil {
 			return queueError(c, sessionID, err)
 		}
@@ -461,12 +477,22 @@ func parseAnswer(raw any) (tools.AskAnswer, bool) {
 // runPingInterval spaces run-stream heartbeats.
 const runPingInterval = 15 * time.Second
 
+// deltaWindow is the shortest gap between two frames of model text.
+const deltaWindow = 60 * time.Millisecond
+
 // pumpHub streams live frames until the hub settles, then closes silently:
 // the terminal sessionEnd hub event is the
 // desktop's run-completion signal, so no extra terminal frame is needed.
 // Send errors (client gone) end the pump; the server-side run continues.
 func pumpHub(sse *sseStream, hub *run.Hub, since *int64) {
 	id, ch, replay := hub.Subscribe(since)
+	if ch == nil && since != nil {
+		// The run settled just before this resume: the refetch has it all.
+		if sse.Send("streamReset", `{"type":"streamReset"}`) == nil {
+			_ = sse.Send("sessionEnd", `{"type":"sessionEnd"}`)
+		}
+		return
+	}
 	if ch == nil {
 		_ = sse.Send("error", mustJSON(fiber.Map{"type": "error", "error": fiber.Map{"message": "Run already settled."}}))
 		return
@@ -474,17 +500,13 @@ func pumpHub(sse *sseStream, hub *run.Hub, since *int64) {
 	defer hub.Unsubscribe(id)
 	// A cursor that cannot be replayed tells the client to refetch instead
 	// of leaving a silent hole: below the ring's start (frames were evicted)
-	// or above the latest seq (left over from a previous run's hub, since
-	// each run numbers from one).
-	if since != nil {
-		oldest, hasBuf := hub.BufferedFrom()
-		if *since > hub.LatestSeq() || (hasBuf && *since < oldest-1) {
-			if err := sse.Send("streamReset", `{"type":"streamReset"}`); err != nil {
-				return
-			}
+	// or from another run's hub.
+	if since != nil && !hub.CanReplay(*since) {
+		if err := sse.Send("streamReset", `{"type":"streamReset"}`); err != nil {
+			return
 		}
 	}
-	for _, f := range replay {
+	for _, f := range run.MergeDeltas(replay) {
 		if err := sendFrame(sse, f); err != nil {
 			return
 		}
@@ -497,8 +519,9 @@ func pumpHub(sse *sseStream, hub *run.Hub, since *int64) {
 	// parsers ignore comments.
 	ping := time.NewTicker(runPingInterval)
 	defer ping.Stop()
+	var lastFlush time.Time
 	for {
-		var f run.Frame
+		var batch []run.Frame
 		select {
 		case <-sse.Done():
 			return
@@ -511,30 +534,53 @@ func pumpHub(sse *sseStream, hub *run.Hub, since *int64) {
 			if !ok {
 				return
 			}
-			f = next
+			batch = append(batch, next)
 		}
-		if err := sendFrame(sse, f); err != nil {
-			return
+		// Collect what the run has already queued, and hold text deltas until
+		// deltaWindow has passed since the last flush, so fast model output
+		// goes out as a few larger frames. Anything else ends the wait.
+		closed := false
+		var window <-chan time.Time
+		if wait := deltaWindow - time.Since(lastFlush); wait > 0 && run.IsDelta(batch[0]) {
+			window = time.After(wait)
 		}
-		// Drain whatever the run has already queued before paying for a
-		// flush: a burst of model deltas then costs one syscall instead of
-		// one per delta. The buffer is never left holding a frame — the
-		// loop only continues while more frames are immediately available.
-		for more := true; more; {
+		for more := true; more && !closed; {
+			if window != nil && run.IsDelta(batch[len(batch)-1]) {
+				select {
+				case <-sse.Done():
+					return
+				case <-window:
+					window = nil
+				case next, ok := <-ch:
+					if ok {
+						batch = append(batch, next)
+					} else {
+						closed = true
+					}
+				}
+				continue
+			}
 			select {
 			case next, ok := <-ch:
-				if !ok {
-					_ = sse.Flush()
-					return
-				}
-				if err := sendFrame(sse, next); err != nil {
-					return
+				if ok {
+					batch = append(batch, next)
+				} else {
+					closed = true
 				}
 			default:
 				more = false
 			}
 		}
+		for _, f := range run.MergeDeltas(batch) {
+			if err := sendFrame(sse, f); err != nil {
+				return
+			}
+		}
 		if err := sse.Flush(); err != nil {
+			return
+		}
+		lastFlush = time.Now()
+		if closed {
 			return
 		}
 	}

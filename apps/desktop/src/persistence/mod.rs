@@ -1,4 +1,5 @@
 pub mod auth;
+pub mod cache;
 pub mod layout;
 pub mod store;
 pub mod window;

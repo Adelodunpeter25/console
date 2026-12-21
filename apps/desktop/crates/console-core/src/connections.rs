@@ -15,10 +15,7 @@ use console_shared::realtime::confirmed_offline;
 use crate::client::ConsoleClient;
 use crate::utils::http_transport::HttpStatusError;
 
-/// How long to wait for a server to accept a connection. Applied to the pool
-/// only as a connect timeout: SSE streams must stay open indefinitely, so no
-/// total-request timeout is set here.
-pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(8);
+pub use crate::utils::http_transport::CONNECT_TIMEOUT;
 
 /// What the manager last learned about a server.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -118,12 +115,8 @@ impl Default for ServerConnections {
 
 impl ServerConnections {
     pub fn new() -> Self {
-        let http = reqwest::Client::builder()
-            .connect_timeout(CONNECT_TIMEOUT)
-            .build()
-            .unwrap_or_default();
         Self {
-            http,
+            http: crate::utils::http_transport::shared_http_client(),
             state: Arc::new(Mutex::new(State::default())),
         }
     }
@@ -135,18 +128,28 @@ impl ServerConnections {
     }
 
     /// Register a server, or update one already known. An unchanged address
-    /// and token keep the existing client; a changed one builds a new client,
-    /// and clones handed out earlier keep talking to the old address.
-    /// Returns the client for the server.
+    /// keeps the existing client, and a new token reaches every clone of it, so
+    /// a stream reconnecting after a renewal is not refused. A changed address
+    /// builds a new client, and clones handed out earlier keep talking to the
+    /// old one. Returns the client for the server.
     pub async fn upsert(&self, id: &str, url: &str, token: Option<String>) -> ConsoleClient {
-        {
-            let state = self.lock();
-            if let Some(entry) = state.entries.get(id)
-                && entry.url == url
-                && entry.token == token
-            {
-                return entry.client.clone();
+        let known = {
+            let mut state = self.lock();
+            state
+                .entries
+                .get_mut(id)
+                .filter(|entry| entry.url == url)
+                .map(|entry| {
+                    let renewed = entry.token != token;
+                    entry.token = token.clone();
+                    (entry.client.clone(), renewed)
+                })
+        };
+        if let Some((client, renewed)) = known {
+            if renewed {
+                client.set_auth_token(token).await;
             }
+            return client;
         }
         // Built outside the lock: resolving an iroh address can take a moment.
         let client =

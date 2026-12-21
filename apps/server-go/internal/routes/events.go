@@ -22,7 +22,11 @@ import (
 // busPingInterval spaces heartbeats through quiet stretches.
 const busPingInterval = 15 * time.Second
 
-func RegisterEventRoutes(app *fiber.App, authenticator authManager) {
+// sessionHeaderJSON returns a chat's current header as GET
+// /api/sessions/:id/header encodes it, or "" when there is none.
+type sessionHeaderJSON func(sessionID string) string
+
+func RegisterEventRoutes(app *fiber.App, authenticator authManager, header sessionHeaderJSON) {
 	app.Get("/api/events", func(c fiber.Ctx) error {
 		// The stream outlives the request that opened it, so the credential
 		// is captured here and validated on every ping: a device revoked
@@ -53,8 +57,8 @@ func RegisterEventRoutes(app *fiber.App, authenticator authManager) {
 					return
 				}
 			}
-			for _, e := range snap.Replay {
-				if err := sendBusEvent(sse, e); err != nil {
+			for _, e := range latestBusEvents(snap.Replay) {
+				if err := sendBusEvent(sse, e, header); err != nil {
 					return
 				}
 			}
@@ -81,26 +85,32 @@ func RegisterEventRoutes(app *fiber.App, authenticator authManager) {
 					if !ok {
 						return
 					}
-					if err := sendBusEvent(sse, e); err != nil {
-						return
-					}
 					// Drain what is already queued, then flush once: a burst
-					// of writes (a run appending messages) costs one syscall.
-					for more := true; more; {
+					// of writes (a run appending messages) costs one syscall
+					// and repeats of the same change collapse.
+					batch := []events.Event{e}
+					closed := false
+					for more := true; more && !closed; {
 						select {
 						case next, ok := <-snap.Sub.C:
-							if !ok {
-								_ = sse.Flush()
-								return
-							}
-							if err := sendBusEvent(sse, next); err != nil {
-								return
+							if ok {
+								batch = append(batch, next)
+							} else {
+								closed = true
 							}
 						default:
 							more = false
 						}
 					}
+					for _, e := range latestBusEvents(batch) {
+						if err := sendBusEvent(sse, e, header); err != nil {
+							return
+						}
+					}
 					if err := sse.Flush(); err != nil {
+						return
+					}
+					if closed {
 						return
 					}
 				}
@@ -110,7 +120,44 @@ func RegisterEventRoutes(app *fiber.App, authenticator authManager) {
 	})
 }
 
-func sendBusEvent(sse *sseStream, e events.Event) error {
+// latestBusEvents drops an "updated" event that a later one in the same batch
+// repeats: clients answer these by reading the entity's current state, so only
+// the last matters. Events from different devices are kept apart because a
+// device skips its own echoes.
+func latestBusEvents(batch []events.Event) []events.Event {
+	type key struct{ entity, id, origin string }
+	last := map[key]int{}
+	repeats := func(e events.Event) bool {
+		if e.Op != events.OpUpdated || e.Data != "" {
+			return false
+		}
+		switch e.Entity {
+		case events.EntitySession, events.EntitySessionFileChanges, events.EntitySessionPullRequests:
+			return true
+		}
+		return false
+	}
+	for i, e := range batch {
+		if repeats(e) {
+			last[key{e.Entity, e.ID, e.Origin}] = i
+		}
+	}
+	out := make([]events.Event, 0, len(batch))
+	for i, e := range batch {
+		if repeats(e) && last[key{e.Entity, e.ID, e.Origin}] != i {
+			continue
+		}
+		out = append(out, e)
+	}
+	return out
+}
+
+func sendBusEvent(sse *sseStream, e events.Event, header sessionHeaderJSON) error {
+	// The header rides along so clients need no request per change. Read now
+	// rather than at publish time: a replayed event then carries current state.
+	if e.Entity == events.EntitySession && e.Op != events.OpDeleted && e.Data == "" {
+		e.Data = header(e.ID)
+	}
 	msg := &consolev1.BusEvent{
 		Seq:     e.Seq,
 		Entity:  e.Entity,

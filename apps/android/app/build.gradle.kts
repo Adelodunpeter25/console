@@ -45,10 +45,6 @@ android {
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
-        ndk {
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
-        }
-
         externalNativeBuild {
             cmake {
                 cppFlags += "-std=c++17"
@@ -75,7 +71,12 @@ android {
     }
 
     buildTypes {
+        // Filters set in defaultConfig are added to these, so each build type
+        // names its own.
         debug {
+            ndk {
+                abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
+            }
             // Installs side by side with the release app (com.console.mobile).
             applicationIdSuffix = ".dev"
             versionNameSuffix = "-dev"
@@ -88,6 +89,11 @@ android {
             }
         }
         release {
+            // CI builds libconsole_shared for arm64 only, so other ABIs would
+            // only add megabytes to every update.
+            ndk {
+                abiFilters += "arm64-v8a"
+            }
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(

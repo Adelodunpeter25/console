@@ -175,6 +175,7 @@ fun TerminalScreen(onBack: () -> Unit) {
         when {
             spawnError != null -> "Failed to start terminal: $spawnError"
             project == null -> if (allProjects.isEmpty()) "No projects yet — add a project first." else null
+            term?.status == TerminalStatus.Spawning -> "Reconnecting…"
             term?.status == TerminalStatus.Exited -> "Session ended."
             term?.status == TerminalStatus.Error -> "Session error: ${term.error ?: "unknown"}"
             else -> null

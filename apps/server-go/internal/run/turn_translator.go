@@ -101,7 +101,7 @@ func (t *turnTranslator) translate(event loop.Event) {
 			t.toolOpen = true
 		}
 		ui := stripResultImages(*event.Result)
-		t.hub.Broadcast(loop.Event{Kind: loop.EventToolExecutionResult, Result: &ui})
+		t.hub.Broadcast(loop.Event{Kind: loop.EventToolExecutionResult, Result: &ui, ResultMessageID: event.ResultMessageID})
 		t.results = append(t.results, ui)
 	case loop.EventModelStreamEnd, loop.EventTurnEnd:
 		t.flushTools()

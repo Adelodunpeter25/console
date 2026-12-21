@@ -709,6 +709,9 @@ impl ConsoleDesktopApp {
             wake_records: std::collections::HashMap::new(),
             wake_boundary_pushed_at: std::collections::HashMap::new(),
             run_last_seq: std::collections::HashMap::new(),
+            unsent_prompts: std::collections::HashMap::new(),
+            settling_runs: std::collections::HashSet::new(),
+            image_uploads: std::collections::HashMap::new(),
             session_run_tokens: std::collections::HashMap::new(),
             session_run_panes: std::collections::HashMap::new(),
             stream_render_pending: std::collections::HashMap::new(),
@@ -743,6 +746,11 @@ impl ConsoleDesktopApp {
             automations_by_server: std::collections::HashMap::new(),
             webhooks_by_server: std::collections::HashMap::new(),
             fs_tree_fetch_pending: false,
+            file_tree_fetch_inflight: None,
+            file_tree_fetch_queued: false,
+            file_tree_fetched_at: None,
+            file_tree_signature: None,
+            file_tree_fs_live: false,
             changes_review_data: std::collections::HashMap::new(),
             changes_review_selection: std::collections::HashMap::new(),
             changes_review_status: std::collections::HashMap::new(),
@@ -874,6 +882,12 @@ impl ConsoleDesktopApp {
             chat_load_retried: std::collections::HashSet::new(),
             session_reload_inflight: std::collections::HashSet::new(),
             session_reload_queued: std::collections::HashSet::new(),
+            session_reload_retry: std::collections::HashSet::new(),
+            session_header_refresh: std::collections::HashMap::new(),
+            bus_header_servers: std::collections::HashSet::new(),
+            list_save_pending: std::collections::HashSet::new(),
+            boot_server_id: None,
+            open_when_listed: None,
             transcript_refresh_inflight: std::collections::HashSet::new(),
             transcript_refresh_queued: std::collections::HashSet::new(),
             file_changes_refresh_inflight: std::collections::HashSet::new(),
@@ -928,10 +942,6 @@ impl ConsoleDesktopApp {
         }
         app.start_account_token_loop(cx);
 
-        app.refresh_auth_status(cx);
-        // The composer's mic button reads configured straight from app state,
-        // so it must be loaded without a trip through the Providers page.
-        app.refresh_stt_status(cx);
         app.init_notifications(cx);
 
         app.wire_palette_callbacks(cx);

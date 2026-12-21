@@ -16,6 +16,7 @@ import console.v1.FileSearchResult
 import console.v1.SessionListItem
 import console.v1.SlashCommandInfo
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /** Autocomplete data for the composer: slash commands, chat refs, file search. */
 class AutocompleteState(
@@ -44,7 +45,7 @@ fun rememberAutocompleteState(
     }
     var chatRefSessions by remember(sessionId) { mutableStateOf<List<SessionListItem>>(emptyList()) }
     LaunchedEffect(sessionId, trigger is ComposerTrigger.Chat) {
-        if (chatRefSessions.isEmpty() || trigger is ComposerTrigger.Chat) {
+        if (trigger is ComposerTrigger.Chat) {
             chatRefSessions =
                 AppContainer.assistRepository.listChatRefs(
                     sessionId,
@@ -52,6 +53,12 @@ fun rememberAutocompleteState(
                     cwd = sessionCwd,
                     newChatServerId = chatServer,
                 )
+        }
+    }
+    LaunchedEffect(chatServer, trigger is ComposerTrigger.Model) {
+        if (trigger is ComposerTrigger.Model && chatServer != null) {
+            val providers = AppContainer.providerStateHolder.stateOf(chatServer).providers
+            providers.forEach { launch { AppContainer.providerRepository.loadModels(chatServer, it.name) } }
         }
     }
     var mentionResults by remember { mutableStateOf<List<FileSearchResult>>(emptyList()) }

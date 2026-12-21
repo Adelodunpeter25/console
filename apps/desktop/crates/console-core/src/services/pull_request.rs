@@ -183,7 +183,7 @@ impl PullRequestService {
             .await;
         let response = self
             .transport
-            .client()
+            .slow_client()
             .post(url)
             .headers(self.transport.build_headers().await)
             .json(&serde_json::json!({ "method": method, "expectedHead": expected_head }))

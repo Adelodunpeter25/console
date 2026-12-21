@@ -193,10 +193,19 @@ impl Default for AccountApi {
 
 impl AccountApi {
     pub fn new(base: String) -> Self {
-        let http = reqwest::Client::builder()
-            .timeout(Duration::from_secs(20))
-            .build()
-            .unwrap_or_default();
+        // One client for the process, so calls reuse the open connection
+        // instead of each paying for a new TLS handshake.
+        static HTTP: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+        let http = HTTP
+            .get_or_init(|| {
+                reqwest::Client::builder()
+                    .timeout(Duration::from_secs(20))
+                    .http2_keep_alive_interval(Duration::from_secs(20))
+                    .http2_keep_alive_timeout(Duration::from_secs(20))
+                    .build()
+                    .unwrap_or_default()
+            })
+            .clone();
         Self { http, base }
     }
 
@@ -458,8 +467,11 @@ pub async fn is_online(address: &str) -> bool {
         } else {
             trimmed.to_string()
         };
-        let client = reqwest::Client::builder().build().ok()?;
-        let response = client.get(format!("{base}/health")).send().await.ok()?;
+        let response = crate::utils::http_transport::shared_http_client()
+            .get(format!("{base}/health"))
+            .send()
+            .await
+            .ok()?;
         Some(response.status().is_success())
     };
     tokio::time::timeout(Duration::from_secs(5), probe)
