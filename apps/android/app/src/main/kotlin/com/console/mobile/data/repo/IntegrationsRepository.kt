@@ -51,4 +51,26 @@ class IntegrationsRepository(
             }
         }
     }
+
+    /**
+     * Update one outdated integration to its latest release the official
+     * way for the server's platform. Same busy/error contract as install:
+     * success replaces the rows so the Update button disappears.
+     */
+    fun updateIntegration(
+        serverId: String,
+        id: String,
+    ) {
+        val api = servers.api(serverId) ?: return
+        scope.launch {
+            integrationsState.patch(serverId) { it.copy(loading = true, error = null) }
+            try {
+                val response = withContext(Dispatchers.IO) { api.updateIntegration(id) }
+                integrationsState.patch(serverId) { it.copy(integrations = response.integrations, loading = false, error = null) }
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                integrationsState.patch(serverId) { it.copy(loading = false, error = e.message ?: "Failed to update integration") }
+            }
+        }
+    }
 }

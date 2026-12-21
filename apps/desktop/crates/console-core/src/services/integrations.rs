@@ -81,4 +81,36 @@ impl IntegrationService {
             ))))
         }
     }
+
+    /// `POST /api/integrations/{id}/update` — bring an outdated integration
+    /// (gh, Agent Browser) to the latest release the official way. Only
+    /// offered when the row reports an update available; answers the full
+    /// row list like install does.
+    pub async fn update(&self, id: &str) -> Result<Vec<IntegrationStatus>> {
+        let url = self
+            .transport
+            .url(&format!("/api/integrations/{id}/update"))
+            .await;
+        let resp = self
+            .transport
+            .client()
+            .post(&url)
+            .headers(self.transport.build_headers().await)
+            .send()
+            .await
+            .with_context(|| format!("Failed to update integration {id}"))?;
+
+        let body: ApiResponse<IntegrationsResponse> = self
+            .transport
+            .decode_json(resp)
+            .await
+            .with_context(|| format!("Failed to parse integration {id} update response"))?;
+        if body.success {
+            Ok(body.data.unwrap_or_default().integrations)
+        } else {
+            Err(anyhow!(body.error.unwrap_or_else(|| format!(
+                "Failed to update integration {id}"
+            ))))
+        }
+    }
 }

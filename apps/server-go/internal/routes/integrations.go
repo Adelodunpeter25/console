@@ -46,6 +46,17 @@ func RegisterIntegrationRoutes(app *fiber.App) {
 		return installIntegration(c, "desktop")
 	})
 
+	// Update an outdated gh / Agent Browser to the latest release. Only
+	// offered when the row reports update_available; the handlers re-check
+	// and no-op to current status when already current.
+	app.Post("/api/integrations/gh/update", func(c fiber.Ctx) error {
+		return updateIntegration(c, "gh")
+	})
+
+	app.Post("/api/integrations/agent-browser/update", func(c fiber.Ctx) error {
+		return updateIntegration(c, "agent-browser")
+	})
+
 	// Install Firefox so the desktop's Web Browser menu opens a graphical
 	// browser instead of the terminal fallback.
 	app.Post("/api/integrations/browser/install", func(c fiber.Ctx) error {
@@ -86,6 +97,32 @@ func installIntegration(c fiber.Ctx, id string) error {
 	return c.JSON(fiber.Map{"success": true, "data": json.RawMessage(raw)})
 }
 
+// updateIntegration mirrors installIntegration for the update action.
+func updateIntegration(c fiber.Ctx, id string) error {
+	var err error
+	switch id {
+	case "gh":
+		_, err = integrations.UpdateGhCLI(c.Context())
+	case "agent-browser":
+		_, err = integrations.UpdateAgentBrowser(c.Context())
+	default:
+		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"success": false, "error": "unknown integration"})
+	}
+	if err != nil {
+		status := fiber.StatusBadGateway
+		if errors.Is(err, integrations.ErrGhPlatformUnsupported) ||
+			errors.Is(err, integrations.ErrAgentBrowserPlatformUnsupported) {
+			status = fiber.StatusBadRequest
+		}
+		return c.Status(status).JSON(fiber.Map{"success": false, "error": err.Error()})
+	}
+	raw, err := marshalIntegrations()
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"success": false, "error": "encode failed"})
+	}
+	return c.JSON(fiber.Map{"success": true, "data": json.RawMessage(raw)})
+}
+
 func marshalIntegrations() (json.RawMessage, error) {
 	found := integrations.ListIntegrations()
 	items := make([]*consolev1.IntegrationStatus, 0, len(found))
@@ -115,6 +152,10 @@ func integrationToProto(info integrations.IntegrationInfo) *consolev1.Integratio
 	}
 	if info.Path != "" {
 		out.BinaryPath = &info.Path
+	}
+	if info.LatestVersion != "" {
+		out.LatestVersion = &info.LatestVersion
+		out.UpdateAvailable = &info.UpdateAvailable
 	}
 	return out
 }

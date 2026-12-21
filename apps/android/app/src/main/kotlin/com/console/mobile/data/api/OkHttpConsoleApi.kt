@@ -1134,6 +1134,11 @@ class OkHttpConsoleApi(
         return http.unwrapOrRawAdapter(raw, integrationsAdapter, "get integrations")
     }
 
+    override suspend fun updateIntegration(id: String): console.v1.IntegrationsResponse {
+        val raw = http.post("/api/integrations/${enc(id)}/update")
+        return http.unwrapOrRawAdapter(raw, integrationsAdapter, "update integration")
+    }
+
     override suspend fun installIntegration(id: String): console.v1.IntegrationsResponse {
         val raw = http.post("/api/integrations/${enc(id)}/install")
         return http.unwrapOrRawAdapter(raw, integrationsAdapter, "install integration")

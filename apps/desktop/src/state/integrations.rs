@@ -79,6 +79,27 @@ impl ConsoleDesktopApp {
         .detach();
     }
 
+    /// Update one outdated integration to its latest release via the
+    /// server. Shares the install busy/error flags and replaces the rows
+    /// on success, so the Update button disappears when current.
+    pub fn update_integration(&mut self, id: &str, cx: &mut Context<Self>) {
+        if !self.begin_integration_call(cx) {
+            return;
+        }
+
+        let client = self.client_for_selected_server();
+        let id = id.to_string();
+        cx.spawn(async move |entity, cx| {
+            let result = client.integrations.update(&id).await;
+            let _ = cx.update(|cx| {
+                if let Some(app) = entity.upgrade() {
+                    app.update(cx, |this, cx| this.finish_integration_call(result, cx));
+                }
+            });
+        })
+        .detach();
+    }
+
     fn begin_integration_call(&mut self, cx: &mut Context<Self>) -> bool {
         self.integrations.update(cx, |integrations, cx| {
             if integrations.loading {

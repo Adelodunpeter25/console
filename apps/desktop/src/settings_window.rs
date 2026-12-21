@@ -1174,12 +1174,23 @@ impl Render for SettingsWindow {
                         }
                     })
                 };
+                let on_update: Rc<dyn Fn(String, &mut Window, &mut App) + 'static> = {
+                    let app_handle = self.app.clone();
+                    Rc::new(move |id: String, _w: &mut Window, cx: &mut App| {
+                        if let Some(app) = app_handle.upgrade() {
+                            app.update(cx, |app_state, cx| {
+                                app_state.update_integration(&id, cx);
+                            });
+                        }
+                    })
+                };
                 IntegrationsPage {
                     integrations: integrations.rows.clone(),
                     loading: integrations.loading,
                     error: integrations.error.clone(),
                     on_refresh,
                     on_install,
+                    on_update,
                 }
                 .into_any_element()
             }

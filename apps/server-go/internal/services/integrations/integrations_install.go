@@ -156,6 +156,47 @@ func InstallGhCLI(ctx context.Context) (IntegrationInfo, error) {
 	}
 }
 
+// UpdateGhCLI brings gh to the latest release the official way for the
+// platform — the same paths as install, minus the already-installed no-op.
+// On macOS `brew upgrade gh` (falling back to `brew install gh`, which
+// upgrades in place); on Linux/Windows the verified-zip path replaces the
+// managed binary in UserBinDir, so a system gh from apt/winget is left to
+// its package manager and the hint says so.
+func UpdateGhCLI(ctx context.Context) (IntegrationInfo, error) {
+	switch GhInstallOS {
+	case "darwin":
+		if _, err := exec.LookPath(BrewBin); err == nil {
+			ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+			defer cancel()
+			out, err := exec.CommandContext(ctx, BrewBin, "upgrade", "gh").CombinedOutput()
+			if err == nil {
+				return CheckGhCLI(), nil
+			}
+			out2, err2 := exec.CommandContext(ctx, BrewBin, "install", "gh").CombinedOutput()
+			if err2 != nil {
+				return IntegrationInfo{}, fmt.Errorf("brew upgrade gh failed: %s", firstLines(string(out)+string(out2), 5))
+			}
+			return CheckGhCLI(), nil
+		}
+		return IntegrationInfo{}, fmt.Errorf("Homebrew is required to update gh automatically — install it from https://brew.sh, then retry")
+	case "linux":
+		return installGhLinux(ctx)
+	case "windows":
+		if _, err := exec.LookPath("winget"); err == nil {
+			ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+			defer cancel()
+			out, err := exec.CommandContext(ctx, "winget", "upgrade", "--id", "GitHub.cli", "--exact", "--accept-source-agreements", "--accept-package-agreements").CombinedOutput()
+			if err != nil {
+				return IntegrationInfo{}, fmt.Errorf("winget upgrade GitHub.cli failed: %s", firstLines(string(out), 5))
+			}
+			return CheckGhCLI(), nil
+		}
+		return installGhZip(ctx)
+	default:
+		return IntegrationInfo{}, fmt.Errorf("%w (%s) — download it from https://cli.github.com", ErrGhPlatformUnsupported, GhInstallOS)
+	}
+}
+
 // installGhBrew runs `brew install gh`. Homebrew owns placement; a resolving
 // gh afterwards is the only success signal. A missing brew is a fix-by-hand
 // error, not a retry: the message says so.

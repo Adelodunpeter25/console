@@ -124,6 +124,7 @@ private fun IntegrationCard(
     // `installed` has explicit presence on the wire: absent reads as not
     // installed, matching the GitHub `connected` idiom.
     val installed = row.installed == true
+    val updateAvailable = row.update_available == true
     Section(row.name) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
@@ -131,8 +132,8 @@ private fun IntegrationCard(
         ) {
             Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                 Text(
-                    if (installed) "Installed" else "Not installed",
-                    color = if (installed) NewTheme.Success else NewTheme.TextMuted,
+                    if (!installed) "Not installed" else if (updateAvailable) "Update available" else "Installed",
+                    color = if (!installed) NewTheme.TextMuted else if (updateAvailable) NewTheme.Warning else NewTheme.Success,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
@@ -141,10 +142,12 @@ private fun IntegrationCard(
                 Text(row.description, color = NewTheme.TextSecondary, fontSize = 13.sp, modifier = Modifier.padding(top = 2.dp))
                 // Version and path are optional on the wire: a binary that
                 // resolves but whose probe fails still reads installed, just
-                // without details.
+                // without details. The latest version joins the same line
+                // when the server knows a newer one exists.
                 val details =
                     listOfNotNull(
                         row.version?.takeIf { it.isNotBlank() }?.let { "v$it" },
+                        row.latest_version?.takeIf { updateAvailable && it.isNotBlank() }?.let { "v$it available" },
                         row.binary_path?.takeIf { it.isNotBlank() },
                     ).joinToString(" · ")
                 if (installed && details.isNotEmpty()) {
@@ -173,6 +176,16 @@ private fun IntegrationCard(
             ActionButton(
                 text = "Install",
                 onClick = { serverId?.let { AppContainer.integrationsRepository.installIntegration(it, row.id) } },
+                kind = ActionButtonKind.Primary,
+                loading = busy,
+                compact = true,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp).padding(top = 12.dp, bottom = 16.dp),
+            )
+        } else if (updateAvailable) {
+            SectionDivider()
+            ActionButton(
+                text = "Update",
+                onClick = { serverId?.let { AppContainer.integrationsRepository.updateIntegration(it, row.id) } },
                 kind = ActionButtonKind.Primary,
                 loading = busy,
                 compact = true,

@@ -51,6 +51,7 @@ func CheckAgentBrowser() IntegrationInfo {
 	if v, err := agentBrowserVersion(path); err == nil {
 		info.Version = v
 	}
+	applyLatestVersion(&info, agentBrowserLatestVersion)
 	return info
 }
 
@@ -72,7 +73,18 @@ func agentBrowserVersion(path string) (string, error) {
 // browser download: agent-browser attaches to the Chromium Console
 // launches, so `agent-browser install` is unnecessary.
 func InstallAgentBrowser(ctx context.Context) (IntegrationInfo, error) {
-	if CheckAgentBrowser().Installed {
+	return installAgentBrowser(ctx, false)
+}
+
+// UpdateAgentBrowser installs the latest Agent Browser release. Same
+// bun-first/user-local paths as install; force skips the already-installed
+// no-op so the package is replaced with the newest published version.
+func UpdateAgentBrowser(ctx context.Context) (IntegrationInfo, error) {
+	return installAgentBrowser(ctx, true)
+}
+
+func installAgentBrowser(ctx context.Context, force bool) (IntegrationInfo, error) {
+	if !force && CheckAgentBrowser().Installed {
 		return CheckAgentBrowser(), nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)

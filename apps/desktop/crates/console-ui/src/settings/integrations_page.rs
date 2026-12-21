@@ -23,6 +23,9 @@ pub struct IntegrationsPage {
     /// Install a missing integration the official way for the server's
     /// platform. Shown only on rows that report not installed.
     pub on_install: Rc<dyn Fn(String, &mut Window, &mut App) + 'static>,
+    /// Update an outdated integration to its latest release. Shown only
+    /// on rows that report an update available.
+    pub on_update: Rc<dyn Fn(String, &mut Window, &mut App) + 'static>,
 }
 
 impl RenderOnce for IntegrationsPage {
@@ -97,6 +100,7 @@ impl RenderOnce for IntegrationsPage {
                             row,
                             self.loading,
                             self.on_install.clone(),
+                            self.on_update.clone(),
                             &theme,
                         )
                     }))
@@ -146,15 +150,19 @@ fn integration_row(
     row: &IntegrationStatus,
     loading: bool,
     on_install: Rc<dyn Fn(String, &mut Window, &mut App) + 'static>,
+    on_update: Rc<dyn Fn(String, &mut Window, &mut App) + 'static>,
     theme: &Theme,
 ) -> impl IntoElement {
     // `installed` has explicit presence on the wire — a missing key reads as
     // not installed, never as unknown.
     let installed = row.installed.unwrap_or(false);
-    let (pill_text, pill_color) = if installed {
-        ("Installed", theme.success)
-    } else {
+    let update_available = row.update_available.unwrap_or(false);
+    let (pill_text, pill_color) = if !installed {
         ("Not installed", theme.danger)
+    } else if update_available {
+        ("Update available", theme.warning)
+    } else {
+        ("Installed", theme.success)
     };
 
     let mut card = div()
@@ -213,6 +221,14 @@ fn integration_row(
                 details.push_str(" · ");
             }
             details.push_str(path);
+        }
+        if update_available {
+            if let Some(latest) = row.latest_version.as_ref() {
+                if !details.is_empty() {
+                    details.push_str(" · ");
+                }
+                details.push_str(&format!("v{latest} available"));
+            }
         }
         if !details.is_empty() {
             card = card.child(
@@ -291,6 +307,39 @@ fn integration_row(
                         .child(install_button),
                 ),
         );
+    }
+
+    if installed && update_available {
+        let update_button = {
+            let update_id = row.id.clone();
+            let button = div()
+                .id(format!("integrations-update-{}", row.id))
+                .px(px(12.0))
+                .py(px(6.0))
+                .rounded(px(6.0))
+                .bg(theme.accent)
+                .opacity(if loading { 0.5 } else { 1.0 })
+                .child(
+                    div()
+                        .text_size(px(12.0))
+                        .font_weight(gpui::FontWeight::MEDIUM)
+                        .text_color(theme.on_inverse)
+                        .child(if loading { "Updating…" } else { "Update" }),
+                );
+            if loading {
+                button.into_any_element()
+            } else {
+                button
+                    .cursor_pointer()
+                    .hover(|s| s.opacity(0.9))
+                    .on_click(move |_event, window, cx| {
+                        cx.stop_propagation();
+                        on_update(update_id.clone(), window, cx);
+                    })
+                    .into_any_element()
+            }
+        };
+        card = card.child(div().flex().justify_end().child(update_button));
     }
 
     card.into_any_element()

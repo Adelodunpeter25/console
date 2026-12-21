@@ -436,6 +436,9 @@ interface ConsoleApi {
     // install one integration the official way for the server's platform; answers the full list
     suspend fun installIntegration(id: String): console.v1.IntegrationsResponse
 
+    // update one outdated integration (gh, Agent Browser) to its latest release; answers the full list
+    suspend fun updateIntegration(id: String): console.v1.IntegrationsResponse
+
     suspend fun saveProjectId(
         provider: String,
         projectId: String?,
