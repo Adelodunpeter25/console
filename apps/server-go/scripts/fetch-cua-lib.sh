@@ -14,7 +14,7 @@
 # check refuses anything incompatible, so drift fails loudly, not silently.
 set -euo pipefail
 
-VERSION="0.76.7"
+VERSION="0.82.1"
 BASE="https://github.com/trycua/cua/releases/download/cua-driver-rs-v${VERSION}"
 # platform label, release asset, library file
 PLATFORMS=(
