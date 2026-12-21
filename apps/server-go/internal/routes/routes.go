@@ -214,6 +214,7 @@ func New(cfg Config) (*fiber.App, *run.Service, func()) {
 	RegisterSessionRoutes(app, sessionService, runSvc)
 	RegisterBootstrapRoutes(app, sessionService, runSvc, draftService)
 	RegisterWorktreeLaunchRoutes(app, services.NewSessionService(cfg.DB), runSvc)
+	RegisterPromptLaunchRoutes(app, services.NewSessionService(cfg.DB), runSvc)
 	RegisterBoxLaunchRoutes(app, services.NewSessionService(cfg.DB), runSvc)
 	registerWorktreeRoutes(app, services.NewSessionService(cfg.DB), git.NewWorktreeService())
 	// The provider account store backs multi-account support. Configure
