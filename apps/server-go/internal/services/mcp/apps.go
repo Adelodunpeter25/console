@@ -178,10 +178,10 @@ func injectCSP(html, policy string) string {
 	return "<!DOCTYPE html>" + meta + html
 }
 
-// appArtifact is the marker a tool result carries when its tool has a view.
+// AppArtifact is the marker a tool result carries when its tool has a view.
 // A result too large for the transcript keeps only its text and structured
 // content; past that the view is skipped and the text result stands alone.
-func appArtifact(serverID string, t RemoteTool, args map[string]any, res *sdk.CallToolResult) *tools.McpAppArtifact {
+func AppArtifact(serverID string, t RemoteTool, args map[string]any, res *sdk.CallToolResult) *tools.McpAppArtifact {
 	if args == nil {
 		args = map[string]any{}
 	}
@@ -288,15 +288,19 @@ func (m *Manager) ReadView(ctx context.Context, id, uri string) (*UIResource, er
 
 // AppViewRequest is the body of POST /api/mcp/apps/view.
 type AppViewRequest struct {
-	ServerID    string          `json:"serverId"`
-	Tool        string          `json:"tool"`
-	ResourceURI string          `json:"resourceUri"`
-	Theme       string          `json:"theme"`
-	Platform    string          `json:"platform"`
-	MaxHeight   int             `json:"maxHeight"`
-	Nonce       string          `json:"nonce"`
-	ToolInput   json.RawMessage `json:"toolInput"`
-	ToolResult  json.RawMessage `json:"toolResult"`
+	ServerID    string `json:"serverId"`
+	Tool        string `json:"tool"`
+	ResourceURI string `json:"resourceUri"`
+	Theme       string `json:"theme"`
+	Platform    string `json:"platform"`
+	MaxHeight   int    `json:"maxHeight"`
+	Nonce       string `json:"nonce"`
+	// ScrollHandoff asks the host page to pass scrolling the view cannot use
+	// back to the client, for clients that embed the card in a scrolling list
+	// and listen for it (desktop). Older clients leave it off.
+	ScrollHandoff bool            `json:"scrollHandoff"`
+	ToolInput     json.RawMessage `json:"toolInput"`
+	ToolResult    json.RawMessage `json:"toolResult"`
 }
 
 var nonceShape = regexp.MustCompile(`^[A-Za-z0-9_-]{16,128}$`)
@@ -366,6 +370,7 @@ func (m *Manager) RenderAppView(ctx context.Context, body []byte) (string, error
 		"tool":          toolInfo,
 		"toolInput":     rawOrNil(req.ToolInput),
 		"toolResult":    rawOrNil(req.ToolResult),
+		"scrollHandoff": req.ScrollHandoff,
 	}
 	raw, err := json.Marshal(data)
 	if err != nil {

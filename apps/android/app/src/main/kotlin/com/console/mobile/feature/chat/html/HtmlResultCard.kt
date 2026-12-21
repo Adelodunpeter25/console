@@ -7,9 +7,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -27,6 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -44,6 +45,16 @@ import io.github.lyxnx.compose.ui.tablericons.outline.Maximize
 /** Tallest inline frame: pages measured taller than this are capped here and
  *  opened full screen from the card menu instead of building one huge layer. */
 private const val INLINE_MAX_HEIGHT_DP = 1600
+
+/**
+ * The inline WebView draws through a software layer (see [HtmlPreviewWebView]),
+ * and Android draws nothing at all for a software layer bigger than about one
+ * screen ("too large to fit into a software layer"). So the inline frame is
+ * never taller than the screen; taller pages are cut off and open full screen.
+ */
+@Composable
+internal fun inlineWebViewMaxHeightDp(cap: Int): Int =
+    minOf(cap, LocalConfiguration.current.screenHeightDp.takeIf { it > 0 } ?: cap)
 
 /**
  * Transcript card for a `render` tool result. Renders the page live in a
@@ -67,6 +78,7 @@ fun HtmlResultCard(
         if (live && artifact.path !in expandedHtml) expandedHtml[artifact.path] = true
     }
     val expanded = expandedHtml[artifact.path] ?: false
+    val maxHeight = inlineWebViewMaxHeightDp(INLINE_MAX_HEIGHT_DP)
     // Sized to the page so it never scrolls inside the card; the hint is only
     // used until the page reports its real height.
     var frameHeight by remember(artifact.path) {
@@ -149,8 +161,7 @@ fun HtmlResultCard(
                         modifier =
                             Modifier
                                 .fillMaxWidth()
-                                .heightIn(max = INLINE_MAX_HEIGHT_DP.dp)
-                                .height(frameHeight.dp.coerceAtMost(INLINE_MAX_HEIGHT_DP.dp))
+                                .height(frameHeight.coerceAtMost(maxHeight).dp)
                                 .background(NewTheme.Card),
                     ) {
                         HtmlPreviewWebView(
@@ -158,7 +169,11 @@ fun HtmlResultCard(
                             sessionId = sessionId.takeIf { it.isNotBlank() },
                             nestedInList = true,
                             onContentHeight = { frameHeight = it.coerceIn(80, INLINE_MAX_HEIGHT_DP) },
-                            modifier = Modifier.fillMaxWidth(),
+                            // The frame above has the height; the WebView must fill it.
+                            // With only fillMaxWidth its Box took a height of 0, since
+                            // every child inside it uses matchParentSize, so the page
+                            // loaded into a WebView 0 px tall and the card stayed blank.
+                            modifier = Modifier.fillMaxSize(),
                         )
                     }
                 }

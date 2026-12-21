@@ -48,10 +48,14 @@ class MentionState internal constructor(
     var confirmedModelProviders by mutableStateOf<Map<String, String>>(emptyMap())
     var fieldCoordinates by mutableStateOf<LayoutCoordinates?>(null)
 
-    /** External text wins; keep the cursor where it was, clamped. */
+    /**
+     * External text wins; keep the cursor where it was, clamped. The IME's
+     * composing range belonged to the old text, so it is dropped: kept, the
+     * keyboard can commit the old word back into a field a send just cleared.
+     */
     fun syncExternal(value: String) {
         if (fieldValue.text != value) {
-            fieldValue = fieldValue.copy(text = value, selection = TextRange(minOf(fieldValue.selection.start, value.length)))
+            fieldValue = TextFieldValue(text = value, selection = TextRange(minOf(fieldValue.selection.start, value.length)))
         }
     }
 

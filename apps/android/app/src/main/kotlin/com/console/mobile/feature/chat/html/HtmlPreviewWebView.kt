@@ -58,6 +58,10 @@ internal object InlineWebViewCache {
  * `/api/fs/file/html`. File/content access and DOM storage are disabled;
  * external links are handed off to [onExternalUrl] instead of navigating
  * inside the preview.
+ *
+ * [modifier] must give the preview a height (fillMaxSize, a fixed height, a
+ * weight): everything inside fills the parent, so nothing here gives it one,
+ * and a modifier with only a width lays the WebView out 0 px tall.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @SuppressLint("SetJavaScriptEnabled")

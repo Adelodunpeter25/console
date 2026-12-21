@@ -111,7 +111,7 @@ func (a *adapterTool) Execute(ctx context.Context, arguments json.RawMessage) (a
 	}
 	env := tools.Envelope{Content: renderResult(res), IsError: res.IsError}
 	if a.remote.UIResourceURI != "" {
-		env.McpApp = appArtifact(a.serverID, a.remote, args, res)
+		env.McpApp = AppArtifact(a.serverID, a.remote, args, res)
 	}
 	return env, nil
 }

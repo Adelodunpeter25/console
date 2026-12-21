@@ -1,7 +1,6 @@
 package com.console.mobile.feature.chat.mcpapp
 
 import android.annotation.SuppressLint
-import android.graphics.Color
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -17,6 +16,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -36,6 +36,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -45,6 +46,7 @@ import com.console.mobile.AppContainer
 import com.console.mobile.core.util.openInBrowser
 import com.console.mobile.data.api.ConsoleApi
 import com.console.mobile.data.model.McpAppArtifact
+import com.console.mobile.feature.chat.html.inlineWebViewMaxHeightDp
 import com.console.mobile.ui.theme.NewTheme
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.Package
@@ -164,7 +166,8 @@ private fun McpAppView(
     var error by remember(artifact) {
         mutableStateOf<String?>(if (api == null) "No saved server can serve this app right now." else null)
     }
-    var frameHeight by remember(artifact) { mutableStateOf(DEFAULT_HEIGHT_DP) }
+    val maxHeight = inlineWebViewMaxHeightDp(MAX_HEIGHT_DP)
+    var frameHeight by remember(artifact) { mutableStateOf(DEFAULT_HEIGHT_DP.coerceAtMost(maxHeight)) }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(artifact, api) {
@@ -176,7 +179,7 @@ private fun McpAppView(
                 put("resourceUri", artifact.resourceUri)
                 put("theme", "dark")
                 put("platform", "mobile")
-                put("maxHeight", MAX_HEIGHT_DP)
+                put("maxHeight", maxHeight)
                 put("nonce", nonce)
                 put("toolInput", artifact.toolInput ?: JsonNull)
                 put("toolResult", artifact.toolResult ?: JsonNull)
@@ -212,7 +215,7 @@ private fun McpAppView(
                     serverId = artifact.serverId,
                     api = api,
                     scope = scope,
-                    onHeight = { frameHeight = it.coerceIn(40, MAX_HEIGHT_DP) },
+                    onHeight = { frameHeight = it.coerceIn(40, maxHeight) },
                 )
         }
     }
@@ -245,7 +248,9 @@ private fun McpAppWebView(
     onHeight: (Int) -> Unit,
 ) {
     AndroidView(
-        modifier = Modifier.fillMaxWidth(),
+        // Fill the frame McpAppView sizes, rather than leave the height to the
+        // WebView's layout params.
+        modifier = Modifier.fillMaxSize(),
         factory = { context ->
             WebView(context).apply {
                 layoutParams =
@@ -253,11 +258,14 @@ private fun McpAppWebView(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.MATCH_PARENT,
                     )
-                setBackgroundColor(Color.TRANSPARENT)
-                // Same as the HTML card: a hardware layer in the chat list crashes
-                // libhwui on first draw, and the card is sized to the view so every
-                // drag belongs to the list.
-                setLayerType(View.LAYER_TYPE_SOFTWARE, null)
+                // Drawn normally, not through a software layer. The app runs in a
+                // sandboxed iframe inside the host page, and on Android the inline
+                // card stayed blank with the software layer while the same page
+                // renders on desktop. The libhwui crash the HTML card guards
+                // against most likely came from its WebView being laid out 0 px
+                // tall; this frame always has a height. An opaque background matching
+                // the card keeps the WebView off the transparent draw path.
+                setBackgroundColor(NewTheme.Card.toArgb())
                 isVerticalScrollBarEnabled = false
                 isHorizontalScrollBarEnabled = false
                 overScrollMode = View.OVER_SCROLL_NEVER

@@ -7,6 +7,12 @@
 //! token. The page talks back over `window.ipc`; every message carries a
 //! per-load nonce, because the sandboxed view can reach the same bridge.
 //! Non-macOS platforms keep the text result only.
+//!
+//! Scrolling: the native webview takes every wheel event over the card, so
+//! the chat never sees them. The host page asks for `scrollHandoff`: the view
+//! keeps the scroll it can use, and once it is at its top or bottom (or has
+//! nothing to scroll) the page reports the rest as `wheel` messages, which
+//! scroll the transcript through the row's wheel handler.
 
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
@@ -27,6 +33,7 @@ use crate::browser::host::{HostCallbacks, HostContent, SystemWebviewHost as Webv
 #[cfg(target_os = "macos")]
 use gpui::{DispatchPhase, HitboxBehavior, MouseDownEvent, canvas};
 
+use crate::chat::html::WheelHandler;
 use crate::primitives::{IconName, app_icon};
 use crate::theme::Theme;
 
@@ -129,6 +136,7 @@ fn ensure_page(
         "platform": "desktop",
         "maxHeight": MAX_HEIGHT as u32,
         "nonce": entry.nonce,
+        "scrollHandoff": true,
         "toolInput": artifact.tool_input,
         "toolResult": artifact.tool_result,
     });
@@ -241,6 +249,7 @@ fn ensure_host(
     server_id: &str,
     page: &str,
     nonce: &str,
+    on_wheel: Option<WheelHandler>,
     window: &mut Window,
     cx: &mut App,
 ) -> Option<Rc<WebviewHost>> {
@@ -261,6 +270,21 @@ fn ensure_host(
                 return;
             };
             if val.get("nonce").and_then(|n| n.as_str()) != Some(expected_nonce.as_str()) {
+                return;
+            }
+            // Scroll the view had no use for goes to the transcript.
+            if val.get("kind").and_then(|k| k.as_str()) == Some("wheel") {
+                let dy = val.get("dy").and_then(|d| d.as_f64()).unwrap_or(0.0) as f32;
+                if let Some(handler) = on_wheel.clone()
+                    && dy.is_finite()
+                    && dy != 0.0
+                {
+                    let dy = dy.clamp(-4000.0, 4000.0);
+                    let _ = ipc_cx.update(move |cx| {
+                        handler(dy);
+                        cx.refresh_windows();
+                    });
+                }
                 return;
             }
             let row_key = row_key.clone();
@@ -288,6 +312,7 @@ pub struct McpAppCard {
     row: String,
     session_id: Option<String>,
     artifact: McpAppArtifact,
+    on_wheel: Option<WheelHandler>,
     live: bool,
 }
 
@@ -301,8 +326,15 @@ impl McpAppCard {
             row: row.into(),
             session_id,
             artifact,
+            on_wheel: None,
             live: false,
         }
+    }
+
+    /// Where scrolling the view cannot use goes: the transcript's scroll.
+    pub fn on_wheel(mut self, handler: Option<WheelHandler>) -> Self {
+        self.on_wheel = handler;
+        self
     }
 
     /// A result that arrives while its run is streaming opens itself.
@@ -458,6 +490,7 @@ impl RenderOnce for McpAppCard {
                     &self.artifact.server_id,
                     &page,
                     &nonce,
+                    self.on_wheel.clone(),
                     window,
                     cx,
                 ) {
@@ -508,7 +541,7 @@ impl RenderOnce for McpAppCard {
             }
             #[cfg(not(target_os = "macos"))]
             {
-                let _ = (window, frame_height, page, nonce);
+                let _ = (window, frame_height, page, nonce, &self.on_wheel);
                 message("MCP App views show inline on macOS only.".to_string())
             }
         };

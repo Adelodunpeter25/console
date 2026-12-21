@@ -6,6 +6,16 @@
 <style>
 html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; }
 iframe { display: block; border: 0; width: 100%; height: 0; }
+/* Scroll handoff: the view stays pinned while the page underneath scrolls
+   through a tall, invisible strip. Scrolling the view cannot use (at its top
+   or bottom, or when it fits without scrolling) chains to this page, and the
+   script below passes that distance on to the client's chat. */
+html.handoff { overflow-x: hidden; overflow-y: scroll; overscroll-behavior: none; scrollbar-width: none; }
+html.handoff::-webkit-scrollbar { display: none; width: 0; height: 0; }
+html.handoff body { overflow: visible; }
+html.handoff iframe { position: fixed; top: 0; left: 0; }
+#scroll-room { display: none; }
+html.handoff #scroll-room { display: block; height: 200000px; }
 </style>
 </head>
 <body>
@@ -144,6 +154,37 @@ iframe { display: block; border: 0; width: 100%; height: 0; }
     else handleNotification(msg);
   });
 
+  // Scrolling inside the view stays inside it. Once the view is at its top or
+  // bottom, or has nothing to scroll, the browser chains the scroll to this
+  // page. The view is fixed in place, so that page scroll moves nothing on
+  // screen; its distance goes to the client to scroll the chat instead. This
+  // works without touching the sandboxed view, which this page cannot reach.
+  function setupScrollHandoff() {
+    var CENTER = 100000;
+    var DRIFT = 50000;
+    var room = document.createElement("div");
+    room.id = "scroll-room";
+    room.setAttribute("aria-hidden", "true");
+    document.body.appendChild(room);
+    document.documentElement.classList.add("handoff");
+    var last = 0;
+    function recenter() {
+      window.scrollTo(0, CENTER);
+      last = window.scrollY;
+    }
+    recenter();
+    window.addEventListener("scroll", function () {
+      var y = window.scrollY;
+      var dy = y - last;
+      last = y;
+      if (dy) toNative({ kind: "wheel", dy: dy });
+      // Re-centre only when far from the middle, so a running scroll or
+      // momentum fling is rarely interrupted.
+      if (Math.abs(y - CENTER) > DRIFT) recenter();
+    }, { passive: true });
+  }
+
+  if (data.scrollHandoff) setupScrollHandoff();
   frame.srcdoc = data.html;
   reportSize(data.initialHeight);
 })();
