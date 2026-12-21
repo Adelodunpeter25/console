@@ -38,6 +38,10 @@ func RegisterIntegrationRoutes(app *fiber.App) {
 
 	// Install the Linux desktop stack (Xvfb + XFCE) the Computer tab
 	// streams. Same response shape and error mapping as the gh route.
+	app.Post("/api/integrations/agent-browser/install", func(c fiber.Ctx) error {
+		return installIntegration(c, "agent-browser")
+	})
+
 	app.Post("/api/integrations/desktop/install", func(c fiber.Ctx) error {
 		return installIntegration(c, "desktop")
 	})
@@ -56,6 +60,8 @@ func installIntegration(c fiber.Ctx, id string) error {
 	switch id {
 	case "gh":
 		_, err = integrations.InstallGhCLI(c.Context())
+	case "agent-browser":
+		_, err = integrations.InstallAgentBrowser(c.Context())
 	case "desktop":
 		_, err = integrations.InstallDesktop(c.Context())
 	case "browser":
@@ -66,6 +72,7 @@ func installIntegration(c fiber.Ctx, id string) error {
 	if err != nil {
 		status := fiber.StatusBadGateway
 		if errors.Is(err, integrations.ErrGhPlatformUnsupported) ||
+			errors.Is(err, integrations.ErrAgentBrowserPlatformUnsupported) ||
 			errors.Is(err, integrations.ErrDesktopPlatformUnsupported) ||
 			errors.Is(err, integrations.ErrBrowserPlatformUnsupported) {
 			status = fiber.StatusBadRequest

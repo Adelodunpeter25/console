@@ -41,7 +41,7 @@ type IntegrationInfo struct {
 // ListIntegrations reports every known binary integration. gh is universal;
 // the Linux desktop row only exists where the Computer tab needs it.
 func ListIntegrations() []IntegrationInfo {
-	items := []IntegrationInfo{CheckGhCLI()}
+	items := []IntegrationInfo{CheckGhCLI(), CheckAgentBrowser()}
 	if runtime.GOOS == "linux" {
 		items = append(items, CheckDesktop(), CheckBrowser())
 	}

@@ -186,6 +186,26 @@ func (m *Manager) handle(ctx context.Context, sessionID string, req tools.Browse
 	}
 }
 
+// resolveNavEntry mirrors handleNavigate's tab choice so the agent-browser
+// path and the driver path open the same tab.
+func (m *Manager) resolveNavEntry(sessionID string, req tools.BrowserActionRequest) (*tabEntry, error) {
+	if req.NewTab {
+		return m.newTab(sessionID)
+	}
+	if strings.TrimSpace(req.TabID) != "" {
+		return m.pickTab(sessionID, req.TabID)
+	}
+	if matched := m.findMatchingTab(sessionID, req.URL); matched != nil {
+		m.mu.Lock()
+		if st := m.sessions[sessionID]; st != nil {
+			st.activeID = matched.id
+		}
+		m.mu.Unlock()
+		return matched, nil
+	}
+	return m.newTab(sessionID)
+}
+
 func (m *Manager) handleNavigate(ctx context.Context, sessionID string, req tools.BrowserActionRequest) (tools.BrowserActionResult, error) {
 	targetURL := strings.TrimSpace(req.URL)
 	if targetURL == "" {
@@ -209,6 +229,18 @@ func (m *Manager) handleNavigate(ctx context.Context, sessionID string, req tool
 	}
 	if err != nil {
 		return tools.BrowserActionResult{Error: err.Error()}, nil
+	}
+	if m.abAvailable() {
+		if err := m.abNavigate(ctx, entry, targetURL); err == nil {
+			u, t := m.abMeta(ctx, entry)
+			if u == "" {
+				u = targetURL
+			}
+			m.mu.Lock()
+			entry.url, entry.title = u, t
+			m.mu.Unlock()
+			return tools.BrowserActionResult{Result: formatTabHeader(entry.id, t, u)}, nil
+		}
 	}
 
 	var liveURL, title string
@@ -249,6 +281,11 @@ func (m *Manager) handleInteraction(ctx context.Context, sessionID string, req t
 	entry, err := m.pickTab(sessionID, req.TabID)
 	if err != nil {
 		return tools.BrowserActionResult{Error: err.Error()}, nil
+	}
+	if m.abAvailable() && (req.Action == "snapshot" || req.Action == "click" || req.Action == "type") {
+		if res, ok := m.abHandleInteraction(ctx, entry, req); ok {
+			return res, nil
+		}
 	}
 	out, err := m.callDriver(ctx, entry, map[string]any{
 		"op":       req.Action,

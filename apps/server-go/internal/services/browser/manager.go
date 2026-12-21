@@ -14,6 +14,7 @@ import (
 	"github.com/chromedp/cdproto/browser"
 	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/chromedp"
+	"github.com/chromedp/chromedp/remote"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/tools"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/utils"
@@ -26,6 +27,8 @@ const stealthUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleW
 // Manager owns a shared headless Chromium instance and per-session tab state.
 type Manager struct {
 	mu             sync.Mutex
+	cdpSeq         int
+	cdpPortValue   int
 	userDataDir    string
 	tempProfileDir string
 	allocCtx       context.Context
@@ -70,6 +73,7 @@ func (m *Manager) DropSession(sessionID string) {
 	}
 	for _, tab := range st.tabs {
 		m.stopStream(tab)
+		m.abCloseSession(context.Background(), tab)
 		tab.cancel()
 	}
 }
@@ -98,6 +102,7 @@ func (m *Manager) Close() {
 	for _, st := range sessions {
 		for _, tab := range st.tabs {
 			m.stopStream(tab)
+			m.abCloseSession(context.Background(), tab)
 			tab.cancel()
 		}
 	}
@@ -121,21 +126,31 @@ func (m *Manager) Close() {
 
 func (m *Manager) ensureBrowser() (context.Context, error) {
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	if m.closed {
+		m.mu.Unlock()
 		return nil, errors.New("browser manager is closed")
 	}
 	if m.browserCtx != nil && m.browserCtx.Err() == nil {
+		m.mu.Unlock()
 		return m.browserCtx, nil
 	}
+	defer m.mu.Unlock()
 
 	bin, err := findBrowserBinary()
 	if err != nil {
 		return nil, err
 	}
 
+	// A fixed loopback debugging port lets agent-browser attach over CDP
+	// when it is installed; chromedp then connects over the same websocket.
+	// The port lives as long as this manager's browser does.
+	cdpPort := 9222 + m.cdpSeq
+	m.cdpSeq++
 	opts := append(chromedp.DefaultExecAllocatorOptions[:],
+		remote.WebSocket,
 		chromedp.ExecPath(bin),
+		chromedp.Flag("remote-debugging-port", cdpPort),
+		chromedp.Flag("remote-debugging-address", "127.0.0.1"),
 		chromedp.Flag("headless", "new"),
 		chromedp.Flag("no-sandbox", true),
 		chromedp.Flag("disable-dev-shm-usage", true),
@@ -159,6 +174,7 @@ func (m *Manager) ensureBrowser() (context.Context, error) {
 		m.tempProfileDir = profileDir
 	}
 	opts = append(opts, chromedp.UserDataDir(profileDir))
+	m.cdpPortValue = cdpPort
 	allocCtx, allocCancel := chromedp.NewExecAllocator(context.Background(), opts...)
 	browserCtx, browserStop := chromedp.NewContext(allocCtx)
 	if err := chromedp.Do(browserCtx); err != nil {

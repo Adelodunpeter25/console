@@ -19,6 +19,9 @@ type tabEntry struct {
 	cancel context.CancelFunc
 	url    string
 	title  string
+	// cdpPort is the loopback debugging port of the Chromium this tab
+	// lives in; agent-browser attaches here when installed.
+	cdpPort int
 
 	streamMu sync.Mutex
 	stream   *tabStream
@@ -74,11 +77,12 @@ func (m *Manager) newTab(sessionID string) (*tabEntry, error) {
 	m.nextTabSeq++
 	id := fmt.Sprintf("tab-%d", m.nextTabSeq)
 	entry := &tabEntry{
-		id:     id,
-		ctx:    tabCtx,
-		cancel: tabCancel,
-		url:    "about:blank",
-		title:  "New Tab",
+		id:      id,
+		ctx:     tabCtx,
+		cancel:  tabCancel,
+		url:     "about:blank",
+		title:   "New Tab",
+		cdpPort: m.cdpPortValue,
 	}
 	st := m.sessionLocked(sessionID)
 	st.tabs[id] = entry
@@ -174,6 +178,7 @@ func (m *Manager) closeTab(sessionID, tabID string) (*tabEntry, string, error) {
 	m.mu.Unlock()
 
 	m.stopStream(entry)
+	m.abCloseSession(context.Background(), entry)
 	entry.cancel()
 	return entry, nextID, nil
 }

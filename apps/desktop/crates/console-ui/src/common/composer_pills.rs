@@ -159,7 +159,7 @@ pub fn composer_pills(
         row = row.child(pill(
             format!("{key}-watch-live"),
             IconName::Eye,
-            "Watch live".to_string(),
+            "Watch Browser".to_string(),
             true,
             Some(on_watch),
             theme,

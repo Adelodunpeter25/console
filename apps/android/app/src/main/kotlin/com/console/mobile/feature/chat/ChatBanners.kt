@@ -225,7 +225,7 @@ fun ComposerPills(
             if (hasAgentBrowser) {
                 ContextPill(
                     icon = TablerIcons.Outline.Eye,
-                    text = "Watch live",
+                    text = "Watch Browser",
                     running = true,
                     onClick = onWatchLive,
                 )
