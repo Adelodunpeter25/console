@@ -329,6 +329,14 @@ func browserCatalog() []browserMethodDef {
 			handler: (*JSRuntime).scroll,
 		},
 		{
+			name: "evaluate", description: "Run JavaScript in the page and return its result as text (capped). Escape hatch for reading page state when the other methods cannot express it; prefer them when they can.",
+			args: map[string]browserArgSpec{
+				"script": arg("string", "JavaScript expression or function to run in the page|required"),
+				"tabId":  arg("string", "target tab id"),
+			},
+			handler: (*JSRuntime).evaluate,
+		},
+		{
 			name: "screenshot", description: "Capture the target tab as a PNG; make it the final expression so the image is attached.",
 			args:    map[string]browserArgSpec{"tabId": arg("string", "target tab id")},
 			handler: (*JSRuntime).screenshot,
@@ -935,6 +943,26 @@ func (r *JSRuntime) screenshot(ctx context.Context, args map[string]any) (any, e
 			"mimeType": "image/png",
 		},
 	}, nil
+}
+
+// evaluate runs JavaScript in the target page through the low-level
+// run_js action (agent-browser when installed, driver.js otherwise) and
+// returns its stringified result. A throwing script surfaces as an error
+// the model can catch and continue from.
+func (r *JSRuntime) evaluate(ctx context.Context, args map[string]any) (any, error) {
+	row, err := r.resolveTarget(ctx, argStringOr(args, "tabId", ""))
+	if err != nil {
+		return nil, err
+	}
+	script := argStringOr(args, "script", "")
+	if script == "" {
+		return nil, jskernel.Errorf("browser.evaluate needs {script}")
+	}
+	res, err := r.callAction(ctx, tools.BrowserActionRequest{Action: "run_js", TabID: row.ID, Script: script})
+	if err != nil {
+		return nil, err
+	}
+	return res.Result, nil
 }
 
 func (r *JSRuntime) click(ctx context.Context, args map[string]any) (any, error) {

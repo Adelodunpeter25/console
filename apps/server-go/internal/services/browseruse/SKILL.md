@@ -16,6 +16,9 @@ actions too, since every low-level operation is a method here.
   positional values. Unknown keys are refused with the accepted list, so a
   typo fails loudly. A failure throws; catch it only when a fallback makes
   sense.
+- `browser.evaluate({script})` runs JavaScript in the page and returns
+  its stringified result (capped at 30k chars). Use it to read page state
+  no method above can express; prefer the methods above when they can.
 - Traces are off by default: successful calls are quiet. Add `trace: true` to
   any browser call to include the action trace; failed calls include it automatically.
 - **Never** complete a purchase, send a message or email, change
