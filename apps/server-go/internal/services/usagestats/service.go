@@ -120,9 +120,15 @@ func bucketList(m map[string]*Bucket, less func(a, b Bucket) bool, limit int) []
 	return out
 }
 
-func (s *Service) Summary(days int) (Summary, error) {
+// Summary aggregates the last `days` calendar days, today included. Days are
+// cut at midnight in the client's zone (offsetMinutes east of UTC) so a late
+// evening run lands on the day the user remembers.
+func (s *Service) Summary(days, offsetMinutes int) (Summary, error) {
 	now := time.Now()
-	from := now.AddDate(0, 0, -days).UnixMilli()
+	zone := time.FixedZone("client", offsetMinutes*60)
+	local := now.In(zone)
+	firstDay := time.Date(local.Year(), local.Month(), local.Day()-(days-1), 0, 0, 0, 0, zone)
+	from := firstDay.UnixMilli()
 	sum := Summary{Days: days, From: from, To: now.UnixMilli()}
 	// All four groupings come from one scan of the window; four SQL GROUP BY
 	// queries used to read the same rows four times on a single connection.
@@ -148,7 +154,7 @@ func (s *Service) Summary(days int) (Summary, error) {
 			&run.CacheRead, &run.CacheWrite, &run.Output, &run.ColdMisses, &run.MissTurns); err != nil {
 			return sum, err
 		}
-		addBucket(daily, time.UnixMilli(created).UTC().Format("2006-01-02"), run)
+		addBucket(daily, time.UnixMilli(created).In(zone).Format("2006-01-02"), run)
 		addBucket(models, provider+"/"+model, run)
 		addBucket(providers, provider, run)
 		addBucket(sessions, sessionID, run)
@@ -166,7 +172,14 @@ func (s *Service) Summary(days int) (Summary, error) {
 		return sum, err
 	}
 
-	sum.Daily = bucketList(daily, func(a, b Bucket) bool { return a.Key < b.Key }, 1000)
+	// Quiet days stay in the series as zeros so the chart spans the whole range.
+	for i := 0; i < days; i++ {
+		key := firstDay.AddDate(0, 0, i).Format("2006-01-02")
+		if daily[key] == nil {
+			daily[key] = &Bucket{Key: key}
+		}
+	}
+	sum.Daily = bucketList(daily, func(a, b Bucket) bool { return a.Key < b.Key }, days)
 	byTokens := func(a, b Bucket) bool {
 		if a.Processed != b.Processed {
 			return a.Processed > b.Processed
