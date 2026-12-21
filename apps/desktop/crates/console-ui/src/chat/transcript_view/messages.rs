@@ -1,6 +1,34 @@
 use super::*;
 
+fn user_text(turn: &Turn) -> Option<&str> {
+    match turn.user.as_ref() {
+        Some(AgentMessage::User { content, .. }) => Some(content.as_str()),
+        _ => None,
+    }
+}
+
 impl TranscriptView {
+    /// Take back a prompt the server never accepted. Only the newest turn, and
+    /// only while nothing has streamed into it.
+    pub fn remove_unsent_message(&mut self, content: &str, cx: &mut Context<Self>) {
+        let unsent = self.turns.last().is_some_and(|turn| {
+            turn.id.is_empty()
+                && turn.run.is_none()
+                && turn.responses.is_empty()
+                && user_text(turn) == Some(content)
+        });
+        if !unsent {
+            return;
+        }
+        self.turns.pop();
+        self.content_revisions.pop();
+        self.just_sent = None;
+        self.presentation_cache.borrow_mut().clear();
+        self.markdown_cache.borrow_mut().clear();
+        self.refresh_list();
+        cx.notify();
+    }
+
     pub fn set_pagination(&mut self, has_more: bool, next_cursor: Option<i64>) {
         self.has_more = has_more;
         self.next_cursor = next_cursor;
@@ -75,6 +103,44 @@ impl TranscriptView {
 
     pub fn set_loading_older(&mut self, loading: bool) {
         self.loading_older = loading;
+    }
+
+    /// A page fetch failed. Waits before the next automatic try, so a server
+    /// that is down is not asked again on every frame.
+    pub fn older_load_failed(&mut self, cx: &mut Context<Self>) {
+        self.loading_older = false;
+        self.older_retry = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_secs(5)).await;
+            let _ = this.update(cx, |this, cx| {
+                this.older_retry = None;
+                cx.notify();
+            });
+        }));
+    }
+
+    /// The handler to run when an older page is wanted: the user scrolled up
+    /// near the top, or the loaded turns do not fill the view, so there is
+    /// nothing to scroll.
+    pub(super) fn take_older_load(&mut self) -> Option<Rc<dyn Fn(&mut Window, &mut App)>> {
+        const NEAR_TOP_ROWS: usize = 2;
+        self.older_check_pending = false;
+        if !self.has_more
+            || self.loading_older
+            || self.older_retry.is_some()
+            || self.turns.is_empty()
+            || self.list_state.viewport_bounds().size.height <= px(0.0)
+        {
+            return None;
+        }
+        let short = self.list_state.max_offset_for_scrollbar().y <= px(1.0);
+        let near_top = !self.list_state.is_following_tail()
+            && self.list_state.logical_scroll_top().item_ix <= NEAR_TOP_ROWS;
+        if !short && !near_top {
+            return None;
+        }
+        let handler = self.on_load_older.clone()?;
+        self.loading_older = true;
+        Some(handler)
     }
 
     pub fn turn_count(&self) -> usize {
@@ -175,6 +241,92 @@ impl TranscriptView {
             self.list_state.reset(self.row_count());
             self.list_state.scroll_to_end();
         }
+        cx.notify();
+    }
+
+    /// Swap the server's final copy of the newest turn in for the one that was
+    /// streamed here. False when the two do not line up, and the caller has to
+    /// reload the page.
+    pub fn adopt_settled_turn(&mut self, turns: Vec<Turn>, cx: &mut Context<Self>) -> bool {
+        let Some(mut settled) = turns.into_iter().last() else {
+            return false;
+        };
+        let Some(index) = self.turns.len().checked_sub(1) else {
+            return false;
+        };
+        // Two turns without a server id: more than one ran since the last load.
+        if settled.id.is_empty() || (index > 0 && self.turns[index - 1].id.is_empty()) {
+            return false;
+        }
+        let local = &self.turns[index];
+        let same = if local.id.is_empty() {
+            user_text(local).is_some() && user_text(local) == user_text(&settled)
+        } else {
+            local.id == settled.id
+        };
+        if !same {
+            return false;
+        }
+        // The local message still holds the picture bytes; the server's copy
+        // names them by reference and would download them again.
+        if let Some(AgentMessage::User {
+            attachments: local_attachments,
+            annotations: local_annotations,
+            ..
+        }) = self.turns[index].user.take()
+            && let Some(AgentMessage::User {
+                attachments,
+                annotations,
+                ..
+            }) = settled.user.as_mut()
+        {
+            if attachments.as_ref().map(Vec::len) == local_attachments.as_ref().map(Vec::len) {
+                *attachments = local_attachments;
+            }
+            if annotations.as_ref().map(Vec::len) == local_annotations.as_ref().map(Vec::len) {
+                *annotations = local_annotations;
+            }
+        }
+        self.turns[index] = settled;
+        self.live.clear();
+        self.pending_results.clear();
+        self.markdown_cache
+            .borrow_mut()
+            .retain(|(turn, _), _| *turn != index);
+        self.prompts_stale = true;
+        self.bump_last_content_revision();
+        self.remeasure_turn(index);
+        self.refresh_list();
+        cx.notify();
+        true
+    }
+
+    /// Install a fresh page behind a prompt that was sent after the page was
+    /// requested, keeping that prompt and what has streamed into it.
+    pub fn replace_history_before_live_turn(
+        &mut self,
+        mut turns: Vec<Turn>,
+        cx: &mut Context<Self>,
+    ) {
+        self.loading = false;
+        let Some(first_local) = self.turns.iter().position(|turn| turn.id.is_empty()) else {
+            return;
+        };
+        let local = self.turns.split_off(first_local);
+        if let (Some(last), Some(sent)) = (turns.last(), local.first())
+            && user_text(last).is_some()
+            && user_text(last) == user_text(sent)
+        {
+            turns.pop();
+        }
+        turns.extend(local);
+        self.turns = turns;
+        self.just_sent = None;
+        self.prompts_stale = true;
+        self.content_revisions = vec![0; self.turns.len()];
+        self.presentation_cache.borrow_mut().clear();
+        self.markdown_cache.borrow_mut().clear();
+        self.refresh_list();
         cx.notify();
     }
 
