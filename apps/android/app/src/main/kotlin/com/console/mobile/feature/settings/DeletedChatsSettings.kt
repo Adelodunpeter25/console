@@ -70,6 +70,7 @@ fun DeletedChatsSettings(onBack: () -> Unit) {
             .settingsServerId(AppContainer.settingsSelection, envState)
     val serverName = envState.environments.firstOrNull { it.id == serverId }?.name
     var busyId by remember { mutableStateOf<String?>(null) }
+    val emptying by AppContainer.sessionRepository.emptyingTrash.collectAsStateWithLifecycle()
     val deleted = projectState.deletedSessions
 
     LaunchedEffect(serverId) { AppContainer.sessionRepository.loadDeletedSessions(serverId) }
@@ -134,7 +135,7 @@ fun DeletedChatsSettings(onBack: () -> Unit) {
                                     bottomEnd = if (index == deleted.lastIndex) radius else 0.dp,
                                 )
                             Column(modifier = Modifier.fillMaxWidth().clip(shape).background(cardColor)) {
-                                DeletedRow(item = item, busy = busyId == item.id || busyId == "all", onRestore = {
+                                DeletedRow(item = item, busy = busyId == item.id || emptying, onRestore = {
                                         restore(
                                             item.id,
                                         )
@@ -185,29 +186,13 @@ fun DeletedChatsSettings(onBack: () -> Unit) {
                                     listOf(
                                         ConfirmButton("Cancel", cancel = true),
                                         ConfirmButton("Restore All", onPress = {
-                                            busyId = "all"
-                                            AppContainer.actionScope.launch {
-                                                try {
-                                                    val targetServer = serverId ?: return@launch
-                                                    withContext(Dispatchers.IO) {
-                                                        for (s in AppContainer.projectStateHolder.state.value.deletedSessions) {
-                                                            AppContainer.sessionRepository
-                                                                .restoreSession(
-                                                                    s.id,
-                                                                    targetServer,
-                                                                )
-                                                        }
-                                                    }
-                                                } catch (e: Exception) {
-                                                    confirmAlert("Failed", e.message ?: "Unable to restore all chats.")
-                                                } finally {
-                                                    busyId = null
-                                                }
+                                            serverId?.let { target ->
+                                                AppContainer.sessionRepository.restoreAllSessions(target) { confirmAlert("Unable to restore all chats", it) }
                                             }
                                         }),
                                     ),
                                 )
-                            }) {
+                            }, enabled = busyId == null && !emptying) {
                                 Icon(
                                     TablerIcons.Outline.Restore,
                                     contentDescription = "Restore all",
@@ -222,29 +207,13 @@ fun DeletedChatsSettings(onBack: () -> Unit) {
                                     listOf(
                                         ConfirmButton("Cancel", cancel = true),
                                         ConfirmButton("Delete All", destructive = true, onPress = {
-                                            busyId = "all"
-                                            AppContainer.actionScope.launch {
-                                                try {
-                                                    val targetServer = serverId ?: return@launch
-                                                    withContext(Dispatchers.IO) {
-                                                        for (s in AppContainer.projectStateHolder.state.value.deletedSessions) {
-                                                            AppContainer.sessionRepository
-                                                                .permanentlyDeleteSession(
-                                                                    s.id,
-                                                                    targetServer,
-                                                                )
-                                                        }
-                                                    }
-                                                } catch (e: Exception) {
-                                                    confirmAlert("Failed", e.message ?: "Unable to delete all chats.")
-                                                } finally {
-                                                    busyId = null
-                                                }
+                                            serverId?.let { target ->
+                                                AppContainer.sessionRepository.permanentlyDeleteAllSessions(target) { confirmAlert("Unable to delete all chats", it) }
                                             }
                                         }),
                                     ),
                                 )
-                            }, enabled = busyId == null) {
+                            }, enabled = busyId == null && !emptying) {
                                 Icon(
                                     TablerIcons.Outline.Trash,
                                     contentDescription = "Delete all",

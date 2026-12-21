@@ -452,6 +452,19 @@ class OkHttpConsoleApi(
         ensureOk(raw, "restore session")
     }
 
+    override suspend fun restoreSessions(ids: List<String>) {
+        ensureOk(http.postJob("/api/sessions/trash/restore-all", idsBody(ids)), "restore chats")
+    }
+
+    override suspend fun permanentlyDeleteSessions(ids: List<String>) {
+        ensureOk(http.postJob("/api/sessions/trash/delete-all", idsBody(ids)), "delete chats")
+    }
+
+    private fun idsBody(ids: List<String>): String =
+        kotlinx.serialization.json.JsonObject(
+            mapOf("ids" to JsonArray(ids.map { kotlinx.serialization.json.JsonPrimitive(it) })),
+        ).toString()
+
     override suspend fun settleSession(id: String): SessionSettleResponse {
         val raw = http.post("/api/sessions/${enc(id)}/settle")
         val element = http.unwrap(raw, JsonElement.serializer(), "settle session")

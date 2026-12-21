@@ -126,6 +126,12 @@ interface ConsoleApi {
 
     suspend fun restoreSession(id: String)
 
+    /** POST /api/sessions/trash/restore-all — the server works through the list on its own. */
+    suspend fun restoreSessions(ids: List<String>)
+
+    /** POST /api/sessions/trash/delete-all — the server works through the list on its own. */
+    suspend fun permanentlyDeleteSessions(ids: List<String>)
+
     /** POST /api/sessions/:id/settle — refused while a run is active or a prompt is queued. */
     suspend fun settleSession(id: String): SessionSettleResponse
 

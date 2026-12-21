@@ -878,6 +878,7 @@ class SessionRepository(
 
     /** The server deleted a chat (another device, or the settled-chat sweep). Main thread only. */
     fun onSessionDeletedRemotely(id: String) {
+        projectState.removeDeleted(id)
         if (headerOf(id) != null) forgetSession(id)
     }
 
@@ -915,6 +916,49 @@ class SessionRepository(
         withContext(Dispatchers.Main.immediate) {
             projectState.removeDeleted(id)
             onSessionGone(id)
+        }
+    }
+
+    private val _emptyingTrash = MutableStateFlow(false)
+
+    /** A restore or delete of the whole trash is running on the server. */
+    val emptyingTrash: StateFlow<Boolean> = _emptyingTrash.asStateFlow()
+
+    /** Restore every listed chat. The server does the work; rows leave the list as it reports them. */
+    fun restoreAllSessions(
+        serverId: String,
+        onFailure: (String) -> Unit,
+    ) = applyToTrash(serverId, onFailure) { api, ids -> api.restoreSessions(ids) }
+
+    /** Permanently delete every listed chat, like [restoreAllSessions]. */
+    fun permanentlyDeleteAllSessions(
+        serverId: String,
+        onFailure: (String) -> Unit,
+    ) = applyToTrash(serverId, onFailure) { api, ids ->
+        api.permanentlyDeleteSessions(ids)
+        ids.forEach(onSessionGone)
+    }
+
+    private fun applyToTrash(
+        serverId: String,
+        onFailure: (String) -> Unit,
+        work: suspend (com.console.mobile.data.api.ConsoleApi, List<String>) -> Unit,
+    ) {
+        val ids =
+            projectState.state.value.deletedSessions
+                .map { it.id }
+        if (ids.isEmpty() || _emptyingTrash.value) return
+        _emptyingTrash.value = true
+        scope.launch {
+            try {
+                work(settingsServers.requireApi(serverId), ids)
+            } catch (e: Exception) {
+                onFailure(e.message ?: "Check the connection and try again.")
+            } finally {
+                _emptyingTrash.value = false
+                loadDeletedSessions(serverId)
+                loadServer(serverId)
+            }
         }
     }
 
@@ -1172,6 +1216,8 @@ class SessionRepository(
      */
     fun applyRemoteSessionHeader(header: SessionHeader) {
         applyHeader(header.id, header)
+        // Restored on another device, or by a restore of the whole trash.
+        projectState.removeDeleted(header.id)
         if (header.status == "needs_attention" || chatRepo.hasPendingQuestions(header.id)) {
             refreshQuestions(header.id)
         }
