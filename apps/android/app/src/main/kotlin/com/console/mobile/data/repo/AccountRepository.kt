@@ -79,6 +79,22 @@ class AccountRepository(
 
     val profile: AccountProfile? get() = _session.value?.profile
 
+    /**
+     * Debug harness only: a stand-in account, so a test install opens straight
+     * into the app. The caller must point the control plane somewhere
+     * unreachable: a real one would reject the token and sign the device out.
+     */
+    fun useHarnessSession() {
+        val s =
+            AccountSession(
+                token = "harness-account-token",
+                expiresAt = System.currentTimeMillis() + 365L * 24 * 60 * 60 * 1000,
+                profile = AccountProfile("harness-user", "harness@example.com", "Harness"),
+            )
+        store.save(s)
+        _session.value = s
+    }
+
     suspend fun signUp(email: String, password: String, displayName: String): AccountProfile =
         withContext(Dispatchers.IO) {
             api.signUp(email, password, displayName)
