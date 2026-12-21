@@ -273,12 +273,12 @@ private fun McpAppWebView(
                 }
                 webViewClient =
                     object : WebViewClient() {
-                        // The host page never navigates; the view is sandboxed
-                        // and cannot move it, so any navigation is refused.
+                        // The host page itself never navigates. Frames are left to
+                        // the view's CSP, which already limits where they may load.
                         override fun shouldOverrideUrlLoading(
                             view: WebView,
                             request: WebResourceRequest,
-                        ): Boolean = true
+                        ): Boolean = request.isForMainFrame
                     }
                 val webView = this
                 addJavascriptInterface(

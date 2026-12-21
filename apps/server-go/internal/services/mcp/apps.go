@@ -261,7 +261,9 @@ func (m *Manager) ReadView(ctx context.Context, id, uri string) (*UIResource, er
 	if !declared {
 		return nil, fmt.Errorf("no tool on %s declares the view %s", id, uri)
 	}
-	res, err := client.ReadResource(ctx, uri)
+	readCtx, cancel := context.WithTimeout(ctx, CallTimeout)
+	defer cancel()
+	res, err := client.ReadResource(readCtx, uri)
 	if err != nil {
 		return nil, fmt.Errorf("read view %s: %w", uri, err)
 	}
@@ -450,6 +452,8 @@ func (m *Manager) AppRPC(ctx context.Context, body []byte) ([]byte, error) {
 			return nil, err
 		}
 		slog.Info("mcp app resource read", "server", req.ServerID, "uri", p.URI)
+		ctx, cancel := context.WithTimeout(ctx, CallTimeout)
+		defer cancel()
 		res, err := client.ReadResource(ctx, p.URI)
 		if err != nil {
 			return nil, err

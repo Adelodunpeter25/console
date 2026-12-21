@@ -42,6 +42,7 @@ struct CardState {
     loading: bool,
     error: Option<String>,
     nonce: String,
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     client: Option<ConsoleClient>,
 }
 
