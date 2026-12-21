@@ -179,7 +179,7 @@ func (s *Service) SessionPullRequests(ctx context.Context, sessionID string) (*c
 		if err != nil || detail.Summary == nil {
 			continue
 		}
-		if detail.Summary.State != "open" && !detail.Summary.IsDraft {
+		if detail.Summary.State != "open" {
 			continue
 		}
 		item.Summary = detail.Summary
