@@ -1,8 +1,10 @@
 package tools
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"image/png"
 	"io"
 	"net/http"
 	"os"
@@ -11,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/gen2brain/folio/pdf"
 
 	imageutil "github.com/Adelodunpeter25/console/apps/server-go/internal/utils/image"
 )
@@ -184,18 +188,38 @@ func viewPdf(ctx context.Context, target mediaTarget, in viewMediaInput) []any {
 	if target.remote {
 		return []any{mediaText("PDF text extraction needs a workspace path. Download the file first.")}
 	}
-	out, err := runMediaCommand(ctx, 60*time.Second, "pdftotext", "-layout", target.target, "-")
-	parts := []any{mediaText(fmt.Sprintf("PDF %s.", target.label))}
+	doc, err := pdf.Open(target.target)
 	if err != nil {
-		return append(parts, mediaText("PDF text unavailable: "+err.Error()))
+		return []any{mediaText(fmt.Sprintf("PDF %s. Could not open document: %v", target.label, err))}
 	}
-	text := strings.TrimSpace(string(out))
-	if text == "" {
-		text = "(No extractable text found.)"
-	}
-	parts = append(parts, mediaText(truncateMediaText(text, viewTextLimit)))
+	defer doc.Close()
 
-	if in.Pages <= 0 {
+	pageCount := doc.NumPages()
+	parts := []any{mediaText(fmt.Sprintf("PDF %s, %d page(s).", target.label, pageCount))}
+
+	var text strings.Builder
+	for pageIndex := 0; pageIndex < pageCount; pageIndex++ {
+		if ctx.Err() != nil || text.Len() > viewTextLimit {
+			break
+		}
+		page, pageErr := doc.Page(pageIndex)
+		if pageErr != nil {
+			continue
+		}
+		pageText, pageErr := page.Text()
+		if pageErr != nil {
+			continue
+		}
+		text.WriteString(pageText)
+		text.WriteString("\n")
+	}
+	extracted := strings.TrimSpace(text.String())
+	if extracted == "" {
+		extracted = "(No extractable text found.)"
+	}
+	parts = append(parts, mediaText(truncateMediaText(extracted, viewTextLimit)))
+
+	if in.Pages <= 0 || pageCount == 0 {
 		return parts
 	}
 	if in.Pages > 8 {
@@ -205,38 +229,35 @@ func viewPdf(ctx context.Context, target mediaTarget, in viewMediaInput) []any {
 	if first <= 0 {
 		first = 1
 	}
-	dir, err := os.MkdirTemp("", "console-media-pdf-")
-	if err != nil {
-		return append(parts, mediaText("Could not render PDF pages: "+err.Error()))
+	if first > pageCount {
+		first = pageCount
 	}
-	defer os.RemoveAll(dir)
-	prefix := filepath.Join(dir, "page")
-	_, err = runMediaCommand(ctx, 90*time.Second, "pdftoppm", "-f", strconv.Itoa(first), "-l", strconv.Itoa(first+in.Pages-1), "-r", "100", "-png", target.target, prefix)
-	if err != nil {
-		return append(parts, mediaText("PDF page rendering unavailable: "+err.Error()))
+	last := first + in.Pages - 1
+	if last > pageCount {
+		last = pageCount
 	}
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return parts
-	}
-	names := make([]string, 0, len(entries))
-	for _, entry := range entries {
-		if !entry.IsDir() && strings.HasSuffix(strings.ToLower(entry.Name()), ".png") {
-			names = append(names, entry.Name())
-		}
-	}
-	sort.Strings(names)
 	rendered := 0
-	for _, name := range names {
-		data, err := os.ReadFile(filepath.Join(dir, name))
-		if err != nil {
+	for pageIndex := first - 1; pageIndex < last; pageIndex++ {
+		if ctx.Err() != nil {
+			break
+		}
+		page, pageErr := doc.Page(pageIndex)
+		if pageErr != nil {
 			continue
 		}
-		payload, err := imageutil.Fit(data, "image/png")
-		if err != nil {
+		img, pageErr := page.ImageDPI(100)
+		if pageErr != nil {
 			continue
 		}
-		parts = append(parts, imagePart(payload.Mime, payload.Data), mediaText("PDF page image."))
+		var encoded bytes.Buffer
+		if pageErr := png.Encode(&encoded, img); pageErr != nil {
+			continue
+		}
+		payload, pageErr := imageutil.Fit(encoded.Bytes(), "image/png")
+		if pageErr != nil {
+			continue
+		}
+		parts = append(parts, imagePart(payload.Mime, payload.Data), mediaText(fmt.Sprintf("PDF page %d image.", pageIndex+1)))
 		rendered++
 	}
 	parts = append(parts, mediaText(fmt.Sprintf("Rendered %d PDF page(s) from page %d.", rendered, first)))
