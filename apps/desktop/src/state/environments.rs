@@ -139,7 +139,6 @@ impl ConsoleDesktopApp {
         // "active": this only picks where the surfaces with no chat of their
         // own begin, and the user can change it in the page.
         let start = self.starting_server_id();
-        self.maybe_show_onboarding(start.as_deref(), cx);
 
         // The device this app is known as on the server, restored beside the
         // token. The server never sends it back, so it is read from the

@@ -6,10 +6,6 @@ import kotlinx.serialization.Serializable
  * Typed destinations — mirrors apps/mobile/components/layout/main-content.tsx MobileTab
  * plus onboarding. Navigation Compose 2.8 + kotlinx.serialization.
  */
-@Serializable object RouteOnboarding
-
-@Serializable object RouteSetup
-
 @Serializable object RouteHome
 
 @Serializable object RouteChat
@@ -43,8 +39,6 @@ import kotlinx.serialization.Serializable
 @Serializable object RouteUsage
 
 @Serializable object RouteSettings
-
-@Serializable object RouteSettingsFromSetup
 
 // Settings, opened straight on Providers — where the GitHub token row lives.
 // The project pickers' "Connect GitHub…" hands off here.

@@ -27,7 +27,6 @@ import com.console.mobile.data.repo.PullRequestRepository
 import com.console.mobile.data.repo.ScriptsRepository
 import com.console.mobile.data.repo.SessionRepository
 import com.console.mobile.data.repo.SettingsServers
-import com.console.mobile.data.repo.SetupRepository
 import com.console.mobile.data.repo.TerminalRepository
 import com.console.mobile.data.repo.UsageRepository
 import com.console.mobile.data.store.AppStateHolder
@@ -43,7 +42,6 @@ import com.console.mobile.data.store.ProjectStateHolder
 import com.console.mobile.data.store.PromptsStateHolder
 import com.console.mobile.data.store.ProviderStateHolder
 import com.console.mobile.data.store.SessionStateHolder
-import com.console.mobile.data.store.SetupStateHolder
 import com.console.mobile.data.store.TerminalStateHolder
 import com.console.mobile.data.store.UsageStateHolder
 import com.console.mobile.data.stream.ChatStreamClient
@@ -223,9 +221,6 @@ object AppContainer {
     lateinit var authStateHolder: AuthStateHolder
         private set
 
-    lateinit var setupStateHolder: SetupStateHolder
-        private set
-
     lateinit var fsStateHolder: FsStateHolder
         private set
 
@@ -293,8 +288,6 @@ object AppContainer {
     /** The coordinator once initialization has reached it. */
     fun eventBus(): com.console.mobile.core.realtime.EventBusCoordinator? = if (::eventBusCoordinator.isInitialized) eventBusCoordinator else null
 
-    lateinit var setupRepository: SetupRepository
-        private set
 
     lateinit var authRepository: AuthRepository
         private set
@@ -411,7 +404,6 @@ object AppContainer {
             )
         providerStateHolder = ProviderStateHolder()
         authStateHolder = AuthStateHolder()
-        setupStateHolder = SetupStateHolder()
         fsStateHolder = FsStateHolder()
         usageStateHolder = UsageStateHolder()
         mcpStateHolder = McpStateHolder()
@@ -546,17 +538,6 @@ object AppContainer {
                 authState = authStateHolder,
                 tokenStore = tokenStore,
             )
-        setupRepository =
-            SetupRepository(
-                servers = settingsServers,
-                preferencesStore = preferencesStore,
-                environmentsState = environmentsStateHolder,
-                setupState = setupStateHolder,
-            )
-        // Seed now rather than waiting for NavGraph's LaunchedEffect: the nav
-        // graph picks its start destination from this, so an unseeded holder
-        // would compose Home first and flash before switching to setup.
-        setupRepository.maybeShow(settingsServers.defaultId())
         deviceRepository =
             com.console.mobile.data.repo
                 .DeviceRepository(servers = settingsServers)

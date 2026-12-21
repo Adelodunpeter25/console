@@ -50,24 +50,16 @@ enum class SettingsSection { Account, Servers, Providers, Models, Integrations, 
  * Port of screens/settings/settings-screen.tsx.
  * Landing list → sub-screen. Back returns to list, then to home via onBackToHome.
  *
- * [startSection] and [openedFromSetup] exist because setup is a *caller*, not
- * just another destination. Arriving from the first-run panel means back should
- * return to that panel; arriving from Settings' own entry point means back
- * returns to the landing list. Without the distinction, back out of Providers
- * landed on the Settings landing with no route back to the panel that sent you
- * there — Settings' internal section stack swallowed the press.
+ * [startSection] exists because some flows land straight on a section.
  */
 @Composable
 fun SettingsScreen(
     onBackToHome: () -> Unit,
     onAddProject: (String?) -> Unit,
     startSection: SettingsSection? = null,
-    openedFromSetup: Boolean = false,
 ) {
     var section by rememberSaveable { mutableStateOf<SettingsSection?>(startSection) }
-    // From setup there is no landing list to fall back to, so back leaves
-    // Settings entirely rather than unwinding an internal section.
-    BackHandler(enabled = section != null && !openedFromSetup) { section = null }
+    BackHandler(enabled = section != null) { section = null }
     val appState by AppContainer.appStateHolder.state.collectAsStateWithLifecycle()
 
     // Env switcher "Add" flow jumps straight into Servers.
@@ -85,9 +77,7 @@ fun SettingsScreen(
             SettingsSection.Servers -> ServersSettings(onBack = { section = null })
             SettingsSection.Providers ->
                 ProvidersSettings(onBack = {
-                    // Leaving Providers from setup goes back to setup; elsewhere it
-                    // returns to the Settings landing list.
-                    if (openedFromSetup) onBackToHome() else section = null
+section = null
                 })
             SettingsSection.Models -> ModelsSettings(onBack = { section = null })
             SettingsSection.Integrations -> IntegrationsSettings(onBack = { section = null })

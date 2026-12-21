@@ -49,9 +49,6 @@ import com.console.mobile.feature.files.FilesScreen
 import com.console.mobile.feature.home.HomeScreen
 import com.console.mobile.feature.onboarding.LoginScreen
 import com.console.mobile.feature.onboarding.NoServersScreen
-import com.console.mobile.feature.onboarding.OnboardingScreen
-import com.console.mobile.feature.onboarding.SetupScreen
-import com.console.mobile.feature.onboarding.SetupStep
 import com.console.mobile.feature.ports.PortsScreen
 import com.console.mobile.feature.settings.AddProjectScreen
 import com.console.mobile.feature.settings.SettingsScreen
@@ -99,42 +96,9 @@ fun AppNavGraph() {
         return
     }
 
-    // Setup is a real route rather than an early return. Returning before the
-    // NavHost composes meant the panel could not navigate anywhere — its
-    // buttons would fire a navigation into a graph that did not exist yet.
-    //
-    // Re-keyed on the active environment, so switching to a newly added server
-    // runs the check again for that server alone.
-    val setupState by AppContainer.setupStateHolder.state.collectAsStateWithLifecycle()
-    val environments by AppContainer.environmentsStateHolder.state.collectAsStateWithLifecycle()
-    LaunchedEffect(environments.environments.map { it.id }) {
-        AppContainer.setupRepository.maybeShow(AppContainer.settingsServers.defaultId())
-    }
-    // Setup appears as the start destination when the app opens onto a server
-    // that has not been through it, so there is no flash of Home first.
-    //
-    // `remember` pins that decision to the first composition on purpose. An
-    // *unpinned* start destination rebuilds the NavHost graph whenever the value
-    // changes, and rebuilding the graph clears the back stack — which is exactly
-    // why stepping out to Providers used to leave back with nowhere to go. The
-    // later LaunchedEffect below covers switching servers mid-session, where a
-    // push is both correct and stack-safe.
-    val startDestination =
-        remember {
-            if (setupState.activeEnvId != null) RouteSetup else RouteHome
-        }
-    // Past the onboarding gate, so we only ask once a backend is connected.
     NotificationPermissionRequest()
 
     val backStackEntry by navController.currentBackStackEntryAsState()
-    // Only from Home: the setup check finishes after network calls, and
-    // pushing it then would cover whatever chat the user has opened.
-    val onHome = backStackEntry?.destination?.hasRoute<RouteHome>() == true
-    LaunchedEffect(setupState.activeEnvId, onHome) {
-        if (setupState.activeEnvId != null && onHome) {
-            navController.navigate(RouteSetup) { launchSingleTop = true }
-        }
-    }
     val pendingOpen by AppContainer.pendingOpenFromNotification.collectAsStateWithLifecycle()
 
     // Notification tap → open that session. Keyed on the observed value so it
@@ -218,7 +182,6 @@ fun AppNavGraph() {
                 currentRoute.contains("RoutePullRequests", ignoreCase = true) -> FloatingNavTab.PullRequests
                 currentRoute.contains("RouteUsage", ignoreCase = true) -> FloatingNavTab.Usage
                 currentRoute.contains("RouteSettings", ignoreCase = true) &&
-                    !currentRoute.contains("RouteSettingsFromSetup", ignoreCase = true) &&
                     !currentRoute.contains("RouteSettingsProviders", ignoreCase = true) -> FloatingNavTab.Settings
                 currentRoute.contains("RouteHome", ignoreCase = true) -> FloatingNavTab.Chats
                 else -> null
@@ -231,7 +194,7 @@ fun AppNavGraph() {
                     val navHazeState = rememberHazeState()
                     NavHost(
                         navController = navController,
-                        startDestination = startDestination,
+                        startDestination = RouteHome,
                         modifier = Modifier.fillMaxSize().hazeSource(state = navHazeState),
                         // Forward pushes the new screen in from the right while the old
                         // one drifts left; back is the same motion reversed.
@@ -459,18 +422,6 @@ fun AppNavGraph() {
                         composable<RouteUsage> {
                             UsageSettings(onBack = null)
                         }
-                        // Same screen, but it knows the first-run panel sent it here, so
-                        // back returns to that panel instead of the Settings landing list.
-                        composable<RouteSettingsFromSetup> {
-                            SettingsScreen(
-                                onBackToHome = { navController.popBackStack() },
-                                onAddProject = { serverId -> navController.navigate(RouteAddProject(serverId)) },
-                                startSection = com.console.mobile.feature.settings.SettingsSection.Providers,
-                                openedFromSetup = true,
-                            )
-                        }
-                        // The pickers' "Connect GitHub…" handoff: straight to the GitHub
-                        // token row, and back returns to wherever the picker lived.
                         composable<RouteSettingsProviders> {
                             SettingsScreen(
                                 onBackToHome = { navController.popBackStack() },
@@ -483,42 +434,6 @@ fun AppNavGraph() {
                                 serverId = entry.toRoute<RouteAddProject>().serverId,
                                 onBack = { navController.popBackStack() },
                                 onAdded = { navController.popBackStack() },
-                            )
-                        }
-                        composable<RouteOnboarding> { OnboardingScreen(onConnected = {}) }
-                        composable<RouteSetup> {
-                            BackHandler {
-                                AppContainer.setupRepository.dismiss()
-                                navController.popBackStack()
-                            }
-                            SetupScreen(
-                                state = setupState,
-                                onStep = { step ->
-                                    // Each step opens the screen it names. Routing every
-                                    // one of them to Settings was a dead end: "Add project"
-                                    // has a real AddProject screen two taps away.
-                                    //
-                                    // Deliberately not dismissed here - backing out of the
-                                    // destination returns to this panel, which is what
-                                    // pressing back should do.
-                                    when (step) {
-                                        SetupStep.AddProject -> navController.navigate(RouteAddProject())
-                                        // Lands directly on the Providers section rather
-                                        // than the Settings landing list: going to Settings
-                                        // and hunting for Providers was the "dead end".
-                                        SetupStep.Providers, SetupStep.Github ->
-                                            navController.navigate(RouteSettingsFromSetup)
-                                    }
-                                },
-                                // Both halves matter. `dismiss()` clears the state and
-                                // persists it; without the pop the route stays on the back
-                                // stack and SetupScreen keeps rendering — the button looked
-                                // inert because closing the state was never going to change
-                                // what the navigator was showing.
-                                onSkip = {
-                                    AppContainer.setupRepository.dismiss()
-                                    navController.popBackStack()
-                                },
                             )
                         }
                     }

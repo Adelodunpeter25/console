@@ -179,7 +179,8 @@ impl ConsoleDesktopApp {
                 .search_field()
                 .placeholder("Rename session")
         });
-        let snooze_custom_panel = cx.new(|cx| crate::state::snooze_custom::SnoozeCustomPanel::new(window, cx));
+        let snooze_custom_panel =
+            cx.new(|cx| crate::state::snooze_custom::SnoozeCustomPanel::new(window, cx));
         let sidebar_search_input = cx.new(|cx| {
             ComposerInput::new(window, cx)
                 .search_field()
@@ -837,10 +838,6 @@ impl ConsoleDesktopApp {
             server_auth: cx.new(|_| super::server_auth::ServerAuthSettings::default()),
             account: cx.new(|_| super::account::AccountState::default()),
             login_inputs: super::account::LoginInputs::new(window, cx),
-            onboarding_seen: false,
-            onboarding_env_id: None,
-            setup_status: Default::default(),
-            setup_status_loading: false,
             integrations: cx.new(|_| super::IntegrationSettings::default()),
             usage_reports: None,
             usage_loading: false,
@@ -910,10 +907,6 @@ impl ConsoleDesktopApp {
             crate::assets::register_remaining_fonts_once(cx);
         });
 
-        // Restore the "the panel has been seen" bit *before* environments
-        // init, which is where the panel is first considered. Loading it
-        // afterwards would open the panel once on every launch.
-        app.onboarding_seen = startup.onboarding_seen;
         // Remembered transcript scroll positions, so a chat reopens where it
         // was left rather than at the top.
         app.seed_transcript_scroll_positions(startup.transcript_scroll.as_ref());

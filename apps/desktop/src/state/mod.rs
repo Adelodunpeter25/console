@@ -5,6 +5,7 @@
 //! session bookkeeping, layout persistence, and the run/SSE streaming loop —
 //! so each domain stays reviewable without losing shared state.
 
+mod account;
 mod attachments;
 mod auth;
 mod autocomplete;
@@ -30,8 +31,6 @@ mod integrations;
 mod layout;
 mod macos_notifications;
 mod notifications;
-mod account;
-mod onboarding;
 mod pagination;
 mod port_forward;
 mod project_scripts;
@@ -62,12 +61,12 @@ mod workspace_tabs;
 mod app;
 pub mod types;
 
+pub(crate) use account::{AccountState, LoginInputs};
 pub(crate) use auth::ProviderAuthSettings;
 pub(crate) use chrome_import::ChromeImportSettings;
 pub(crate) use github::GithubSettings;
 pub(crate) use integrations::IntegrationSettings;
 pub(crate) use provider_credentials::ProviderCredentialSettings;
-pub(crate) use account::{AccountState, LoginInputs};
 pub(crate) use server_auth::ServerAuthSettings;
 pub(crate) use sidebar_sections::SidebarSections;
 pub(crate) use stt::SttSettings;

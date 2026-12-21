@@ -660,18 +660,6 @@ pub struct ConsoleDesktopApp {
     /// state/account.rs.
     pub account: Entity<super::account::AccountState>,
     pub login_inputs: super::account::LoginInputs,
-    /// Server ids whose first-run setup panel was dismissed. Read from the
-    /// local store at boot; see state/onboarding.rs for why nothing about
-    /// server setup is kept here.
-    /// True once the setup panel has been skipped. It never comes back —
-    /// not on this server, not on one added later.
-    pub onboarding_seen: bool,
-    /// The server whose setup panel is currently open, if any.
-    pub onboarding_env_id: Option<String>,
-    /// Live setup status for the panel's steps. Never persisted.
-    pub setup_status: super::onboarding::SetupStatus,
-    /// True while the panel's three checks are in flight.
-    pub setup_status_loading: bool,
     /// Binary integration rows for the Integrations page. See
     /// state/integrations.rs.
     pub integrations: Entity<super::integrations::IntegrationSettings>,

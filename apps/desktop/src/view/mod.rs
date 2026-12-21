@@ -37,19 +37,9 @@ impl Render for ConsoleDesktopApp {
         // The settings take over the window: they replace the sidebar, the
         // workspace and the inspector, so a settings page is not something you
         // read next to a chat. Returned before the workspace is built, so
-        // there is nothing underneath to show through — and before the
-        // onboarding, so a step that opens the settings (providers) is not
-        // hidden behind the panel that asked for it.
+        // there is nothing underneath to show through.
         if self.settings_open {
             return self.render_settings_takeover(window, cx);
-        }
-
-        // First-run setup replaces the entire window — title bar, sidebar and
-        // inspector included — rather than floating over the workspace. Returned
-        // before any of that is built, so there is nothing underneath to show
-        // through.
-        if self.onboarding_env_id.is_some() {
-            return self.render_onboarding(cx);
         }
 
         let theme = Theme::current(cx);
@@ -648,19 +638,44 @@ impl Render for ConsoleDesktopApp {
                             },
                             {
                                 let entity = entity.clone();
-                                move |_w, cx| { if let Some(app) = entity.upgrade() { app.update(cx, |this, cx| { this.sidebar_sections.toggle_snoozed(); cx.notify(); }); } }
+                                move |_w, cx| {
+                                    if let Some(app) = entity.upgrade() {
+                                        app.update(cx, |this, cx| {
+                                            this.sidebar_sections.toggle_snoozed();
+                                            cx.notify();
+                                        });
+                                    }
+                                }
                             },
                             {
                                 let entity = entity.clone();
-                                move |id: String, until_ms: i64, _w, cx| { if let Some(app) = entity.upgrade() { app.update(cx, |this, cx| { this.snooze_session(id, until_ms, cx); }); } }
+                                move |id: String, until_ms: i64, _w, cx| {
+                                    if let Some(app) = entity.upgrade() {
+                                        app.update(cx, |this, cx| {
+                                            this.snooze_session(id, until_ms, cx);
+                                        });
+                                    }
+                                }
                             },
                             {
                                 let entity = entity.clone();
-                                move |id: String, _w, cx| { if let Some(app) = entity.upgrade() { app.update(cx, |this, cx| { this.unsnooze_session(id, cx); }); } }
+                                move |id: String, _w, cx| {
+                                    if let Some(app) = entity.upgrade() {
+                                        app.update(cx, |this, cx| {
+                                            this.unsnooze_session(id, cx);
+                                        });
+                                    }
+                                }
                             },
                             {
                                 let entity = entity.clone();
-                                move |id: String, window, cx| { if let Some(app) = entity.upgrade() { app.update(cx, |this, cx| { this.open_snooze_custom(id, window, cx); }); } }
+                                move |id: String, window, cx| {
+                                    if let Some(app) = entity.upgrade() {
+                                        app.update(cx, |this, cx| {
+                                            this.open_snooze_custom(id, window, cx);
+                                        });
+                                    }
+                                }
                             },
                             {
                                 let entity = entity.clone();

@@ -150,7 +150,6 @@ class MainActivity : ComponentActivity() {
                     urlHostPort(baseUrl),
                     baseUrl,
                 )
-                AppContainer.preferencesStore.dismissOnboardingForever()
                 Log.i(TAG, "Paired harness mobile with " + baseUrl)
             } catch (err: Exception) {
                 Log.e(TAG, "Harness pairing failed: " + err.message, err)

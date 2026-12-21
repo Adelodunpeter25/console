@@ -57,36 +57,6 @@ class PreferencesStore(
     }
 
     /**
-     * Environment ids whose setup panel was already dismissed.
-     *
-     * One bit per server, keyed by environment id — the same ids
-     * [PersistedEnvironments] uses. Empty means every server still shows the
-     * panel, which is what makes a fresh install and an upgraded one behave the
-     * same (nothing stored reads as "nothing dismissed").
-     *
-     * Deliberately holds no setup state. Whether a server has a project or a
-     * provider key is read live; storing it here would let the two disagree the
-     * moment a user deleted their last project.
-     */
-    fun loadOnboardingDismissed(): Set<String> = prefs.getStringSet(KEY_ONBOARDING_DISMISSED, emptySet())?.toSet() ?: emptySet()
-
-    /**
-     * Whether the setup panel has been dismissed, for good.
-     *
-     * The panel is a first-run screen, not a per-server checklist: once it has
-     * been skipped it does not come back, not on this server and not on one
-     * added later. It used to be keyed by environment id, and the panel came
-     * back anyway — pairing a server creates a *new* environment with a new
-     * id, and the bit recorded for the old one did not apply to it.
-     */
-    fun isOnboardingDismissed(): Boolean = prefs.getBoolean(KEY_ONBOARDING_SEEN, false) || loadOnboardingDismissed().isNotEmpty()
-
-    /** Dismiss the setup panel for good. */
-    fun dismissOnboardingForever() {
-        prefs.edit().putBoolean(KEY_ONBOARDING_SEEN, true).apply()
-    }
-
-    /**
      * The server the Settings pages last showed. It is only a starting point for
      * those pages: it is not where chats go, and it gates nothing. A saved id
      * that names a server which is no longer saved is ignored by the picker.
@@ -182,8 +152,6 @@ class PreferencesStore(
     companion object {
         const val KEY_BACKEND_URL = "backend_url"
         const val KEY_ENVIRONMENTS = "environments_data"
-        const val KEY_ONBOARDING_DISMISSED = "onboarding_dismissed"
-        const val KEY_ONBOARDING_SEEN = "onboarding_seen"
         const val KEY_ACCOUNT_MIGRATED = "account_migrated"
         const val KEY_COLLAPSED_SECTIONS = "home_collapsed_sections"
         const val KEY_SETTINGS_SERVER = "settings_server_id"
