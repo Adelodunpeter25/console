@@ -22,6 +22,13 @@ type tabEntry struct {
 	// cdpPort is the loopback debugging port of the Chromium this tab
 	// lives in; agent-browser attaches here when installed.
 	cdpPort int
+	// abTargetID is this tab's CDP target id; agent-browser binds its
+	// per-tab session to it (tab <targetId>) before acting, so parallel
+	// tabs never adopt each other's pages.
+	abTargetID string
+	abMu       sync.Mutex
+	abBound    bool
+	abLastSig  string
 
 	streamMu sync.Mutex
 	stream   *tabStream
@@ -58,7 +65,9 @@ func (m *Manager) newTab(sessionID string) (*tabEntry, error) {
 		return nil, err
 	}
 	tabCtx, tabCancel := chromedp.NewContext(browserCtx)
+	var targetID string
 	if err := chromedp.Do(tabCtx, chromedp.Func(func(ctx context.Context, t *chromedp.Target) error {
+		targetID = string(t.TargetID)
 		_, err := cdp.Call(ctx, t, page.AddScriptToEvaluateOnNewDocument, page.AddScriptToEvaluateOnNewDocumentParams{
 			Source: driverInitScript,
 		})
@@ -82,7 +91,8 @@ func (m *Manager) newTab(sessionID string) (*tabEntry, error) {
 		cancel:  tabCancel,
 		url:     "about:blank",
 		title:   "New Tab",
-		cdpPort: m.cdpPortValue,
+		cdpPort:    m.cdpPortValue,
+		abTargetID: targetID,
 	}
 	st := m.sessionLocked(sessionID)
 	st.tabs[id] = entry

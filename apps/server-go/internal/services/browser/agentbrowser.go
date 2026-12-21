@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/tools"
+	"github.com/MoeForge/moego/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -92,17 +93,43 @@ func (m *Manager) abRun(ctx context.Context, e *tabEntry, args ...string) (strin
 	return out.String(), nil
 }
 
+// abEnsureBound attaches this tab's agent-browser session to the tab's own
+// CDP target (tab <targetId>) exactly once. Without the explicit switch a
+// pinned session opens a fresh tab instead of adopting ours, and every
+// later command would act on that stray tab while the driver reads ours.
+func (m *Manager) abEnsureBound(ctx context.Context, e *tabEntry) error {
+	e.abMu.Lock()
+	defer e.abMu.Unlock()
+	if e.abBound {
+		return nil
+	}
+	if e.abTargetID == "" {
+		return fmt.Errorf("tab %s has no CDP target id to bind", e.id)
+	}
+	if _, err := m.abRun(ctx, e, "tab", e.abTargetID); err != nil {
+		return err
+	}
+	e.abBound = true
+	return nil
+}
+
 // abCloseSession closes one tab's agent-browser session. Closing the
 // session never closes the Chromium we own.
 func (m *Manager) abCloseSession(ctx context.Context, e *tabEntry) {
 	if AgentBrowserPath() == "" || e.cdpPort <= 0 {
 		return
 	}
+	e.abMu.Lock()
+	e.abBound = false
+	e.abMu.Unlock()
 	_, _ = m.abRun(ctx, e, "close")
 }
 
 // abMeta refreshes a tab's cached url/title from agent-browser.
 func (m *Manager) abMeta(ctx context.Context, e *tabEntry) (string, string) {
+	if err := m.abEnsureBound(ctx, e); err != nil {
+		return e.url, e.title
+	}
 	url, err1 := m.abRun(ctx, e, "get", "url")
 	title, err2 := m.abRun(ctx, e, "get", "title")
 	if err1 == nil && strings.TrimSpace(url) != "" {
@@ -116,6 +143,9 @@ func (m *Manager) abMeta(ctx context.Context, e *tabEntry) (string, string) {
 
 // abSnapshot returns agent-browser's accessibility snapshot text.
 func (m *Manager) abSnapshot(ctx context.Context, e *tabEntry) (string, error) {
+	if err := m.abEnsureBound(ctx, e); err != nil {
+		return "", err
+	}
 	return m.abRun(ctx, e, "snapshot", "-i")
 }
 
@@ -123,22 +153,46 @@ func (m *Manager) abSnapshot(ctx context.Context, e *tabEntry) (string, error) {
 // eval op semantics: functions are called, promises awaited, values capped.
 // agent-browser eval prints the value; on failure it errors.
 func (m *Manager) abEval(ctx context.Context, e *tabEntry, script string) (string, error) {
-	out, err := m.abRun(ctx, e, "eval", script)
-	if err != nil {
+	if err := m.abEnsureBound(ctx, e); err != nil {
 		return "", err
 	}
-	return strings.TrimSpace(out), nil
+	out, err := m.abRun(ctx, e, "eval", script)
+	if err != nil {
+		if s := strings.TrimSpace(out); s != "" {
+			return "", fmt.Errorf("%s: %w", s, err)
+		}
+		return "", err
+	}
+	v := strings.TrimSpace(out)
+	// agent-browser may JSON-encode a string result; the driver returns
+	// strings raw, so unquote a fully-quoted result to match.
+	if strings.HasPrefix(v, "\"") {
+		var unq string
+		if jsonErr := json.Unmarshal([]byte(v), &unq); jsonErr == nil {
+			return unq, nil
+		}
+	}
+	return v, nil
 }
 
 // abNavigate opens a URL in the tab's pinned session.
 func (m *Manager) abNavigate(ctx context.Context, e *tabEntry, url string) error {
+	if err := m.abEnsureBound(ctx, e); err != nil {
+		return err
+	}
 	_, err := m.abRun(ctx, e, "open", url)
 	return err
 }
 
 // abInteract performs click/type against a ref or selector.
 func (m *Manager) abInteract(ctx context.Context, e *tabEntry, action, ref, selector, text string, submit bool) (string, error) {
+	if err := m.abEnsureBound(ctx, e); err != nil {
+		return "", err
+	}
 	target := ref
+	if target != "" && !strings.HasPrefix(target, "@") {
+		target = "@" + target
+	}
 	if target == "" {
 		target = selector
 	}
@@ -149,6 +203,25 @@ func (m *Manager) abInteract(ctx context.Context, e *tabEntry, action, ref, sele
 	var err error
 	switch action {
 	case "click":
+		if strings.HasPrefix(selector, "text=") && ref == "" {
+			out, err = m.abRun(ctx, e, "find", "text", strings.TrimPrefix(selector, "text="), "click")
+			break
+		}
+		if strings.HasPrefix(selector, "role=") && ref == "" {
+			role := strings.TrimPrefix(selector, "role=")
+			name := ""
+			if i := strings.Index(role, ",name="); i >= 0 {
+				raw := role[i+len(",name="):]
+				role = role[:i]
+				_ = json.Unmarshal([]byte(raw), &name)
+			}
+			args := []string{"find", "role", role, "click"}
+			if name != "" {
+				args = append(args, "--name", name)
+			}
+			out, err = m.abRun(ctx, e, args...)
+			break
+		}
 		out, err = m.abRun(ctx, e, "click", target)
 	case "type":
 		if ref != "" || selector != "" {

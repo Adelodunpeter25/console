@@ -85,6 +85,12 @@ func (m *Manager) handle(ctx context.Context, sessionID string, req tools.Browse
 		if err != nil {
 			return tools.BrowserActionResult{Error: err.Error()}, nil
 		}
+		if m.abAvailable() {
+			if val, err := m.abGetContent(ctx, entry, strings.TrimSpace(req.Selector)); err == nil {
+				u, t := m.abMeta(ctx, entry)
+				return tools.BrowserActionResult{Result: fmt.Sprintf("%s\n\n%s", formatTabHeader(entry.id, t, u), val)}, nil
+			}
+		}
 		out, err := m.callDriver(ctx, entry, map[string]any{
 			"op":       "content",
 			"selector": strings.TrimSpace(req.Selector),
@@ -107,6 +113,11 @@ func (m *Manager) handle(ctx context.Context, sessionID string, req tools.Browse
 		if err != nil {
 			return tools.BrowserActionResult{Error: err.Error()}, nil
 		}
+		if m.abAvailable() {
+			if val, err := m.abQuery(ctx, entry, strings.TrimSpace(req.Selector)); err == nil {
+				return tools.BrowserActionResult{Result: val}, nil
+			}
+		}
 		out, err := m.callDriver(ctx, entry, map[string]any{
 			"op":       "query",
 			"selector": strings.TrimSpace(req.Selector),
@@ -126,6 +137,18 @@ func (m *Manager) handle(ctx context.Context, sessionID string, req tools.Browse
 		entry, err := m.pickTab(sessionID, req.TabID)
 		if err != nil {
 			return tools.BrowserActionResult{Error: err.Error()}, nil
+		}
+		if m.abAvailable() {
+			var val string
+			var abErr error
+			if req.Action == "extract" {
+				val, abErr = m.abExtract(ctx, entry, req.Script)
+			} else {
+				val, abErr = m.abScroll(ctx, entry, req.Script)
+			}
+			if abErr == nil {
+				return tools.BrowserActionResult{Result: val}, nil
+			}
 		}
 		out, err := m.callDriver(ctx, entry, map[string]any{
 			"op":   req.Action,
@@ -147,6 +170,11 @@ func (m *Manager) handle(ctx context.Context, sessionID string, req tools.Browse
 		if err != nil {
 			return tools.BrowserActionResult{Error: err.Error()}, nil
 		}
+		if m.abAvailable() {
+			if val, err := m.abEval(ctx, entry, req.Script); err == nil {
+				return tools.BrowserActionResult{Result: capResult(val)}, nil
+			}
+		}
 		out, err := m.callDriver(ctx, entry, map[string]any{
 			"op":     "eval",
 			"script": req.Script,
@@ -166,6 +194,15 @@ func (m *Manager) handle(ctx context.Context, sessionID string, req tools.Browse
 		entry, err := m.pickTab(sessionID, req.TabID)
 		if err != nil {
 			return tools.BrowserActionResult{Error: err.Error()}, nil
+		}
+		if m.abAvailable() {
+			if shot, err := m.abScreenshot(ctx, entry); err == nil && len(shot) > 0 {
+				u, t := m.abMeta(ctx, entry)
+				return tools.BrowserActionResult{
+					Result:      formatTabHeader(entry.id, t, u) + "\nScreenshot attached.",
+					ImageBase64: base64.StdEncoding.EncodeToString(shot),
+				}, nil
+			}
 		}
 		var buf []byte
 		err = runWithTimeout(ctx, func() error {
@@ -330,25 +367,39 @@ func (m *Manager) handleWaitFor(ctx context.Context, sessionID string, req tools
 	started := time.Now()
 	hidden := false
 	for {
-		out, err := m.callDriver(ctx, entry, map[string]any{
-			"op":          "wait",
-			"selector":    strings.TrimSpace(req.Selector),
-			"urlContains": req.URLContains,
-			"text":        req.Text,
-		})
-		if err == nil && out.OK {
+		value := ""
+		var title, url string
+		if m.abAvailable() {
+			if v, err := m.abWaitCheck(ctx, entry, strings.TrimSpace(req.Selector), req.URLContains, req.Text); err == nil {
+				value = v
+				url, title = m.abMeta(ctx, entry)
+			}
+		}
+		if value == "" {
+			if out, err := m.callDriver(ctx, entry, map[string]any{
+				"op":          "wait",
+				"selector":    strings.TrimSpace(req.Selector),
+				"urlContains": req.URLContains,
+				"text":        req.Text,
+			}); err == nil && out.OK {
+				value = out.Value
+				title = out.Title
+				url = out.URL
+			}
+		}
+		if value != "" {
 			switch {
-			case strings.Contains(out.Value, "WF_OK"):
+			case strings.Contains(value, "WF_OK"):
 				return tools.BrowserActionResult{
-					Result: fmt.Sprintf("Condition met after %dms\n%s", time.Since(started).Milliseconds(), formatTabHeader(entry.id, out.Title, out.URL)),
+					Result: fmt.Sprintf("Condition met after %dms\n%s", time.Since(started).Milliseconds(), formatTabHeader(entry.id, title, url)),
 				}, nil
-			case strings.Contains(out.Value, "WF_ERR"):
+			case strings.Contains(value, "WF_ERR"):
 				return tools.BrowserActionResult{
-					Error: fmt.Sprintf("%s\n%s", out.Value, formatTabHeader(entry.id, out.Title, out.URL)),
+					Error: fmt.Sprintf("%s\n%s", value, formatTabHeader(entry.id, title, url)),
 				}, nil
-			case strings.Contains(out.Value, "WF_HIDDEN"):
+			case strings.Contains(value, "WF_HIDDEN"):
 				hidden = true
-			case strings.Contains(out.Value, "WF_NO"):
+			case strings.Contains(value, "WF_NO"):
 				hidden = false
 			}
 		}
