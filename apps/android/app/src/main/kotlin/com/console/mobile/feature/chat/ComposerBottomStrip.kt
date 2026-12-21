@@ -12,7 +12,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -28,6 +27,7 @@ import com.console.mobile.data.store.collectFor
 import com.console.mobile.ui.components.picker.PickerChip
 import com.console.mobile.ui.components.picker.PlanChip
 import com.console.mobile.ui.components.picker.ThinkingLevelPickerSheet
+import com.console.mobile.ui.components.confirmAlert
 import com.console.mobile.ui.theme.NewTheme
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.Robot
@@ -41,7 +41,6 @@ import kotlinx.coroutines.launch
 fun ComposerBottomStrip(sessionId: String) {
     val sessionViews by AppContainer.sessionStateHolder.views.collectAsStateWithLifecycle()
     val chatSessions by AppContainer.chatStateHolder.sessions.collectAsStateWithLifecycle()
-    val scope = rememberCoroutineScope()
     val view = sessionViews[sessionId]
     var usageSheet by remember { mutableStateOf(false) }
     HoldComposerOpen(usageSheet)
@@ -66,10 +65,7 @@ fun ComposerBottomStrip(sessionId: String) {
     ) {
         PlanChip(on = planOn) {
             val next = if (planOn) ApprovalMode.FullAccess else ApprovalMode.PlanMode
-            scope.launch {
-                AppContainer.sessionRepository.updateSession(sessionId, UpdateSessionDto(approvalMode = next.value))
-                AppContainer.sessionRepository.refreshHeader(sessionId)
-            }
+            savePick(sessionId, UpdateSessionDto(approvalMode = next.value))
         }
         ContextRing(snapshot = chatSessions[sessionId]?.context, onClick = { usageSheet = true })
     }
@@ -86,7 +82,6 @@ fun ModelChip(
     modifier: Modifier = Modifier,
 ) {
     val sessionViews by AppContainer.sessionStateHolder.views.collectAsStateWithLifecycle()
-    val scope = rememberCoroutineScope()
     val view = sessionViews[sessionId]
     var sheet by remember { mutableStateOf(false) }
     HoldComposerOpen(sheet)
@@ -119,10 +114,7 @@ fun ModelChip(
             onDismiss = { sheet = false },
             onSelect = { newModel, newProvider ->
                 sheet = false
-                scope.launch {
-                    AppContainer.sessionRepository.updateSession(sessionId, UpdateSessionDto(modelId = newModel, provider = newProvider))
-                    AppContainer.sessionRepository.refreshHeader(sessionId)
-                }
+                savePick(sessionId, UpdateSessionDto(modelId = newModel, provider = newProvider))
             },
         )
     }
@@ -142,7 +134,6 @@ fun ThinkingChip(
     val sessionViews by AppContainer.sessionStateHolder.views.collectAsStateWithLifecycle()
     val chatServer = AppContainer.chatServerRouter.serverOrDefault(sessionId)
     val providerState by AppContainer.providerStateHolder.slices.collectFor(chatServer)
-    val scope = rememberCoroutineScope()
     val view = sessionViews[sessionId]
     val modelId = view?.sessionModelId?.ifBlank { null }
     val provider = view?.sessionProvider
@@ -190,11 +181,23 @@ fun ThinkingChip(
             onDismiss = { sheet = false },
             onSelect = { level ->
                 sheet = false
-                scope.launch {
-                    AppContainer.sessionRepository.updateSession(sessionId, UpdateSessionDto(thinkingLevel = level))
-                    AppContainer.sessionRepository.refreshHeader(sessionId)
-                }
+                savePick(sessionId, UpdateSessionDto(thinkingLevel = level))
             },
         )
+    }
+}
+
+/** Saves a composer pick. Runs on the app's scope: leaving the chat must not drop it. */
+internal fun savePick(
+    sessionId: String,
+    pick: UpdateSessionDto,
+) {
+    AppContainer.actionScope.launch {
+        try {
+            AppContainer.sessionRepository.updateSession(sessionId, pick)
+            AppContainer.sessionRepository.refreshHeader(sessionId)
+        } catch (e: Exception) {
+            confirmAlert("Couldn't save that change", e.message ?: "Check the connection and try again.")
+        }
     }
 }

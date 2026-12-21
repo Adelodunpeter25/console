@@ -11,6 +11,7 @@
 package routes
 
 import (
+	"errors"
 	"fmt"
 	"github.com/MoeForge/moego/json"
 	"path/filepath"
@@ -19,6 +20,7 @@ import (
 	"github.com/gofiber/fiber/v3"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/jobs"
 	projectssvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/projects"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/types"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/utils"
@@ -57,39 +59,41 @@ func RegisterRepoTaskRoutes(app *fiber.App, projects *projectssvc.ProjectService
 		dir := filepath.Join(parent, name)
 		origin, _ := DeviceIDFromContext(c)
 
-		project, err := projects.GetByDir(dir)
-		if err != nil {
-			cloneDir, err := bootstrap.Clone(url, body.ParentDir, name)
+		return runOrStart(c, "repo-task", dir, func(report jobs.Report) jobs.Outcome {
+			project, err := projects.GetByDir(dir)
 			if err != nil {
-				return failProjectBootstrap(c, err)
+				cloneDir, err := bootstrap.Clone(url, body.ParentDir, name, cloneProgress(report))
+				if err != nil {
+					return bootstrapFailed(err)
+				}
+				project, err = projects.WithOrigin(origin).Create(projectssvc.CreateProjectOptions{Name: name, Dir: cloneDir})
+				if err != nil {
+					return jobFailed(fiber.StatusBadRequest, err)
+				}
 			}
-			project, err = projects.WithOrigin(origin).Create(projectssvc.CreateProjectOptions{Name: name, Dir: cloneDir})
-			if err != nil {
-				return fail400(c, err)
-			}
-		}
 
-		header, err := sessions.WithOrigin(origin).Create(types.CreateSessionOptions{
-			Title:     project.Name,
-			Cwd:       project.Path,
-			ProjectID: &project.ID,
+			header, err := sessions.WithOrigin(origin).Create(types.CreateSessionOptions{
+				Title:     project.Name,
+				Cwd:       project.Path,
+				ProjectID: &project.ID,
+			})
+			if err != nil {
+				return jobFailed(fiber.StatusBadRequest, err)
+			}
+
+			projRaw, err := protoMarshal.Marshal(projectToProto(project))
+			if err != nil {
+				return jobFailed(fiber.StatusInternalServerError, errors.New("encode failed"))
+			}
+			// This route only creates a session with no prompt, so it has no run.
+			sessRaw, err := protoMarshal.Marshal(sessionHeaderToProto(header, false))
+			if err != nil {
+				return jobFailed(fiber.StatusInternalServerError, errors.New("encode failed"))
+			}
+			return jobOK(fiber.Map{
+				"project": json.RawMessage(projRaw),
+				"session": json.RawMessage(sessRaw),
+			})
 		})
-		if err != nil {
-			return fail400(c, err)
-		}
-
-		projRaw, err := protoMarshal.Marshal(projectToProto(project))
-		if err != nil {
-			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"success": false, "error": "encode failed"})
-		}
-		// This route only creates a session with no prompt, so it has no run.
-		sessRaw, err := protoMarshal.Marshal(sessionHeaderToProto(header, false))
-		if err != nil {
-			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"success": false, "error": "encode failed"})
-		}
-		return c.JSON(fiber.Map{"success": true, "data": fiber.Map{
-			"project": json.RawMessage(projRaw),
-			"session": json.RawMessage(sessRaw),
-		}})
 	})
 }

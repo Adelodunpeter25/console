@@ -316,7 +316,10 @@ class EventBusCoordinator(
     ) {
         val id = event.id
         when (event.entity) {
+            "job" -> ServerSignals.changed(ServerSignals.job(id))
+            "mcp_server" -> ServerSignals.changed(ServerSignals.mcpServer(serverId, id))
             "session" -> {
+                ServerSignals.changed(ServerSignals.session(id))
                 if (!acceptVersion(serverId, "session", id, event.version)) return
                 if (event.op == "deleted") {
                     sessionRepository.onSessionDeletedRemotely(id)

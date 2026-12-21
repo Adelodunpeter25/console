@@ -38,7 +38,6 @@ import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.Check
 import io.github.lyxnx.compose.ui.tablericons.outline.Login
 import io.github.lyxnx.compose.ui.tablericons.outline.Refresh
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 private const val STT_CLOUDFLARE = "cloudflare"
@@ -69,7 +68,6 @@ fun SttAccountSection(serverId: String?) {
     val active = accounts.firstOrNull { it.active }
     val fromEnv = (active?.source ?: stt?.source) == "env"
     var sheetOpen by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
 
     Section("Speech to Text") {
         Row(
@@ -115,7 +113,7 @@ fun SttAccountSection(serverId: String?) {
                                 listOf(
                                     ConfirmButton("Cancel", cancel = true),
                                     ConfirmButton("Disconnect", destructive = true, onPress = {
-                                        scope.launch {
+                                        AppContainer.actionScope.launch {
                                             try {
                                                 AppContainer.authRepository.clearSttConfig(serverId ?: return@launch)
                                             } catch (e: Exception) {
@@ -146,7 +144,7 @@ fun SttAccountSection(serverId: String?) {
         }
         accounts.forEach { account ->
             SectionDivider()
-            SttAccountRow(account, serverId, busy = authState.sttBusy, scope)
+            SttAccountRow(account, serverId, busy = authState.sttBusy)
         }
     }
     Note(
@@ -173,7 +171,6 @@ private fun SttAccountRow(
     account: SttAccountStatus,
     serverId: String?,
     busy: Boolean,
-    scope: CoroutineScope,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp),
@@ -205,7 +202,7 @@ private fun SttAccountRow(
             ActionButton(
                 text = "Use",
                 onClick = {
-                    scope.launch {
+                    AppContainer.actionScope.launch {
                         try {
                             AppContainer.authRepository.setActiveSttProvider(serverId ?: return@launch, account.provider)
                         } catch (e: Exception) {

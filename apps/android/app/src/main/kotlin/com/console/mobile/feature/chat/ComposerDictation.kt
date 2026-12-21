@@ -10,15 +10,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.console.mobile.AppContainer
 import com.console.mobile.core.audio.DictationRecorder
 import com.console.mobile.core.audio.MAX_RECORD_SECONDS
 import com.console.mobile.data.store.collectFor
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 /**
  * What the dictation button paints. [elapsedSecs]/[levels] tick at ~18 Hz
@@ -35,8 +34,9 @@ data class DictationUiState(
 )
 
 /**
- * Speech-to-text dictation for one chat: recorder, permission, ticker and
- * transcribe call. State lives here, keyed by session, instead of in the
+ * Speech-to-text dictation for one chat: recorder, permission and ticker.
+ * The transcript itself goes through [com.console.mobile.data.repo.DictationRepository],
+ * so it reaches the draft even after the chat is closed. State lives here, keyed by session, instead of in the
  * composer body - the composer only reads [uiState] (for the button and
  * the error line) plus the recording/transcribing flags (for padding).
  *
@@ -44,14 +44,13 @@ data class DictationUiState(
  * text field observes it, so typing does not recompose per tick.
  */
 class DictationState internal constructor(
+    private val sessionId: String,
     private val chatServer: String?,
     private val recorder: DictationRecorder,
-    private val scope: kotlinx.coroutines.CoroutineScope,
-    private val currentDraft: () -> String,
-    private val onTranscript: (String) -> Unit,
 ) {
     var recording by mutableStateOf(false)
         private set
+    /** A take of this chat is with the server; it outlives this composer. */
     var transcribing by mutableStateOf(false)
         private set
     var error by mutableStateOf<String?>(null)
@@ -125,35 +124,18 @@ class DictationState internal constructor(
             return
         }
         transcribing = true
-        scope.launch {
-            try {
-                val text =
-                    AppContainer.authRepository
-                        .transcribeStt(
-                            chatServer ?: error("No server is saved"),
-                            bytes,
-                            "dictation.m4a",
-                            "audio/mp4",
-                        ).trim()
-                if (text.isEmpty()) {
-                    error = "I couldn't hear anything — try again."
-                } else {
-                    // Append to the draft as it stands when the transcript
-                    // lands, not the snapshot from when the take ended:
-                    // typing during the wait must survive.
-                    val draft = currentDraft()
-                    val separator = if (draft.isBlank()) "" else " "
-                    onTranscript((draft + separator + text).trimEnd())
-                }
-            } catch (e: Exception) {
-                error = "Transcription failed: ${e.message.orEmpty().ifBlank { "Couldn't reach the server." }}"
-            } finally {
-                transcribing = false
-                levels = emptyList()
-                level = 0.02f
-            }
-        }
+        AppContainer.dictationRepository.transcribe(sessionId, chatServer, bytes)
     }
+
+    /** The waveform stays, frozen, until the transcript is in. */
+    internal fun syncTranscribing(active: Boolean) {
+        if (transcribing && !active) {
+            levels = emptyList()
+            level = 0.02f
+        }
+        transcribing = active
+    }
+
     internal fun cancel() {
         recorder.cancel()
         recording = false
@@ -176,8 +158,6 @@ class DictationState internal constructor(
 fun rememberDictationState(
     sessionId: String,
     chatServer: String?,
-    currentDraft: () -> String,
-    onTranscript: (String) -> Unit,
 ): Pair<DictationState, () -> Unit> {
     val authState by AppContainer.authStateHolder.slices.collectFor(chatServer)
     LaunchedEffect(authState.sttStatus, chatServer) {
@@ -187,16 +167,24 @@ fun rememberDictationState(
         }
     }
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val recorder =
         remember(sessionId) {
             DictationRecorder(context.applicationContext)
         }
     val state =
         remember(sessionId, chatServer, recorder) {
-            DictationState(chatServer, recorder, scope, currentDraft, onTranscript)
+            DictationState(sessionId, chatServer, recorder)
         }
-    LaunchedEffect(authState.sttStatus) {
+    val transcribing by AppContainer.dictationRepository.transcribing.collectAsStateWithLifecycle()
+    LaunchedEffect(state, transcribing) { state.syncTranscribing(sessionId in transcribing) }
+    val failures by AppContainer.dictationRepository.errors.collectAsStateWithLifecycle()
+    LaunchedEffect(state, failures) {
+        failures[sessionId]?.let {
+            state.fail(it)
+            AppContainer.dictationRepository.clearError(sessionId)
+        }
+    }
+    LaunchedEffect(state, authState.sttStatus) {
         state.setEnabled(authState.sttStatus?.configured == true)
     }
     // Dictation failures are transient: vanish after a few seconds like the

@@ -57,7 +57,7 @@ impl IntegrationService {
     pub async fn install(&self, id: &str) -> Result<Vec<IntegrationStatus>> {
         let url = self
             .transport
-            .url(&format!("/api/integrations/{id}/install"))
+            .url(&format!("/api/integrations/{id}/install?async=1"))
             .await;
         let resp = self
             .transport
@@ -68,11 +68,8 @@ impl IntegrationService {
             .await
             .with_context(|| format!("Failed to install integration {id}"))?;
 
-        let body: ApiResponse<IntegrationsResponse> = self
-            .transport
-            .decode_json(resp)
-            .await
-            .with_context(|| format!("Failed to parse integration {id} install response"))?;
+        let (_, body): (_, ApiResponse<IntegrationsResponse>) =
+            self.transport.job_reply(resp, |_| {}).await?;
         if body.success {
             Ok(body.data.unwrap_or_default().integrations)
         } else {
@@ -89,7 +86,7 @@ impl IntegrationService {
     pub async fn update(&self, id: &str) -> Result<Vec<IntegrationStatus>> {
         let url = self
             .transport
-            .url(&format!("/api/integrations/{id}/update"))
+            .url(&format!("/api/integrations/{id}/update?async=1"))
             .await;
         let resp = self
             .transport
@@ -100,11 +97,8 @@ impl IntegrationService {
             .await
             .with_context(|| format!("Failed to update integration {id}"))?;
 
-        let body: ApiResponse<IntegrationsResponse> = self
-            .transport
-            .decode_json(resp)
-            .await
-            .with_context(|| format!("Failed to parse integration {id} update response"))?;
+        let (_, body): (_, ApiResponse<IntegrationsResponse>) =
+            self.transport.job_reply(resp, |_| {}).await?;
         if body.success {
             Ok(body.data.unwrap_or_default().integrations)
         } else {

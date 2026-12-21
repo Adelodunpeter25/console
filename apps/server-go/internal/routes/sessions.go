@@ -2,6 +2,7 @@ package routes
 
 import (
 	"errors"
+	"fmt"
 	"github.com/MoeForge/moego/json"
 	"os"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/loop"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/titles"
 	boxsvc "github.com/Adelodunpeter25/console/apps/server-go/internal/box"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/events"
 	consolev1 "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/run"
@@ -20,6 +22,7 @@ import (
 	diffsvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/diff"
 	fssvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/fs"
 	gitsvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/git"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/jobs"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/session"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/types"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/utils"
@@ -745,7 +748,11 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 			return sessionError(c, fiber.StatusNotFound, "Session '"+id+"' not found.")
 		}
 		// Tabs persist between runs; settling ends their lifecycle.
-		runs.NotifySessionSettled(id)
+		// Closing them can take seconds, which the reply must not wait for.
+		go func() {
+			defer crashreport.Recover()
+			runs.NotifySessionSettled(id)
+		}()
 		raw, err := protoMarshal.Marshal(&consolev1.SessionSettleResponse{Id: id, Settled: true})
 		if err != nil {
 			return sessionError(c, fiber.StatusInternalServerError, "encode failed")
@@ -876,6 +883,25 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 			return sessionError(c, fiber.StatusInternalServerError, "encode failed")
 		}
 		return c.JSON(fiber.Map{"success": true, "data": json.RawMessage(raw)})
+	})
+
+	// POST /api/sessions/trash/restore-all and /trash/delete-all — one request
+	// for every chat the client listed, so leaving the trash page cannot stop
+	// it halfway. The ids are the ones the user confirmed: a chat deleted
+	// elsewhere in the meantime is left alone. Each chat reports its own
+	// session event as it goes, with no origin, because the device that asked
+	// follows along through those events too.
+	h.Post("/trash/restore-all", func(c fiber.Ctx) error {
+		return trashAll(c, "restored", sessions.Restore)
+	})
+	h.Post("/trash/delete-all", func(c fiber.Ctx) error {
+		return trashAll(c, "deleted", func(id string) (bool, error) {
+			deleted, err := sessions.PermanentDelete(id)
+			if deleted {
+				runs.NotifySessionDeleted(id)
+			}
+			return deleted, err
+		})
 	})
 
 	// GET /api/sessions/:id/subagents — live (running) subagents.
@@ -1078,4 +1104,33 @@ func parseNullableString(body []byte, key string) *string {
 		return nil
 	}
 	return &s
+}
+
+// trashAll applies one trash action to every listed chat, carrying on past a
+// chat that fails. An id that is already gone counts as handled.
+func trashAll(c fiber.Ctx, done string, apply func(id string) (bool, error)) error {
+	var body struct {
+		IDs []string `json:"ids"`
+	}
+	if err := json.Unmarshal(c.Body(), &body); err != nil || len(body.IDs) == 0 {
+		return sessionError(c, fiber.StatusBadRequest, "Field 'ids' is required.")
+	}
+	return runOrStart(c, "trash", "", func(report jobs.Report) jobs.Outcome {
+		var firstErr error
+		failed := 0
+		for i, id := range body.IDs {
+			if _, err := apply(id); err != nil {
+				failed++
+				if firstErr == nil {
+					firstErr = err
+				}
+			}
+			report((i+1)*100/len(body.IDs), "")
+		}
+		if failed > 0 {
+			return jobFailed(fiber.StatusInternalServerError,
+				fmt.Errorf("%d of %d chats could not be %s: %w", failed, len(body.IDs), done, firstErr))
+		}
+		return jobOK(fiber.Map{"count": len(body.IDs)})
+	})
 }

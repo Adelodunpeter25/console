@@ -11,6 +11,7 @@
 //! only the token-free status.
 
 use super::ConsoleDesktopApp;
+use super::types::InMemoryDraft;
 use gpui::Context;
 use std::time::Duration;
 
@@ -327,6 +328,7 @@ impl ConsoleDesktopApp {
             }
         };
         self.stt_recorder = Some(recorder);
+        self.stt_recording_session = self.active_session_for_pane(&pane_id);
         self.stt_recording_pane = Some(pane_id);
         self.stt_recording_started_at = Some(std::time::Instant::now());
         self.stt_recording_secs = 0;
@@ -411,6 +413,7 @@ impl ConsoleDesktopApp {
             return;
         }
         self.stt_recording_pane = None;
+        self.stt_recording_session = None;
         self.stt_recording_started_at = None;
         self.stt_recording_secs = 0;
         self.stt_waveform = std::rc::Rc::from([]);
@@ -426,6 +429,7 @@ impl ConsoleDesktopApp {
             return;
         };
         let pane_id = self.stt_recording_pane.take();
+        let session_id = self.stt_recording_session.take();
         self.stt_recording_started_at = None;
         self.stt_recording_secs = 0;
 
@@ -457,7 +461,11 @@ impl ConsoleDesktopApp {
                         this.stt_waveform_level = 0.02;
                         match (result, pane_id.as_deref()) {
                             (Ok(transcript), Some(pane)) if !transcript.text.trim().is_empty() => {
-                                this.insert_transcript(pane, &transcript.text, cx);
+                                let text = transcript.text.trim();
+                                match session_id.as_deref() {
+                                    Some(session) => this.deliver_transcript(session, text, cx),
+                                    None => this.insert_transcript(pane, text, cx),
+                                }
                                 this.clear_mic_error(cx);
                             }
                             (Ok(_), _) => {
@@ -478,11 +486,38 @@ impl ConsoleDesktopApp {
         .detach();
     }
 
+    /// Add the transcript to the chat it was recorded in: its composer when it
+    /// is on screen, otherwise the draft that composer opens with.
+    fn deliver_transcript(&mut self, session_id: &str, text: &str, cx: &mut Context<Self>) {
+        if let Some(pane_id) = self.pane_showing_session(session_id) {
+            self.insert_transcript(&pane_id, text, cx);
+            return;
+        }
+        let draft = self
+            .drafts
+            .entry(session_id.to_string())
+            .or_insert_with(|| InMemoryDraft {
+                prompt: String::new(),
+                updated_at: 0,
+                mentions: Vec::new(),
+                context_files: Vec::new(),
+                attachments: Vec::new(),
+                annotations: Vec::new(),
+                floating: None,
+            });
+        if !draft.prompt.trim().is_empty() {
+            draft.prompt.push(' ');
+        }
+        draft.prompt.push_str(text);
+        draft.updated_at = chrono::Utc::now().timestamp_millis();
+        self.sidebar_draft_ids.insert(session_id.to_string());
+        self.schedule_draft_push(session_id.to_string(), cx);
+    }
+
     /// Append the transcript to the pane's draft. Existing text is kept, so
     /// dictating mid-draft composes rather than clobbers. The floating
     /// composer's reserved key routes to the card's input instead of a pane.
     fn insert_transcript(&mut self, pane_id: &str, text: &str, cx: &mut Context<Self>) {
-        let text = text.trim();
         let composer = if pane_id == super::floating_composer::FLOATING_KEY {
             self.floating_composer.input.clone()
         } else {

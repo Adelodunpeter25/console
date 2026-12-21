@@ -21,7 +21,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -228,7 +227,6 @@ private fun PromptEditorForm(
     var projectSheetOpen by remember(prompt?.id) { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var formError by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
     val projects by AppContainer.projectStateHolder.state.collectAsStateWithLifecycle()
     val options = serverId?.let { projects.projectsOf(it) }.orEmpty()
 
@@ -245,7 +243,7 @@ private fun PromptEditorForm(
         val selectedProject = if (isGlobal) null else projectId.ifBlank { options.firstOrNull()?.id.orEmpty() }
         saving = true
         formError = null
-        scope.launch {
+        AppContainer.actionScope.launch {
             val ok =
                 AppContainer.promptsRepository.savePrompt(
                     serverId = owner,

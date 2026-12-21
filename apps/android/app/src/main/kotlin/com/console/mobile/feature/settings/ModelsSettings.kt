@@ -18,7 +18,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,7 +74,6 @@ fun ModelsSettings(onBack: () -> Unit) {
         com.console.mobile.data.store
             .settingsServerId(AppContainer.settingsSelection, envState)
     val providerState by AppContainer.providerStateHolder.slices.collectFor(serverId)
-    val scope = rememberCoroutineScope()
     // Pending edits, keyed by role. Null means "unset" — distinct from absent
     // (not yet loaded), so a load never clobbers a choice made before it lands.
     var pending by remember(serverId) { mutableStateOf<Map<String, String?>?>(null) }
@@ -139,7 +137,7 @@ fun ModelsSettings(onBack: () -> Unit) {
                     enabled = dirty && !providerState.savingRoles,
                     loading = providerState.savingRoles,
                     onClick = {
-                        scope.launch {
+                        AppContainer.actionScope.launch {
                             val saved =
                                 AppContainer.providerRepository.saveModelRoles(
                                     serverId ?: return@launch,

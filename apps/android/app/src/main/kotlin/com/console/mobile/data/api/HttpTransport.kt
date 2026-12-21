@@ -1,5 +1,6 @@
 package com.console.mobile.data.api
 
+import com.console.mobile.core.realtime.ServerSignals
 import com.squareup.moshi.JsonAdapter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -9,12 +10,24 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okio.buffer
+import java.io.IOException
+
+/** How far a background job on the server is; [percent] is null when it cannot say. */
+data class JobProgress(
+    val percent: Int?,
+    val message: String,
+)
+
+private const val JOB_RECHECK_MIN_MS = 2_000L
+private const val JOB_RECHECK_MAX_MS = 15_000L
+private const val JOB_UNREACHABLE_MS = 10 * 60_000L
 
 class HttpTransport(
     private val callClient: OkHttpClient,
@@ -164,6 +177,59 @@ class HttpTransport(
                     .build()
             }
         return execute(requestBuilder(url(path)).post(body).build(), client)
+    }
+
+    /**
+     * POST work that can outlast a request. The server runs it as a job, so a
+     * timeout or a lost connection here does not stop it; this waits for the
+     * outcome and returns the reply the plain POST would have given.
+     */
+    suspend fun postJob(
+        path: String,
+        bodyJson: String? = null,
+        timeoutSeconds: Long? = null,
+        onProgress: (JobProgress) -> Unit = {},
+    ): String = awaitJob(post("$path?async=1", bodyJson, timeoutSeconds), onProgress)
+
+    /** Waits for the job a `?async=1` reply names. An older server answers directly; that reply passes through. */
+    suspend fun awaitJob(
+        reply: String,
+        onProgress: (JobProgress) -> Unit = {},
+    ): String {
+        val id = ((json.parseToJsonElement(reply) as? JsonObject)?.get("job") as? JsonPrimitive)?.contentOrNull ?: return reply
+        val key = ServerSignals.job(id)
+        var recheckMs = JOB_RECHECK_MIN_MS
+        var unreachableSince = 0L
+        while (true) {
+            val seen = ServerSignals.count(key)
+            try {
+                val data =
+                    (json.parseToJsonElement(get("/api/jobs/$id")) as? JsonObject)?.get("data") as? JsonObject
+                        ?: JsonObject(emptyMap())
+                unreachableSince = 0L
+                if ((data["state"] as? JsonPrimitive)?.contentOrNull == "done") {
+                    val response = data["response"]?.toString().orEmpty()
+                    val status = (data["status"] as? JsonPrimitive)?.intOrNull ?: 200
+                    if (status >= 400) {
+                        throw ApiException(extractError(response) ?: "Request failed with status $status", code = status.toString())
+                    }
+                    return response
+                }
+                onProgress(
+                    JobProgress(
+                        percent = (data["percent"] as? JsonPrimitive)?.intOrNull,
+                        message = (data["message"] as? JsonPrimitive)?.contentOrNull.orEmpty(),
+                    ),
+                )
+            } catch (e: IOException) {
+                // The job keeps running while the phone is offline.
+                val now = System.currentTimeMillis()
+                if (unreachableSince == 0L) unreachableSince = now
+                if (now - unreachableSince > JOB_UNREACHABLE_MS) throw e
+            }
+            ServerSignals.awaitChange(key, seen, recheckMs)
+            recheckMs = (recheckMs * 2).coerceAtMost(JOB_RECHECK_MAX_MS)
+        }
     }
 
     /**

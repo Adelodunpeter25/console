@@ -857,14 +857,14 @@ impl FloatingComposerView {
                     .when_some(autocomplete, |el, popup| el.child(popup))
                     // cloning — the GitHub section's tap starts a clone that
                     // outlives the menu, so this keeps it visible in the card.
-                    .when_some(repo_cloning, |el, name| {
+                    .when_some(repo_cloning, |el, status| {
                         el.child(
                             div()
                                 .px(px(14.0))
                                 .pb(px(6.0))
                                 .text_size(px(11.5))
                                 .text_color(theme.text_secondary)
-                                .child(format!("Cloning {name}…")),
+                                .child(status),
                         )
                     })
                     // error — a failed launch keeps the card open with the

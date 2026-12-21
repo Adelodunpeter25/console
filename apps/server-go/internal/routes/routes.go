@@ -164,6 +164,7 @@ func New(cfg Config) (*fiber.App, *run.Service, func()) {
 	scriptsSvc := projectssvc.NewProjectScriptsService(projectssvc.NewProjectService(cfg.DB), cfg.Ports)
 	RegisterScriptRoutes(app, scriptsSvc)
 	RegisterProjectRoutes(app, projectssvc.NewProjectService(cfg.DB), projectssvc.NewProjectBootstrapService())
+	RegisterProjectBranchRoutes(app, projects, cfg.Watch)
 	RegisterRepoTaskRoutes(app, projects, projectssvc.NewProjectBootstrapService(), services.NewSessionService(cfg.DB))
 	// One shared usage instance: auth-driven account mutations invalidate
 	// the same cache the usage routes read from.
@@ -222,9 +223,11 @@ func New(cfg Config) (*fiber.App, *run.Service, func()) {
 		return res.GetMcpApp()
 	})
 	RegisterEventRoutes(app, authManager)
+	RegisterJobRoutes(app)
 	RegisterSessionRoutes(app, sessionService, runSvc)
 	RegisterBootstrapRoutes(app, sessionService, runSvc, draftService)
 	RegisterWorktreeLaunchRoutes(app, services.NewSessionService(cfg.DB), runSvc)
+	RegisterPromptLaunchRoutes(app, services.NewSessionService(cfg.DB), runSvc)
 	RegisterBoxLaunchRoutes(app, services.NewSessionService(cfg.DB), runSvc)
 	registerWorktreeRoutes(app, services.NewSessionService(cfg.DB), git.NewWorktreeService())
 	// The provider account store backs multi-account support. Configure

@@ -89,7 +89,9 @@ func (s *ProjectBootstrapService) InitBlank(parentDir, name string) (string, err
 // url.https://github.com/.insteadOf rewrites into os.Environ(), which the
 // runGit child inherits, so git@github.com:org/repo already arrives as
 // HTTPS and picks up the credential helper on the way.
-func (s *ProjectBootstrapService) Clone(url, parentDir, name string) (string, error) {
+//
+// onProgress hears git's phases as they advance.
+func (s *ProjectBootstrapService) Clone(url, parentDir, name string, onProgress func(phase string, percent int)) (string, error) {
 	url = strings.TrimSpace(url)
 	if url == "" {
 		return "", ErrInvalidRepoURL
@@ -129,7 +131,7 @@ func (s *ProjectBootstrapService) Clone(url, parentDir, name string) (string, er
 		return "", ErrGitHubNotConnected
 	}
 
-	if _, err := gitsvc.RunGit(parent, "clone", "--progress", url, dir); err != nil {
+	if err := gitsvc.RunGitProgress(parent, onProgress, "clone", "--progress", url, dir); err != nil {
 		// git cleans up after a failed clone itself in most cases, but a
 		// partial directory is possible (e.g. the network dropped mid-fetch).
 		// Removing it keeps the guard above honest on retry.

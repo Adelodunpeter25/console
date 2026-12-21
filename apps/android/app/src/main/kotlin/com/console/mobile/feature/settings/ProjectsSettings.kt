@@ -18,7 +18,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,7 +65,6 @@ fun ProjectsSettings(
         com.console.mobile.data.store
             .settingsServerId(AppContainer.settingsSelection, envState)
     var busyId by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
     val allProjects = remember(projectState.projectsByServer) { projectState.allProjects }
 
     LaunchedEffect(Unit) { AppContainer.projectRepository.loadProjects() }
@@ -112,7 +110,7 @@ fun ProjectsSettings(
                                             ConfirmButton("Cancel", cancel = true),
                                             ConfirmButton("Remove", destructive = true, onPress = {
                                                 busyId = proj.id
-                                                scope.launch {
+                                                AppContainer.actionScope.launch {
                                                     try {
                                                         withContext(
                                                             Dispatchers.IO,

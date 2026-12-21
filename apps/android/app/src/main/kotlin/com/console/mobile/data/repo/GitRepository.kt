@@ -1,5 +1,6 @@
 package com.console.mobile.data.repo
 
+import com.console.mobile.data.api.ConsoleJson
 import com.console.mobile.data.api.ServerConnection
 import com.squareup.moshi.Moshi
 import com.squareup.wire.WireJsonAdapterFactory
@@ -21,6 +22,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
 import okhttp3.Call
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -94,24 +96,51 @@ class GitRepository(
         projectId: String,
     ) = "$serverId/$projectId"
 
-    /** Keeps [projectBranches] current for these projects until cancelled, reconnecting if a stream drops. */
+    /** Keeps [projectBranches] current for these projects until cancelled, over one stream per server. */
     suspend fun watchProjectBranches(projectsByServer: Map<String, List<ProjectInfo>>) =
         coroutineScope {
-            projectsByServer.forEach { (serverId, projects) ->
-                projects.forEach { project ->
-                    launch {
-                        while (isActive) {
-                            watchStatus(project.path, serverId = serverId).collect { status ->
-                                if (status.branch.isNotBlank()) {
-                                    _projectBranches.update { it + (projectBranchKey(serverId, project.id) to status.branch) }
-                                }
-                            }
-                            delay(3_000)
+            projectsByServer.filterValues { it.isNotEmpty() }.forEach { (serverId, projects) ->
+                launch {
+                    watchBranches(serverId).collect { noteBranch(serverId, it.projectId, it.branch) }
+                    // Only a server without the combined stream gets here.
+                    projects.forEach { project ->
+                        launch {
+                            watchStatus(project.path, serverId = serverId).collect { noteBranch(serverId, project.id, it.branch) }
                         }
                     }
                 }
             }
         }
+
+    private fun noteBranch(
+        serverId: String,
+        projectId: String,
+        branch: String,
+    ) {
+        if (branch.isNotBlank()) _projectBranches.update { it + (projectBranchKey(serverId, projectId) to branch) }
+    }
+
+    @Serializable
+    private data class ProjectBranch(
+        val projectId: String,
+        val branch: String,
+    )
+
+    /** GET /api/projects/branches/watch: every project's branch on one connection. Completes when the server has no such route. */
+    private fun watchBranches(serverId: String): Flow<ProjectBranch> {
+        val connection = connectionFor(null, serverId)
+        val url =
+            connection
+                .baseUrl()
+                .trimEnd('/')
+                .toHttpUrl()
+                .newBuilder()
+                .addEncodedPathSegments("api/projects/branches/watch")
+                .build()
+        return reconnectSse(connection, url, endOnMissing = true) { raw ->
+            runCatching { ConsoleJson.decodeFromString(ProjectBranch.serializer(), raw) }.getOrNull()
+        }
+    }
 
     /** [sessionId] names the chat the folder belongs to, so a chat on another server asks its own server. */
     suspend fun listBranches(
@@ -171,6 +200,7 @@ class GitRepository(
     private fun <T> reconnectSse(
         connection: ServerConnection,
         url: HttpUrl,
+        endOnMissing: Boolean = false,
         decode: (String) -> T?,
     ): Flow<T> =
         callbackFlow {
@@ -190,6 +220,10 @@ class GitRepository(
                         active.set(call)
                         try {
                             call.execute().use { response ->
+                                if (endOnMissing && response.code == 404) {
+                                    close()
+                                    return@launch
+                                }
                                 if (!response.isSuccessful) return@use
                                 backoff = 1_000L
                                 val reader =

@@ -108,6 +108,19 @@ class ChatRepository(
         scheduleDraftPush(sessionId)
     }
 
+    private val sentDrafts = mutableMapOf<String, String>()
+
+    /** A new chat's draft id became a real session; late results for the draft follow it. */
+    fun noteSentAs(
+        draftId: String,
+        sessionId: String,
+    ) {
+        sentDrafts[draftId] = sessionId
+    }
+
+    /** The session a new chat's draft was sent as, or [id] itself. */
+    fun sentAs(id: String): String = sentDrafts[id] ?: id
+
     /** Clear a one-shot focus request once the composer has acted on it. */
     fun consumeFocusRequest(sessionId: String) {
         chats.update(sessionId) { if (it.focusRequest > 0) it.copy(focusRequest = 0) else it }
@@ -1131,6 +1144,32 @@ class ChatRepository(
         }
         val now = chats.get(sessionId)
         return now.input.trim().isNotEmpty() || now.attachments.isNotEmpty()
+    }
+
+    /**
+     * The first message of a new chat, ready to ride along with its creation.
+     * Null when the model cannot take the staged images: [startRun] owns that error.
+     */
+    fun firstPrompt(
+        serverId: String,
+        view: com.console.mobile.data.store.SessionViewState,
+        prompt: String,
+        attachments: List<ImageAttachment>,
+    ): RunPromptDto? {
+        if (attachments.isNotEmpty() && providerRepo?.supportsImages(serverId, view.sessionProvider, view.sessionModelId) == false) return null
+        return RunPromptDto(
+            prompt =
+                com.console.mobile.core.util
+                    .sentPromptText(prompt),
+            modelId = view.sessionModelId,
+            provider = view.sessionProvider,
+            approvalMode = view.approvalMode.takeIf { it.isNotBlank() },
+            thinkingLevel =
+                providerRepo?.validThinkingLevel(serverId, view.sessionProvider, view.sessionModelId, view.thinkingLevel)
+                    ?: view.thinkingLevel.takeIf { providerRepo == null },
+            attachments = attachments,
+            contextFiles = mentionPathsFor(prompt),
+        )
     }
 
     /** Send a prompt — appends the user bubble then opens POST /run SSE (or queues if running). */

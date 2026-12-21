@@ -1,6 +1,7 @@
 package com.console.mobile.data.repo
 
 import com.console.mobile.data.api.ConsoleApi
+import com.console.mobile.data.api.JobProgress
 import com.console.mobile.data.api.ServerConnections
 import com.console.mobile.data.local.PreferencesStore
 import com.console.mobile.data.store.AppStateHolder
@@ -10,6 +11,10 @@ import console.v1.ProjectInfo
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -76,14 +81,51 @@ class ProjectRepository(
         url: String,
         parentDir: String = "",
         name: String? = null,
+        onProgress: (JobProgress) -> Unit = {},
     ): ProjectInfo =
         withContext(Dispatchers.IO) {
-            val proj = apiOf(serverId).cloneProject(url, parentDir, name)
+            val proj = apiOf(serverId).cloneProject(url, parentDir, name, onProgress)
             withContext(Dispatchers.Main.immediate) {
                 projectState.addProject(serverId, proj)
             }
             proj
         }
+
+    /** A clone running on a server; [progress] is null until git reports a phase. */
+    data class RepoClone(
+        val label: String,
+        val progress: JobProgress? = null,
+    )
+
+    private val _clones = MutableStateFlow<Map<String, RepoClone>>(emptyMap())
+
+    /** The clone in flight per server, so a reopened picker still shows it. */
+    val clones: StateFlow<Map<String, RepoClone>> = _clones.asStateFlow()
+
+    /** Clone in the background, one at a time per server. It carries on when the picker closes. */
+    fun startClone(
+        serverId: String,
+        label: String,
+        url: String,
+        onDone: (Result<ProjectInfo>) -> Unit,
+    ) {
+        if (serverId in _clones.value) return
+        _clones.update { it + (serverId to RepoClone(label)) }
+        scope.launch {
+            val result =
+                try {
+                    Result.success(
+                        cloneProject(serverId, url) { progress ->
+                            _clones.update { it + (serverId to RepoClone(label, progress)) }
+                        },
+                    )
+                } catch (e: Exception) {
+                    Result.failure(e)
+                }
+            _clones.update { it - serverId }
+            onDone(result)
+        }
+    }
 
     suspend fun deleteProject(projectId: String) =
         withContext(Dispatchers.IO) {
