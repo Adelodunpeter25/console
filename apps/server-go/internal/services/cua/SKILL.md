@@ -31,6 +31,15 @@ are not part of this API:
 var t = cua.list_tools(); print(t.content[0].text);
 ```
 
+Call `list_tools()` once per session and keep the result; do not repeat it to re-check.
+
+### Result shapes
+
+- `cua.list_apps()` → `structuredContent.apps` (each has `name`, `pid`, `running`, `windows`, `bundle_id`, `launch_path`, `kind`, `active`, `last_used`) and `structuredContent.processes`.
+- `cua.get_desktop_state({})` → `content` is `[image, text, text]`; `structuredContent` has `capture_id`, `screen_width`, `screen_height`, `screenshot_width`, `screenshot_height`, `display`, and `windows`.
+
+Read fields by these names; do not assume other keys exist.
+
 Every method waits for its result. Arguments are one object; methods without arguments take none. Results have
 `{content, structuredContent, isError}`. Successful action results include a
 confirmation when the driver can identify the target. If `isError` is true, read the
@@ -40,6 +49,14 @@ window IDs intact.
 ### Returning a screenshot
 
 An image you only read, `print`, or `log` is never shown: you get its size and capture ID but not the picture. End the script with the image part itself so it is returned:
+
+Desktop screenshot, ending with the image part:
+
+```js
+var d = cua.get_desktop_state({}); d.content.find(function (c) { return c.type === 'image'; })
+```
+
+Window screenshot, ending with the image part:
 
 ```js
 var s = cua.get_window_state({pid: 123, window_id: 456}); s.content.find(function (c) { return c.type === 'image'; })
