@@ -43,6 +43,7 @@ import com.console.mobile.ui.components.confirmAlert
 import com.console.mobile.ui.theme.ConsoleMonoFamily
 import com.console.mobile.ui.theme.NewTheme
 import dev.chrisbanes.haze.hazeSource
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
@@ -104,10 +105,10 @@ fun ServerDetails(
                                 listOf(
                                     ConfirmButton("Cancel", cancel = true),
                                     ConfirmButton("Remove", destructive = true) {
-                                        scope.launch {
+                                        AppContainer.actionScope.launch {
                                             runCatching { AppContainer.accountRepository.revokeServer(server.id) }.onFailure { error = it.message }
                                             onChanged()
-                                            onBack()
+                                            if (scope.isActive) onBack()
                                         }
                                     },
                                 ),
@@ -134,7 +135,7 @@ fun ServerDetails(
                 onClick = {
                     val name = value.trim()
                     renaming = false
-                    scope.launch {
+                    AppContainer.actionScope.launch {
                         runCatching { AppContainer.accountSync.rename(server.id, name) }.onFailure { error = it.message }
                         onChanged()
                     }

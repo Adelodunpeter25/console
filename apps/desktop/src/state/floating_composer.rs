@@ -19,6 +19,7 @@ use console_proto::FloatingDraftChoices;
 use console_core::{
     AgentMessage, ApprovalMode, CreateSessionDto, CreateWorktreeSpec, ImageAttachment,
     LaunchBoxDto, LaunchPromptDto, LaunchWorktreeDto, SelectedModel, SessionHeader, ThinkingLevel,
+    signals,
 };
 use console_ui::common::{
     BranchChoice, FloatingComposerView, FloatingSnapshot, FloatingSubmit, ModelDropdownMenu,
@@ -33,6 +34,10 @@ use super::autocomplete::FLOATING_AUTOCOMPLETE_KEY;
 /// owner rather than strictly by pane, so the card claims a key of its own and
 /// never collides with a real pane id.
 pub(crate) const FLOATING_KEY: &str = "__floating__";
+
+/// Covers a launch that changed before the wait began, a dropped event stream
+/// and older servers.
+const LAUNCH_RECHECK: std::time::Duration = std::time::Duration::from_secs(3);
 
 impl ConsoleDesktopApp {
     /// ⌘N — open the launcher instead of creating a session immediately.
@@ -1182,20 +1187,45 @@ impl ConsoleDesktopApp {
                 });
                 return;
             }
-            let result = client
-                .sessions
-                .create(CreateSessionDto {
-                    cwd: submit.cwd,
-                    project_id: submit.project_id,
-                    model_id: submit.model.as_ref().map(|m| m.model_id.clone()),
-                    provider: submit.model.as_ref().map(|m| m.provider.clone()),
-                    title: None,
-                    approval_mode: Some(approval_mode.value().to_string()),
-                    thinking_level: submit.thinking_level,
-                    worktree,
-                    r#box: submit.r#box,
-                })
-                .await;
+            let model_id = submit.model.as_ref().map(|m| m.model_id.clone());
+            let provider = submit.model.as_ref().map(|m| m.provider.clone());
+            let session = CreateSessionDto {
+                cwd: submit.cwd,
+                project_id: submit.project_id,
+                model_id: model_id.clone(),
+                provider: provider.clone(),
+                title: None,
+                approval_mode: Some(approval_mode.value().to_string()),
+                thinking_level: submit.thinking_level,
+                worktree,
+                r#box: submit.r#box,
+            };
+            // The prompt goes along with the chat, so nothing is left to send
+            // from here. Pastes and files upload to the chat first, and an
+            // older server has no such request: both send it afterwards.
+            let launched =
+                if live_pastes.is_empty() && live_files.is_empty() && !prompt.trim().is_empty() {
+                    let first = LaunchPromptDto {
+                        prompt: prompt.clone(),
+                        context_files: context_files.clone(),
+                        attachments: staged_attachments.clone(),
+                        model_id,
+                        provider,
+                        approval_mode: Some(approval_mode.value().to_string()),
+                        thinking_level: submit.thinking_level,
+                    };
+                    client
+                        .sessions
+                        .launch_with_prompt(session.clone(), first)
+                        .await
+                } else {
+                    Ok(None)
+                };
+            let (result, prompt_sent) = match launched {
+                Ok(Some(header)) => (Ok(header), true),
+                Ok(None) => (client.sessions.create(session).await, false),
+                Err(error) => (Err(error), false),
+            };
 
             // The paste endpoint is per-session, so the card's pastes upload
             // only now that the session exists; a failed one goes inline.
@@ -1266,18 +1296,29 @@ impl ConsoleDesktopApp {
                                 window,
                                 cx,
                             );
-                            // Auto-send: the prompt that described the task *is*
-                            // the task, so it goes straight to the agent instead of
-                            // waiting for a second Enter. This also clears the
-                            // composer, stages the attachments, and pushes the
-                            // optimistic user message into the transcript.
-                            this.submit_prompt_with_context(
-                                prompt.clone(),
-                                staged_attachments.clone(),
-                                Vec::new(),
-                                context_files.clone(),
-                                cx,
-                            );
+                            if prompt_sent {
+                                this.follow_first_prompt(
+                                    &new_session.id,
+                                    prompt.clone(),
+                                    staged_attachments.clone(),
+                                    context_files.clone(),
+                                    approval_mode,
+                                    cx,
+                                );
+                            } else {
+                                // Auto-send: the prompt that described the task *is*
+                                // the task, so it goes straight to the agent instead of
+                                // waiting for a second Enter. This also clears the
+                                // composer, stages the attachments, and pushes the
+                                // optimistic user message into the transcript.
+                                this.submit_prompt_with_context(
+                                    prompt.clone(),
+                                    staged_attachments.clone(),
+                                    Vec::new(),
+                                    context_files.clone(),
+                                    cx,
+                                );
+                            }
                             if let Some(error) = paste_error.as_ref() {
                                 this.set_error(format!("Paste upload failed: {error}"), cx);
                             }
@@ -1388,6 +1429,36 @@ impl ConsoleDesktopApp {
         self.selected_session_id = self.active_session_for_pane(&target_pane);
     }
 
+    /// Show the first prompt of a chat the server created and started in one
+    /// request, and stream its run.
+    fn follow_first_prompt(
+        &mut self,
+        session_id: &str,
+        prompt: String,
+        attachments: Vec<ImageAttachment>,
+        context_files: Vec<String>,
+        approval_mode: ApprovalMode,
+        cx: &mut Context<Self>,
+    ) {
+        let pane_id = self
+            .active_pane_id
+            .clone()
+            .unwrap_or_else(|| "pane-main".to_string());
+        self.clear_draft_for_session(Some(session_id), cx);
+        self.set_attachments_for_pane(&pane_id, Vec::new());
+        self.set_annotations_for_pane(&pane_id, Vec::new());
+        self.composer_for_pane(&pane_id).update(cx, |input, cx| {
+            input.record_prompt_history(prompt.clone(), context_files.clone(), None, cx);
+            input.clear(cx);
+        });
+        let message = first_user_message(prompt, attachments, context_files, approval_mode);
+        self.transcript_for_pane(&pane_id)
+            .update(cx, |t, cx| t.push_message(message, cx));
+        // The run is already ahead of this client: replay it from the start.
+        self.run_last_seq.insert(session_id.to_string(), 0);
+        self.attach_session_run_for_pane(pane_id, session_id.to_string(), None, cx);
+    }
+
     /// Instant box or worktree launch: the server creates the session
     /// immediately, provisions the folder copy or worktree, and runs the
     /// prompt in the background. The card closes this frame; the pane attaches
@@ -1412,19 +1483,12 @@ impl ConsoleDesktopApp {
             Some(id) => self.client_for_server(id),
             None => self.client_for_pane(&pane_id),
         };
-        let optimistic_user_msg = AgentMessage::User {
-            id: None,
-            content: prompt.clone(),
-            attachments: (!staged_attachments.is_empty()).then(|| staged_attachments.clone()),
-            context_files: (!context_files.is_empty()).then(|| context_files.clone()),
-            annotations: None,
-            created_at: Some(chrono::Utc::now().timestamp()),
-            approval_mode: Some(approval_mode.value().to_string()),
-            source: None,
-            source_provider: None,
-            display_text: None,
-            mentions: Vec::new(),
-        };
+        let optimistic_user_msg = first_user_message(
+            prompt.clone(),
+            staged_attachments.clone(),
+            context_files.clone(),
+            approval_mode,
+        );
         let restore_prompt = prompt.clone();
         let restore_mentions = submit.mentions.clone();
         let launch_prompt = LaunchPromptDto {
@@ -1597,7 +1661,8 @@ impl ConsoleDesktopApp {
         self.delete_session(session_id, cx);
     }
 
-    /// Poll a pending box or worktree launch until it leaves provisioning.
+    /// Follow a pending box or worktree launch until it leaves provisioning.
+    /// The server reports each header change on the event bus.
     /// Ready → reopen the chat in its own desk and attach to the auto-started
     /// run. Failed → persistent error in the pane; its Retry and Discard render
     /// from the banner.
@@ -1614,8 +1679,12 @@ impl ConsoleDesktopApp {
             // Provisioning rarely outlives a few seconds; five minutes is a
             // generous ceiling before giving up on the attach — the session
             // itself stays usable via refresh.
-            for _ in 0..300 {
-                tokio::time::sleep(std::time::Duration::from_millis(1000)).await;
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(300);
+            let key = signals::session(&session_id);
+            let mut seen = signals::count(&key);
+            while std::time::Instant::now() < deadline {
+                signals::wait_for_change(&key, seen, LAUNCH_RECHECK).await;
+                seen = signals::count(&key);
                 let Ok(mut header) = client.sessions.header(&session_id).await else {
                     continue;
                 };
@@ -1671,5 +1740,28 @@ impl ConsoleDesktopApp {
             }
         })
         .detach();
+    }
+}
+
+/// The new chat's first message as its transcript shows it until the server's
+/// copy arrives.
+fn first_user_message(
+    prompt: String,
+    attachments: Vec<ImageAttachment>,
+    context_files: Vec<String>,
+    approval_mode: ApprovalMode,
+) -> AgentMessage {
+    AgentMessage::User {
+        id: None,
+        content: prompt,
+        attachments: (!attachments.is_empty()).then_some(attachments),
+        context_files: (!context_files.is_empty()).then_some(context_files),
+        annotations: None,
+        created_at: Some(chrono::Utc::now().timestamp()),
+        approval_mode: Some(approval_mode.value().to_string()),
+        source: None,
+        source_provider: None,
+        display_text: None,
+        mentions: Vec::new(),
     }
 }

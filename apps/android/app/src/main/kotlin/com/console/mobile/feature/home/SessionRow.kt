@@ -26,7 +26,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.rememberSwipeToDismissBoxState
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
@@ -84,7 +83,6 @@ internal fun SessionRow(
 ) {
     val titlePending = isSessionTitlePending(session)
     val currentSession by rememberUpdatedState(session)
-    val scope = rememberCoroutineScope()
     val boxName = session.box?.name?.takeIf { it.isNotBlank() }
     val swipeState =
         rememberSwipeToDismissBoxState(
@@ -94,10 +92,10 @@ internal fun SessionRow(
             confirmValueChange = { value ->
                 val target = currentSession
                 when (value) {
-                    SwipeToDismissBoxValue.StartToEnd -> if (readAction(target) != null) toggleRead(target, scope)
+                    SwipeToDismissBoxValue.StartToEnd -> if (readAction(target) != null) toggleRead(target)
                     SwipeToDismissBoxValue.EndToStart -> {
                         val nowSettled = (target.settled_at ?: 0L) <= 0
-                        settle(target, scope)
+                        settle(target)
                         onSettled(target, nowSettled)
                     }
                     SwipeToDismissBoxValue.Settled -> Unit
@@ -285,11 +283,10 @@ internal fun SessionRow(
     }
 }
 
-private fun toggleRead(
-    session: SessionListItem,
-    scope: kotlinx.coroutines.CoroutineScope,
-) {
-    scope.launch {
+// Settling moves the row to another section, so the row's own scope is
+// cancelled before the server answers; these run on the app's scope instead.
+private fun toggleRead(session: SessionListItem) {
+    AppContainer.actionScope.launch {
         try {
             when (readAction(session)) {
                 ReadAction.MarkRead -> AppContainer.sessionRepository.markSessionRead(session.id)
@@ -302,12 +299,9 @@ private fun toggleRead(
     }
 }
 
-private fun settle(
-    session: SessionListItem,
-    scope: kotlinx.coroutines.CoroutineScope,
-) {
+private fun settle(session: SessionListItem) {
     val settled = (session.settled_at ?: 0L) <= 0
-    scope.launch {
+    AppContainer.actionScope.launch {
         try {
             withContext(Dispatchers.IO) {
                 AppContainer.sessionRepository.settleSession(session.id, settled)

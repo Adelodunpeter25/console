@@ -535,10 +535,12 @@ fun HomeScreen(
                                                                     duration = SnackbarDuration.Short,
                                                                 )
                                                             if (result == SnackbarResult.ActionPerformed) {
-                                                                try {
-                                                                    AppContainer.sessionRepository.settleSession(target.id, !nowSettled)
-                                                                } catch (e: Exception) {
-                                                                    confirmAlert("Failed", e.message ?: "Unable to undo.")
+                                                                AppContainer.actionScope.launch {
+                                                                    try {
+                                                                        AppContainer.sessionRepository.settleSession(target.id, !nowSettled)
+                                                                    } catch (e: Exception) {
+                                                                        confirmAlert("Failed", e.message ?: "Unable to undo.")
+                                                                    }
                                                                 }
                                                             }
                                                         }

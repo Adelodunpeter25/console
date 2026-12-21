@@ -138,7 +138,7 @@ fun AccountSettings(onBack: () -> Unit) {
         p: PendingEnrollment,
         approve: Boolean,
     ) {
-        scope.launch {
+        AppContainer.actionScope.launch {
             runCatching { repo.resolveEnrollment(p.id, approve) }
                 .onSuccess { pending = pending.filterNot { it.id == p.id } }
                 .onFailure { error = it.message }
@@ -220,7 +220,7 @@ fun AccountSettings(onBack: () -> Unit) {
                                             listOf(
                                                 ConfirmButton("Cancel", cancel = true),
                                                 ConfirmButton("Sign out others", destructive = true) {
-                                                    scope.launch {
+                                                    AppContainer.actionScope.launch {
                                                         runCatching { repo.revokeOtherDevices() }
                                                             .onFailure { error = it.message }
                                                         refresh(force = true)
@@ -243,7 +243,7 @@ fun AccountSettings(onBack: () -> Unit) {
                                             listOf(
                                                 ConfirmButton("Cancel", cancel = true),
                                                 ConfirmButton("Sign out", destructive = true) {
-                                                    scope.launch {
+                                                    AppContainer.actionScope.launch {
                                                         runCatching { repo.revokeDevice(d.id) }
                                                             .onFailure { error = it.message }
                                                         refresh(force = true)
@@ -264,7 +264,7 @@ fun AccountSettings(onBack: () -> Unit) {
                                 "This device forgets your account and its servers.",
                                 listOf(
                                     ConfirmButton("Cancel", cancel = true),
-                                    ConfirmButton("Sign out", destructive = true) { scope.launch { AppContainer.accountSync.signOut() } },
+                                    ConfirmButton("Sign out", destructive = true) { AppContainer.actionScope.launch { AppContainer.accountSync.signOut() } },
                                 ),
                             )
                         }

@@ -57,6 +57,7 @@ import io.github.lyxnx.compose.ui.tablericons.outline.EyeOff
 import io.github.lyxnx.compose.ui.tablericons.outline.Folder
 import io.github.lyxnx.compose.ui.tablericons.outline.FolderOpen
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -226,12 +227,12 @@ fun AddProjectScreen(
                     onClick = {
                         val target = currentPath ?: return@ActionButton
                         adding = true
-                        scope.launch {
+                        AppContainer.actionScope.launch {
                             try {
                                 withContext(
                                     Dispatchers.IO,
                                 ) { AppContainer.projectRepository.addProject(serverId ?: error("No server is saved"), target) }
-                                onAdded()
+                                if (scope.isActive) onAdded()
                             } catch (e: Exception) {
                                 confirmAlert("Failed", e.message ?: "Unable to add project.")
                             } finally {

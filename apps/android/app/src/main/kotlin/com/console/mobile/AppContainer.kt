@@ -14,6 +14,7 @@ import com.console.mobile.data.repo.AuthRepository
 import com.console.mobile.data.repo.AutomationsRepository
 import com.console.mobile.data.repo.ChatRepository
 import com.console.mobile.data.repo.ChatServerRouter
+import com.console.mobile.data.repo.DictationRepository
 import com.console.mobile.data.repo.EnvironmentsRepository
 import com.console.mobile.data.repo.FsRepository
 import com.console.mobile.data.repo.GitRepository
@@ -317,6 +318,9 @@ object AppContainer {
     lateinit var scriptsRepository: ScriptsRepository
         private set
 
+    lateinit var dictationRepository: DictationRepository
+        private set
+
     lateinit var automationsRepository: AutomationsRepository
         private set
 
@@ -567,6 +571,7 @@ object AppContainer {
                 authState = authStateHolder,
                 tokenStore = tokenStore,
             )
+        dictationRepository = DictationRepository(authRepository, chatRepository, chatStateHolder)
         deviceRepository =
             com.console.mobile.data.repo
                 .DeviceRepository(servers = settingsServers)

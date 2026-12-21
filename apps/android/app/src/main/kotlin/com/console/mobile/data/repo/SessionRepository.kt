@@ -2,6 +2,7 @@ package com.console.mobile.data.repo
 
 import com.console.mobile.AppContainer
 import com.console.mobile.core.notification.LocalNotificationPresenter
+import com.console.mobile.core.realtime.ServerSignals
 import com.console.mobile.core.util.changeSummary
 import com.console.mobile.data.api.ServerConnections
 import com.console.mobile.data.local.PreferencesStore
@@ -94,6 +95,12 @@ class SessionRepository(
 
         /** How long a run's own stream gets to end it before the header does. */
         const val STREAM_END_GRACE_MS = 2_000L
+
+        /** A folder copy or `git worktree add` is seconds; this is a generous ceiling. */
+        private const val LAUNCH_TIMEOUT_MS = 5 * 60_000L
+
+        /** Covers a change made before the wait began, a dropped event stream and older servers. */
+        private const val LAUNCH_RECHECK_MS = 3_000L
     }
 
     /** The list load running for each server, so one started twice is shared. */
@@ -414,6 +421,10 @@ class SessionRepository(
      * Create the real session from a new chat's picks, move its composer over,
      * and return the new id.
      *
+     * The first prompt goes to the server together with the chat, so nothing is
+     * left to send from here. Staged files are the exception: they upload to
+     * the session, which must exist first.
+     *
      * A pending box or worktree takes its instant-launch endpoint: the session
      * header returns immediately and the server provisions the folder and runs
      * the draft's prompt in the background, so nothing is sent client-side
@@ -451,7 +462,9 @@ class SessionRepository(
         val hasPendingFiles = chats.get(draftId).pendingFiles.isNotEmpty()
         val draftNow = chats.get(draftId)
         val prompt = draftNow.input.trim()
-        if ((view.boxPending || view.worktreePending) && prompt.isNotEmpty() && !hasPendingFiles) {
+        val provisions = view.boxPending || view.worktreePending
+        val firstPrompt = if (provisions) null else chatRepo.firstPrompt(serverId, view, prompt, draftNow.attachments)
+        if ((provisions || firstPrompt != null) && prompt.isNotEmpty() && !hasPendingFiles) {
             // The serializer base64-encodes raw bytes at the request boundary.
             val launchPrompt =
                 com.console.mobile.data.model.RunPromptDto(
@@ -465,7 +478,21 @@ class SessionRepository(
                 )
             val created =
                 withContext(Dispatchers.IO) {
-                    if (view.boxPending) {
+                    if (firstPrompt != null) {
+                        api.launchPromptSession(
+                            java.util.UUID.randomUUID().toString(),
+                            CreateSessionDto(
+                                clearProject = view.projectCleared,
+                                cwd = view.sessionCwd,
+                                projectId = view.projectId,
+                                modelId = view.sessionModelId,
+                                provider = view.sessionProvider,
+                                approvalMode = view.approvalMode,
+                                thinkingLevel = view.thinkingLevel,
+                            ),
+                            firstPrompt,
+                        )
+                    } else if (view.boxPending) {
                         api.launchBoxSession(
                             com.console.mobile.data.model.LaunchBoxDto(
                                 cwd = view.sessionCwd,
@@ -496,62 +523,66 @@ class SessionRepository(
                         )
                     }
                 }
-            withContext(Dispatchers.Main.immediate) {
-                noteLastChatProject(view.projectId, serverId)
-                projectState.prependSession(serverId, created.toList().copy(title_pending = true))
-                applyHeader(created.id, created)
-                if (created.thinking_level.isNullOrBlank() && view.thinkingLevel != null) {
-                    sessions.setView(created.id, sessions.getView(created.id).copy(thinkingLevel = view.thinkingLevel))
+            // Null: a server without the one-request endpoint. The two-step path below handles it.
+            if (created != null) {
+                withContext(Dispatchers.Main.immediate) {
+                    noteLastChatProject(view.projectId, serverId)
+                    projectState.prependSession(serverId, created.toList().copy(title_pending = true))
+                    applyHeader(created.id, created)
+                    if (created.thinking_level.isNullOrBlank() && view.thinkingLevel != null) {
+                        sessions.setView(created.id, sessions.getView(created.id).copy(thinkingLevel = view.thinkingLevel))
+                    }
+                    // The prompt lives on the server now; show it optimistically
+                    // above the provisioning banner, and start the new chat's
+                    // composer clean.
+                    val contextFiles =
+                        chatRepo.mentionPathsFor(prompt)
+                    val optimisticUserMessage =
+                        com.console.mobile.data.model.UserMessage(
+                            id =
+                                com.console.mobile.core.chat
+                                    .newMessageId(),
+                            createdAt = System.currentTimeMillis(),
+                            content = firstPrompt?.prompt ?: prompt,
+                            attachments =
+                                draftNow.attachments.map {
+                                    com.console.mobile.data.model.ImagePart(
+                                        data =
+                                            com.console.mobile.data.model
+                                                .encodeBase64(it.bytes),
+                                        mimeType = it.mimeType,
+                                    )
+                                },
+                            contextFiles = contextFiles,
+                            approvalMode = view.approvalMode.takeIf { it.isNotBlank() },
+                        )
+                    chats.update(created.id) { state ->
+                        state.copy(
+                            turns =
+                                state.turns +
+                                    com.console.mobile.core.chat.TranscriptTurn(
+                                        id =
+                                            com.console.mobile.core.chat
+                                                .newMessageId(),
+                                        createdAt = optimisticUserMessage.createdAt,
+                                        userMessage = optimisticUserMessage,
+                                    ),
+                            input = "",
+                            attachments = emptyList(),
+                            draftUpdatedAt = null,
+                        )
+                    }
+                    chatRepo.noteSentAs(draftId, created.id)
+                    discardNewChat(draftId)
+                    chats.remove(draftId)
+                    // The prompt runs server-side, so no local startRun will clear
+                    // the cached draft. Drop it here or the image comes back in
+                    // the next new chat's composer.
+                    chatRepo.clearFloatingDraft(consumedDraftId = draftId)
                 }
-                // The prompt lives on the server now; show it optimistically
-                // above the provisioning banner, and start the new chat's
-                // composer clean.
-                val contextFiles =
-                    chatRepo.mentionPathsFor(prompt)
-                val optimisticUserMessage =
-                    com.console.mobile.data.model.UserMessage(
-                        id =
-                            com.console.mobile.core.chat
-                                .newMessageId(),
-                        createdAt = System.currentTimeMillis(),
-                        content = prompt,
-                        attachments =
-                            draftNow.attachments.map {
-                                com.console.mobile.data.model.ImagePart(
-                                    data =
-                                        com.console.mobile.data.model
-                                            .encodeBase64(it.bytes),
-                                    mimeType = it.mimeType,
-                                )
-                            },
-                        contextFiles = contextFiles,
-                        approvalMode = view.approvalMode.takeIf { it.isNotBlank() },
-                    )
-                chats.update(created.id) { state ->
-                    state.copy(
-                        turns =
-                            state.turns +
-                                com.console.mobile.core.chat.TranscriptTurn(
-                                    id =
-                                        com.console.mobile.core.chat
-                                            .newMessageId(),
-                                    createdAt = optimisticUserMessage.createdAt,
-                                    userMessage = optimisticUserMessage,
-                                ),
-                        input = "",
-                        attachments = emptyList(),
-                        draftUpdatedAt = null,
-                    )
-                }
-                discardNewChat(draftId)
-                chats.remove(draftId)
-                // The prompt runs server-side, so no local startRun will clear
-                // the cached draft. Drop it here or the image comes back in
-                // the next new chat's composer.
-                chatRepo.clearFloatingDraft(consumedDraftId = draftId)
+                if (provisions) watchLaunch(created.id) else chatRepo.attachServerRun(created.id)
+                return CommitResult(created.id, serverLaunched = true, prompt = prompt)
             }
-            watchLaunch(created.id)
-            return CommitResult(created.id, serverLaunched = true, prompt = prompt)
         }
         val created =
             withContext(Dispatchers.IO) {
@@ -599,6 +630,7 @@ class SessionRepository(
                     draftUpdatedAt = null,
                 )
             }
+            chatRepo.noteSentAs(draftId, created.id)
             discardNewChat(draftId)
             chats.remove(draftId)
             chatRepo.clearFloatingDraft(consumedDraftId = draftId)
@@ -608,7 +640,8 @@ class SessionRepository(
     }
 
     /**
-     * Poll a pending box or worktree launch until it leaves provisioning.
+     * Follow a pending box or worktree launch until it leaves provisioning.
+     * The server reports each header change on the event bus.
      * Ready → [loadDetail] refreshes the header (the launch re-pointed the
      * cwd) and the chat screen attaches to the auto-started run through its
      * existing working-status watcher. Failed → the error lands on the header
@@ -617,15 +650,17 @@ class SessionRepository(
      */
     fun watchLaunch(sessionId: String) {
         scope.launch {
-            // A folder copy or `git worktree add` is seconds; five minutes is
-            // a generous ceiling.
-            repeat(300) {
-                delay(1000)
+            val deadline = System.currentTimeMillis() + LAUNCH_TIMEOUT_MS
+            val key = ServerSignals.session(sessionId)
+            var seen = ServerSignals.count(key)
+            while (System.currentTimeMillis() < deadline) {
+                ServerSignals.awaitChange(key, seen, LAUNCH_RECHECK_MS)
+                seen = ServerSignals.count(key)
                 val detail =
                     try {
                         withContext(Dispatchers.IO) { router.apiFor(sessionId).getSession(sessionId, 1, null) }
                     } catch (_: Exception) {
-                        return@repeat
+                        continue
                     }
                 // An attached folder means provisioning is done even if the
                 // server's in-memory launch flag was never cleared (crash
@@ -921,6 +956,7 @@ class SessionRepository(
 
     /** The server deleted a chat (another device, or the settled-chat sweep). Main thread only. */
     fun onSessionDeletedRemotely(id: String) {
+        projectState.removeDeleted(id)
         if (headerOf(id) != null) forgetSession(id)
     }
 
@@ -958,6 +994,49 @@ class SessionRepository(
         withContext(Dispatchers.Main.immediate) {
             projectState.removeDeleted(id)
             onSessionGone(id)
+        }
+    }
+
+    private val _emptyingTrash = MutableStateFlow(false)
+
+    /** A restore or delete of the whole trash is running on the server. */
+    val emptyingTrash: StateFlow<Boolean> = _emptyingTrash.asStateFlow()
+
+    /** Restore every listed chat. The server does the work; rows leave the list as it reports them. */
+    fun restoreAllSessions(
+        serverId: String,
+        onFailure: (String) -> Unit,
+    ) = applyToTrash(serverId, onFailure) { api, ids -> api.restoreSessions(ids) }
+
+    /** Permanently delete every listed chat, like [restoreAllSessions]. */
+    fun permanentlyDeleteAllSessions(
+        serverId: String,
+        onFailure: (String) -> Unit,
+    ) = applyToTrash(serverId, onFailure) { api, ids ->
+        api.permanentlyDeleteSessions(ids)
+        ids.forEach(onSessionGone)
+    }
+
+    private fun applyToTrash(
+        serverId: String,
+        onFailure: (String) -> Unit,
+        work: suspend (com.console.mobile.data.api.ConsoleApi, List<String>) -> Unit,
+    ) {
+        val ids =
+            projectState.state.value.deletedSessions
+                .map { it.id }
+        if (ids.isEmpty() || _emptyingTrash.value) return
+        _emptyingTrash.value = true
+        scope.launch {
+            try {
+                work(settingsServers.requireApi(serverId), ids)
+            } catch (e: Exception) {
+                onFailure(e.message ?: "Check the connection and try again.")
+            } finally {
+                _emptyingTrash.value = false
+                loadDeletedSessions(serverId)
+                loadServer(serverId)
+            }
         }
     }
 
@@ -1278,6 +1357,8 @@ class SessionRepository(
      */
     fun applyRemoteSessionHeader(header: SessionHeader) {
         applyHeader(header.id, header)
+        // Restored on another device, or by a restore of the whole trash.
+        projectState.removeDeleted(header.id)
         // Only when the header and the chat disagree about an open question: the
         // run stream normally delivers both a question and its answer.
         if ((header.status == "needs_attention") != chatRepo.hasPendingQuestions(header.id)) {

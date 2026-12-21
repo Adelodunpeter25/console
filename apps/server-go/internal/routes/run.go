@@ -3,6 +3,7 @@
 package routes
 
 import (
+	"context"
 	"errors"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/background"
 	"github.com/MoeForge/moego/json"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/tools"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/run"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/jobs"
 	terminalsvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/terminal"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/slowpath"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/types"
@@ -106,7 +108,8 @@ func RegisterRunRoutes(app *fiber.App, runs *run.Service) {
 
 	// GET /api/sessions/:id/run/stream — attach to an in-flight run.
 	// ?since=<seq> replays buffered events newer than seq after a
-	// streamReset frame. 409 when no run is active.
+	// streamReset frame, also for a run that finished moments ago. 409 when
+	// no run is active.
 	app.Get("/api/sessions/:id/run/stream", func(c fiber.Ctx) error {
 		sessionID := c.Params("id")
 		var since *int64
@@ -117,10 +120,13 @@ func RegisterRunRoutes(app *fiber.App, runs *run.Service) {
 			}
 			since = &parsed
 		}
-		if !runs.IsActive(sessionID) {
-			return c.Status(fiber.StatusConflict).JSON(fiber.Map{"success": false, "error": "No active run for session '" + sessionID + "'."})
-		}
 		hub := runs.Hub(sessionID)
+		if hub == nil && since != nil {
+			// A client that already saw the end must hear 409, or it reconnects.
+			if settled := runs.SettledHub(sessionID); settled != nil && settled.HasAfter(*since) {
+				hub = settled
+			}
+		}
 		if hub == nil {
 			return c.Status(fiber.StatusConflict).JSON(fiber.Map{"success": false, "error": "No active run for session '" + sessionID + "'."})
 		}
@@ -242,20 +248,23 @@ func RegisterRunRoutes(app *fiber.App, runs *run.Service) {
 	// POST /api/sessions/:id/compact — compact the history now. 409 while a
 	// run is active or a compact is already running, 422 when there is nothing to shrink.
 	app.Post("/api/sessions/:id/compact", func(c fiber.Ctx) error {
-		err := runs.Compact(c.Context(), c.Params("id"))
-		switch {
-		case err == nil:
-			return c.JSON(fiber.Map{"success": true})
-		case errors.Is(err, run.ErrNoSession):
-			return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"success": false, "error": "Session not found."})
-		case errors.Is(err, run.ErrActive):
-			return c.Status(fiber.StatusConflict).JSON(fiber.Map{"success": false, "error": "A run is active."})
-		case errors.Is(err, run.ErrCompacting):
-			return c.Status(fiber.StatusConflict).JSON(fiber.Map{"success": false, "error": "Already compacting."})
-		case errors.Is(err, run.ErrNothingToCompact):
-			return c.Status(fiber.StatusUnprocessableEntity).JSON(fiber.Map{"success": false, "error": "Nothing to compact."})
-		}
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"success": false, "error": err.Error()})
+		id := c.Params("id")
+		return runOrStart(c, "compact", id, func(jobs.Report) jobs.Outcome {
+			err := runs.Compact(context.Background(), id)
+			switch {
+			case err == nil:
+				return jobs.Outcome{Status: fiber.StatusOK, Body: fiber.Map{"success": true}}
+			case errors.Is(err, run.ErrNoSession):
+				return jobFailed(fiber.StatusNotFound, errors.New("Session not found."))
+			case errors.Is(err, run.ErrActive):
+				return jobFailed(fiber.StatusConflict, errors.New("A run is active."))
+			case errors.Is(err, run.ErrCompacting):
+				return jobFailed(fiber.StatusConflict, errors.New("Already compacting."))
+			case errors.Is(err, run.ErrNothingToCompact):
+				return jobFailed(fiber.StatusUnprocessableEntity, errors.New("Nothing to compact."))
+			}
+			return jobFailed(fiber.StatusInternalServerError, err)
+		})
 	})
 
 	// POST /api/sessions/:id/abort — cancel the active run. Queued prompts

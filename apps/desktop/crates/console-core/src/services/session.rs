@@ -1,5 +1,6 @@
 use crate::types::*;
-use crate::utils::HttpTransport;
+use crate::utils::http_transport::HttpStatusError;
+use crate::utils::{HttpTransport, reply_was_lost};
 use anyhow::{Context, Result, anyhow};
 use prost::Message;
 use serde::{Deserialize, Serialize};
@@ -31,6 +32,15 @@ pub struct AgentBrowserTab {
     pub title: String,
     #[serde(default)]
     pub active: bool,
+}
+
+/// Tries at launching one chat before its prompt goes back to the composer.
+const LAUNCH_ATTEMPTS: u32 = 4;
+
+fn random_id() -> String {
+    use std::hash::{BuildHasher, RandomState};
+    let part = || RandomState::new().hash_one(std::time::SystemTime::now());
+    format!("{:016x}{:016x}", part(), part())
 }
 
 #[derive(Clone)]
@@ -625,6 +635,83 @@ impl SessionService {
         }
     }
 
+    /// `POST /api/sessions/with-prompt` — create a chat and start its first
+    /// run in one request. `None` when the server predates the endpoint.
+    pub async fn launch_with_prompt(
+        &self,
+        session: CreateSessionDto,
+        prompt: LaunchPromptDto,
+    ) -> Result<Option<SessionHeader>> {
+        // Chosen here so a launch whose reply was lost can be found, and sent
+        // again without starting a second chat.
+        let id = random_id();
+        let slow_upload = !prompt.attachments.is_empty();
+        let mut payload = serde_json::to_value(session)?;
+        payload["id"] = serde_json::json!(id);
+        payload["prompt"] = serde_json::to_value(prompt)?;
+        payload["prompt"]["clientMessageId"] = serde_json::json!(id);
+        let mut attempt = 0;
+        loop {
+            let error = match self.send_launch(&payload, slow_upload).await {
+                Err(error) if reply_was_lost(&error) => error,
+                answered => return answered,
+            };
+            if let Ok(header) = self.header(&id).await {
+                return Ok(Some(header));
+            }
+            attempt += 1;
+            if attempt >= LAUNCH_ATTEMPTS {
+                return Err(error);
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(1 << attempt)).await;
+        }
+    }
+
+    async fn send_launch(
+        &self,
+        payload: &serde_json::Value,
+        slow_upload: bool,
+    ) -> Result<Option<SessionHeader>> {
+        let url = self.transport.url("/api/sessions/with-prompt").await;
+        let client = if slow_upload {
+            self.transport.slow_client()
+        } else {
+            self.transport.client()
+        };
+        let resp = client
+            .post(&url)
+            .headers(self.transport.build_headers().await)
+            .json(payload)
+            .send()
+            .await
+            .context("Failed to start the chat")?;
+        if matches!(resp.status().as_u16(), 502..=504) {
+            return Err(anyhow::Error::new(HttpStatusError(resp.status())));
+        }
+        if matches!(
+            resp.status(),
+            reqwest::StatusCode::NOT_FOUND | reqwest::StatusCode::METHOD_NOT_ALLOWED
+        ) {
+            return Ok(None);
+        }
+
+        let body: ApiResponse<SessionHeader> = self
+            .transport
+            .decode_json(resp)
+            .await
+            .context("Failed to parse chat launch response")?;
+        if body.success {
+            body.data
+                .map(Some)
+                .ok_or_else(|| anyhow!("Launched session data is missing"))
+        } else {
+            Err(anyhow!(
+                body.error
+                    .unwrap_or_else(|| "Failed to start the chat".into())
+            ))
+        }
+    }
+
     /// `POST /api/sessions/with-worktree` — instant worktree launch: the
     /// server creates the session immediately and provisions the worktree +
     /// runs the prompt in the background. The returned header carries
@@ -936,6 +1023,48 @@ impl SessionService {
                 body.error
                     .unwrap_or_else(|| "Failed to restore session".into())
             ))
+        }
+    }
+
+    /// `POST /api/sessions/trash/restore-all` — restore these deleted chats.
+    /// The server works through the list even if this window closes.
+    pub async fn restore_all(&self, ids: &[String]) -> Result<()> {
+        self.apply_to_trash("restore-all", ids, "Failed to restore chats")
+            .await
+    }
+
+    /// `POST /api/sessions/trash/delete-all` — irreversibly delete these
+    /// deleted chats, like [`Self::restore_all`].
+    pub async fn permanent_delete_all(&self, ids: &[String]) -> Result<()> {
+        self.apply_to_trash("delete-all", ids, "Failed to delete chats")
+            .await
+    }
+
+    async fn apply_to_trash(
+        &self,
+        action: &str,
+        ids: &[String],
+        failure: &'static str,
+    ) -> Result<()> {
+        let url = self
+            .transport
+            .url(&format!("/api/sessions/trash/{action}?async=1"))
+            .await;
+        let resp = self
+            .transport
+            .client()
+            .post(&url)
+            .headers(self.transport.build_headers().await)
+            .json(&serde_json::json!({ "ids": ids }))
+            .send()
+            .await
+            .context(failure)?;
+        let (_, body): (_, ApiResponse<serde_json::Value>) =
+            self.transport.job_reply(resp, |_| {}).await?;
+        if body.success {
+            Ok(())
+        } else {
+            Err(anyhow!(body.error.unwrap_or_else(|| failure.into())))
         }
     }
 

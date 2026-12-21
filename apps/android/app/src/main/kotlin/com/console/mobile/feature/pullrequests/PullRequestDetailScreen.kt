@@ -22,7 +22,6 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -78,7 +77,6 @@ fun PullRequestDetailScreen(
     modifier: Modifier = Modifier,
 ) {
     val repository = AppContainer.pullRequestRepository
-    val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var detail by remember { mutableStateOf<PullRequestDetail?>(repository.cachedDetail(serverId, owner, repo, number)) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -134,7 +132,7 @@ fun PullRequestDetailScreen(
                         onMarkReady = {
                             markingReady = true
                             mergeError = null
-                            scope.launch {
+                            AppContainer.actionScope.launch {
                                 repository
                                     .markReady(serverId, owner, repo, number)
                                     .onSuccess { reload++ }
@@ -169,7 +167,7 @@ fun PullRequestDetailScreen(
                         merging = true
                         mergeError = null
                         mergeSheet = false
-                        scope.launch {
+                        AppContainer.actionScope.launch {
                             repository
                                 .merge(serverId, owner, repo, number, method, d.head_ref_oid)
                                 .onSuccess {

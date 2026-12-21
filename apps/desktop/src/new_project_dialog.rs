@@ -2,16 +2,15 @@
 //! scratch — a blank folder with `git init`, or a clone of a GitHub repo.
 //!
 //! A separate window rather than an in-window overlay, matching the Settings
-//! window. The server call is synchronous, so the window has to stay alive
-//! and interactive across a clone that can take minutes; a modal overlay
-//! would have to be re-rendered on every busy tick for no benefit.
+//! window, so it stays interactive across a clone that can take minutes.
+//! Closing it does not stop the clone.
 //!
 //! Reachable only from File ▸ New Project…. The existing Add Project flow
 //! (⌘O) registers a folder that already exists — a different job from
 //! creating one, so neither subsumes the other.
 
 use crate::state::ConsoleDesktopApp;
-use console_core::is_github_not_connected;
+use console_core::{JobProgress, is_github_not_connected};
 use console_ui::input::ComposerInput;
 use console_ui::theme::Theme;
 use gpui::{
@@ -48,9 +47,10 @@ pub struct NewProjectDialog {
     /// one. Never a locally-selected path: the backend may be a remote host
     /// where the Mac's folders do not exist.
     parent_dir: String,
-    /// Set while the server call is in flight. The call is synchronous, so
-    /// this is the whole progress story: inputs and buttons go inert.
+    /// Set while the server call is in flight: inputs and buttons go inert.
     busy: bool,
+    /// How far git is with the clone in flight.
+    progress: Option<JobProgress>,
     error: Option<(FailureKind, String)>,
     _subscriptions: Vec<gpui::Subscription>,
 }
@@ -80,6 +80,7 @@ impl NewProjectDialog {
             url_input,
             parent_dir: String::new(),
             busy: false,
+            progress: None,
             error: None,
             _subscriptions: subscription.into_iter().collect(),
         }
@@ -211,6 +212,7 @@ impl NewProjectDialog {
         };
         let client = app.read(cx).client_for_selected_server();
         self.busy = true;
+        self.progress = None;
         self.error = None;
         cx.notify();
 
@@ -227,11 +229,32 @@ impl NewProjectDialog {
                     } else {
                         Some(name.as_str())
                     };
-                    client.projects.clone_project(&url, &parent, folder).await
+                    client
+                        .projects
+                        .clone_project(&url, &parent, folder, |progress| {
+                            if let Some(dialog) = entity.upgrade() {
+                                cx.update(|cx| {
+                                    dialog.update(cx, |this, cx| {
+                                        this.progress = Some(progress);
+                                        cx.notify();
+                                    })
+                                });
+                            }
+                        })
+                        .await
                 }
             };
 
             let Some(dialog) = entity.upgrade() else {
+                // The window was closed while the server worked.
+                cx.update(|cx| {
+                    app.update(cx, |app_state, cx| match result {
+                        Ok(_) => app_state.load_sessions(cx),
+                        Err(error) => {
+                            app_state.set_error(format!("New project failed: {error}"), cx)
+                        }
+                    })
+                });
                 return;
             };
             cx.update(|cx| match result {
@@ -268,6 +291,19 @@ impl Render for NewProjectDialog {
         let theme = Theme::current(cx);
         let busy = self.busy;
         let mode = self.mode;
+        let submit_label = match (&self.progress, busy, mode) {
+            (
+                Some(JobProgress {
+                    percent: Some(percent),
+                    message,
+                }),
+                true,
+                _,
+            ) if !message.is_empty() => format!("{message} {percent}%"),
+            (_, true, _) => "Working…".to_string(),
+            (_, false, NewProjectMode::Blank) => "Create project".to_string(),
+            (_, false, NewProjectMode::Clone) => "Clone repository".to_string(),
+        };
 
         let blank_pick: Rc<dyn Fn(&mut Window, &mut App) + 'static> = {
             let entity = cx.entity();
@@ -406,19 +442,7 @@ impl Render for NewProjectDialog {
                             .gap(px(8.0))
                             .justify_end()
                             .child(button("Cancel", false, busy, cancel, &theme))
-                            .child(button(
-                                if busy {
-                                    "Working…"
-                                } else if mode == NewProjectMode::Blank {
-                                    "Create project"
-                                } else {
-                                    "Clone repository"
-                                },
-                                true,
-                                busy,
-                                submit,
-                                &theme,
-                            )),
+                            .child(button(&submit_label, true, busy, submit, &theme)),
                     ),
             )
     }

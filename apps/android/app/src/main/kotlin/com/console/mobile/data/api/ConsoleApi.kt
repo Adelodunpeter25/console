@@ -117,6 +117,16 @@ interface ConsoleApi {
     suspend fun createSession(payload: CreateSessionDto): SessionHeader
 
     /**
+     * POST /api/sessions/with-prompt — create chat [id] and start its first run
+     * in one request. Null when the server predates the endpoint.
+     */
+    suspend fun launchPromptSession(
+        id: String,
+        payload: CreateSessionDto,
+        prompt: com.console.mobile.data.model.RunPromptDto,
+    ): SessionHeader?
+
+    /**
      * POST /api/sessions/with-worktree — instant launch: the session header
      * returns immediately, the worktree provisions and the prompt runs in the
      * background (header launchState tracks it).
@@ -143,6 +153,12 @@ interface ConsoleApi {
     suspend fun deleteSession(id: String)
 
     suspend fun restoreSession(id: String)
+
+    /** POST /api/sessions/trash/restore-all — the server works through the list on its own. */
+    suspend fun restoreSessions(ids: List<String>)
+
+    /** POST /api/sessions/trash/delete-all — the server works through the list on its own. */
+    suspend fun permanentlyDeleteSessions(ids: List<String>)
 
     /** POST /api/sessions/:id/settle — refused while a run is active or a prompt is queued. */
     suspend fun settleSession(id: String): SessionSettleResponse
@@ -422,6 +438,7 @@ interface ConsoleApi {
         url: String,
         parentDir: String = "",
         name: String? = null,
+        onProgress: (JobProgress) -> Unit = {},
     ): ProjectInfo
 
     // provider API keys (generic, /api/providers/:id/credential). The key is

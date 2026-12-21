@@ -10,6 +10,7 @@
 use std::collections::HashSet;
 use std::time::Duration;
 
+use console_core::signals;
 use console_core::types::session::session_list_item_from_header;
 use console_core::{
     AutomationEvent, BusEvent, BusFrame, NotificationEvent, Prompt, ServerStatus,
@@ -256,7 +257,10 @@ impl ConsoleDesktopApp {
         self.advance_bus_cursor(env_id, event.seq);
         let id = event.id.clone();
         match event.entity.as_str() {
+            "job" => signals::changed(signals::job(&id)),
+            "mcp_server" => signals::changed(signals::mcp_server(&id)),
             "session" => {
+                signals::changed(signals::session(&id));
                 if !self.accept_bus_version(env_id, "session", &id, event.version) {
                     return;
                 }

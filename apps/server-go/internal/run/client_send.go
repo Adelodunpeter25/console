@@ -149,6 +149,16 @@ func (s *Service) SendRun(sessionID string, dto Prompt) (hub *Hub, repeated bool
 	return hub, true, nil
 }
 
+// LaunchOnce runs launch, which creates the chat sessionID and starts its first
+// prompt, unless that prompt already reached the chat; repeated is then true.
+func (s *Service) LaunchOnce(sessionID, clientMessageID string, launch func() error) (repeated bool, err error) {
+	if sessionID == "" || clientMessageID == "" {
+		return false, launch()
+	}
+	_, repeated, err = s.sendOnce(sessionID, clientMessageID, func(*clientSend) error { return launch() })
+	return repeated, err
+}
+
 // SendQueue is QueuePrompt for a client's send: a repeat returns the prompt
 // the first send queued.
 func (s *Service) SendQueue(sessionID string, dto Prompt) (*types.QueuedPrompt, error) {

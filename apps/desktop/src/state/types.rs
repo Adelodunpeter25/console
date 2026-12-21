@@ -643,9 +643,10 @@ pub struct ConsoleDesktopApp {
     /// list is ready by the second open without a boot-time request that
     /// would race the environment's base URL.
     pub github_repos_loaded: bool,
-    /// The repo a task (clone + open or clone + select) is cloning right
-    /// now, so the footer chip and the floating card can show "Cloning
-    /// <name>…" and a second tap waits instead of firing a duplicate clone.
+    /// The status line of the clone a repo task (clone + open or clone +
+    /// select) is waiting on, like "Cloning console… 45%". The footer chip and
+    /// the floating card show it, and a second tap waits instead of firing a
+    /// duplicate clone.
     pub repo_task_cloning: Option<String>,
     /// Pasted provider API keys. See state/provider_credentials.rs.
     pub provider_credentials: Entity<super::provider_credentials::ProviderCredentialSettings>,
@@ -658,6 +659,9 @@ pub struct ConsoleDesktopApp {
     pub stt_recorder: Option<crate::recording::Recorder>,
     /// The pane the take will be dictated into when it is transcribed.
     pub stt_recording_pane: Option<String>,
+    /// The chat that pane showed when the take started. The transcript belongs
+    /// to it even if the pane has moved on.
+    pub stt_recording_session: Option<String>,
     /// When the current take started, for the elapsed-time display.
     pub stt_recording_started_at: Option<std::time::Instant>,
     /// Elapsed seconds of the current take, ticked by a spawn loop so the
@@ -775,6 +779,10 @@ pub struct ConsoleDesktopApp {
     pub session_layouts_cache:
         std::collections::HashMap<(String, String), crate::persistence::PersistedWorkspace>,
     pub deleted_sessions: Vec<SessionListItem>,
+    /// A restore or delete of the whole trash is running on the server.
+    pub emptying_trash: bool,
+    /// Why the last restore or delete in the trash failed.
+    pub trash_error: Option<String>,
     /// The settings view. One per window, reused across openings, so a
     /// half-filled form keeps what was typed into it.
     pub settings_view: Option<gpui::Entity<crate::settings_window::SettingsWindow>>,

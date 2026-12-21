@@ -3,9 +3,19 @@
 //! `SettingsWindow` as a single `mcp` field; rendering delegates here so
 //! this flow lives next to its state instead of inside the window file.
 use std::rc::Rc;
+use std::time::{Duration, Instant};
+
+/// How long a server may take to connect or ask for a sign-in.
+const SETTLE_TIMEOUT: Duration = Duration::from_secs(60);
+/// How long the server may take to finish a sign-in the browser completed.
+const EXCHANGE_TIMEOUT: Duration = Duration::from_secs(90);
+/// The event bus reports each step at once; this covers older servers and a
+/// dropped stream.
+const RECHECK: Duration = Duration::from_secs(2);
 
 const TIMEOUT_MSG: &str = "The local sign-in listener timed out before the browser returned. Return to Console and try again.";
 
+use console_core::signals;
 use console_core::types::mcp::{
     McpAuthType, McpConnectionStatus, McpServerConfig, McpTransportType,
 };
@@ -501,11 +511,14 @@ impl McpTabState {
                         });
                         return;
                     }
-                    // Poll until the server leaves `connecting` —
+                    // Follow the server until it leaves `connecting` —
                     // connected, failed, or waiting on the browser.
+                    let key = signals::mcp_server(&id);
+                    let deadline = Instant::now() + SETTLE_TIMEOUT;
                     let mut auth_url: Option<String> = None;
                     let mut done = false;
-                    for _ in 0..240 {
+                    while Instant::now() < deadline {
+                        let seen = signals::count(&key);
                         match client.mcp.list_servers().await {
                             Ok(list) => {
                                 let terminal =
@@ -544,7 +557,7 @@ impl McpTabState {
                                 return;
                             }
                         }
-                        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+                        signals::wait_for_change(&key, seen, RECHECK).await;
                     }
                     if done {
                         return;
@@ -603,9 +616,11 @@ impl McpTabState {
                         });
                         return;
                     }
-                    // The exchange runs server-side now; poll for
+                    // The exchange runs server-side now; follow it to
                     // the terminal state.
-                    for _ in 0..360 {
+                    let deadline = Instant::now() + EXCHANGE_TIMEOUT;
+                    while Instant::now() < deadline {
+                        let seen = signals::count(&key);
                         match client.mcp.list_servers().await {
                             Ok(list) => {
                                 let terminal = list.iter().find(|s| s.id == id).map(|s| {
@@ -627,7 +642,7 @@ impl McpTabState {
                             }
                             Err(_) => break,
                         }
-                        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+                        signals::wait_for_change(&key, seen, RECHECK).await;
                     }
                 })
                 .detach();

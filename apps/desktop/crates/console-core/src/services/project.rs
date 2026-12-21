@@ -1,3 +1,4 @@
+use super::jobs::JobProgress;
 use crate::types::*;
 use crate::utils::HttpTransport;
 use anyhow::{Context, Result, anyhow};
@@ -182,17 +183,16 @@ impl ProjectService {
     /// stored token fails with a [`GithubNotConnected`] error — check it with
     /// [`is_github_not_connected`].
     ///
-    /// The call is synchronous server-side: this future stays pending for as
-    /// long as the clone runs, which is what the dialog's busy state waits on.
-    /// The shared client sets no request timeout, so a slow clone is not cut
-    /// short.
+    /// The server clones as a job of its own: this future waits for the
+    /// outcome and reports git's progress, but dropping it stops nothing.
     pub async fn clone_project(
         &self,
         url: &str,
         parent_dir: &str,
         name: Option<&str>,
+        on_progress: impl FnMut(JobProgress),
     ) -> Result<ProjectInfo> {
-        let endpoint = self.transport.url("/api/projects/clone").await;
+        let endpoint = self.transport.url("/api/projects/clone?async=1").await;
         let resp = self
             .transport
             .slow_client()
@@ -203,12 +203,8 @@ impl ProjectService {
             .await
             .context("Failed to clone repository")?;
 
-        let status = resp.status();
-        let body: ApiResponse<ProjectInfo> = self
-            .transport
-            .decode_json(resp)
-            .await
-            .context("Failed to parse clone project response")?;
+        let (status, body): (_, ApiResponse<ProjectInfo>) =
+            self.transport.job_reply(resp, on_progress).await?;
         if body.success {
             body.data.ok_or_else(|| anyhow!("Project data is missing"))
         } else {
@@ -254,9 +250,10 @@ impl ProjectService {
         &self,
         url: &str,
         name: Option<&str>,
+        on_progress: impl FnMut(JobProgress),
     ) -> Result<RepoTask> {
         let body = repo_task_body(url, name);
-        let endpoint = self.transport.url("/api/sessions/from-repo").await;
+        let endpoint = self.transport.url("/api/sessions/from-repo?async=1").await;
         let resp = self
             .transport
             .slow_client()
@@ -267,12 +264,8 @@ impl ProjectService {
             .await
             .context("Failed to start task from repository")?;
 
-        let status = resp.status();
-        let body: ApiResponse<RepoTask> = self
-            .transport
-            .decode_json(resp)
-            .await
-            .context("Failed to parse repository task response")?;
+        let (status, body): (_, ApiResponse<RepoTask>) =
+            self.transport.job_reply(resp, on_progress).await?;
         if body.success {
             body.data
                 .ok_or_else(|| anyhow!("Repository task data is missing"))

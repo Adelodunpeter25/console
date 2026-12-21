@@ -1,12 +1,12 @@
 package com.console.mobile.data.repo
 
+import com.console.mobile.core.realtime.ServerSignals
 import com.console.mobile.data.model.McpOAuthCallbackPayload
 import com.console.mobile.data.model.McpSavePayload
 import com.console.mobile.data.store.McpStateHolder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import console.v1.McpServerStatus as McpServerEntry
@@ -23,8 +23,8 @@ class McpRepository(
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
 ) {
     companion object {
-        /** Poll cadence mirrors the desktop client's 250ms. */
-        const val POLL_MS = 250L
+        /** The event bus reports each step at once; this covers older servers and a dropped stream. */
+        const val RECHECK_MS = 2_000L
 
         /** Upper bound waiting for discovery + registration before auth. */
         const val SETTLE_TIMEOUT_MS = 60_000L
@@ -177,6 +177,8 @@ class McpRepository(
         val deadline = System.currentTimeMillis() + timeoutMs
         var last: McpServerEntry? = null
         while (System.currentTimeMillis() < deadline) {
+            val key = ServerSignals.mcpServer(serverId, id)
+            val seen = ServerSignals.count(key)
             try {
                 val list = withContext(Dispatchers.IO) { api.listMcpServers() }
                 mcpState.patch(serverId) { it.copy(servers = list, error = null) }
@@ -187,7 +189,7 @@ class McpRepository(
                 mcpState.patch(serverId) { it.copy(error = e.message ?: "Failed to load MCP servers") }
                 return last
             }
-            delay(POLL_MS)
+            ServerSignals.awaitChange(key, seen, RECHECK_MS)
         }
         return last
     }

@@ -29,18 +29,14 @@ impl ConsoleDesktopApp {
     pub fn restore_deleted_session(&mut self, session_id: String, cx: &mut Context<Self>) {
         let client = self.client_for_selected_server();
         cx.spawn(async move |entity, cx| {
-            if client.sessions.restore(&session_id).await.is_ok() {
-                let _ = cx.update(|cx| {
-                    if let Some(app) = entity.upgrade() {
-                        app.update(cx, |this, cx| {
-                            this.refresh_deleted_sessions(cx);
-                            this.load_sessions(cx);
-                            crate::window::broadcast_settings_refresh(cx);
-                            cx.notify();
-                        });
-                    }
-                });
-            }
+            let result = client.sessions.restore(&session_id).await;
+            let _ = cx.update(|cx| {
+                if let Some(app) = entity.upgrade() {
+                    app.update(cx, |this, cx| {
+                        this.finish_trash_change(result, "Unable to restore the chat", cx)
+                    });
+                }
+            });
         })
         .detach();
     }
@@ -48,21 +44,92 @@ impl ConsoleDesktopApp {
     pub fn permanent_delete_session(&mut self, session_id: String, cx: &mut Context<Self>) {
         let client = self.client_for_selected_server();
         cx.spawn(async move |entity, cx| {
-            if client.sessions.permanent_delete(&session_id).await.is_ok() {
-                let _ = cx.update(|cx| {
-                    if let Some(app) = entity.upgrade() {
-                        app.update(cx, |this, cx| {
+            let result = client.sessions.permanent_delete(&session_id).await;
+            let _ = cx.update(|cx| {
+                if let Some(app) = entity.upgrade() {
+                    app.update(cx, |this, cx| {
+                        if result.is_ok() {
                             // The chat is gone for good, so its remembered
                             // position is dropped with it.
                             this.forget_transcript_scroll_position(&session_id, cx);
-                            this.refresh_deleted_sessions(cx);
-                            crate::window::broadcast_settings_refresh(cx);
-                            cx.notify();
-                        });
-                    }
-                });
-            }
+                        }
+                        this.finish_trash_change(result, "Unable to delete the chat", cx);
+                    });
+                }
+            });
         })
         .detach();
+    }
+
+    /// Restore every listed chat. One request: the server works through the
+    /// list even if this window closes.
+    pub fn restore_all_deleted_sessions(&mut self, cx: &mut Context<Self>) {
+        let Some(ids) = self.begin_emptying_trash(cx) else {
+            return;
+        };
+        let client = self.client_for_selected_server();
+        cx.spawn(async move |entity, cx| {
+            let result = client.sessions.restore_all(&ids).await;
+            let _ = cx.update(|cx| {
+                if let Some(app) = entity.upgrade() {
+                    app.update(cx, |this, cx| {
+                        this.emptying_trash = false;
+                        this.finish_trash_change(result, "Unable to restore every chat", cx);
+                    });
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Permanently delete every listed chat, like
+    /// [`Self::restore_all_deleted_sessions`].
+    pub fn permanent_delete_all_sessions(&mut self, cx: &mut Context<Self>) {
+        let Some(ids) = self.begin_emptying_trash(cx) else {
+            return;
+        };
+        let client = self.client_for_selected_server();
+        cx.spawn(async move |entity, cx| {
+            let result = client.sessions.permanent_delete_all(&ids).await;
+            let _ = cx.update(|cx| {
+                if let Some(app) = entity.upgrade() {
+                    app.update(cx, |this, cx| {
+                        this.emptying_trash = false;
+                        if result.is_ok() {
+                            for id in &ids {
+                                this.forget_transcript_scroll_position(id, cx);
+                            }
+                        }
+                        this.finish_trash_change(result, "Unable to delete every chat", cx);
+                    });
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// The listed ids, or `None` when there is nothing to do or it is already
+    /// being done.
+    fn begin_emptying_trash(&mut self, cx: &mut Context<Self>) -> Option<Vec<String>> {
+        if self.emptying_trash || self.deleted_sessions.is_empty() {
+            return None;
+        }
+        self.emptying_trash = true;
+        self.trash_error = None;
+        cx.notify();
+        Some(self.deleted_sessions.iter().map(|s| s.id.clone()).collect())
+    }
+
+    fn finish_trash_change<E: std::fmt::Display>(
+        &mut self,
+        result: Result<(), E>,
+        failure: &str,
+        cx: &mut Context<Self>,
+    ) {
+        self.trash_error = result.err().map(|error| format!("{failure}: {error}"));
+        self.refresh_deleted_sessions(cx);
+        self.load_sessions(cx);
+        crate::window::broadcast_settings_refresh(cx);
+        cx.notify();
     }
 }

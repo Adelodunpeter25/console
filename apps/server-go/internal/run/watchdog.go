@@ -77,7 +77,32 @@ func (s *Service) releaseSlot(sessionID string, hub *Hub) bool {
 		return false
 	}
 	delete(s.active, sessionID)
+	s.keepSettledLocked(sessionID, hub)
 	return true
+}
+
+// settledHubTTL is how long a finished run can still be replayed.
+const settledHubTTL = 30 * time.Second
+
+// keepSettledLocked holds a finished run's hub briefly. A run that fails at
+// once can settle before the client that started it has attached, and its
+// error exists only as a hub frame.
+func (s *Service) keepSettledLocked(sessionID string, hub *Hub) {
+	s.settled[sessionID] = hub
+	time.AfterFunc(settledHubTTL, func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.settled[sessionID] == hub {
+			delete(s.settled, sessionID)
+		}
+	})
+}
+
+// SettledHub returns the hub of a run that finished moments ago, or nil.
+func (s *Service) SettledHub(sessionID string) *Hub {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.settled[sessionID]
 }
 
 // cancelActive cancels the active run's current context while holding the

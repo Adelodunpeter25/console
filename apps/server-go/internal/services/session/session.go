@@ -107,8 +107,12 @@ func (s *Service) Create(opts types.CreateSessionOptions) (types.SessionHeader, 
 	cwd := opts.Cwd
 	var projectID *string
 	if opts.ProjectNull {
-		// Explicit null => scratchpad session: fresh id, sandboxed cwd.
-		id = utils.RandomID()
+		// Explicit null => scratchpad session, sandboxed cwd. The client's id is
+		// kept so a launch whose reply was lost can be found; it names a folder,
+		// so anything that is not a plain name is replaced.
+		if id == "" || id != filepath.Base(id) || id == "." || id == ".." || strings.ContainsAny(id, `/\`) {
+			id = utils.RandomID()
+		}
 		if cwd == "" {
 			cwd = filepath.Join(utils.ConsoleStorageDir(), "scratch", id)
 		}

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/events"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -44,6 +45,7 @@ type ServerStatus struct {
 }
 
 type serverState struct {
+	id      string
 	status  string
 	err     string
 	authURL string
@@ -112,9 +114,10 @@ func (m *Manager) Connect(id string, redirectURL ...string) error {
 	if len(redirectURL) > 0 {
 		redirect = redirectURL[0]
 	}
-	st := &serverState{status: StatusConnecting, cancel: cancel, ready: make(chan struct{}), redirectURL: redirect}
+	st := &serverState{id: id, status: StatusConnecting, cancel: cancel, ready: make(chan struct{}), redirectURL: redirect}
 	m.states[id] = st
 	m.mu.Unlock()
+	publishState(id)
 	go func() {
 		defer crashreport.Recover()
 		m.run(ctx, cfg, st)
@@ -157,6 +160,13 @@ func (m *Manager) update(st *serverState, fn func(*serverState)) {
 	m.mu.Lock()
 	fn(st)
 	m.mu.Unlock()
+	publishState(st.id)
+}
+
+// publishState reports that a server's row changed, so a client waiting for
+// a connection or a sign-in URL refetches the list instead of polling it.
+func publishState(id string) {
+	events.Publish(events.EntityMcpServer, id, events.OpUpdated, "")
 }
 
 func (m *Manager) fail(st *serverState, err error) {
@@ -316,6 +326,7 @@ func (m *Manager) Disconnect(id string) {
 	if st.client != nil {
 		_ = st.client.Close()
 	}
+	publishState(id)
 }
 
 // ResetAuth drops the stored credential so the next connect signs in afresh.

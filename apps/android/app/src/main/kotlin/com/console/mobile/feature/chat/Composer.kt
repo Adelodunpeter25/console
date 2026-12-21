@@ -79,8 +79,6 @@ fun Composer(
             }?.path
             ?: sessionCwd
     val chatServer = AppContainer.chatServerRouter.serverOrDefault(sessionId)
-    // Mention/text state first: dictation appends to the live draft via
-    // [MentionState.fieldValue], read at transcript-arrival time.
     val mentions =
         remember(sessionId) {
             MentionState(sessionId, onChange).also { it.syncExternal(value) }
@@ -91,12 +89,6 @@ fun Composer(
         rememberDictationState(
             sessionId = sessionId,
             chatServer = chatServer,
-            currentDraft = { mentions.fieldValue.text },
-            onTranscript = { text ->
-                mentions.fieldValue =
-                    mentions.fieldValue.copy(text = text)
-                onChange(text)
-            },
         )
     val autocomplete =
         rememberAutocompleteState(

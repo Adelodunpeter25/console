@@ -4,10 +4,12 @@
 package routes
 
 import (
+	"context"
 	"errors"
 	"github.com/MoeForge/moego/json"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/integrations"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/jobs"
 
 	"github.com/gofiber/fiber/v3"
 
@@ -64,63 +66,47 @@ func RegisterIntegrationRoutes(app *fiber.App) {
 	})
 }
 
-// installIntegration dispatches one install request and answers the full row
-// list, so clients replace state instead of patching a single row.
-func installIntegration(c fiber.Ctx, id string) error {
-	var err error
-	switch id {
-	case "gh":
-		_, err = integrations.InstallGhCLI(c.Context())
-	case "agent-browser":
-		_, err = integrations.InstallAgentBrowser(c.Context())
-	case "desktop":
-		_, err = integrations.InstallDesktop(c.Context())
-	case "browser":
-		_, err = integrations.InstallBrowser(c.Context())
-	default:
-		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"success": false, "error": "unknown integration"})
-	}
-	if err != nil {
-		status := fiber.StatusBadGateway
-		if errors.Is(err, integrations.ErrGhPlatformUnsupported) ||
-			errors.Is(err, integrations.ErrAgentBrowserPlatformUnsupported) ||
-			errors.Is(err, integrations.ErrDesktopPlatformUnsupported) ||
-			errors.Is(err, integrations.ErrBrowserPlatformUnsupported) {
-			status = fiber.StatusBadRequest
-		}
-		return c.Status(status).JSON(fiber.Map{"success": false, "error": err.Error()})
-	}
-	raw, err := marshalIntegrations()
-	if err != nil {
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"success": false, "error": "encode failed"})
-	}
-	return c.JSON(fiber.Map{"success": true, "data": json.RawMessage(raw)})
+var integrationInstalls = map[string]func(context.Context) (integrations.IntegrationInfo, error){
+	"gh":            integrations.InstallGhCLI,
+	"agent-browser": integrations.InstallAgentBrowser,
+	"desktop":       integrations.InstallDesktop,
+	"browser":       integrations.InstallBrowser,
 }
 
-// updateIntegration mirrors installIntegration for the update action.
+var integrationUpdates = map[string]func(context.Context) (integrations.IntegrationInfo, error){
+	"gh":            integrations.UpdateGhCLI,
+	"agent-browser": integrations.UpdateAgentBrowser,
+}
+
+func installIntegration(c fiber.Ctx, id string) error {
+	return runIntegration(c, id, integrationInstalls[id])
+}
+
 func updateIntegration(c fiber.Ctx, id string) error {
-	var err error
-	switch id {
-	case "gh":
-		_, err = integrations.UpdateGhCLI(c.Context())
-	case "agent-browser":
-		_, err = integrations.UpdateAgentBrowser(c.Context())
-	default:
-		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"success": false, "error": "unknown integration"})
-	}
-	if err != nil {
-		status := fiber.StatusBadGateway
-		if errors.Is(err, integrations.ErrGhPlatformUnsupported) ||
-			errors.Is(err, integrations.ErrAgentBrowserPlatformUnsupported) {
-			status = fiber.StatusBadRequest
+	return runIntegration(c, id, integrationUpdates[id])
+}
+
+// runIntegration runs one install or update and answers the full row list, so
+// clients replace state instead of patching a single row. A package manager
+// can take minutes; the shared key makes a second tap join the first.
+func runIntegration(c fiber.Ctx, id string, apply func(context.Context) (integrations.IntegrationInfo, error)) error {
+	return runOrStart(c, "integration", id, func(jobs.Report) jobs.Outcome {
+		if _, err := apply(context.Background()); err != nil {
+			status := fiber.StatusBadGateway
+			if errors.Is(err, integrations.ErrGhPlatformUnsupported) ||
+				errors.Is(err, integrations.ErrAgentBrowserPlatformUnsupported) ||
+				errors.Is(err, integrations.ErrDesktopPlatformUnsupported) ||
+				errors.Is(err, integrations.ErrBrowserPlatformUnsupported) {
+				status = fiber.StatusBadRequest
+			}
+			return jobFailed(status, err)
 		}
-		return c.Status(status).JSON(fiber.Map{"success": false, "error": err.Error()})
-	}
-	raw, err := marshalIntegrations()
-	if err != nil {
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"success": false, "error": "encode failed"})
-	}
-	return c.JSON(fiber.Map{"success": true, "data": json.RawMessage(raw)})
+		raw, err := marshalIntegrations()
+		if err != nil {
+			return jobFailed(fiber.StatusInternalServerError, errors.New("encode failed"))
+		}
+		return jobOK(json.RawMessage(raw))
+	})
 }
 
 func marshalIntegrations() (json.RawMessage, error) {

@@ -139,7 +139,7 @@ impl SttService {
     /// audio lives only for this request: it is sent once and dropped, and
     /// nothing here retains it.
     pub async fn transcribe(&self, wav: &[u8]) -> Result<SttTranscript> {
-        let url = self.transport.url("/api/stt/transcribe").await;
+        let url = self.transport.url("/api/stt/transcribe?async=1").await;
         let part = reqwest::multipart::Part::bytes(wav.to_vec())
             .file_name("dictation.wav")
             .mime_str("audio/wav")
@@ -160,11 +160,8 @@ impl SttService {
             .await
             .context("Failed to transcribe recording")?;
 
-        let body: ApiResponse<SttTranscript> = self
-            .transport
-            .decode_json(resp)
-            .await
-            .context("Failed to parse transcription response")?;
+        let (_, body): (_, ApiResponse<SttTranscript>) =
+            self.transport.job_reply(resp, |_| {}).await?;
         if body.success {
             Ok(body.data.unwrap_or_default())
         } else {

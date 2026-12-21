@@ -251,7 +251,7 @@ fun FilesScreen(onBack: () -> Unit) {
 
     fun downloadFile(entry: FsTreeEntry) {
         val server = serverId ?: return
-        scope.launch {
+        AppContainer.actionScope.launch {
             try {
                 val saved = withContext(Dispatchers.IO) {
                     downloadToDevice(androidContext, entry.name) {
@@ -279,7 +279,7 @@ fun FilesScreen(onBack: () -> Unit) {
             buttons = listOf(
                 ConfirmButton("Cancel", cancel = true),
                 ConfirmButton("Delete", destructive = true, onPress = {
-                    scope.launch {
+                    AppContainer.actionScope.launch {
                         try {
                             withContext(Dispatchers.IO) {
                                 if (entry.is_dir) {
