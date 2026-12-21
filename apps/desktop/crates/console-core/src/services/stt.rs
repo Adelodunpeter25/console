@@ -152,7 +152,7 @@ impl SttService {
         headers.remove(reqwest::header::CONTENT_TYPE);
         let resp = self
             .transport
-            .client()
+            .slow_client()
             .post(&url)
             .headers(headers)
             .multipart(form)

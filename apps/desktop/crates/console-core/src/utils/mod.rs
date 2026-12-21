@@ -82,7 +82,10 @@ pub fn diff_result_from_proto(parsed: &console_proto::ParsedDiff) -> DiffResult 
         removed: parsed.removed as usize,
     }
 }
-pub use http_transport::{HttpTransport, decode_json_bytes, fetch_url_bytes, probe_backend};
+pub use http_transport::{
+    HttpTransport, decode_json_bytes, fetch_url_bytes, http_status, never_sent, probe_backend,
+    reply_was_lost,
+};
 pub use page_title::{extract_html_title, fetch_page_title};
 pub use pairing_url::{PairingUrl, host_port, parse_pairing_url, split_pairing_line};
 pub use server_auth_store::StoredServerAuth;
