@@ -38,7 +38,7 @@ var builtinCatalog = []builtinDoc{
 
 	{name: "batchWrite", group: "files", signature: "batchWrite(files, [{stopOnError}])", doc: "Write many files at once; files is [{path, content}, ...]. Throws if any path/content is undefined or null; same JS escaping rules as write."},
 
-	{name: "fetch", group: "web", signature: "fetch(url, [options])", doc: "Fetch a web page as markdown or text. Aliases: webFetch."},
+	{name: "fetch", group: "web", signature: "fetch(url, [options])", doc: "Fetch a web page as text to read. The result is a string, not a Response: for an API or an exact body pass {data:true} and get {status, ok, headers, truncated, text(), json()}, which does not throw on an error status. Network failures always throw. Other options: timeoutMs, maxBytes. Aliases: webFetch."},
 	{name: "webSearch", group: "web", signature: "webSearch(query, [options])", doc: "Search the web (DuckDuckGo/Brave)."},
 
 	{name: "ask", group: "user", signature: "ask(question, [options], [isMultiSelect]) | ask({question, options, isMultiSelect, skippable})", doc: "Ask the user a clarifying question; returns their answer. Pass skippable:false for a required question."},

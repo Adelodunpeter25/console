@@ -129,8 +129,19 @@ const bootstrapScript = `
     globalThis.listDir = globalThis.list;
 
     globalThis.fetch = async function(url, options) {
-        const input = typeof url === "object" ? url : Object.assign({ url: String(url) }, options || {});
-        return textOf(await bridge.call({ tool: "webFetch", input: input }));
+        const input = Object.assign({}, typeof url === "object" ? url : { url: String(url) }, options || {});
+        if (!takeData(input)) return textOf(await bridge.call({ tool: "webFetch", input: input }));
+        input.raw = true;
+        const res = await bridge.call({ tool: "webFetch", input: input, data: true });
+        return {
+            url: res.url,
+            status: res.status,
+            ok: res.status >= 200 && res.status < 300,
+            headers: res.headers,
+            truncated: res.truncated,
+            text() { return res.body; },
+            json() { return JSON.parse(res.body); }
+        };
     };
     globalThis.webFetch = globalThis.fetch;
 
