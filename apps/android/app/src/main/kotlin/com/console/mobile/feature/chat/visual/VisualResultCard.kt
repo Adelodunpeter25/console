@@ -150,14 +150,15 @@ private fun MediaCard(
     DisposableEffect(activeKey) {
         onDispose { ActiveInlineMedia.release(activeKey) }
     }
-    val openClick =
-        if (localPath != null && !active) {
-            Modifier.clickable(onClickLabel = "Open $fileName") { actions.open(localPath) }
+    val cardClick =
+        if (previewable) {
+            val labelText = if (active) "Close preview" else "Preview $fileName"
+            Modifier.clickable(onClickLabel = labelText) { ActiveInlineMedia.toggle(activeKey) }
         } else {
             Modifier
         }
     Surface(
-        modifier = Modifier.fillMaxWidth().then(openClick),
+        modifier = Modifier.fillMaxWidth().then(cardClick),
         color = NewTheme.Card,
         shape = RoundedCornerShape(10.dp),
         border = BorderStroke(1.dp, NewTheme.CardBorder),

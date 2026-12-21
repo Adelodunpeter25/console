@@ -16,8 +16,8 @@ use gpui::{DispatchPhase, HitboxBehavior, MouseDownEvent, canvas};
 use crate::browser::host::{HostCallbacks, HostContent, SystemWebviewHost as WebviewHost};
 use crate::chat::html::resolve_media_url_for_session;
 use crate::markdown::file_links;
-use crate::markdown::render::{LinkHandler, TranscriptSelection};
-use crate::primitives::{IconName, app_icon, file_type_icon};
+use crate::markdown::render::TranscriptSelection;
+use crate::primitives::file_type_icon;
 use crate::theme::Theme;
 #[cfg(target_os = "macos")]
 use crate::viewer::media_view::{MediaFileKind, media_page_html};
@@ -122,6 +122,15 @@ fn deactivate_media_card(key: &str) {
         let mut hosts = hosts.borrow_mut();
         detach_media_host(&mut hosts, key);
     });
+}
+
+fn toggle_media_card(key: &str, active: bool, cx: &mut App) {
+    if active {
+        deactivate_media_card(key);
+    } else {
+        activate_media_card(key);
+    }
+    cx.refresh_windows();
 }
 
 /// Resolve the authenticated media URL once per card, after activation.
@@ -308,7 +317,6 @@ pub struct VisualCard {
     row: String,
     #[allow(dead_code)]
     selection: TranscriptSelection,
-    on_open_file: Option<LinkHandler>,
 }
 
 impl VisualCard {
@@ -316,13 +324,6 @@ impl VisualCard {
     /// its server.
     pub fn session_id(mut self, session_id: Option<String>) -> Self {
         self.session_id = session_id;
-        self
-    }
-
-    /// The transcript's own file-link handler: clicking a media card opens the
-    /// same workspace file tab a markdown file link would.
-    pub fn on_open_file(mut self, handler: Option<LinkHandler>) -> Self {
-        self.on_open_file = handler;
         self
     }
 
@@ -336,7 +337,6 @@ impl VisualCard {
             session_id: None,
             row: row.into(),
             selection,
-            on_open_file: None,
         }
     }
 }
@@ -449,32 +449,23 @@ impl RenderOnce for VisualCard {
                                         ),
                                 );
                             if clickable {
-                                card = card.cursor_pointer().hover(|style| style.bg(theme.overlay));
-                                if let Some(handler) = self.on_open_file.clone() {
-                                    let open_path = path.to_string();
-                                    #[cfg(target_os = "macos")]
-                                    let focus_key = key.clone();
-                                    card = card.on_mouse_down(
-                                        MouseButton::Left,
-                                        move |_, window, cx| {
-                                            cx.stop_propagation();
-                                            #[cfg(target_os = "macos")]
-                                            MEDIA_HOSTS.with(|hosts| {
-                                                if let Some(host) = hosts.borrow().get(&focus_key)
-                                                    && host.native_focus_within()
-                                                {
-                                                    host.focus_parent();
-                                                }
-                                            });
-                                            handler(&open_path, window, cx);
-                                        },
-                                    );
-                                }
-                                card = card.child(app_icon(
-                                    IconName::ArrowUpRight,
-                                    12.0,
-                                    theme.text_tertiary,
-                                ));
+                                let card_toggle_key = key.clone();
+                                card = card
+                                    .cursor_pointer()
+                                    .hover(|style| style.bg(theme.overlay))
+                                    .on_mouse_down(MouseButton::Left, move |_, _, cx| {
+                                        cx.stop_propagation();
+                                        #[cfg(target_os = "macos")]
+                                        MEDIA_HOSTS.with(|hosts| {
+                                            if let Some(host) =
+                                                hosts.borrow().get(&card_toggle_key)
+                                                && host.native_focus_within()
+                                            {
+                                                host.focus_parent();
+                                            }
+                                        });
+                                        toggle_media_card(&card_toggle_key, active, cx);
+                                    });
                                 let toggle_key = key.clone();
                                 card = card.child(
                                     div()
@@ -499,12 +490,7 @@ impl RenderOnce for VisualCard {
                                                     host.focus_parent();
                                                 }
                                             });
-                                            if active {
-                                                deactivate_media_card(&toggle_key);
-                                            } else {
-                                                activate_media_card(&toggle_key);
-                                            }
-                                            cx.refresh_windows();
+                                            toggle_media_card(&toggle_key, active, cx);
                                         }),
                                 );
                             }
