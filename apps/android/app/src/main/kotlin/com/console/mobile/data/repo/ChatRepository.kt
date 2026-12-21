@@ -99,6 +99,9 @@ class ChatRepository(
 
     private val unsentPrompts = mutableMapOf<String, UnsentPrompt>()
 
+    /** Prompts taken from the composer whose queueing the server has not confirmed, oldest first. */
+    private val pendingQueues = mutableMapOf<String, List<UnsentPrompt>>()
+
     /** Stop requests still on their way; the run must not be re-attached meanwhile. */
     private val stopJobs = mutableMapOf<String, Job>()
 
@@ -261,7 +264,16 @@ class ChatRepository(
         if (sessionId == floatingConsumedDraftId) return
         val key = draftKey(sessionId)
         val state = chats.get(sessionId)
-        if (state.input.isNotBlank()) {
+        // Prompts still being queued exist nowhere else, so they are saved above what was typed since.
+        val waiting = pendingQueues[sessionId].orEmpty()
+        val text = (waiting.map { it.prompt } + state.input).filter { it.isNotBlank() }.joinToString("\n\n")
+        if (waiting.isNotEmpty()) {
+            val only = waiting.singleOrNull()?.takeIf { state.input.isBlank() && it.attachmentIds.isEmpty() }
+            copies.saveDraft(
+                key,
+                LocalDraft(text, System.currentTimeMillis(), serverOf(sessionId).orEmpty(), only?.clientMessageId),
+            )
+        } else if (state.input.isNotBlank()) {
             val unsent = unsentPrompts[sessionId]?.takeIf { it.prompt == state.input.trim() && state.attachments.isEmpty() && it.attachmentIds.isEmpty() }
             copies.saveDraft(
                 key,
@@ -281,7 +293,8 @@ class ChatRepository(
     private fun draftConfirmed(key: String) {
         dirtyDrafts.remove(key)
         draftFailures.remove(key)
-        savedCopies?.removeDraft(key)
+        // Only existing chats queue prompts, and their draft key is the session id.
+        if (key in pendingQueues) saveLocalDraft(key) else savedCopies?.removeDraft(key)
     }
 
     /** Push an edit made before the server's own draft was known, now that it lost to ours. */
@@ -636,7 +649,7 @@ class ChatRepository(
         val state = chats.get(sessionId)
         val text = state.input
         // The empty composer is a prompt still being sent; its saved copy must stay until the server has it.
-        if (text.isBlank() && sessionId in pendingRuns) return
+        if (text.isBlank() && (sessionId in pendingRuns || sessionId in pendingQueues)) return
         val held = serverDrafts[key]
         val draft =
             console.v1.ChatDraft(
@@ -1715,6 +1728,7 @@ class ChatRepository(
         // A chip carries no attachments of its own, and must not take the draft's.
         val attachments = if (clearComposer) session.attachments else emptyList()
         val clientMessageId = clientMessageIdFor(sessionId, prompt, attachments)
+        val pending = UnsentPrompt(prompt, attachments.map { it.id }, clientMessageId)
 
         if (clearComposer) {
             // Clear local input so user can type subsequent notes
@@ -1726,7 +1740,11 @@ class ChatRepository(
                 )
             }
             markSentClear(sessionId)
-            flushDraft(sessionId)
+            // The synced draft is cleared once the server has the prompt; until then
+            // the saved copy survives the app being closed.
+            draftPushJobs.remove(draftKey(sessionId))?.second?.cancel()
+            pendingQueues[sessionId] = pendingQueues[sessionId].orEmpty() + pending
+            saveLocalDraft(sessionId)
         }
         projectState?.unsettleSession(sessionId)
 
@@ -1753,18 +1771,32 @@ class ChatRepository(
                         tries += 1
                         it.queuePrompt(sessionId, body)
                     }
+                if (clearComposer) {
+                    queueSettled(sessionId, pending)
+                    dirtyDrafts.add(draftKey(sessionId))
+                    flushDraft(sessionId)
+                }
                 // A repeat is answered with the first try's prompt, which may have run by now.
                 if (tries > 1) loadQueuedPrompt(sessionId) else chats.update(sessionId) { it.copy(queuedPrompt = it.queuedPrompt ?: queued) }
             } catch (e: Exception) {
                 // Restore draft on failure. A chip never took the draft, so
                 // there is nothing to give back.
                 if (clearComposer) {
+                    queueSettled(sessionId, pending)
                     giveBack(sessionId, prompt, attachments)
-                    unsentPrompts[sessionId] = UnsentPrompt(prompt, attachments.map { it.id }, clientMessageId)
+                    unsentPrompts[sessionId] = pending
                 }
                 markError(sessionId, "Not queued. " + (e.message ?: "Check the connection and try again."))
             }
         }
+    }
+
+    private fun queueSettled(
+        sessionId: String,
+        pending: UnsentPrompt,
+    ) {
+        val left = pendingQueues[sessionId].orEmpty() - pending
+        if (left.isEmpty()) pendingQueues.remove(sessionId) else pendingQueues[sessionId] = left
     }
 
     /** Discard staged prompt from server (DELETE /api/sessions/:id/queue). */
@@ -1994,6 +2026,7 @@ class ChatRepository(
         controllers.remove(sessionId)?.cancel()
         pendingRuns.remove(sessionId)
         unsentPrompts.remove(sessionId)
+        pendingQueues.remove(sessionId)
         // A push still waiting would keep asking for a chat that is gone.
         val key = draftKey(sessionId)
         if (key == sessionId) {
