@@ -11,6 +11,7 @@ package services
 import (
 	"sync"
 
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/events"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/types"
 )
 
@@ -94,21 +95,30 @@ func (r *WorktreeLaunchRegistry) Get(sessionID string) *SessionLaunch {
 // MarkFailed records a launch failure with the message clients display.
 func (r *WorktreeLaunchRegistry) MarkFailed(sessionID string, message string) {
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	launch, ok := r.launches[sessionID]
-	if !ok {
-		return
+	if ok {
+		launch.State = LaunchFailed
+		launch.Error = message
 	}
-	launch.State = LaunchFailed
-	launch.Error = message
+	r.mu.Unlock()
+	if ok {
+		publishLaunch(sessionID)
+	}
 }
 
 // Clear drops the launch entry (provisioning finished cleanly). Absent
 // launch_state means ready.
 func (r *WorktreeLaunchRegistry) Clear(sessionID string) {
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	delete(r.launches, sessionID)
+	r.mu.Unlock()
+	publishLaunch(sessionID)
+}
+
+// publishLaunch reports a launch that finished or failed. The launch state
+// lives in the header, so clients refetch it instead of polling for it.
+func publishLaunch(sessionID string) {
+	events.Publish(events.EntitySession, sessionID, events.OpUpdated, "")
 }
 
 // TakeFailedOf returns a failed launch of the given kind and resets it to

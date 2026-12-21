@@ -14,6 +14,7 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/loop"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/titles"
 	boxsvc "github.com/Adelodunpeter25/console/apps/server-go/internal/box"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/events"
 	consolev1 "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/run"
@@ -740,7 +741,11 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 			return sessionError(c, fiber.StatusNotFound, "Session '"+id+"' not found.")
 		}
 		// Tabs persist between runs; settling ends their lifecycle.
-		runs.NotifySessionSettled(id)
+		// Closing them can take seconds, which the reply must not wait for.
+		go func() {
+			defer crashreport.Recover()
+			runs.NotifySessionSettled(id)
+		}()
 		raw, err := protoMarshal.Marshal(&consolev1.SessionSettleResponse{Id: id, Settled: true})
 		if err != nil {
 			return sessionError(c, fiber.StatusInternalServerError, "encode failed")
