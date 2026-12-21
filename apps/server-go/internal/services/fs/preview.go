@@ -2,20 +2,18 @@
 package fs
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"github.com/MoeForge/moego/regexp"
-	"image"
 	_ "image/gif"
 	_ "image/jpeg"
 	_ "image/png"
 	"mime"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -198,25 +196,33 @@ func mediaMimeType(ext string) string {
 	return "application/octet-stream"
 }
 
-// imageDimensions decodes just the header of an image file for its pixel
-// size. Best-effort: returns false for formats the stdlib cannot sniff
-// (webp, ico variants) or unreadable files.
-func imageDimensions(path string) (int, int, bool) {
-	f, err := os.Open(path)
-	if err != nil {
-		return 0, 0, false
-	}
-	defer f.Close()
-	head := make([]byte, 512*1024)
-	n, _ := f.Read(head)
-	cfg, _, err := image.DecodeConfig(bytes.NewReader(head[:n]))
-	if err != nil {
-		return 0, 0, false
-	}
-	return cfg.Width, cfg.Height, true
-}
-
 var ffprobeDurationRe = regexp.MustCompile(`"duration"\s*:\s*"([0-9.]+)"`)
+
+// durationCache holds ffprobe results keyed by path, size and mtime.
+var durationCache = struct {
+	sync.Mutex
+	entries map[string]*int64
+}{entries: make(map[string]*int64)}
+
+const maxDurationCache = 512
+
+func cachedDurationMs(path string, size, mtimeMs int64) *int64 {
+	key := path + "|" + strconv.FormatInt(size, 10) + "|" + strconv.FormatInt(mtimeMs, 10)
+	durationCache.Lock()
+	if v, ok := durationCache.entries[key]; ok {
+		durationCache.Unlock()
+		return v
+	}
+	durationCache.Unlock()
+	v := probeDurationMs(path)
+	durationCache.Lock()
+	if len(durationCache.entries) >= maxDurationCache {
+		clear(durationCache.entries)
+	}
+	durationCache.entries[key] = v
+	durationCache.Unlock()
+	return v
+}
 
 // probeDurationMs asks ffprobe for the container duration in milliseconds.
 // Best-effort: returns nil when ffprobe is absent, times out, or fails.
