@@ -458,13 +458,19 @@ func globalExportEpilogue(code string) string {
 // (newlines kept, byte length preserved) so declaration regexes cannot
 // match inside literals: replacement content mentioning const at column
 // 0 must not be rewritten to var.
-func maskNonCode(code string) string {
+func maskNonCode(code string) string { return maskCode(code, ' ') }
+
+// maskCode is maskNonCode with a chosen fill for literals. Comments are always
+// blanked, so a visible fill tells a literal apart from empty space.
+func maskCode(code string, literal byte) string {
 	out := []byte(code)
-	mask := func(i int) {
+	fill := func(i int, c byte) {
 		if out[i] != 10 && out[i] != 13 {
-			out[i] = ' '
+			out[i] = c
 		}
 	}
+	mask := func(i int) { fill(i, literal) }
+	blank := func(i int) { fill(i, ' ') }
 	type frame struct {
 		template bool
 		sub      bool
@@ -544,14 +550,14 @@ func maskNonCode(code string) string {
 			if c == 10 {
 				lineComment = false
 			} else {
-				mask(i)
+				blank(i)
 			}
 			continue
 		}
 		if blockComment {
-			mask(i)
+			blank(i)
 			if c == '*' && i+1 < len(code) && code[i+1] == '/' {
-				mask(i + 1)
+				blank(i + 1)
 				i++
 				blockComment = false
 			}
@@ -597,13 +603,13 @@ func maskNonCode(code string) string {
 			stack = append(stack, frame{template: true})
 			lastWord = ""
 		case c == '/' && i+1 < len(code) && code[i+1] == '/':
-			mask(i)
-			mask(i + 1)
+			blank(i)
+			blank(i + 1)
 			i++
 			lineComment = true
 		case c == '/' && i+1 < len(code) && code[i+1] == '*':
-			mask(i)
-			mask(i + 1)
+			blank(i)
+			blank(i + 1)
 			i++
 			blockComment = true
 		case c == '/' && regexOK():
@@ -669,69 +675,99 @@ func wrapTopLevelAwait(code string) (*moejs.Script, error) {
 	if !strings.Contains(code, "await") {
 		return nil, err
 	}
-	trimmed := strings.TrimSpace(code)
-	if sExpr, errExpr := moejs.CompileScript("eval.js", "(async () => (\n"+trimmed+"\n))()"); errExpr == nil {
+	// The wrappers add no line before the script's first one, so the line
+	// numbers in errors stay the script's own.
+	body := strings.TrimRight(code, " \t\r\n")
+	if sExpr, errExpr := moejs.CompileScript("eval.js", "(async () => ("+body+"\n))()"); errExpr == nil {
 		return sExpr, nil
 	}
-	trimmed = relaxTopLevelDecls(trimmed)
-	epilogue := globalExportEpilogue(trimmed)
-	statements := strings.Split(trimmed, "\n")
-	if len(statements) > 0 {
-		lastIdx := len(statements) - 1
-		for lastIdx >= 0 && strings.TrimSpace(statements[lastIdx]) == "" {
-			lastIdx--
-		}
-		if lastIdx >= 0 {
-			last := strings.TrimSpace(statements[lastIdx])
-			lastWithoutSemi := strings.TrimSuffix(last, ";")
-			if !strings.HasPrefix(last, "return ") && !strings.HasPrefix(last, "const ") && !strings.HasPrefix(last, "let ") && !strings.HasPrefix(last, "var ") {
-				statementsCopy := make([]string, len(statements))
-				copy(statementsCopy, statements)
-				statementsCopy[lastIdx] = "return (" + lastWithoutSemi + ");"
-				wrapped := "(async () => {\ntry {\n" + strings.Join(statementsCopy, "\n") + "\n} finally {" + epilogue + "}\n})()"
-				if sRet, errRet := moejs.CompileScript("eval.js", wrapped); errRet == nil {
-					return sRet, nil
-				}
-			}
-		}
+	body = relaxTopLevelDecls(body)
+	epilogue := globalExportEpilogue(body)
+	if sTail := compileTail(body, epilogue); sTail != nil {
+		return sTail, nil
 	}
-	if s := compileTrailingExpr(trimmed, epilogue); s != nil {
-		return s, nil
-	}
-	if sBlock, errBlock := moejs.CompileScript("eval.js", "(async () => {\ntry {\n"+trimmed+"\n} finally {"+epilogue+"}\n})()"); errBlock == nil {
-		return sBlock, nil
-	}
-	return nil, err
+	// This error is the one to report: the first compile only ever complains
+	// that await is not allowed at the top level.
+	return moejs.CompileScript("eval.js", wrapAsync(body+"\n", epilogue))
 }
 
-// compileTrailingExpr handles a last line that holds several statements
-// ("const r = await f(); r.text()"): the first branch of wrapTopLevelAwait
-// skips such a line because it starts with a declaration, so the value after
-// the final top-level ";" would never be returned.
-var lineCommentRegex = regexp.MustCompile(`(^|[^:])//`)
+func wrapAsync(body, epilogue string) string {
+	return "(async () => { try { " + body + "} finally {" + epilogue + "}\n})()"
+}
 
-func compileTrailingExpr(code, epilogue string) *moejs.Script {
-	lines := strings.Split(code, "\n")
-	last := len(lines) - 1
-	for last >= 0 && strings.TrimSpace(lines[last]) == "" {
-		last--
-	}
-	if last < 0 {
-		return nil
-	}
-	line := strings.TrimRight(strings.TrimSpace(lines[last]), ";")
-	for i := strings.LastIndex(line, ";"); i >= 0; i = strings.LastIndex(line[:i], ";") {
-		tail := strings.TrimSpace(line[i+1:])
-		if tail == "" || strings.HasPrefix(tail, "return ") || lineCommentRegex.MatchString(line[:i]) {
+// statementRegex matches a statement that has no value to return.
+var statementRegex = regexp.MustCompile(`^(?:const|let|var|if|else|for|while|do|switch|try|catch|finally|with|return|throw|break|continue|import|export|class|(?:async\s+)?function)\b`)
+
+// loopHeadRegex matches the keyword before a loop's parentheses.
+var loopHeadRegex = regexp.MustCompile(`\b(?:for|for\s+await|while)\s*$`)
+
+// compileTail makes the script return its final expression, however many lines
+// that spans. It tries each top-level statement start from the end until
+// `return (tail)` compiles, and gives up at a statement that has no value.
+func compileTail(code, epilogue string) *moejs.Script {
+	masked := maskCode(code, 'x')
+	end := len(strings.TrimRight(masked, "; \t\r\n"))
+	depth := 0
+	for at := end - 1; at >= 0; at-- {
+		switch masked[at] {
+		case ')', ']', '}':
+			depth++
+		case '(', '[', '{':
+			depth--
+		case ' ', '\t', '\r', '\n', ';':
 			continue
 		}
-		body := strings.Join(lines[:last], "\n") + "\n" + line[:i+1] + "\nreturn (" + tail + "\n);"
-		wrapped := "(async () => {\ntry {\n" + body + "\n} finally {" + epilogue + "}\n})()"
+		head := strings.TrimRight(masked[:at], " \t")
+		if depth != 0 || head != "" && strings.IndexByte("\n;}", head[len(head)-1]) < 0 {
+			continue
+		}
+		if continuesStatement(head, code[at]) {
+			continue
+		}
+		if statementRegex.MatchString(masked[at:end]) {
+			return nil
+		}
+		wrapped := wrapAsync(code[:at]+"return ("+code[at:end]+"\n);\n", epilogue)
 		if s, err := moejs.CompileScript("eval.js", wrapped); err == nil {
 			return s
 		}
 	}
 	return nil
+}
+
+// continuesStatement reports whether a line starting with first belongs to the
+// statement before it: JavaScript joins such lines, and the body of a loop must
+// not become the script's return value.
+func continuesStatement(head string, first byte) bool {
+	trimmed := strings.TrimRight(head, " \t\r\n")
+	if trimmed == "" {
+		return false
+	}
+	last := trimmed[len(trimmed)-1]
+	if strings.IndexByte("([`+-/", first) >= 0 {
+		// After a block's own line an operator starts a new statement; on the
+		// same line as the brace it uses the value before it.
+		sameLine := !strings.HasSuffix(strings.TrimRight(head, " \t"), "\n")
+		if last != ';' && (last != '}' || sameLine) {
+			return true
+		}
+	}
+	if last != ')' {
+		return false
+	}
+	depth := 0
+	for i := len(trimmed) - 1; i >= 0; i-- {
+		switch trimmed[i] {
+		case ')':
+			depth++
+		case '(':
+			depth--
+			if depth == 0 {
+				return loopHeadRegex.MatchString(trimmed[:i])
+			}
+		}
+	}
+	return false
 }
 
 // Eval runs code and converts the outcome to harness content parts. The
