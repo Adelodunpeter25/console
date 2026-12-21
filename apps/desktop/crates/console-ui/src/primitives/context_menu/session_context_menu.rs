@@ -104,26 +104,29 @@ where
             MenuItem::new(label, move |window, cx| handler(window, cx)).icon(icon.path())
         });
         let mut items = vec![
-            MenuItem::new("Open in New Window", move |window, cx| {
-                on_open_in_new_window(window, cx)
-            })
-            .icon(IconName::OpenInWindow.path()),
-            MenuItem::Separator,
-        ];
-        items.extend(read_item);
-        items.extend([
             MenuItem::new(pin_label, move |window, cx| on_toggle_pin(window, cx))
                 .icon(IconName::Pin.path())
                 .shortcut(PIN_SHORTCUT_LABEL),
             MenuItem::new("Rename", move |window, cx| on_rename(window, cx))
                 .icon(IconName::Pencil.path()),
-            {
-                let id_for_copy = session_id.clone();
-                MenuItem::new("Copy Session ID", move |_, cx| {
-                    cx.write_to_clipboard(ClipboardItem::new_string(id_for_copy.clone()))
+        ];
+        items.extend(read_item);
+        items.push(MenuItem::Separator);
+        if snoozed {
+            items.push(
+                MenuItem::new("Unsnooze", move |window, cx| on_unsnooze(window, cx))
+                    .icon(IconName::Clock.path()),
+            );
+        } else if !settled {
+            items.push(
+                MenuItem::submenu("Snooze", move |handle, _window, cx| {
+                    snooze_panel(handle, &on_snooze, &on_snooze_custom, cx)
                 })
-            }
-            .icon(IconName::Copy.path()),
+                .icon(IconName::Clock.path()),
+            );
+        }
+        let id_for_copy = session_id.clone();
+        items.extend([
             MenuItem::new(settle_label, move |window, cx| {
                 if settled {
                     on_unsettle(window, cx)
@@ -133,28 +136,21 @@ where
             })
             .icon(settle_icon.path())
             .shortcut(SETTLE_SHORTCUT_LABEL),
+            MenuItem::Separator,
+            MenuItem::new("Open in new window", move |window, cx| {
+                on_open_in_new_window(window, cx)
+            })
+            .icon(IconName::OpenInWindow.path()),
+            MenuItem::new("Copy session ID", move |_, cx| {
+                cx.write_to_clipboard(ClipboardItem::new_string(id_for_copy.clone()))
+            })
+            .icon(IconName::Copy.path()),
+            MenuItem::Separator,
             MenuItem::new("Delete", move |window, cx| on_delete(window, cx))
                 .icon(IconName::TrashBinMinimalistic.path())
                 .shortcut(DELETE_SHORTCUT_LABEL)
                 .destructive(true),
         ]);
-        if snoozed {
-            let on_unsnooze = on_unsnooze.clone();
-            items.push(
-                MenuItem::new("Unsnooze", move |window, cx| on_unsnooze(window, cx))
-                    .icon(IconName::Clock.path()),
-            );
-        } else if !settled {
-            let on_snooze = on_snooze.clone();
-            let on_snooze_custom = on_snooze_custom.clone();
-            items.push(
-                MenuItem::submenu("Snooze for", move |handle, _window, cx| {
-                    snooze_panel(handle, &on_snooze, &on_snooze_custom, cx)
-                })
-                .icon(IconName::Clock.path()),
-            );
-        }
-        items.push(MenuItem::Separator);
         items
     })
 }
