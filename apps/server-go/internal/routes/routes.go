@@ -96,6 +96,11 @@ func New(cfg Config) (*fiber.App, *run.Service, func()) {
 			// set Content-Type, so exclude streams by path instead. /run is a
 			// POST so plain paths stay compressible.
 			path := c.Path()
+			// Media is already compressed; compressing a full PDF or download
+			// only burns CPU and drops Content-Length.
+			if path == "/api/fs/file/media" || path == "/api/fs/file/download" {
+				return true
+			}
 			return path == "/api/events" ||
 				strings.HasSuffix(path, "/stream") ||
 				strings.HasSuffix(path, "/watch") ||
