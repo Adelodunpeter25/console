@@ -643,6 +643,9 @@ pub struct ConsoleDesktopApp {
     pub stt_recorder: Option<crate::recording::Recorder>,
     /// The pane the take will be dictated into when it is transcribed.
     pub stt_recording_pane: Option<String>,
+    /// The chat that pane showed when the take started. The transcript belongs
+    /// to it even if the pane has moved on.
+    pub stt_recording_session: Option<String>,
     /// When the current take started, for the elapsed-time display.
     pub stt_recording_started_at: Option<std::time::Instant>,
     /// Elapsed seconds of the current take, ticked by a spawn loop so the

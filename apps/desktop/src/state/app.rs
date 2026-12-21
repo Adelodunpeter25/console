@@ -831,6 +831,7 @@ impl ConsoleDesktopApp {
             stt: cx.new(|_| super::SttSettings::default()),
             stt_recorder: None,
             stt_recording_pane: None,
+            stt_recording_session: None,
             stt_recording_started_at: None,
             stt_recording_secs: 0,
             stt_waveform: Rc::from([]),
