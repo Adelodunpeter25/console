@@ -3,10 +3,27 @@
 use console_core::WorkspaceTabConfig;
 use console_ui::workspace::ops as workspace_ops;
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 use gpui::Context;
 
 use crate::state::app::ConsoleDesktopApp;
+
+/// The whole tree travels on every refresh, so a build or a busy agent must
+/// not turn into one download after another.
+const TREE_REFRESH_INTERVAL: Duration = Duration::from_secs(3);
+const WATCH_RETRY_FIRST: Duration = Duration::from_secs(1);
+const WATCH_RETRY_MAX: Duration = Duration::from_secs(30);
+
+/// Everything the tree on screen is built from, reduced to one number.
+fn tree_signature(entries: &[console_core::types::FsTreeEntry]) -> u64 {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut hasher = DefaultHasher::new();
+    for entry in entries {
+        format!("{entry:?}").hash(&mut hasher);
+    }
+    hasher.finish()
+}
 
 impl ConsoleDesktopApp {
     /// Open (or focus, if already open) the Files tab in the right-hand split.
@@ -71,6 +88,7 @@ impl ConsoleDesktopApp {
             self.file_tree_fs_watch = None;
             self.file_tree_git_watch = None;
             self.file_tree_nodes = Rc::from([]);
+            self.file_tree_signature = None;
             self.set_working_changes(Vec::new());
             cx.notify();
             return;
@@ -79,6 +97,19 @@ impl ConsoleDesktopApp {
         self.fetch_git_changes(cx);
         self.ensure_file_tree_fs_watcher(cx);
         self.ensure_file_tree_git_watcher(cx);
+    }
+
+    /// A step of a run may have changed files. The file watcher reports those
+    /// itself while it is connected, and refetching as well would double it.
+    pub(crate) fn refresh_file_tree_after_step(&mut self, cx: &mut Context<Self>) {
+        let watched = self.file_tree_fs_watch.as_ref().map(|(cwd, _)| cwd);
+        if self.file_tree_fs_live
+            && self.file_tree_tab_active()
+            && watched == self.active_pane_target().1.as_ref()
+        {
+            return;
+        }
+        self.refresh_file_tree(cx);
     }
 
     pub fn ensure_file_tree_fs_watcher(&mut self, cx: &mut Context<Self>) {
@@ -96,26 +127,61 @@ impl ConsoleDesktopApp {
             return;
         }
         self.file_tree_fs_watch = None;
+        self.file_tree_fs_live = false;
 
         let client = self.client_for_desk();
         let transport = self.transport;
         let watch_cwd = cwd.clone();
         let task = cx.spawn(async move |entity, cx| {
             use futures_util::StreamExt;
-            if let Ok(mut stream) = transport.watch_fs(&client, &watch_cwd).await {
-                while let Some(Ok(_event)) = stream.next().await {
-                    cx.update(|cx| {
-                        if let Some(app) = entity.upgrade() {
-                            app.update(cx, |this, cx| {
-                                // Git working changes arrive on their own
-                                // watch stream now; fs events only refresh the tree.
-                                if this.file_tree_tab_active() {
-                                    this.schedule_file_tree_fetch(cx);
+            let mut backoff = WATCH_RETRY_FIRST;
+            let mut reconnecting = false;
+            loop {
+                match transport.watch_fs(&client, &watch_cwd).await {
+                    Ok(mut stream) => {
+                        cx.update(|cx| {
+                            if let Some(app) = entity.upgrade() {
+                                app.update(cx, |this, cx| {
+                                    this.file_tree_fs_live = true;
+                                    // Changes made while the stream was down
+                                    // are not replayed.
+                                    if reconnecting {
+                                        this.schedule_file_tree_fetch(cx);
+                                    }
+                                });
+                            }
+                        });
+                        while let Some(Ok(_event)) = stream.next().await {
+                            backoff = WATCH_RETRY_FIRST;
+                            cx.update(|cx| {
+                                if let Some(app) = entity.upgrade() {
+                                    app.update(cx, |this, cx| {
+                                        // Git working changes arrive on their own
+                                        // watch stream now; fs events only refresh the tree.
+                                        if this.file_tree_tab_active() {
+                                            this.schedule_file_tree_fetch(cx);
+                                        }
+                                    });
                                 }
                             });
                         }
-                    });
+                        cx.update(|cx| {
+                            if let Some(app) = entity.upgrade() {
+                                app.update(cx, |this, _| this.file_tree_fs_live = false);
+                            }
+                        });
+                    }
+                    Err(err) => {
+                        log::warn!("Failed to connect to fs watch: {err}");
+                        // A server without the route never grows one.
+                        if console_core::http_status(&err) == Some(404) {
+                            return;
+                        }
+                    }
                 }
+                reconnecting = true;
+                cx.background_executor().timer(backoff).await;
+                backoff = (backoff * 2).min(WATCH_RETRY_MAX);
             }
         });
         self.file_tree_fs_watch = Some((cwd, task));
@@ -145,62 +211,78 @@ impl ConsoleDesktopApp {
         let watch_cwd = cwd.clone();
         let task = cx.spawn(async move |entity, cx| {
             use futures_util::StreamExt;
-            let mut stream = match transport.watch_git_status(&client, &watch_cwd).await {
-                Ok(stream) => stream,
-                Err(err) => {
-                    log::warn!("Failed to connect to git status watch: {}", err);
-                    return;
-                }
-            };
-            while let Some(Ok(status)) = stream.next().await {
-                let watch_cwd = watch_cwd.clone();
-                cx.update(|cx| {
-                    if let Some(app) = entity.upgrade() {
-                        app.update(cx, |this, cx| {
-                            if this.file_tree_tab_active() {
-                                this.set_working_changes(status.files);
-                            }
-                            // Keep branches in sync across all panes whose cwd matches this repository.
-                            let matching_panes: Vec<String> = this
-                                .workspace_pane_states
-                                .iter()
-                                .filter(|(_, state)| {
-                                    state.branch_cwd.as_deref() == Some(watch_cwd.as_str())
-                                        && state.branch_loaded
-                                        && state
-                                            .branches
-                                            .iter()
-                                            .find(|b| b.current)
-                                            .map(|b| b.name.as_str())
-                                            != Some(status.branch.as_str())
-                                })
-                                .map(|(pane_id, _)| pane_id.clone())
-                                .collect();
-                            for pane_id in matching_panes {
-                                this.reload_branches_for_pane(pane_id, watch_cwd.clone(), cx);
-                            }
-                            cx.notify();
-                        });
+            // The server sends the current status on every connect, so a
+            // reconnect catches up by itself.
+            let mut backoff = WATCH_RETRY_FIRST;
+            loop {
+                let mut stream = match transport.watch_git_status(&client, &watch_cwd).await {
+                    Ok(stream) => stream,
+                    Err(err) => {
+                        log::warn!("Failed to connect to git status watch: {}", err);
+                        if console_core::http_status(&err) == Some(404) {
+                            return;
+                        }
+                        cx.background_executor().timer(backoff).await;
+                        backoff = (backoff * 2).min(WATCH_RETRY_MAX);
+                        continue;
                     }
-                });
+                };
+                while let Some(Ok(status)) = stream.next().await {
+                    backoff = WATCH_RETRY_FIRST;
+                    let watch_cwd = watch_cwd.clone();
+                    cx.update(|cx| {
+                        if let Some(app) = entity.upgrade() {
+                            app.update(cx, |this, cx| {
+                                if this.file_tree_tab_active() {
+                                    this.set_working_changes(status.files);
+                                }
+                                // Keep branches in sync across all panes whose cwd matches this repository.
+                                let matching_panes: Vec<String> = this
+                                    .workspace_pane_states
+                                    .iter()
+                                    .filter(|(_, state)| {
+                                        state.branch_cwd.as_deref() == Some(watch_cwd.as_str())
+                                            && state.branch_loaded
+                                            && state
+                                                .branches
+                                                .iter()
+                                                .find(|b| b.current)
+                                                .map(|b| b.name.as_str())
+                                                != Some(status.branch.as_str())
+                                    })
+                                    .map(|(pane_id, _)| pane_id.clone())
+                                    .collect();
+                                for pane_id in matching_panes {
+                                    this.reload_branches_for_pane(pane_id, watch_cwd.clone(), cx);
+                                }
+                                cx.notify();
+                            });
+                        }
+                    });
+                }
+                cx.background_executor().timer(backoff).await;
+                backoff = (backoff * 2).min(WATCH_RETRY_MAX);
             }
         });
         self.file_tree_git_watch = Some((cwd, task));
     }
 
     /// Trailing debounce for inspector tree refreshes: fs events arrive in
-    /// bursts (builds, checkouts, git operations), and each one previously
-    /// triggered a full depth-25 directory listing. Coalesce each burst into
-    /// a single fetch ~300ms after the last event.
+    /// bursts (builds, checkouts, git operations), and each fetch is a full
+    /// depth-25 directory listing. Each burst becomes a single fetch, and a
+    /// steady stream of them one every [`TREE_REFRESH_INTERVAL`].
     pub fn schedule_file_tree_fetch(&mut self, cx: &mut Context<Self>) {
         if self.fs_tree_fetch_pending || !self.file_tree_tab_active() {
             return;
         }
         self.fs_tree_fetch_pending = true;
+        let delay = self
+            .file_tree_fetched_at
+            .map(|at| TREE_REFRESH_INTERVAL.saturating_sub(at.elapsed()))
+            .unwrap_or_default()
+            .max(Duration::from_millis(300));
         cx.spawn(async move |entity, cx| {
-            cx.background_executor()
-                .timer(std::time::Duration::from_millis(300))
-                .await;
+            cx.background_executor().timer(delay).await;
             let _ = cx.update(|cx| {
                 if let Some(app) = entity.upgrade() {
                     app.update(cx, |this, cx| {
@@ -219,11 +301,33 @@ impl ConsoleDesktopApp {
         let (_, cwd) = self.active_pane_target();
         let Some(cwd) = cwd else {
             self.file_tree_nodes = Rc::from([]);
+            self.file_tree_signature = None;
+            self.file_tree_fetch_inflight = None;
             self.file_tree_loading = false;
             self.file_tree_fetch_generation = self.file_tree_fetch_generation.wrapping_add(1);
             cx.notify();
             return;
         };
+
+        // One listing at a time: a refresh asked for meanwhile runs after it.
+        if self.file_tree_fetch_inflight.as_deref() == Some(cwd.as_str()) {
+            self.file_tree_fetch_queued = true;
+            return;
+        }
+        let shown = self
+            .file_tree_signature
+            .as_ref()
+            .is_some_and(|(shown_cwd, _)| shown_cwd == &cwd);
+        if shown
+            && self
+                .file_tree_fetched_at
+                .is_some_and(|at| at.elapsed() < TREE_REFRESH_INTERVAL)
+        {
+            self.schedule_file_tree_fetch(cx);
+            return;
+        }
+        self.file_tree_fetch_inflight = Some(cwd.clone());
+        self.file_tree_fetch_queued = false;
 
         // Only the first load, with no rows to show, gets a spinner. Later
         // refreshes (reveal a file, fs events, tab switches) keep the existing
@@ -233,6 +337,7 @@ impl ConsoleDesktopApp {
         let generation = self.file_tree_fetch_generation;
         cx.notify();
         let client = self.client_for_desk();
+        let shown_signature = self.file_tree_signature.clone();
         cx.spawn(async move |entity, cx| {
             // Keep the reqwest future on GPUI's context so it can use the
             // Tokio runtime entered by `main`. GPUI's background executor is
@@ -250,9 +355,13 @@ impl ConsoleDesktopApp {
                                 .map(|kind| (entry.path.clone(), kind.to_owned()))
                         })
                         .collect();
+                    let listed_cwd = cwd.clone();
                     tokio::task::spawn_blocking(move || {
-                        let tree = console_ui::build_tree_from_entries(&entries);
-                        (tree, kinds)
+                        let signature = (listed_cwd, tree_signature(&entries));
+                        // The listing on screen came back unchanged.
+                        let tree = (shown_signature.as_ref() != Some(&signature))
+                            .then(|| console_ui::build_tree_from_entries(&entries));
+                        (tree, kinds, signature)
                     })
                     .await
                     .map_err(anyhow::Error::from)
@@ -260,19 +369,27 @@ impl ConsoleDesktopApp {
                 Err(error) => Err(error),
             };
             match result {
-                Ok((tree, kinds)) => {
+                Ok((tree, kinds, signature)) => {
                     cx.update(|cx| {
                         if let Some(app) = entity.upgrade() {
                             app.update(cx, |this, cx| {
+                                // The desk moved to another folder meanwhile.
+                                if this.file_tree_fetch_generation != generation {
+                                    return;
+                                }
+                                this.file_tree_loading = false;
+                                this.finish_file_tree_fetch(cx);
+                                let Some(tree) = tree else {
+                                    cx.notify();
+                                    return;
+                                };
+                                this.file_tree_signature = Some(signature);
                                 this.file_preview_kinds.extend(kinds);
                                 let tree: Rc<[console_ui::FileTreeNode]> = Rc::from(tree);
                                 for data in this.file_tree_data.values_mut() {
                                     *data = tree.clone();
                                 }
                                 this.file_tree_nodes = tree;
-                                if this.file_tree_fetch_generation == generation {
-                                    this.file_tree_loading = false;
-                                }
                                 cx.notify();
                             });
                         }
@@ -285,6 +402,7 @@ impl ConsoleDesktopApp {
                             app.update(cx, |this, cx| {
                                 if this.file_tree_fetch_generation == generation {
                                     this.file_tree_loading = false;
+                                    this.finish_file_tree_fetch(cx);
                                 }
                                 cx.notify();
                             });
@@ -294,6 +412,15 @@ impl ConsoleDesktopApp {
             }
         })
         .detach();
+    }
+
+    /// A listing landed or failed: run the refresh that was asked for meanwhile.
+    fn finish_file_tree_fetch(&mut self, cx: &mut Context<Self>) {
+        self.file_tree_fetch_inflight = None;
+        self.file_tree_fetched_at = Some(Instant::now());
+        if std::mem::take(&mut self.file_tree_fetch_queued) {
+            self.schedule_file_tree_fetch(cx);
+        }
     }
 
     /// The one place working changes are written: the Files tree's badges are
@@ -452,6 +579,8 @@ impl ConsoleDesktopApp {
                         for (pane_id, tab_id) in tabs {
                             this.close_tab_and_sync_pane(&pane_id, &tab_id, cx);
                         }
+                        // The user is looking at the row that has to go.
+                        this.file_tree_fetched_at = None;
                         this.refresh_file_tree(cx);
                     });
                 }
