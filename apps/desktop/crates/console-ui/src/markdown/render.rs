@@ -31,7 +31,8 @@ use gpui::{
 };
 
 use super::file_links::{
-    is_file_link, is_html_link, is_http_url, is_web_url, resolve_file_link, strip_line_suffix,
+    has_valid_web_host, is_file_link, is_html_link, is_http_url, is_web_url, resolve_file_link,
+    strip_line_suffix,
 };
 use super::file_status;
 use super::highlight::TokenClass;
@@ -292,7 +293,7 @@ fn file_link_exists(url: &str, cwd: Option<&str>) -> bool {
 
 /// The icon a link deserves, or `None` for plain destinations.
 fn link_icon_kind(url: &str, cwd: Option<&str>) -> Option<IconKind> {
-    if is_web_url(url) {
+    if is_web_url(url) && has_valid_web_host(url) {
         Some(IconKind::Favicon(url.to_owned()))
     } else if is_file_link(url) && file_link_exists(url, cwd) {
         Some(IconKind::File(url.to_owned()))

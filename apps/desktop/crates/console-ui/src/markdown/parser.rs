@@ -748,6 +748,9 @@ fn bare_file_name_link(run: &InlineRun) -> Option<InlineRun> {
 fn push_linkified_run(run: InlineRun, pieces: &mut Vec<InlinePiece>) {
     let mut cursor = 0;
     for candidate in BARE_WEB_URL.find_iter(&run.text) {
+        if candidate.start() < cursor {
+            continue;
+        }
         let end = trimmed_bare_url_end(&run.text, candidate.start(), candidate.end());
         if end <= candidate.start() {
             continue;
@@ -757,6 +760,20 @@ fn push_linkified_run(run: InlineRun, pieces: &mut Vec<InlinePiece>) {
         }
 
         let url = &run.text[candidate.start()..end];
+        // A match cut off at `<` is a template like `https://api.<domain>`.
+        if run.text[candidate.end()..].starts_with('<')
+            || !super::file_links::has_valid_web_host(url)
+        {
+            // Consumed whole so its tail is not re-linked as a file path.
+            let rest = &run.text[candidate.start()..];
+            let end = candidate.start() + rest.find(char::is_whitespace).unwrap_or(rest.len());
+            pieces.push(InlinePiece::Run(InlineRun {
+                text: run.text[candidate.start()..end].to_owned(),
+                style: run.style.clone(),
+            }));
+            cursor = end;
+            continue;
+        }
         let mut link_style = run.style.clone();
         link_style.link = Some(url.to_owned());
         pieces.push(InlinePiece::Run(InlineRun {

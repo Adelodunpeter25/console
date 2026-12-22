@@ -43,6 +43,15 @@ use crate::theme::Theme;
 const TOOLBAR_HEIGHT: f32 = 42.0;
 const SUGGESTION_LIMIT: usize = 10;
 
+fn invalid_address_error() -> NativeNavigationError {
+    // NSURLErrorBadURL
+    NativeNavigationError::new(
+        -1000,
+        "NSURLErrorDomain".to_string(),
+        "This address is not valid.".to_string(),
+    )
+}
+
 /// A script/driver result plus the live page identity at completion. The
 /// committed tab URL lags behind `pushState` routes, so callers should prefer
 /// `url`/`title` from here when they are present.
@@ -861,12 +870,10 @@ impl BrowserView {
     }
 
     pub fn navigate_to_url(&mut self, url: String, cx: &mut Context<Self>) {
-        if let Some(host) = &self.host {
-            host.load_url(&url);
-        }
+        let rejected = self.host.as_ref().is_some_and(|host| !host.load_url(&url));
         self.navigation_requested = true;
-        self.loading = true;
-        self.navigation_error = None;
+        self.loading = !rejected;
+        self.navigation_error = rejected.then(invalid_address_error);
         self.current_url = Some(url);
         self.address_dirty = false;
         // Only the active tab's surface may be shown or take keyboard focus;
@@ -897,8 +904,13 @@ impl BrowserView {
             return;
         };
         self.build_webview(window, cx);
-        if let Some(host) = self.host.clone() {
-            host.load_url(&url);
+        if let Some(host) = self.host.clone()
+            && !host.load_url(&url)
+        {
+            self.loading = false;
+            self.navigation_error = Some(invalid_address_error());
+            self.apply_native_visibility(cx);
+            cx.notify();
         }
     }
 

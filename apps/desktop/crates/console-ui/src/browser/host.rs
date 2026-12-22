@@ -173,6 +173,7 @@ mod macos_host {
 
     use super::{HostCallbacks, HostContent, NativeNavigationError};
     use crate::browser::native_utils::ResponderObserver;
+    use crate::markdown::file_links::has_valid_web_host;
 
     pub(super) struct NavigationDelegateIvars {
         on_start: Box<dyn Fn()>,
@@ -581,8 +582,15 @@ mod macos_host {
             })
         }
 
-        pub fn load_url(&self, url: &str) {
+        /// Returns false, loading nothing, for an address that cannot be opened.
+        pub fn load_url(&self, url: &str) -> bool {
+            // wry unwraps `URLWithString`, and release builds abort on panic.
+            if !has_valid_web_host(url) || NSURL::URLWithString(&NSString::from_str(url)).is_none()
+            {
+                return false;
+            }
             let _ = self.webview.load_url(url);
+            true
         }
 
         /// Committed URL of the underlying `WKWebView`, if any.
@@ -938,7 +946,9 @@ impl WebviewHost {
     pub fn reload(&self) {}
     pub fn hard_reload(&self) {}
     pub fn stop(&self) {}
-    pub fn load_url(&self, _url: &str) {}
+    pub fn load_url(&self, _url: &str) -> bool {
+        true
+    }
     pub fn current_url(&self) -> Option<String> {
         None
     }
