@@ -33,6 +33,8 @@ import io.github.lyxnx.compose.ui.tablericons.outline.AlertTriangle
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicReference
 
+private const val HTML_PAGE_PATH = "/api/fs/file/html"
+
 /**
  * Process-lifetime cache of measured page heights. WebViews are deliberately
  * not cached: the same path can be shown inline, in the full-screen preview,
@@ -203,6 +205,13 @@ fun HtmlPreviewWebView(
                             ): Boolean {
                                 val target = request.url.toString()
                                 if (target.substringBefore('#') == basePage) return false
+                                // The server redirects the token URL to a single-use ticket
+                                // URL; cancelling that leaves the preview blank.
+                                if (request.isRedirect && request.url.path == HTML_PAGE_PATH &&
+                                    request.url.authority == android.net.Uri.parse(pageUrl).authority
+                                ) {
+                                    return false
+                                }
                                 externalCallback.get()?.invoke(target)
                                 return true
                             }
