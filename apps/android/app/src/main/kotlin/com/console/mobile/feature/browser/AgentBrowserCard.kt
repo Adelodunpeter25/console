@@ -11,10 +11,10 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
@@ -68,8 +68,11 @@ object BrowserCards {
 }
 
 private val CardWidth = 208.dp
-// The page area of the server's 1280x800 browser window.
-private val CardHeight = CardWidth * (657f / 1280f)
+private val CardHeight = 132.dp
+
+// The page area of the server's 1280x800 browser window. The picture is wider
+// than the card, so the taller card trims its sides instead of adding bars.
+private val PictureWidth = CardHeight * (1280f / 657f)
 private val EdgeGap = 10.dp
 
 /**
@@ -111,7 +114,7 @@ private fun TuckedHandle(
     freeHeight: Dp,
     onClick: () -> Unit,
 ) {
-    val shape = if (onRight) RoundedCornerShape(topStart = 14.dp, bottomStart = 14.dp) else RoundedCornerShape(topEnd = 14.dp, bottomEnd = 14.dp)
+    val shape = if (onRight) RoundedCornerShape(topStart = 8.dp, bottomStart = 8.dp) else RoundedCornerShape(topEnd = 8.dp, bottomEnd = 8.dp)
     Box(modifier = Modifier.fillMaxSize()) {
         // Wider than it looks, so it is easy to hit at the screen edge.
         Box(
@@ -149,7 +152,8 @@ private fun FloatingCard(
 ) {
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
-    var status by remember { mutableStateOf("idle") }
+    var status by remember(tab.id) { mutableStateOf("idle") }
+    var hasPicture by remember(tab.id) { mutableStateOf(false) }
     val cardW = with(density) { CardWidth.toPx() }
     val areaW = with(density) { areaWidth.toPx() }
     val gap = with(density) { EdgeGap.toPx() }
@@ -187,7 +191,7 @@ private fun FloatingCard(
         Unit
     }
 
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(10.dp)
     val site = remember(tab.url, tab.title) { siteLabel(tab) }
     Box(
         modifier =
@@ -199,7 +203,21 @@ private fun FloatingCard(
                 .background(NewTheme.SurfaceContainerLow)
                 .border(1.dp, NewTheme.TextMuted.copy(alpha = 0.3f), shape),
     ) {
-        AgentBrowserPlayer(sessionId, tab.id, onStatus = { status = it }, modifier = Modifier.fillMaxSize())
+        AgentBrowserPlayer(
+            sessionId,
+            tab.id,
+            onStatus = {
+                status = it
+                if (it == "streaming") hasPicture = true
+            },
+            modifier = Modifier.align(Alignment.Center).requiredSize(PictureWidth, CardHeight),
+        )
+        // Hides the web page's own loading spinner, which shows as a stray white arc at this size.
+        if (!hasPicture) {
+            Box(modifier = Modifier.fillMaxSize().background(NewTheme.SurfaceContainerLow), contentAlignment = Alignment.Center) {
+                Text("Connecting…", color = NewTheme.TextSecondary, fontSize = 11.sp)
+            }
+        }
         // Over the WebView, which would otherwise take the touches.
         Box(
             modifier =
@@ -226,18 +244,17 @@ private fun FloatingCard(
                     }
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClickLabel = "Open the browser full size", onClick = onOpen),
         )
-        Row(
-            modifier =
-                Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(6.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(NewTheme.Background.copy(alpha = 0.82f))
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column {
-                Text(site, color = NewTheme.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 150.dp))
+        if (hasPicture) {
+            Column(
+                modifier =
+                    Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(4.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(NewTheme.Background.copy(alpha = 0.82f))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+            ) {
+                Text(site, color = NewTheme.TextPrimary, fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 130.dp))
                 Text(
                     when {
                         status != "streaming" -> "Connecting…"
@@ -245,7 +262,8 @@ private fun FloatingCard(
                         else -> "Live"
                     },
                     color = NewTheme.TextSecondary,
-                    fontSize = 10.sp,
+                    fontSize = 9.sp,
+                    lineHeight = 11.sp,
                 )
             }
         }
@@ -253,14 +271,14 @@ private fun FloatingCard(
             modifier =
                 Modifier
                     .align(Alignment.TopStart)
-                    .size(44.dp)
+                    .size(36.dp)
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClickLabel = "Close") {
                         BrowserCards.modes[sessionId] = BrowserCardMode.Closed
                     },
             contentAlignment = Alignment.Center,
         ) {
-            Box(modifier = Modifier.size(26.dp).clip(CircleShape).background(NewTheme.Background.copy(alpha = 0.82f)), contentAlignment = Alignment.Center) {
-                Icon(TablerIcons.Outline.X, contentDescription = "Close the browser preview", tint = NewTheme.TextPrimary, modifier = Modifier.size(15.dp))
+            Box(modifier = Modifier.size(20.dp).clip(CircleShape).background(NewTheme.Background.copy(alpha = 0.82f)), contentAlignment = Alignment.Center) {
+                Icon(TablerIcons.Outline.X, contentDescription = "Close the browser preview", tint = NewTheme.TextPrimary, modifier = Modifier.size(12.dp))
             }
         }
     }
