@@ -236,21 +236,20 @@ func (s *GitService) GetGitStatus(repoPath string) types.GitStatusSummary {
 }
 
 func (s *GitService) computeGitStatus(repoPath string) types.GitStatusSummary {
-	statusOut, err := RunGit(repoPath, "--no-optional-locks", "status", "--porcelain=v1", "--branch", "-u")
+	statusOut, err := RunGit(repoPath, "--no-optional-locks", "status", "--porcelain=v1", "-z", "--branch", "-u")
 	if err != nil {
 		// Not a git repository or git failed — clean empty summary.
 		return types.GitStatusSummary{Branch: "", Clean: true, Files: []types.GitFileEntry{}, IsGitRepository: false}
 	}
-	branch, statusOut := splitStatusBranch(statusOut)
+	branch, records := splitStatusBranch(splitNUL(statusOut))
 
 	// Collected before the numstat sweep: `git diff HEAD` cannot see these, so
 	// their counts have to be gathered a different way.
 	var untracked []string
-	for _, line := range strings.Split(statusOut, "\n") {
-		if len(line) < 4 || line[0] != '?' || line[1] != '?' {
-			continue
+	for _, record := range records {
+		if path, ok := strings.CutPrefix(record, "?? "); ok {
+			untracked = append(untracked, path)
 		}
-		untracked = append(untracked, strings.TrimSpace(line[3:]))
 	}
 	numstat := s.numstatMap(repoPath, untracked)
 
@@ -258,15 +257,17 @@ func (s *GitService) computeGitStatus(repoPath string) types.GitStatusSummary {
 		branch = "main"
 	}
 	files := make([]types.GitFileEntry, 0)
-	for _, line := range strings.Split(statusOut, "\n") {
-		if strings.TrimSpace(line) == "" || len(line) < 4 {
+	for i := 0; i < len(records); i++ {
+		record := records[i]
+		if len(record) < 4 {
 			continue
 		}
-		indexStatus, workTreeStatus := line[0], line[1]
-		rawFilePath := strings.TrimSpace(line[3:])
-		filePath := rawFilePath
-		if idx := strings.Index(rawFilePath, "->"); idx >= 0 {
-			filePath = strings.TrimSpace(rawFilePath[idx+2:])
+		indexStatus, workTreeStatus := record[0], record[1]
+		filePath := record[3:]
+		// With -z a rename or copy is followed by its old path as a record of
+		// its own, which must not be read as another file.
+		if strings.ContainsAny(record[:2], "RC") {
+			i++
 		}
 		absPath, _ := filepath.Abs(filepath.Join(repoPath, filePath))
 
@@ -287,17 +288,10 @@ func (s *GitService) computeGitStatus(repoPath string) types.GitStatusSummary {
 		case indexStatus == 'R' || workTreeStatus == 'R':
 			status = "R"
 		}
-		stats, ok := numstat[filePath]
-		if !ok {
-			stats, ok = numstat[rawFilePath]
-		}
-		additions, deletions := int64(0), int64(0)
-		if ok {
-			additions, deletions = stats[0], stats[1]
-		}
+		stats := numstat[filePath]
 		files = append(files, types.GitFileEntry{
 			Path: absPath, Status: status, Staged: staged,
-			Additions: additions, Deletions: deletions,
+			Additions: stats[0], Deletions: stats[1],
 		})
 	}
 	return types.GitStatusSummary{Branch: branch, Clean: len(files) == 0, Files: files, IsGitRepository: true}
@@ -308,14 +302,23 @@ func (s *GitService) computeGitStatus(repoPath string) types.GitStatusSummary {
 // no HEAD, so the map is simply empty there.
 func (s *GitService) numstatMap(repoPath string, untracked []string) map[string][2]int64 {
 	m := make(map[string][2]int64)
-	if out, err := RunGit(repoPath, "--no-optional-locks", "diff", "HEAD", "--numstat"); err == nil {
-		parseNumstat(out, m)
+	if out, err := RunGit(repoPath, "--no-optional-locks", "diff", "HEAD", "--numstat", "-z"); err == nil {
+		m = parseNumstatRecords(splitNUL(out))
 	}
 	// HEAD cannot see an untracked file, so `git diff HEAD` says nothing about it
 	// and the row fell back to 0/0 — which the pill drew as a blank chip. Diffing
 	// those paths against an empty directory gives their real counts, whole file
 	// as additions.
-	parseNumstat(s.untrackedNumstat(repoPath, untracked), m)
+	//
+	// That diff covers whole directories, tracked neighbours included, so only
+	// the untracked paths may be taken from it: anything else would replace an
+	// edited file's real counts with its full length.
+	counts := parseNumstatRecords(splitNUL(s.untrackedNumstat(repoPath, untracked)))
+	for _, path := range untracked {
+		if stats, ok := counts[path]; ok {
+			m[path] = stats
+		}
+	}
 	return m
 }
 
@@ -338,11 +341,10 @@ func (s *GitService) untrackedNumstat(repoPath string, untracked []string) strin
 	empty += string(os.PathSeparator)
 
 	var out strings.Builder
-	// Relative to the repo: an absolute target makes git print the pair as
-	// "{/dev/null => /abs/path}", which is not the form parsed here.
+	// Relative to the repo, so the reported paths match the ones from status.
 	for _, dir := range untrackedDirs(untracked) {
 		// Exits 1 whenever the sides differ, which is the point of the call.
-		if text, _ := RunGit(repoPath, "diff", "--no-index", "--numstat", empty, dir); text != "" {
+		if text, _ := RunGit(repoPath, "diff", "--no-index", "--numstat", "-z", empty, dir); text != "" {
 			out.WriteString(text)
 		}
 	}
@@ -350,7 +352,7 @@ func (s *GitService) untrackedNumstat(repoPath string, untracked []string) strin
 	// when both sides are directories, and pointing this at "." would drag in
 	// .git and every tracked file.
 	for _, file := range untrackedRootFiles(untracked) {
-		if text, _ := RunGit(repoPath, "diff", "--no-index", "--numstat", os.DevNull, file); text != "" {
+		if text, _ := RunGit(repoPath, "diff", "--no-index", "--numstat", "-z", os.DevNull, file); text != "" {
 			out.WriteString(text)
 		}
 	}
@@ -397,13 +399,12 @@ func untrackedRootFiles(paths []string) []string {
 }
 
 // splitStatusBranch pulls the "## branch...upstream [ahead 1]" header line
-// off `status --branch` output and returns the branch name plus the file lines.
-func splitStatusBranch(out string) (string, string) {
-	header, rest, _ := strings.Cut(out, "\n")
-	if !strings.HasPrefix(header, "## ") {
-		return "", out
+// off `status --branch` records and returns the branch name plus the file records.
+func splitStatusBranch(records []string) (string, []string) {
+	if len(records) == 0 || !strings.HasPrefix(records[0], "## ") {
+		return "", records
 	}
-	name := strings.TrimPrefix(header, "## ")
+	name, rest := strings.TrimPrefix(records[0], "## "), records[1:]
 	switch {
 	case strings.HasPrefix(name, "No commits yet on "):
 		name = strings.TrimPrefix(name, "No commits yet on ")
@@ -417,44 +418,6 @@ func splitStatusBranch(out string) (string, string) {
 		name = name[:i]
 	}
 	return strings.TrimSpace(name), rest
-}
-
-func parseNumstat(out string, m map[string][2]int64) {
-	for _, line := range strings.Split(out, "\n") {
-		// Split on tabs, not whitespace: a `--no-index` path field reads
-		// "/dev/null => dir/file", and Fields would cut it at the spaces and key
-		// the entry "/dev/null".
-		parts := strings.SplitN(strings.TrimSuffix(line, "\r"), "\t", 3)
-		if len(parts) < 3 {
-			continue
-		}
-		var add, del int64
-		// Binary files show "-" for both counts.
-		if parts[0] != "-" {
-			add, _ = strconv.ParseInt(parts[0], 10, 64)
-		}
-		if parts[1] != "-" {
-			del, _ = strconv.ParseInt(parts[1], 10, 64)
-		}
-		m[numstatPath(parts[2])] = [2]int64{add, del}
-	}
-}
-
-// numstatPath turns a numstat path field into the single path the rest of the
-// code keys on.
-//
-// A `--no-index` diff has no shared root, so git prints the two sides as
-// "/dev/null => path" — and for an absolute path it wraps the pair in braces,
-// "{/dev/null => /abs/path}". Both must reduce to the file path, the same string
-// `status` reports, or the lookup misses and the counts are silently lost.
-func numstatPath(field string) string {
-	field = strings.Trim(field, "{}")
-	_, after, found := strings.Cut(field, " => ")
-	if !found {
-		return field
-	}
-	// The right side is the real file; strip the /dev/null it is compared to.
-	return strings.TrimSpace(after)
 }
 
 // GetDiff returns the unified diff for the repo or a single file.
@@ -515,6 +478,9 @@ func (s *GitService) readDiff(repoPath string, filePath string) (string, error) 
 		args = append(args, "--", abs)
 	}
 	if out, err := RunGit(cwd, args...); err == nil && out != "" {
+		if filePath != "" {
+			return withRenameSource(cwd, out, filePath, args, "diff", "HEAD"), nil
+		}
 		return out, nil
 	}
 	// Only a whole-tree request (no path) falls back to the repo diff. With a
@@ -524,6 +490,33 @@ func (s *GitService) readDiff(repoPath string, filePath string) (string, error) 
 		return "", nil
 	}
 	return RunGit(cwd, "diff")
+}
+
+// withRenameSource re-renders a renamed file's patch as a rename.
+//
+// Limiting a diff to the new path hides the old one from git, so a moved file
+// reads as brand new and its patch contradicts the row's counts. listArgs is
+// the same comparison without a path; args is the call that produced out.
+func withRenameSource(cwd, out, filePath string, args []string, listArgs ...string) string {
+	if !strings.Contains(out, "\nnew file mode ") {
+		return out
+	}
+	list, err := RunGit(cwd, append(listArgs, "--name-status", "--diff-filter=R", "-z")...)
+	if err != nil {
+		return out
+	}
+	abs, _ := filepath.Abs(filePath)
+	records := splitNUL(list)
+	for i := 0; i+2 < len(records); i += 3 {
+		if absIn(cwd, records[i+2]) != abs {
+			continue
+		}
+		if renamed, err := RunGit(cwd, append(args, absIn(cwd, records[i+1]))...); err == nil && renamed != "" {
+			return renamed
+		}
+		break
+	}
+	return out
 }
 
 // isUntracked reports whether git has never seen this path.
