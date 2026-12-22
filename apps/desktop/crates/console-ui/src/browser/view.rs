@@ -1340,7 +1340,7 @@ impl BrowserView {
             .text_color(theme.text_secondary)
             .hover(|element| element.bg(theme.overlay))
             .child(app_icon(IconName::Globe, 14.0, theme.text_secondary))
-            .children(label);
+            .children(label.map(|label| div().max_w(px(140.0)).truncate().child(label)));
         Some(dropdown_menu(
             trigger,
             "browser-route-menu",
