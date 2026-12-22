@@ -598,14 +598,15 @@ fun ChatScreen(
 
                 val cardTab = shownBrowserTab(agentBrowserTabs)
                 val cardMode = BrowserCards.modes[sessionId]
-                // The sheet shows the same stream, so the card steps aside for it.
-                if (cardTab != null && cardMode != null && cardMode != BrowserCardMode.Closed && !agentBrowserSheet) {
+                if (cardTab != null && cardMode != null) {
                     AgentBrowserCard(
                         sessionId = sessionId,
                         tab = cardTab,
                         working = chat.running,
                         topInset = PageHeaderHeight + 8.dp,
                         bottomInset = bottomChromeHeight + 8.dp,
+                        // The sheet shows the same stream, so the card steps aside for it.
+                        hidden = cardMode == BrowserCardMode.Closed || agentBrowserSheet,
                         onOpen = { agentBrowserSheet = true },
                     )
                 }

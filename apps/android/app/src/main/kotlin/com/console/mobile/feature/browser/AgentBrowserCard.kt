@@ -78,7 +78,8 @@ private val EdgeGap = 10.dp
 /**
  * The agent's browser, floating over the chat between [topInset] and
  * [bottomInset]. Drag it to either side, or into the edge to tuck it away
- * behind a small handle; a tucked card does not stream.
+ * behind a small handle. While [hidden], tucked or closed it waits off screen
+ * without streaming, keeping its web view so it returns with its picture.
  */
 @Composable
 fun AgentBrowserCard(
@@ -87,21 +88,21 @@ fun AgentBrowserCard(
     working: Boolean,
     topInset: Dp,
     bottomInset: Dp,
+    hidden: Boolean,
     onOpen: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val tucked = BrowserCards.modes[sessionId] == BrowserCardMode.Tucked
+    val mode = BrowserCards.modes[sessionId]
     BoxWithConstraints(modifier = modifier.fillMaxSize().padding(top = topInset, bottom = bottomInset)) {
         // An open keyboard can leave less room than the card needs.
-        if (maxHeight < CardHeight) return@BoxWithConstraints
-        if (tucked) {
+        val fits = maxHeight >= CardHeight
+        FloatingCard(sessionId, tab, working, maxWidth, maxHeight, hidden = hidden || !fits || mode != BrowserCardMode.Open, onOpen)
+        if (!hidden && fits && mode == BrowserCardMode.Tucked) {
             TuckedHandle(
                 onRight = BrowserCards.onRight,
                 freeHeight = maxHeight - HandleHeight,
                 onClick = { BrowserCards.modes[sessionId] = BrowserCardMode.Open },
             )
-        } else {
-            FloatingCard(sessionId, tab, working, maxWidth, maxHeight, onOpen)
         }
     }
 }
@@ -148,6 +149,7 @@ private fun FloatingCard(
     working: Boolean,
     areaWidth: Dp,
     areaHeight: Dp,
+    hidden: Boolean,
     onOpen: () -> Unit,
 ) {
     val density = LocalDensity.current
@@ -165,7 +167,11 @@ private fun FloatingCard(
     val x = remember { Animatable(if (BrowserCards.onRight) areaW else -cardW) }
     val y = remember { Animatable(freeH * BrowserCards.heightFraction) }
     var dragging by remember { mutableStateOf(false) }
-    LaunchedEffect(areaW, freeH) {
+    LaunchedEffect(areaW, freeH, hidden) {
+        if (hidden) {
+            x.snapTo(if (BrowserCards.onRight) areaW + gap else -cardW - gap)
+            return@LaunchedEffect
+        }
         if (dragging) return@LaunchedEffect
         launch { y.animateTo(freeH * BrowserCards.heightFraction, spring(stiffness = 500f)) }
         x.animateTo(restX(BrowserCards.onRight), spring(stiffness = 400f))
@@ -211,6 +217,7 @@ private fun FloatingCard(
                 if (it == "streaming") hasPicture = true
             },
             modifier = Modifier.align(Alignment.Center).requiredSize(PictureWidth, CardHeight),
+            paused = hidden,
         )
         // Hides the web page's own loading spinner, which shows as a stray white arc at this size.
         if (!hasPicture) {
@@ -257,7 +264,7 @@ private fun FloatingCard(
                 Text(site, color = NewTheme.TextPrimary, fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 130.dp))
                 Text(
                     when {
-                        status != "streaming" -> "Connecting…"
+                        status == "disconnected" || status == "error" -> "Reconnecting…"
                         working -> "Working"
                         else -> "Live"
                     },

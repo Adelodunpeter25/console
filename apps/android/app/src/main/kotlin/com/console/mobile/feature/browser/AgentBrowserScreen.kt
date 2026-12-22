@@ -81,6 +81,7 @@ fun AgentBrowserPlayer(
     tabId: String,
     onStatus: (String) -> Unit,
     modifier: Modifier = Modifier,
+    paused: Boolean = false,
 ) {
     val serverId = com.console.mobile.ui.components.common.new.rememberChatServer().serverId
     val reportStatus by rememberUpdatedState(onStatus)
@@ -94,15 +95,15 @@ fun AgentBrowserPlayer(
             .onFailure { if (isActive) reportStatus("error") }
     }
 
-    LifecycleStartEffect(streamUrl, webViewRef, pageReady) {
+    LifecycleStartEffect(streamUrl, webViewRef, pageReady, paused) {
         val wv = webViewRef
-        if (wv != null && pageReady && streamUrl.isNotBlank()) {
+        if (wv != null && pageReady && streamUrl.isNotBlank() && !paused) {
             val config = buildJsonObject { put("streamUrl", streamUrl) }.toString()
             val escaped = config.replace("\\", "\\\\").replace("'", "\\'")
             wv.evaluateJavascript("window.__consoleBrowser && window.__consoleBrowser.start('$escaped')", null)
         }
         onStopOrDispose {
-            if (webViewRef === wv) wv?.evaluateJavascript("window.__consoleBrowser && window.__consoleBrowser.stop()", null)
+            if (webViewRef === wv) wv?.evaluateJavascript("window.__consoleBrowser && window.__consoleBrowser.pause()", null)
         }
     }
 

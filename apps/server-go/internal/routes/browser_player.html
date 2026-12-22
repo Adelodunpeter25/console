@@ -22,7 +22,7 @@
 (function () {
   const statusEl = document.getElementById('status');
   const img = document.getElementById('screen');
-  let ws = null, retry = null, currentUrl = null;
+  let ws = null, retry = null, currentUrl = null, lastUrl = null;
   let reportedStatus = null;
   let waitingForFrame = false;
   let objectUrl = null;
@@ -102,13 +102,18 @@
     }, 1000);
   }
 
-  function stop() {
+  // Drops the connection but leaves the last picture up, for a hidden viewer.
+  function pause() {
     if (retry) { clearTimeout(retry); retry = null; }
     if (stallTimer) { clearInterval(stallTimer); stallTimer = null; }
     currentUrl = null;
     reportedStatus = null;
     waitingForFrame = false;
     dropSocket();
+  }
+
+  function stop() {
+    pause();
     if (objectUrl) {
       try { URL.revokeObjectURL(objectUrl); } catch(e) {}
       objectUrl = null;
@@ -118,14 +123,16 @@
   }
 
   function connect(url) {
-    setStatus('Connecting to browser…', 'connecting');
+    // A picture left from before stands in until the new one arrives.
+    const resuming = img.hasAttribute('src');
+    setStatus(resuming ? null : 'Connecting to browser…', 'connecting');
     waitingForFrame = true;
     sawPing = false;
     lastMessageAt = Date.now();
     ws = new WebSocket(url);
     ws.binaryType = 'arraybuffer';
     ws.onopen = function () {
-      setStatus('Waiting for browser…', 'connecting');
+      setStatus(resuming ? null : 'Waiting for browser…', 'connecting');
     };
     ws.onmessage = function (ev) {
       lastMessageAt = Date.now();
@@ -181,13 +188,17 @@
       }
       const url = cfg && cfg.streamUrl;
       if (!url) return;
-      stop();
+      // The same stream again (same tab) keeps its picture; another tab's
+      // must not show under the new one.
+      if (url === lastUrl) pause(); else stop();
+      lastUrl = url;
       currentUrl = url;
       resizeImg();
       scheduleStallCheck();
       connect(url);
     },
-    stop: stop
+    stop: stop,
+    pause: pause
   };
 })();
 </script>
