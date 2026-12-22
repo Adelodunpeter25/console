@@ -1,5 +1,5 @@
-//! In-app updates for the desktop build. CI publishes `latest.json` next to the
-//! platform zips on the rolling `console-desktop` release; the app compares its
+//! In-app updates for the desktop build. CI publishes `latest-<platform>.json`
+//! next to the platform zips on the rolling `console-desktop` release; the app compares its
 //! own build number with it, downloads the zip for this platform and swaps
 //! itself out after it quits.
 
@@ -47,9 +47,11 @@ fn current_asset() -> Result<&'static str> {
 
 /// The published manifest when it is newer than `installed_build`.
 pub async fn check(installed_build: u64) -> Result<Option<UpdateManifest>> {
-    current_asset()?;
+    let asset = current_asset()?;
+    let platform = asset.trim_start_matches("Console-");
+    let platform = platform.split('.').next().unwrap_or(platform);
     let response = shared_http_client()
-        .get(format!("{RELEASE_BASE}/latest.json"))
+        .get(format!("{RELEASE_BASE}/latest-{platform}.json"))
         .send()
         .await?
         .error_for_status()
