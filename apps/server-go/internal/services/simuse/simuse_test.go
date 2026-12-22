@@ -177,3 +177,30 @@ func TestFriendlyErrTrimsRepeatedJSError(t *testing.T) {
 		t.Fatalf("got %q", err.Error())
 	}
 }
+
+func TestActionResultReportsFill(t *testing.T) {
+	res, err := actionResult(&sdk.ActionResult{Applied: true, Fill: &sdk.FillCheck{Status: sdk.FillMismatch, Got: "abc"}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out map[string]any
+	if err := json.Unmarshal(res.StructuredContent, &out); err != nil {
+		t.Fatal(err)
+	}
+	fill, _ := out["fill"].(map[string]any)
+	if fill["status"] != "mismatch" || fill["got"] != "abc" {
+		t.Fatalf("fill %v", out)
+	}
+}
+
+func TestLaunchAndLogsAreCatalogued(t *testing.T) {
+	for _, name := range []string{"logs", "launch"} {
+		if _, ok := findMethod(name); !ok {
+			t.Fatalf("missing %s", name)
+		}
+	}
+	def, _ := findMethod("launch")
+	if !strings.Contains(def.args["fresh"].Doc, "DESTRUCTIVE") {
+		t.Fatal("fresh must be documented as destructive")
+	}
+}
