@@ -12,7 +12,7 @@ import (
 	"errors"
 	"fmt"
 	fssvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/fs"
-	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/htmlrender"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/artifacts"
 	"github.com/MoeForge/moego/json"
 	"mime"
 	"net/url"
@@ -400,7 +400,7 @@ func RegisterFsRoutes(app *fiber.App, fs *fssvc.FsService, watch *fssvc.FsWatchS
 			return fail(c, fiber.StatusBadRequest, fmt.Errorf("Query parameter 'path' is required."))
 		}
 		filePath = fssvc.ResolvePath(filePath)
-		if !htmlrender.IsHTMLPath(filePath) {
+		if !artifacts.IsHTMLPath(filePath) {
 			return fail(c, fiber.StatusForbidden, fmt.Errorf("%q is not an HTML file.", filePath))
 		}
 		info, err := os.Stat(filePath)
@@ -410,8 +410,8 @@ func RegisterFsRoutes(app *fiber.App, fs *fssvc.FsService, watch *fssvc.FsWatchS
 		if info.IsDir() {
 			return fail(c, fiber.StatusBadRequest, fmt.Errorf("%q is a directory.", filePath))
 		}
-		if info.Size() > htmlrender.MaxFileBytes {
-			return fail(c, fiber.StatusRequestEntityTooLarge, fmt.Errorf("HTML file exceeds %d bytes.", htmlrender.MaxFileBytes))
+		if info.Size() > artifacts.MaxFileBytes {
+			return fail(c, fiber.StatusRequestEntityTooLarge, fmt.Errorf("HTML file exceeds %d bytes.", artifacts.MaxFileBytes))
 		}
 		etag := fssvc.BuildFileETag(info.Size(), info.ModTime().UnixMilli()) + "-" + c.Query("theme", "dark")
 		if c.Get("If-None-Match") == etag {
@@ -422,11 +422,11 @@ func RegisterFsRoutes(app *fiber.App, fs *fssvc.FsService, watch *fssvc.FsWatchS
 			return fail(c, fiber.StatusBadRequest, err)
 		}
 		raw := string(data)
-		if !htmlrender.LooksLikeDocument(raw) {
+		if !artifacts.LooksLikeDocument(raw) {
 			return fail(c, fiber.StatusForbidden, fmt.Errorf("%q does not look like an HTML document.", filePath))
 		}
-		theme := htmlrender.ThemeFor(c.Query("theme", "dark"))
-		body := htmlrender.InjectBootstrap(raw, htmlrender.BootstrapMarkup(theme))
+		theme := artifacts.ThemeFor(c.Query("theme", "dark"))
+		body := artifacts.InjectBootstrap(raw, artifacts.BootstrapMarkup(theme))
 		c.Set("Content-Type", "text/html; charset=utf-8")
 		c.Set("Content-Security-Policy", "sandbox allow-scripts allow-forms allow-popups allow-downloads")
 		c.Set("X-Content-Type-Options", "nosniff")

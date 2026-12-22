@@ -1,8 +1,8 @@
-// Package htmlrender owns the /render and /preview capabilities: agent-
+// Package artifacts owns the /artifacts capability: agent-authored HTML and
 // authored HTML pages that render inline in the transcript. Pages are plain
 // workspace files; this package validates them, injects the theme/bridge
 // bootstrap at serve time, and carries the artifact on the tool result.
-package htmlrender
+package artifacts
 
 import (
 	"fmt"

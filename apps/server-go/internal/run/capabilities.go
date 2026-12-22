@@ -16,7 +16,7 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/console"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/cua"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/github"
-	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/htmlrender"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/artifacts"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/utils"
 )
 
@@ -90,7 +90,7 @@ var Capabilities = []Capability{
 	{
 		Name:           "artifacts",
 		Description:    "Create and revise persistent HTML artifacts: named pages the user can open full-page and the agent updates in place",
-		Text:           htmlrender.SkillText,
+		Text:           artifacts.SkillText,
 		AgentMayEnable: true,
 		AlwaysLoaded:   true,
 		Tier:           tools.TierRead,
@@ -104,7 +104,7 @@ var Capabilities = []Capability{
 			if s != nil && s.previewBrowserManager != nil {
 				previewBrowser = s.previewBrowserManager.HandlerFor(c.sessionID)
 			}
-			_, err := htmlrender.NewLoader(htmlrender.Options{Cwd: c.cwd, ArtifactsDir: artifactsDir}, previewBrowser).Load(registry)
+			_, err := artifacts.NewLoader(artifacts.Options{Cwd: c.cwd, ArtifactsDir: artifactsDir}, previewBrowser).Load(registry)
 			return err
 		},
 	},

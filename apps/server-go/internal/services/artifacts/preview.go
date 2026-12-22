@@ -1,4 +1,4 @@
-package htmlrender
+package artifacts
 
 import (
 	"context"
