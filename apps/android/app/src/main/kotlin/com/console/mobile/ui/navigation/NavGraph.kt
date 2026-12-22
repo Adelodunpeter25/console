@@ -265,8 +265,8 @@ fun AppNavGraph() {
                                     onOpenHtmlPreview = { artifact ->
                                         navController.navigate(RouteHtmlPreview(artifact.path, artifact.title)) { launchSingleTop = true }
                                     },
-                                    onOpenAgentBrowser = { sessionId, tabId ->
-                                        navController.navigate(RouteAgentBrowser(sessionId, tabId)) { launchSingleTop = true }
+                                    onOpenAgentBrowser = { sessionId ->
+                                        navController.navigate(RouteAgentBrowser(sessionId)) { launchSingleTop = true }
                                     },
                                     onOpenPullRequest = { serverId, owner, repo, number ->
                                         navController.navigate(RoutePullRequest(serverId, owner, repo, number)) { launchSingleTop = true }
@@ -384,7 +384,6 @@ fun AppNavGraph() {
                             val route = entry.toRoute<RouteAgentBrowser>()
                             AgentBrowserScreen(
                                 sessionId = route.sessionId,
-                                tabId = route.tabId,
                                 onBack = { navController.popBackStack() },
                             )
                         }

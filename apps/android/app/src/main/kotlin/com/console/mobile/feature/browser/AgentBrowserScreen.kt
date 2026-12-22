@@ -11,18 +11,12 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -35,10 +29,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -75,11 +66,8 @@ private class BrowserBridge(
     }
 }
 
-/** The tab to show: the user's pick while it exists, else the agent's current tab, else the first. */
-fun shownBrowserTab(
-    tabs: List<AgentBrowserTab>,
-    pickedTabId: String?,
-): AgentBrowserTab? = tabs.firstOrNull { it.id == pickedTabId } ?: tabs.firstOrNull { it.active } ?: tabs.firstOrNull()
+/** The server's active tab, which follows the agent. */
+fun shownBrowserTab(tabs: List<AgentBrowserTab>): AgentBrowserTab? = tabs.firstOrNull { it.active } ?: tabs.firstOrNull()
 
 /**
  * One tab's live picture, view-only. It streams only while composed and the
@@ -156,79 +144,44 @@ fun AgentBrowserPlayer(
     )
 }
 
-/**
- * The live player plus its tab switcher. Shared by the full-screen route and
- * the chat's bottom sheet: both feed it the chat's current tabs.
- */
+/** The live player for the active tab, shared by the full-screen route and the chat's bottom sheet. */
 @Composable
 fun AgentBrowserContent(
     sessionId: String,
     tabs: List<AgentBrowserTab>,
-    pickedTabId: String?,
-    onPickTab: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var streamStatus by remember { mutableStateOf("idle") }
-    val shownTabId = shownBrowserTab(tabs, pickedTabId)?.id
+    val tabId = shownBrowserTab(tabs)?.id
+    var streamStatus by remember(tabId) { mutableStateOf("idle") }
+    var hasPicture by remember(tabId) { mutableStateOf(false) }
 
-    Column(modifier = modifier.fillMaxSize().background(NewTheme.Background)) {
-        if (tabs.isNotEmpty()) {
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                tabs.forEach { tab ->
-                    val isShown = tab.id == shownTabId
-                    val label = tab.title.ifBlank { tab.url }.ifBlank { tab.id }
-                    Row(
-                        modifier =
-                            Modifier
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(if (isShown) NewTheme.Raised else NewTheme.SurfaceContainerLow)
-                                .clickable { onPickTab(tab.id) }
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Icon(
-                            TablerIcons.Outline.World,
-                            contentDescription = null,
-                            tint = if (isShown) NewTheme.Accent else NewTheme.TextMuted,
-                            modifier = Modifier.size(13.dp),
-                        )
-                        Text(
-                            label,
-                            color = NewTheme.TextSecondary,
-                            fontSize = 12.sp,
-                            fontWeight = if (isShown) FontWeight.SemiBold else FontWeight.Normal,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
+    Box(modifier = modifier.fillMaxSize().background(NewTheme.Background), contentAlignment = Alignment.Center) {
+        if (tabId == null) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Icon(TablerIcons.Outline.World, contentDescription = null, tint = NewTheme.TextMuted, modifier = Modifier.size(30.dp))
+                Text("No browser tab is open in this chat yet.", color = NewTheme.TextSecondary, fontSize = 13.sp)
             }
+            return@Box
         }
-        Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-            if (tabs.isEmpty()) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Icon(TablerIcons.Outline.World, contentDescription = null, tint = NewTheme.TextMuted, modifier = Modifier.size(30.dp))
-                    Text("No browser tab is open in this chat yet.", color = NewTheme.TextSecondary, fontSize = 13.sp)
+        AgentBrowserPlayer(
+            sessionId,
+            tabId,
+            onStatus = {
+                streamStatus = it
+                if (it == "streaming") hasPicture = true
+            },
+            modifier = Modifier.fillMaxSize(),
+        )
+        // Hides the web page's own loading spinner until there is a picture.
+        if (!hasPicture) Box(modifier = Modifier.fillMaxSize().background(NewTheme.Background))
+        if (streamStatus != "streaming") {
+            val msg =
+                when (streamStatus) {
+                    "idle", "connecting" -> "Connecting to browser…"
+                    "disconnected" -> "Browser stream disconnected. Retrying…"
+                    else -> streamStatus
                 }
-            } else {
-                if (shownTabId != null) {
-                    AgentBrowserPlayer(sessionId, shownTabId, onStatus = { streamStatus = it }, modifier = Modifier.fillMaxSize())
-                }
-                if (streamStatus != "streaming") {
-                    val msg =
-                        when (streamStatus) {
-                            "idle", "connecting" -> "Connecting to browser…"
-                            "disconnected" -> "Browser stream disconnected. Retrying…"
-                            else -> streamStatus
-                        }
-                    Text(text = msg, color = if (streamStatus == "disconnected" || streamStatus == "error") NewTheme.Danger else NewTheme.TextSecondary, fontSize = 13.sp)
-                }
-            }
+            Text(text = msg, color = if (streamStatus == "disconnected" || streamStatus == "error") NewTheme.Danger else NewTheme.TextSecondary, fontSize = 13.sp)
         }
     }
 }
@@ -236,12 +189,10 @@ fun AgentBrowserContent(
 @Composable
 fun AgentBrowserScreen(
     sessionId: String,
-    tabId: String? = null,
     modifier: Modifier = Modifier,
     onBack: (() -> Unit)? = null,
 ) {
     val server = com.console.mobile.ui.components.common.new.rememberChatServer()
-    var pickedTabId by remember(sessionId) { mutableStateOf(tabId) }
     var tabs by remember(sessionId) { mutableStateOf<List<AgentBrowserTab>>(emptyList()) }
     val tabsTick by AppContainer.chatStateHolder.agentBrowserTabsTick.collectAsState()
     LaunchedEffect(sessionId, tabsTick) {
@@ -256,8 +207,6 @@ fun AgentBrowserScreen(
         AgentBrowserContent(
             sessionId = sessionId,
             tabs = tabs,
-            pickedTabId = pickedTabId,
-            onPickTab = { pickedTabId = it },
             modifier = Modifier.weight(1f).fillMaxWidth(),
         )
     }

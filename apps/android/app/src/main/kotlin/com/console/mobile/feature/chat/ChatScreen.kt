@@ -93,7 +93,7 @@ fun ChatScreen(
     onOpenUrl: (String) -> Unit,
     onOpenHtmlPreview: (com.console.mobile.data.model.HtmlArtifact) -> Unit = {},
     onOpenPullRequest: (String, String, String, Int) -> Unit = { _, _, _, _ -> },
-    onOpenAgentBrowser: (String, String?) -> Unit = { _, _ -> },
+    onOpenAgentBrowser: (String) -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     val appState by AppContainer.appStateHolder.state.collectAsStateWithLifecycle()
@@ -164,7 +164,6 @@ fun ChatScreen(
     var shellSheet by remember { mutableStateOf(false) }
     var automationsSheet by remember { mutableStateOf(false) }
     var agentBrowserSheet by remember { mutableStateOf(false) }
-    var agentBrowserPickedTabId by remember { mutableStateOf<String?>(null) }
     val allAutomations by AppContainer.automationsRepository.automations.collectAsStateWithLifecycle()
     val allWebhooks by AppContainer.automationsRepository.webhooks.collectAsStateWithLifecycle()
     val sessionAutomations =
@@ -597,7 +596,7 @@ fun ChatScreen(
                     modifier = Modifier.align(Alignment.TopCenter),
                 )
 
-                val cardTab = shownBrowserTab(agentBrowserTabs, agentBrowserPickedTabId)
+                val cardTab = shownBrowserTab(agentBrowserTabs)
                 val cardMode = BrowserCards.modes[sessionId]
                 // The sheet shows the same stream, so the card steps aside for it.
                 if (cardTab != null && cardMode != null && cardMode != BrowserCardMode.Closed && !agentBrowserSheet) {
@@ -799,8 +798,6 @@ fun ChatScreen(
                 AgentBrowserSheet(
                     sessionId = sessionId,
                     tabs = agentBrowserTabs,
-                    pickedTabId = agentBrowserPickedTabId,
-                    onPickTab = { agentBrowserPickedTabId = it },
                     onDismiss = { agentBrowserSheet = false },
                 )
             }
