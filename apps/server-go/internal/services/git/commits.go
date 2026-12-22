@@ -207,7 +207,12 @@ func (s *GitService) GetCommitDiff(repoPath, sha, filePath string) (string, erro
 	// against the repo — only the TTL bounds it. A failure is not cached, so a
 	// broken repo keeps reporting the error until it is fixed.
 	return s.diffs.getOrFill(sha+"\x00"+abs, "", commitObjectTTL, func() (string, error) {
-		return RunGit(repoPath, commitDiffArgs(sha, abs)...)
+		args := commitDiffArgs(sha, abs)
+		out, err := RunGit(repoPath, args...)
+		if err != nil || abs == "" {
+			return out, err
+		}
+		return withRenameSource(repoPath, out, abs, args, commitDiffArgs(sha, "")...), nil
 	})
 }
 
