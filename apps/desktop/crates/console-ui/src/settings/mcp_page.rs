@@ -1,4 +1,5 @@
 use crate::primitives::icons::{IconName, app_icon};
+use crate::primitives::motion;
 use crate::theme::Theme;
 use console_core::types::mcp::{McpConnectionStatus, McpServerConfig, McpTransportType};
 use gpui::prelude::FluentBuilder;
@@ -17,6 +18,7 @@ pub enum McpModalMode {
 #[derive(IntoElement)]
 pub struct McpPage {
     pub servers: Vec<McpServerConfig>,
+    pub loading: bool,
     pub expanded_server_id: Option<String>,
     pub action_error: Option<String>,
 
@@ -110,7 +112,22 @@ impl RenderOnce for McpPage {
                         .child(err),
                 )
             })
-            .child(if self.servers.is_empty() {
+            .child(if self.loading && self.servers.is_empty() {
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .gap(px(8.0))
+                    .py(px(48.0))
+                    .child(motion::spin(IconName::LoadingDot, 14.0, theme.accent))
+                    .child(
+                        div()
+                            .text_size(px(12.5))
+                            .text_color(theme.text_secondary)
+                            .child("Loading MCP servers…"),
+                    )
+                    .into_any_element()
+            } else if self.servers.is_empty() {
                 self.render_empty_state(cx).into_any_element()
             } else {
                 self.render_server_list(cx).into_any_element()
