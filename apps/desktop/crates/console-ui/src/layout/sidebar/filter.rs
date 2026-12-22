@@ -53,24 +53,16 @@ pub fn filter_button(
         .justify_center()
         .gap(px(5.0))
         .cursor_default()
-        .when(count > 0, |el| el.px(px(9.0)).bg(theme.overlay_strong))
+        .when(count > 0, |el| el.px(px(9.0)))
         .hover(|s| s.bg(theme.sidebar_item_background))
         .tooltip(Tooltip::text("Filter"))
-        .child(app_icon(
-            IconName::Filter,
-            16.0,
-            if count > 0 {
-                theme.text
-            } else {
-                theme.text_secondary
-            },
-        ))
+        .child(app_icon(IconName::Filter, 16.0, theme.text_secondary))
         .when(count > 0, |el| {
             el.child(
                 div()
                     .text_size(px(12.0))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(theme.text)
+                    .text_color(theme.text_secondary)
                     .child(count.to_string()),
             )
         });
