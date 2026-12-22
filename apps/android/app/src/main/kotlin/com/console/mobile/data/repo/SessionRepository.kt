@@ -386,7 +386,9 @@ class SessionRepository(
             projectState.state.value
                 .projectsOf(serverId)
                 .firstOrNull()
+        val moved = sessions.getView(id).serverId != serverId
         sessions.setView(id, sessions.getView(id).onServer(serverId, first))
+        if (moved) chatRepo.failUnsentUploads(id)
         newChatPicks.saveFromView(sessions.getView(id))
         chatRepo.scheduleDraftPush(id)
     }

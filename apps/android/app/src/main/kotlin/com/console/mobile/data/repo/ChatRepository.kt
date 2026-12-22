@@ -49,6 +49,9 @@ import kotlinx.serialization.json.JsonElement
 import java.io.IOException
 import java.util.UUID
 
+/** The server's stand-in session id for files whose chat does not exist yet. */
+private const val UNSENT_UPLOADS = "unsent"
+
 class ChatRepository(
     private val router: ChatServerRouter,
     private val streamClient: ChatStreamClient,
@@ -879,6 +882,8 @@ class ChatRepository(
         onMentioned: (String) -> Unit = {},
     ) {
         if (files.isEmpty()) return
+        // A new chat has no session yet, so its files go to the server's holding area.
+        val uploadTo = if (isNewChatId(sessionId)) UNSENT_UPLOADS else sessionId
         scope.launch {
             // Chip in place (desktop parity): each picked file lands a
             // `@placeholder` mention in the composer immediately — a spinner
@@ -910,7 +915,7 @@ class ChatRepository(
                     val path =
                         withContext(Dispatchers.IO) {
                             api
-                                .uploadFile(sessionId, file.fileName, file.bytes, file.mimeType) { sent ->
+                                .uploadFile(uploadTo, file.fileName, file.bytes, file.mimeType) { sent ->
                                     val percent = (sent * 100 / file.bytes.size.coerceAtLeast(1)).coerceIn(0, 100)
                                     chats.update(sessionId) { current ->
                                         current.copy(uploadPercent = current.uploadPercent + (placeholder to percent))
@@ -955,6 +960,14 @@ class ChatRepository(
                 )
             }
         }
+    }
+
+    /** Files uploaded for a new chat stay on the server they were sent to. */
+    fun failUnsentUploads(sessionId: String) {
+        val stranded = mentionPathsFor(chats.get(sessionId).input).filter { "/uploads/$UNSENT_UPLOADS/" in it.replace('\\', '/') }
+        if (stranded.isEmpty()) return
+        chats.update(sessionId) { it.copy(failedMentions = it.failedMentions + stranded) }
+        markError(sessionId, "Attach the file again for this server.")
     }
 
     fun removePendingFile(

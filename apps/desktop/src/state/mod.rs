@@ -25,6 +25,7 @@ mod execution;
 mod file_comments;
 mod file_saves;
 mod floating_composer;
+mod floating_uploads;
 mod github;
 mod global_actions;
 mod integrations;

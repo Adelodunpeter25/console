@@ -712,6 +712,7 @@ impl ConsoleDesktopApp {
             unsent_prompts: std::collections::HashMap::new(),
             settling_runs: std::collections::HashSet::new(),
             image_uploads: std::collections::HashMap::new(),
+            floating_uploads: std::collections::HashMap::new(),
             session_run_tokens: std::collections::HashMap::new(),
             session_run_panes: std::collections::HashMap::new(),
             stream_render_pending: std::collections::HashMap::new(),

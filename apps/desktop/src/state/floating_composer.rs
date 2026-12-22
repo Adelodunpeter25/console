@@ -402,6 +402,7 @@ impl ConsoleDesktopApp {
             input.set_content_with_mentions(text, mentions, cx);
             input.set_context_files(context_files);
         });
+        self.fail_lost_floating_uploads(cx);
         if let Some(choices) = choices {
             self.restore_floating_choices(choices, cx);
         }
@@ -546,6 +547,8 @@ impl ConsoleDesktopApp {
         if !self.floating_restoring {
             self.stash_floating_prompt(cx);
         }
+        // A restore moves the card to the draft's own server, where its files are.
+        self.move_floating_uploads(!self.floating_restoring, cx);
         cx.notify();
     }
 
@@ -1102,20 +1105,6 @@ impl ConsoleDesktopApp {
         // whole submission back.
         let staged_attachments = submit.attachments.to_vec();
         self.autocomplete_states.remove(FLOATING_AUTOCOMPLETE_KEY);
-        // Only pastes whose chip is still in the prompt are uploaded.
-        let live_pastes: Vec<_> = submit
-            .pending_pastes
-            .iter()
-            .filter(|paste| context_files.contains(&paste.path))
-            .cloned()
-            .collect();
-        // Same rule for generic files: only chips still in the prompt upload.
-        let live_files: Vec<_> = submit
-            .pending_files
-            .iter()
-            .filter(|file| context_files.contains(&file.path))
-            .cloned()
-            .collect();
         let mentions = submit.mentions.clone();
         let _ = &mentions;
         // The card's choices, not the pane's: `submit_prompt_with_context`
@@ -1125,16 +1114,10 @@ impl ConsoleDesktopApp {
         let card_model = submit.model.clone();
         let card_thinking = submit.thinking_level;
 
-        // "New worktree" with no live pastes takes the instant launch: the
-        // server creates the session now, provisions the worktree and runs
-        // the prompt in the background, so the card closes this frame. Live
-        // pastes must reach the per-session paste endpoint before the prompt
-        // runs, which the instant launch can't wait for — those fall back to
-        // the synchronous path below.
-        if (submit.r#box || submit.branch.creates_worktree())
-            && live_pastes.is_empty()
-            && live_files.is_empty()
-        {
+        // "New worktree" takes the instant launch: the server creates the
+        // session now, provisions the worktree and runs the prompt in the
+        // background, so the card closes this frame.
+        if submit.r#box || submit.branch.creates_worktree() {
             self.launch_provisioned_instant(
                 pane_id,
                 submit,
@@ -1201,78 +1184,30 @@ impl ConsoleDesktopApp {
                 r#box: submit.r#box,
             };
             // The prompt goes along with the chat, so nothing is left to send
-            // from here. Pastes and files upload to the chat first, and an
-            // older server has no such request: both send it afterwards.
-            let launched =
-                if live_pastes.is_empty() && live_files.is_empty() && !prompt.trim().is_empty() {
-                    let first = LaunchPromptDto {
-                        prompt: prompt.clone(),
-                        context_files: context_files.clone(),
-                        attachments: staged_attachments.clone(),
-                        model_id,
-                        provider,
-                        approval_mode: Some(approval_mode.value().to_string()),
-                        thinking_level: submit.thinking_level,
-                    };
-                    client
-                        .sessions
-                        .launch_with_prompt(session.clone(), first)
-                        .await
-                } else {
-                    Ok(None)
+            // from here. An older server has no such request and sends it
+            // afterwards.
+            let launched = if !prompt.trim().is_empty() {
+                let first = LaunchPromptDto {
+                    prompt: prompt.clone(),
+                    context_files: context_files.clone(),
+                    attachments: staged_attachments.clone(),
+                    model_id,
+                    provider,
+                    approval_mode: Some(approval_mode.value().to_string()),
+                    thinking_level: submit.thinking_level,
                 };
+                client
+                    .sessions
+                    .launch_with_prompt(session.clone(), first)
+                    .await
+            } else {
+                Ok(None)
+            };
             let (result, prompt_sent) = match launched {
                 Ok(Some(header)) => (Ok(header), true),
                 Ok(None) => (client.sessions.create(session).await, false),
                 Err(error) => (Err(error), false),
             };
-
-            // The paste endpoint is per-session, so the card's pastes upload
-            // only now that the session exists; a failed one goes inline.
-            let mut prompt = prompt;
-            let mut context_files = context_files;
-            let mut paste_error = None;
-            if let Ok(session) = &result
-                && !live_pastes.is_empty()
-            {
-                let mut resolved = Vec::with_capacity(live_pastes.len());
-                for paste in live_pastes {
-                    let path = match client.runs.create_paste(&session.id, &paste.text).await {
-                        Ok(uploaded) => Some(uploaded.path),
-                        Err(error) => {
-                            paste_error = Some(error.to_string());
-                            None
-                        }
-                    };
-                    resolved.push((paste, path));
-                }
-                (prompt, context_files) =
-                    console_ui::common::resolve_pending_pastes(&prompt, &context_files, &resolved);
-            }
-            if let Ok(session) = &result
-                && !live_files.is_empty()
-            {
-                let mut resolved_files = Vec::with_capacity(live_files.len());
-                for file in live_files {
-                    let path = match client
-                        .runs
-                        .create_upload(&session.id, &file.file_name, file.bytes.clone())
-                        .await
-                    {
-                        Ok(uploaded) => Some(uploaded.path),
-                        Err(error) => {
-                            paste_error = Some(error.to_string());
-                            None
-                        }
-                    };
-                    resolved_files.push((file, path));
-                }
-                (prompt, context_files) = console_ui::common::resolve_pending_files(
-                    prompt,
-                    &context_files,
-                    &resolved_files,
-                );
-            }
 
             let finish =
                 move |this: &mut Self, window: Option<&mut Window>, cx: &mut Context<Self>| {
@@ -1284,6 +1219,7 @@ impl ConsoleDesktopApp {
                             );
                             this.set_attachments_for_pane(FLOATING_KEY, Vec::new());
                             this.floating_composer.hide();
+                            this.floating_uploads.clear();
                             this.clear_floating_draft(cx);
                             this.open_floating_session(
                                 &pane_id,
@@ -1318,9 +1254,6 @@ impl ConsoleDesktopApp {
                                     context_files.clone(),
                                     cx,
                                 );
-                            }
-                            if let Some(error) = paste_error.as_ref() {
-                                this.set_error(format!("Paste upload failed: {error}"), cx);
                             }
                             cx.notify();
                         }
@@ -1544,6 +1477,7 @@ impl ConsoleDesktopApp {
                         );
                         this.set_attachments_for_pane(FLOATING_KEY, Vec::new());
                         this.floating_composer.hide();
+                        this.floating_uploads.clear();
                         this.clear_floating_draft(cx);
                         this.open_floating_session(
                             &pane_id,

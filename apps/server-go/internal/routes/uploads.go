@@ -67,6 +67,14 @@ type uploadResult struct {
 	Size int64  `json:"size"`
 }
 
+// unsentUploadID stands in for a session id for files attached before their chat
+// exists. No session record backs it, so its contents are only swept by age.
+const unsentUploadID = "unsent"
+
+func acceptsUploads(runs *run.Service, id string) bool {
+	return id == unsentUploadID || runs.SessionExists(id)
+}
+
 var errUploadTooLarge = fmt.Errorf("upload exceeds size limit")
 
 // RegisterUploadRoutes wires POST /api/sessions/:id/uploads (multipart field
@@ -75,7 +83,7 @@ var errUploadTooLarge = fmt.Errorf("upload exceeds size limit")
 func RegisterUploadRoutes(app *fiber.App, runs *run.Service) {
 	app.Post("/api/sessions/:id/uploads", func(c fiber.Ctx) error {
 		sessionID := c.Params("id")
-		if !runs.SessionExists(sessionID) {
+		if !acceptsUploads(runs, sessionID) {
 			return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"success": false, "error": "No session '" + sessionID + "'."})
 		}
 		file, err := c.FormFile("file")
@@ -130,7 +138,7 @@ func RegisterUploadRoutes(app *fiber.App, runs *run.Service) {
 	// payload as the plain multipart endpoint.
 	app.Post("/api/sessions/:id/uploads/chunks", func(c fiber.Ctx) error {
 		sessionID := c.Params("id")
-		if !runs.SessionExists(sessionID) {
+		if !acceptsUploads(runs, sessionID) {
 			return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"success": false, "error": "No session '" + sessionID + "'."})
 		}
 		name := sanitizeUploadName(c.Get("X-Upload-Name"))
@@ -396,7 +404,7 @@ func sweepUploadsOnce(dir string, sessionExists func(string) bool) {
 		path := filepath.Join(dir, sessionID)
 		// A session that no longer exists has nothing left that can reference
 		// its uploads — drop the whole directory regardless of age.
-		if sessionExists != nil && !sessionExists(sessionID) {
+		if sessionID != unsentUploadID && sessionExists != nil && !sessionExists(sessionID) {
 			_ = os.RemoveAll(path)
 			continue
 		}

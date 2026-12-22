@@ -3,6 +3,7 @@
 //! preview modal.
 
 use std::path::Path;
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use console_core::ImageAttachment;
@@ -12,6 +13,8 @@ use console_ui::chat::shrink::{needs_shrinking, shrink_image};
 use gpui::{AppContext, AsyncApp, ClipboardEntry, Context, ExternalPaths, WeakEntity, Window};
 
 use super::ConsoleDesktopApp;
+use super::floating_composer::FLOATING_KEY;
+use super::floating_uploads::{UNSENT_UPLOADS, UploadContent};
 
 /// Map a file extension to a MIME type for image attachments staged from
 /// disk (drops and picks). Unknown extensions are not staged as images.
@@ -120,6 +123,14 @@ fn image_attachment_from_clipboard(image: &gpui::Image) -> ImageAttachment {
 /// fails loudly instead of loading unbounded bytes into memory. Mirrors the
 /// server's 50 MB upload limit.
 const MAX_UPLOAD_BYTES: u64 = 50 << 20;
+
+pub(crate) fn upload_placeholder(name: &str) -> String {
+    format!(
+        "upload:{}:{}",
+        UPLOAD_SEQ.fetch_add(1, Ordering::Relaxed),
+        name
+    )
+}
 
 /// Uniqueness suffix for placeholder chip paths, so two uploads of the same
 /// filename keep independent statuses.
@@ -426,120 +437,143 @@ impl ConsoleDesktopApp {
         if files.is_empty() {
             return;
         }
-        if key == super::floating_composer::FLOATING_KEY {
-            for (file_name, bytes) in files {
-                self.floating_composer
-                    .stage_pending_file(file_name, bytes, cx);
-            }
-            cx.notify();
-            return;
-        }
-        let Some(session_id) = self.active_session_for_pane(key) else {
-            self.set_error(
-                "Attach this file after opening a chat — uploads need a session.",
-                cx,
-            );
-            return;
+        let (session_id, client) = if key == FLOATING_KEY {
+            (UNSENT_UPLOADS.to_string(), self.floating_upload_client())
+        } else {
+            let Some(session_id) = self.active_session_for_pane(key) else {
+                self.set_error(
+                    "Attach this file after opening a chat — uploads need a session.",
+                    cx,
+                );
+                return;
+            };
+            (session_id, self.client_for_pane(key))
         };
-        let client = self.client_for_pane(key);
-        let pane_id = key.to_string();
         for (file_name, bytes) in files {
-            let client = client.clone();
-            let session_id = session_id.clone();
-            let upload_name = file_name.clone();
-            let pane_for_upload = pane_id.clone();
             // Chip in place: the pill lands at the caret immediately with a
             // spinner, keyed by a placeholder path until the server names it.
-            let placeholder = format!(
-                "upload:{}:{}",
-                UPLOAD_SEQ.fetch_add(1, Ordering::Relaxed),
-                file_name
-            );
-            let input = self.composer_for_pane(key);
+            let placeholder = upload_placeholder(&file_name);
+            let input = self.composer_for_attachment_key(key);
             input.update(cx, |input, cx| {
                 input.insert_paste_mention(0..0, &placeholder, file_name.clone(), cx);
                 input.set_mention_status(&placeholder, Some(MentionChipStatus::Uploading), cx);
             });
-            cx.spawn(async move |_entity, cx| {
-                let total = bytes.len() as u64;
-                const CHUNK_BYTES: u64 = 1 << 20;
-                let mut upload_id: Option<String> = None;
-                let mut uploaded: u64 = 0;
-                let mut outcome: Option<anyhow::Result<String>> = None;
-                while uploaded < total {
-                    let end = (uploaded + CHUNK_BYTES).min(total);
-                    match client
-                        .runs
-                        .create_upload_chunk(
-                            &session_id,
-                            upload_id.as_deref(),
-                            &upload_name,
-                            total,
-                            bytes[uploaded as usize..end as usize].to_vec(),
-                        )
-                        .await
-                    {
-                        Ok(chunk) => {
-                            upload_id = Some(chunk.upload_id.clone());
-                            uploaded = chunk.received.max(0) as u64;
-                            if let Some(path) = chunk.path {
-                                outcome = Some(Ok(path));
-                            }
-                            let percent = if total > 0 {
-                                uploaded * 100 / total
-                            } else {
-                                100
-                            };
-                            let _ = _entity.update(cx, |this, cx| {
-                                let input = this.composer_for_pane(&pane_for_upload);
-                                input.update(cx, |input, cx| {
-                                    input.set_mention_progress(&placeholder, percent, cx);
-                                });
+            self.upload_file_chip(
+                key,
+                session_id.clone(),
+                client.clone(),
+                placeholder,
+                file_name,
+                Arc::new(bytes),
+                cx,
+            );
+        }
+    }
+
+    /// Upload the bytes behind a chip already showing `placeholder`, then
+    /// point the chip at the server path.
+    pub(crate) fn upload_file_chip(
+        &mut self,
+        key: &str,
+        session_id: String,
+        client: console_core::ConsoleClient,
+        placeholder: String,
+        upload_name: String,
+        bytes: Arc<Vec<u8>>,
+        cx: &mut Context<Self>,
+    ) {
+        let pane_for_upload = key.to_string();
+        let server_id = self.floating_composer.server_id.clone();
+        cx.spawn(async move |_entity, cx| {
+            let total = bytes.len() as u64;
+            const CHUNK_BYTES: u64 = 1 << 20;
+            let mut upload_id: Option<String> = None;
+            let mut uploaded: u64 = 0;
+            let mut outcome: Option<anyhow::Result<String>> = None;
+            while uploaded < total {
+                let end = (uploaded + CHUNK_BYTES).min(total);
+                match client
+                    .runs
+                    .create_upload_chunk(
+                        &session_id,
+                        upload_id.as_deref(),
+                        &upload_name,
+                        total,
+                        bytes[uploaded as usize..end as usize].to_vec(),
+                    )
+                    .await
+                {
+                    Ok(chunk) => {
+                        upload_id = Some(chunk.upload_id.clone());
+                        uploaded = chunk.received.max(0) as u64;
+                        if let Some(path) = chunk.path {
+                            outcome = Some(Ok(path));
+                        }
+                        let percent = if total > 0 {
+                            uploaded * 100 / total
+                        } else {
+                            100
+                        };
+                        let _ = _entity.update(cx, |this, cx| {
+                            let input = this.composer_for_attachment_key(&pane_for_upload);
+                            input.update(cx, |input, cx| {
+                                input.set_mention_progress(&placeholder, percent, cx);
                             });
-                        }
-                        Err(error) => {
-                            outcome = Some(Err(error));
-                            break;
-                        }
+                        });
+                    }
+                    Err(error) => {
+                        outcome = Some(Err(error));
+                        break;
                     }
                 }
-                cx.update(|cx| {
-                    if let Some(app) = _entity.upgrade() {
-                        app.update(cx, |this, cx| {
-                            let input = this.composer_for_pane(&pane_for_upload);
-                            match outcome {
-                                Some(Ok(path)) => {
-                                    input.update(cx, |input, cx| {
-                                        input.clear_mention_progress(&placeholder, cx);
-                                        input.rename_mention_path(&placeholder, path, cx);
-                                    });
-                                }
-                                other => {
-                                    input.update(cx, |input, cx| {
-                                        input.clear_mention_progress(&placeholder, cx);
-                                        input.set_mention_status(
-                                            &placeholder,
-                                            Some(MentionChipStatus::Failed),
-                                            cx,
-                                        );
-                                    });
-                                    let detail = match other {
-                                        Some(Err(error)) => format!(": {error}"),
-                                        _ => " — the upload did not finish".to_string(),
-                                    };
-                                    this.set_error(
-                                        format!("File upload failed ({upload_name}){detail}"),
+            }
+            cx.update(|cx| {
+                if let Some(app) = _entity.upgrade() {
+                    app.update(cx, |this, cx| {
+                        let input = this.composer_for_attachment_key(&pane_for_upload);
+                        match outcome {
+                            Some(Ok(path)) => {
+                                input.update(cx, |input, cx| {
+                                    input.clear_mention_progress(&placeholder, cx);
+                                    input.rename_mention_path(&placeholder, path.clone(), cx);
+                                });
+                                if pane_for_upload == FLOATING_KEY {
+                                    this.finish_floating_upload(
+                                        path,
+                                        server_id,
+                                        UploadContent::File {
+                                            name: upload_name,
+                                            bytes,
+                                        },
                                         cx,
                                     );
                                 }
                             }
-                            cx.notify();
-                        });
-                    }
-                });
-            })
-            .detach();
-        }
+                            other => {
+                                input.update(cx, |input, cx| {
+                                    input.clear_mention_progress(&placeholder, cx);
+                                    input.set_mention_status(
+                                        &placeholder,
+                                        Some(MentionChipStatus::Failed),
+                                        cx,
+                                    );
+                                });
+                                let detail = match other {
+                                    Some(Err(error)) => format!(": {error}"),
+                                    _ => " — the upload did not finish".to_string(),
+                                };
+                                this.set_error(
+                                    format!("File upload failed ({upload_name}){detail}"),
+                                    cx,
+                                );
+                            }
+                        }
+                        cx.notify();
+                    });
+                }
+            });
+        })
+        .detach();
     }
 
     /// Stage a device screenshot capture as a composer attachment chip.

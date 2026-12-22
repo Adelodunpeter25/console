@@ -48,8 +48,7 @@ impl ConsoleDesktopApp {
         self._subscriptions.push(cx.subscribe(
             &input,
             |this, _input, event: &ComposerLargePaste, cx| {
-                this.floating_composer
-                    .stage_pending_paste(event.text.clone(), cx);
+                this.stage_floating_paste(event.text.clone(), cx);
                 cx.notify();
             },
         ));

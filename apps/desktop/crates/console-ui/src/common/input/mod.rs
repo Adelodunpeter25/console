@@ -774,7 +774,28 @@ impl ComposerInput {
     /// True while any chip is still uploading or failed: the prompt must not
     /// submit placeholder paths, and the send button says so.
     pub fn has_pending_uploads(&self) -> bool {
-        !self.mention_statuses.is_empty()
+        self.mentions
+            .iter()
+            .any(|mention| self.mention_statuses.contains_key(&mention.path))
+    }
+
+    /// Hold a chip's text for its hover card, so it shows without a fetch.
+    pub fn preload_hover(&mut self, path: &str, text: &str, cx: &mut Context<Self>) {
+        self.text_hover
+            .update(cx, |hover, _| hover.preload(path, text));
+    }
+
+    /// Swap one chip for plain text, for an upload that falls back to inline.
+    pub fn replace_mention_with_text(&mut self, path: &str, text: &str, cx: &mut Context<Self>) {
+        self.mention_statuses.remove(path);
+        let range = self
+            .mentions
+            .iter()
+            .find(|mention| mention.path == path)
+            .map(|mention| mention.range.clone());
+        if let Some(range) = range {
+            self.replace_range(range, text, cx);
+        }
     }
 
     /// Show an upload's progress inside its chip: the label becomes
@@ -1177,6 +1198,10 @@ impl ComposerInput {
         }
         let value = self.content.trim().to_owned();
         if value.is_empty() && !self.allow_empty_submit {
+            return;
+        }
+        // Submitting now would send a placeholder path and clear the chip.
+        if self.has_pending_uploads() {
             return;
         }
         let context_files: Vec<String> = self.mentions.iter().map(|m| m.path.clone()).collect();

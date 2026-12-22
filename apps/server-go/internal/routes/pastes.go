@@ -57,7 +57,7 @@ var pasteLogLinePattern = regexp.MustCompile(
 func RegisterPasteRoutes(app *fiber.App, runs *run.Service) {
 	app.Post("/api/sessions/:id/pastes", func(c fiber.Ctx) error {
 		sessionID := c.Params("id")
-		if !runs.SessionExists(sessionID) {
+		if !acceptsUploads(runs, sessionID) {
 			return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"success": false, "error": "No session '" + sessionID + "'."})
 		}
 		var body struct {
@@ -209,7 +209,7 @@ func sweepOnce(dir string, sessionExists func(string) bool) {
 		// A session that no longer exists (deleted, or the daemon was reset
 		// with a fresh DB) has nothing left that can reference its paste
 		// file — drop the whole directory regardless of age.
-		if sessionExists != nil && !sessionExists(sessionID) {
+		if sessionID != unsentUploadID && sessionExists != nil && !sessionExists(sessionID) {
 			_ = os.RemoveAll(path)
 			continue
 		}
