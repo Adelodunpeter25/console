@@ -109,7 +109,7 @@ impl AgentBrowserPreview {
     }
 
     pub fn set_context(&mut self, tabs: &[AgentBrowserTab], working: bool, cx: &mut Context<Self>) {
-        let tab = shown_tab(tabs, None).cloned();
+        let tab = shown_tab(tabs).cloned();
         if self.tab == tab && self.working == working {
             return;
         }
