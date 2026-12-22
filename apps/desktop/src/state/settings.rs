@@ -232,10 +232,11 @@ impl ConsoleDesktopApp {
         self.refresh_auth_status(cx);
         self.refresh_deleted_sessions(cx);
 
+        let server = self.settings_server_id();
         let client = self.client_for_selected_server();
         let settings_view = self.get_or_create_settings_view(tab, window, cx);
         settings_view.update(cx, |view, cx| {
-            view.set_tab(tab, client, cx);
+            view.set_tab(tab, server, client, cx);
         });
 
         self.settings_open = true;

@@ -365,15 +365,15 @@ impl SettingsWindow {
     pub fn set_tab(
         &mut self,
         tab: SettingsTab,
+        server: Option<String>,
         client: console_core::ConsoleClient,
         cx: &mut Context<Self>,
     ) {
         self.active_tab = tab;
         if tab == SettingsTab::Mcp {
             self.mcp.fetch_mcp_servers_with_client(client, cx);
-        }
-        if tab == SettingsTab::Prompts {
-            self.fetch_prompts(cx);
+        } else if tab == SettingsTab::Prompts {
+            self.prompts.fetch_for(server, client, cx);
         }
         cx.notify();
     }
