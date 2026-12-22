@@ -1,10 +1,10 @@
-//! The sidebar's filter button, its menu, and the active-filter chips.
+//! The sidebar's filter button and its menu.
 
 use std::rc::Rc;
 
 use console_core::ProjectInfo;
 use gpui::{
-    AnyElement, App, ElementId, Entity, InteractiveElement, IntoElement, MouseButton,
+    AnyElement, App, ElementId, Entity, FontWeight, InteractiveElement, IntoElement, MouseButton,
     ParentElement, StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder, px,
 };
 
@@ -41,39 +41,37 @@ pub fn filter_button(
     filter: &SidebarFilter,
     environments: &[EnvironmentRow],
 ) -> AnyElement {
-    let active = filter.is_active();
+    let count = filter.project.len() + usize::from(filter.env.is_some());
     let trigger = div()
         .id("sidebar-filter")
-        .size(px(32.0))
+        .h(px(32.0))
+        .min_w(px(32.0))
         .flex_none()
         .rounded(px(7.0))
         .flex()
         .items_center()
         .justify_center()
+        .gap(px(5.0))
         .cursor_default()
-        .when(active, |el| el.bg(theme.accent.opacity(0.16)))
+        .when(count > 0, |el| el.px(px(9.0)).bg(theme.overlay_strong))
         .hover(|s| s.bg(theme.sidebar_item_background))
         .tooltip(Tooltip::text("Filter"))
         .child(app_icon(
             IconName::Filter,
             16.0,
-            if active {
-                theme.accent
+            if count > 0 {
+                theme.text
             } else {
                 theme.text_secondary
             },
         ))
-        .when(active, |el| {
+        .when(count > 0, |el| {
             el.child(
                 div()
-                    .absolute()
-                    .top(px(6.0))
-                    .right(px(6.0))
-                    .size(px(7.0))
-                    .rounded_full()
-                    .bg(theme.accent)
-                    .border_1()
-                    .border_color(theme.sidebar),
+                    .text_size(px(12.0))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(theme.text)
+                    .child(count.to_string()),
             )
         });
 
@@ -358,99 +356,5 @@ fn toggle_row(
         .when(selected, |el| {
             el.child(app_icon(IconName::Check, 13.0, theme.accent))
         })
-        .into_any_element()
-}
-
-/// Dismissible chips for the filters in effect; empty when nothing is filtered.
-pub fn filter_chips(
-    theme: Theme,
-    filter: &SidebarFilter,
-    environments: &[EnvironmentRow],
-) -> Option<AnyElement> {
-    let mut chips = Vec::new();
-    if let Some(id) = &filter.env {
-        let name = environments
-            .iter()
-            .find(|e| &e.id == id)
-            .map(|e| e.name.clone())
-            .unwrap_or_else(|| id.clone());
-        let on_env = filter.on_env.clone();
-        chips.push(chip(
-            theme,
-            ElementId::Name("chip-env".into()),
-            name,
-            move |w, cx| (on_env)(None, w, cx),
-        ));
-    }
-    let mut project_names: Vec<(String, String)> = filter
-        .project
-        .iter()
-        .map(|id| {
-            if id == crate::layout::NO_PROJECT_KEY {
-                (id.clone(), "General".to_string())
-            } else {
-                (
-                    id.clone(),
-                    filter
-                        .projects
-                        .iter()
-                        .find(|p| &p.id == id)
-                        .map(|p| p.name.clone())
-                        .unwrap_or_else(|| id.clone()),
-                )
-            }
-        })
-        .collect();
-    project_names.sort_by(|a, b| a.1.cmp(&b.1));
-    for (id, name) in project_names {
-        let on_project = filter.on_project.clone();
-        let id = id;
-        let chip_id = ElementId::Name(format!("chip-project-{id}").into());
-        chips.push(chip(theme, chip_id, name, move |w, cx| {
-            (on_project)(Some(id.clone()), w, cx)
-        }));
-    }
-    if chips.is_empty() {
-        return None;
-    }
-    Some(
-        div()
-            .pb(px(4.0))
-            .px(px(6.0))
-            .flex()
-            .flex_wrap()
-            .gap(px(6.0))
-            .children(chips)
-            .into_any_element(),
-    )
-}
-
-fn chip(
-    theme: Theme,
-    id: ElementId,
-    label: String,
-    on_clear: impl Fn(&mut Window, &mut App) + 'static,
-) -> AnyElement {
-    div()
-        .id(id)
-        .h(px(22.0))
-        .px(px(8.0))
-        .max_w(px(180.0))
-        .rounded_full()
-        .bg(theme.accent.opacity(0.16))
-        .flex()
-        .items_center()
-        .gap(px(4.0))
-        .cursor_pointer()
-        .on_click(move |_, window, cx| on_clear(window, cx))
-        .child(
-            div()
-                .min_w_0()
-                .truncate()
-                .text_size(px(11.5))
-                .text_color(theme.accent)
-                .child(label),
-        )
-        .child(app_icon(IconName::X, 10.0, theme.accent))
         .into_any_element()
 }
