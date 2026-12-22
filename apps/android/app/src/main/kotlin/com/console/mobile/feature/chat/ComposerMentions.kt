@@ -23,6 +23,7 @@ import com.console.mobile.core.util.sessionSlug
 import console.v1.FileSearchResult
 import console.v1.SessionListItem
 import console.v1.SlashCommandInfo
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import java.util.UUID
 
@@ -81,15 +82,21 @@ internal fun rememberMentionDerived(
     // (even when it parses as a mention) keeps char-by-char deletion.
     // Upload states for pick-time file chips: in-flight mentions show a
     // spinner pill, failed ones a red chip you can delete.
-    val uploadingMentions by AppContainer.chatStateHolder.sessions
-        .map { it[sessionId]?.uploadingMentions ?: emptySet() }
-        .collectAsStateWithLifecycle(initialValue = emptySet())
-    val failedMentions by AppContainer.chatStateHolder.sessions
-        .map { it[sessionId]?.failedMentions ?: emptySet() }
-        .collectAsStateWithLifecycle(initialValue = emptySet())
-    val uploadPercent by AppContainer.chatStateHolder.sessions
-        .map { it[sessionId]?.uploadPercent ?: emptyMap() }
-        .collectAsStateWithLifecycle(initialValue = emptyMap())
+    val uploadingMentions by remember(sessionId) {
+        AppContainer.chatStateHolder.sessions
+            .map { it[sessionId]?.uploadingMentions ?: emptySet() }
+            .distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = emptySet())
+    val failedMentions by remember(sessionId) {
+        AppContainer.chatStateHolder.sessions
+            .map { it[sessionId]?.failedMentions ?: emptySet() }
+            .distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = emptySet())
+    val uploadPercent by remember(sessionId) {
+        AppContainer.chatStateHolder.sessions
+            .map { it[sessionId]?.uploadPercent ?: emptyMap() }
+            .distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = emptyMap())
     val trigger = remember(state.fieldValue) { detectComposerTrigger(state.fieldValue.text, state.fieldValue.selection.start) }
     // Accent-wash styling for @-mention ranges (desktop file_mention_chip parity).
     // The in-progress autocomplete query keeps its raw `@query` text — only

@@ -617,7 +617,7 @@ impl ConsoleDesktopApp {
                         .any(|a| a.trim_end_matches('/') == existing.url.trim_end_matches('/'));
                     if existing.name != server.name || !known {
                         let url = if known {
-                            existing.url.clone()
+                            existing.url
                         } else {
                             server.base_url.clone()
                         };

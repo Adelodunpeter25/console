@@ -292,7 +292,7 @@ impl PromptTabState {
             })
         };
 
-        let save_entity = entity.clone();
+        let save_entity = entity;
         let on_save = Rc::new(move |_: &mut Window, cx: &mut App| {
             let entity = save_entity.clone();
             let Some(app_entity) = app.upgrade() else {
@@ -341,7 +341,7 @@ impl PromptTabState {
                 window.prompts.action_error = None;
                 cx.notify();
             });
-            let app_for_mirror = app_entity.clone();
+            let app_for_mirror = app_entity;
             cx.spawn(async move |cx| {
                 let result = match editing_id {
                     Some(id) => {

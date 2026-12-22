@@ -370,7 +370,7 @@ impl SettingsWindow {
     ) {
         self.active_tab = tab;
         if tab == SettingsTab::Mcp {
-            self.mcp.fetch_mcp_servers_with_client(client.clone(), cx);
+            self.mcp.fetch_mcp_servers_with_client(client, cx);
         }
         if tab == SettingsTab::Prompts {
             self.fetch_prompts(cx);
@@ -1198,7 +1198,7 @@ impl Render for SettingsWindow {
                     })
                 };
                 let on_sign_out: Rc<dyn Fn(&mut Window, &mut App) + 'static> = {
-                    let app_handle = app_handle.clone();
+                    let app_handle = app_handle;
                     Rc::new(move |window, cx| {
                         let Some(app) = app_handle.upgrade() else {
                             return;

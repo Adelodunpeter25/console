@@ -574,7 +574,7 @@ fn suggestion_pill(
     theme: Theme,
     cx: &App,
 ) -> Stateful<Div> {
-    let picked = prompt.clone();
+    let picked = prompt;
     let hovered = hover.read(cx).get();
     let chip_bounds = bounds.read(cx).get();
     let set_hover = hover;

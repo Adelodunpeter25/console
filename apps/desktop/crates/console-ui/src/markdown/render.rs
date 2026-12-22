@@ -1073,7 +1073,7 @@ impl gpui::RenderOnce for FileLinkMenu {
                         .icon(crate::primitives::IconName::Copy.path()),
                     );
                     if let Some(open) = open_browser.clone() {
-                        let open_url = url.clone();
+                        let open_url = url;
                         items.push(
                             MenuItem::new("Open in browser", move |window, cx| {
                                 open(&open_url, window, cx)
@@ -1120,7 +1120,7 @@ impl gpui::RenderOnce for FileLinkMenu {
                     );
                 }
                 if let Some(download) = FILE_LINK_DOWNLOAD.with(|slot| slot.borrow().clone()) {
-                    let download_url = url.clone();
+                    let download_url = url;
                     items.push(MenuItem::Separator);
                     items.push(
                         MenuItem::new("Download", move |window, cx| {
@@ -1590,7 +1590,7 @@ pub fn install_selection_input(
 
     window.on_mouse_event({
         let state = state.clone();
-        let viewport = viewport.clone();
+        let viewport = viewport;
         move |event: &MouseMoveEvent, phase, window, cx| {
             if phase != DispatchPhase::Bubble || !event.dragging() {
                 return;

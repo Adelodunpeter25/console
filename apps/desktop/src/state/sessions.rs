@@ -737,7 +737,7 @@ impl ConsoleDesktopApp {
     /// workspace and cached state go, so a refused delete changes nothing.
     pub(crate) fn delete_session(&mut self, id: String, cx: &mut Context<Self>) {
         let client = self.client_for_session(&id);
-        let del_id = id.clone();
+        let del_id = id;
         cx.spawn(async move |entity, cx| {
             if let Err(error) = client.sessions.delete(&del_id).await {
                 let message = format!("Unable to delete the session: {error}");

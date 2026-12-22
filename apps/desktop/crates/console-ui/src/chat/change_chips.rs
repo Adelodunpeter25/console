@@ -165,7 +165,7 @@ fn file_change_chip(
     on_open: Option<OpenChangeHandler>,
 ) -> Stateful<gpui::Div> {
     let change = &turn.files[index];
-    let name = base_name(&change.path).to_string();
+    let name = base_name(&change.path);
     let deleted = change.status == "deleted";
     // The click handler holds the turn, not copies of the path and diff;
     // those are only cloned if the chip is actually clicked.

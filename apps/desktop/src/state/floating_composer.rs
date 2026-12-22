@@ -1520,7 +1520,7 @@ impl ConsoleDesktopApp {
             thinking_level: submit.thinking_level,
             worktree: CreateWorktreeSpec {
                 branch: None,
-                base_branch: submit.worktree_base.clone(),
+                base_branch: submit.worktree_base,
             },
             prompt: launch_prompt,
         };

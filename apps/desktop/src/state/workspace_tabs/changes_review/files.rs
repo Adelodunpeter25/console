@@ -108,7 +108,7 @@ impl ConsoleDesktopApp {
         let watch_path = repo_path.clone();
         let watched_key = checkout_key.clone();
         let watch_server = server_id.map(str::to_owned);
-        let watch_repo = repo_path.clone();
+        let watch_repo = repo_path;
         let task = cx.spawn(async move |entity, cx| {
             use futures_util::StreamExt;
             // Reconnects on its own. A stream that ends drops the picker's only

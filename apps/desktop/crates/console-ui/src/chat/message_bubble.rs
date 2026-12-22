@@ -430,7 +430,7 @@ impl RenderOnce for UserMessageBubble {
                                             format!("{label}  \"{comment}\"")
                                         };
                                         let tooltip = if comment.is_empty() {
-                                            label.clone()
+                                            label
                                         } else {
                                             format!("{label}\n{comment}")
                                         };

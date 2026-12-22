@@ -316,7 +316,7 @@ pub fn session_image_state(
     drop(reg);
 
     let (tx, rx) = tokio::sync::oneshot::channel();
-    let fetch_key = key.clone();
+    let fetch_key = key;
     let fetch_sessions = sessions;
     let fetch_session = session_id.to_string();
     let fetch_ref = ref_id.to_string();
@@ -723,11 +723,11 @@ impl RenderOnce for ChatImage {
                     .cursor_pointer()
                     .when_some(sized, |el, (w, h)| el.w(px(w)).h(px(h)))
                     .child(match sized {
-                        Some(_) => img(image.clone())
+                        Some(_) => img(image)
                             .size_full()
                             .object_fit(gpui::ObjectFit::Contain)
                             .rounded(px(6.0)),
-                        None => img(image.clone())
+                        None => img(image)
                             .max_w(gpui::relative(1.0))
                             .max_h(px(320.0))
                             .object_fit(gpui::ObjectFit::ScaleDown)

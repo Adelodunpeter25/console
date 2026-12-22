@@ -856,18 +856,14 @@ impl ConsoleDesktopApp {
                     app.update(cx, |this, cx| this.download_file_tree_file(path, cx));
                 }
             });
-        let entity_delete = entity.clone();
+        let entity_delete = entity;
         let on_delete: Rc<dyn Fn(String, bool, &mut Window, &mut App)> =
             Rc::new(move |path, is_dir, _w, cx| {
                 if let Some(app) = entity_delete.upgrade() {
                     app.update(cx, |this, cx| this.delete_file_tree_entry(path, is_dir, cx));
                 }
             });
-        let scroll_handle = self
-            .file_tree_scrolls
-            .entry(tab_id.clone())
-            .or_default()
-            .clone();
+        let scroll_handle = self.file_tree_scrolls.entry(tab_id).or_default().clone();
         div()
             .size_full()
             .min_h_0()
@@ -986,7 +982,7 @@ impl ConsoleDesktopApp {
                 self.fetch_changes_review_commits(
                     server_id.as_deref(),
                     repo_path.clone(),
-                    query.clone(),
+                    query,
                     cx,
                 );
             }
@@ -1116,7 +1112,7 @@ impl ConsoleDesktopApp {
         // tab holds, not something that opens another tab.
         let on_pick_commit: console_ui::viewer::review_tab::ReviewPickCommitHandler = {
             let entity = entity.clone();
-            let session_id = session_id.clone();
+            let session_id = session_id;
             Rc::new(
                 move |sha: Option<String>, _window: &mut Window, cx: &mut gpui::App| {
                     if let Some(app) = entity.upgrade() {
@@ -1129,7 +1125,7 @@ impl ConsoleDesktopApp {
         };
         // Scrolling to the end of the loaded history asks for the next page.
         let on_load_more: console_ui::viewer::review_tab::ReviewLoadMoreHandler = {
-            let entity = entity.clone();
+            let entity = entity;
             let repo_path = repo_path.clone();
             let server_id = server_id.clone();
             let checkout_key = checkout_key.clone();
@@ -1276,7 +1272,7 @@ impl ConsoleDesktopApp {
         let commit_list_new = !self.changes_review_commit_list.contains_key(&checkout_key);
         let commit_list_state = self
             .changes_review_commit_list
-            .entry(checkout_key.clone())
+            .entry(checkout_key)
             .or_insert_with(|| gpui::ListState::new(0, gpui::ListAlignment::Top, px(0.0)))
             .clone();
 
@@ -1306,7 +1302,7 @@ impl ConsoleDesktopApp {
             on_pick_commit,
         )
         .list_state(list_state)
-        .commit_list_state(commit_list_state.clone())
+        .commit_list_state(commit_list_state)
         .empty_message(changes_error)
         .rows_loading(rows_loading);
         // The scroll listener is installed on the row list itself, and only

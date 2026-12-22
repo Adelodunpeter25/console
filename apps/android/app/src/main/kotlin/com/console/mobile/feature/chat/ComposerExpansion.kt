@@ -43,6 +43,7 @@ import com.console.mobile.AppContainer
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.android.awaitFrame
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -167,9 +168,11 @@ fun rememberComposerExpansion(
     val focusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
-    val focusRequest by AppContainer.chatStateHolder.sessions
-        .map { it[sessionId]?.focusRequest ?: 0 }
-        .collectAsStateWithLifecycle(initialValue = 0)
+    val focusRequest by remember(sessionId) {
+        AppContainer.chatStateHolder.sessions
+            .map { it[sessionId]?.focusRequest ?: 0 }
+            .distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = 0)
     // The user's intent, not raw focus. A sheet or the picker steals window focus,
     // which would otherwise look like "the user left"; focus changes seen while
     // something is held are ignored, so intent survives and is restored after.

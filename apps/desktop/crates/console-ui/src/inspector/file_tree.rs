@@ -316,7 +316,7 @@ impl FileTreeView {
             // HTML files get the two open entries plus Download/Delete; other
             // files get Download/Delete; folders only get Delete (recursive).
             let element: gpui::AnyElement = if let Some(on_delete) = on_delete {
-                let p = node_path.clone();
+                let p = node_path;
                 let on_editor = on_select.clone();
                 let on_browser = if is_html {
                     on_open_browser.clone().or_else(|| Some(on_select.clone()))
@@ -328,7 +328,7 @@ impl FileTreeView {
                 let browser_path = p.clone();
                 let editor_path = p.clone();
                 let download_path = p.clone();
-                let delete_path = p.clone();
+                let delete_path = p;
                 let delete_is_dir = is_dir;
                 crate::primitives::file_context_menu(
                     row,

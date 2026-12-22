@@ -127,7 +127,7 @@ android {
         // Centralized unit tests live in apps/android/tests (single folder).
         // Keep the default src/test as well so IDE wizards still work.
         getByName("test") {
-            java.srcDirs("../tests", "src/test/java", "src/test/kotlin")
+            kotlin.directories.addAll(listOf("../tests", "src/test/java", "src/test/kotlin"))
         }
         // Instrumented tests need a device (Cronet is a native library, so it
         // cannot run on the JVM). Flat folder alongside `tests/`, mirroring

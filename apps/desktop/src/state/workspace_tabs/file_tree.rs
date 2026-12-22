@@ -506,7 +506,7 @@ impl ConsoleDesktopApp {
             return;
         };
         let entity = cx.entity().downgrade();
-        let delete_path = path.clone();
+        let delete_path = path;
         cx.defer(move |cx| {
             let _ = handle.update(cx, |_, window, cx| {
                 let reply = window.prompt(
@@ -572,7 +572,7 @@ impl ConsoleDesktopApp {
                                     .iter()
                                     .map(|t| t.id())
                                     .filter(|id| doomed(id))
-                                    .map(|id| (leaf.id.clone(), id.to_string()))
+                                    .map(|id| (leaf.id.clone(), id))
                                     .collect::<Vec<_>>()
                             })
                             .collect::<Vec<_>>();
