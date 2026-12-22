@@ -234,6 +234,7 @@ func Run() error {
 	} else {
 		ports.Reserve(3000)
 	}
+	ports.LoadDismissed(filepath.Join(utils.ConsoleStorageDir(), "removed-ports.json"))
 	ports.StartReaper(5 * time.Second)
 	notifications := notification.NewService()
 
