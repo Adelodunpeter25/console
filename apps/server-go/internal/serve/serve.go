@@ -422,7 +422,8 @@ func startRemoteAccess(listenAddr string, ports *terminal.PortRegistry) func() {
 	}
 	target := net.JoinHostPort("127.0.0.1", port)
 	dir := filepath.Join(utils.ConsoleStorageDir(), "tunnel")
-	stopRelay := startPortRelay(dir, ports)
+	relayURL, stopRelay := startPortRelay(dir, ports)
+	webhooks, portLinks := webhookTunnelEnabled(), portLinksEnabled()
 	if tunnel.IrohSelected() {
 		stopIroh, err := tunnel.StartIroh(dir, target, tunnel.Protocol{ALPN: egress.ALPN, Serve: egressService.ServeStream}, func(id string, open tunnel.Opener) {
 			egressService.SetOpener(open)
@@ -434,19 +435,26 @@ func startRemoteAccess(listenAddr string, ports *terminal.PortRegistry) func() {
 			accountService.Refresh()
 		})
 		if err == nil {
-			stopWebhookTunnel := func() {}
-			if webhookTunnelEnabled() {
-				stopWebhookTunnel = startOpenTunnel(dir, target, false)
+			stopOpen := func() {}
+			if webhooks || portLinks {
+				manager, stop := startOpenTunnel(dir, target, false, !webhooks)
+				stopOpen = stop
+				if manager != nil && portLinks {
+					stopOpen = startPortLinks(manager, ports, relayURL, stop)
+				}
 			}
 			return func() {
 				stopRelay()
-				stopWebhookTunnel()
+				stopOpen()
 				stopIroh()
 			}
 		}
 		slog.Warn("iroh unavailable, falling back to OpenTunnel", "error", err)
 	}
-	stopOpen := startOpenTunnel(dir, target, true)
+	manager, stopOpen := startOpenTunnel(dir, target, true, false)
+	if manager != nil && portLinks {
+		stopOpen = startPortLinks(manager, ports, relayURL, stopOpen)
+	}
 	return func() {
 		stopRelay()
 		stopOpen()
@@ -461,11 +469,13 @@ var accountService *cloudauth.Service
 
 var egressService *egress.Service
 
-func startPortRelay(dir string, ports *terminal.PortRegistry) func() {
+// The returned URL function gives a port's address on the relay, or "".
+func startPortRelay(dir string, ports *terminal.PortRegistry) (func(int) string, func()) {
+	none := func(int) string { return "" }
 	api := os.Getenv("CONSOLE_RELAY_API")
 	switch strings.ToLower(strings.TrimSpace(api)) {
 	case "off", "0", "false", "no", "disabled":
-		return func() {}
+		return none, func() {}
 	}
 	manager := &cfrelay.Manager{
 		API:    api,
@@ -482,14 +492,14 @@ func startPortRelay(dir string, ports *terminal.PortRegistry) func() {
 	}
 	manager.OnReady = func(url string) {
 		slog.Info("port relay ready", "url", url)
-		ports.SetURLFunc(manager.PortURL)
+		ports.URLsChanged()
 	}
 	ports.SetURLFunc(manager.PortURL)
 	if err := manager.Start(context.Background()); err != nil {
 		slog.Warn("port relay is unavailable", "error", err)
-		return func() {}
+		return none, func() {}
 	}
-	return manager.Close
+	return manager.PortURL, manager.Close
 }
 
 func webhookTunnelEnabled() bool {
@@ -500,16 +510,59 @@ func webhookTunnelEnabled() bool {
 	return true
 }
 
+// portLinksEnabled reports whether forwarded ports get their own OpenTunnel
+// hostname. CONSOLE_PORT_TUNNEL=off leaves them on the relay only.
+func portLinksEnabled() bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("CONSOLE_PORT_TUNNEL"))) {
+	case "0", "off", "false", "no", "disabled":
+		return false
+	}
+	return true
+}
+
+// startPortLinks prefers a port's own hostname over its relay path, which is
+// used until the hostname is connected.
+func startPortLinks(manager *opentunnel.Manager, ports *terminal.PortRegistry, relayURL func(int) string, stopTunnel func()) func() {
+	links := &opentunnel.PortLinks{
+		Manager: manager,
+		Ports:   ports.Forwarded,
+		Dial:    terminal.DialLoopbackContext,
+		Reserve: ports.Reserve,
+		Release: ports.Release,
+	}
+	urlFor := func(port int) string {
+		if url := links.URL(port); url != "" {
+			return url
+		}
+		return relayURL(port)
+	}
+	links.OnChange = ports.URLsChanged
+	ports.SetURLFunc(urlFor)
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		defer crashreport.Recover()
+		links.Run(ctx)
+	}()
+	return func() {
+		cancel()
+		stopTunnel()
+	}
+}
+
 // startOpenTunnel opens the OpenTunnel backend. When primary is true it records
 // OpenTunnel as the active pairing backend; when false it runs alongside iroh
 // solely to provide a public HTTPS URL for webhooks.
-func startOpenTunnel(dir, target string, primary bool) func() {
+func startOpenTunnel(dir, target string, primary, portsOnly bool) (*opentunnel.Manager, func()) {
 	manager := &opentunnel.Manager{
-		API:    os.Getenv("CONSOLE_TUNNEL_API"),
-		Dir:    dir,
-		Target: target,
-		Logger: slog.Default(),
+		API:           os.Getenv("CONSOLE_TUNNEL_API"),
+		Dir:           dir,
+		Target:        target,
+		Logger:        slog.Default(),
+		NoServerRoute: portsOnly,
 		OnReady: func(url string) {
+			if portsOnly {
+				return
+			}
 			if primary {
 				slog.Info("remote access ready", "url", url)
 			} else {
@@ -523,15 +576,15 @@ func startOpenTunnel(dir, target string, primary bool) func() {
 		} else {
 			slog.Warn("webhook tunnel is unavailable", "error", err)
 		}
-		return func() {}
+		return nil, func() {}
 	}
 	if primary {
 		_ = tunnel.SetBackend(dir, tunnel.BackendOpenTunnel)
 		slog.Info("remote access starting", "url", manager.URL())
-	} else {
+	} else if !portsOnly {
 		slog.Info("webhook tunnel starting", "url", manager.URL())
 	}
-	return manager.Close
+	return manager, manager.Close
 }
 
 // startDebugPprof serves net/http/pprof when CONSOLE_DEBUG_PPROF_ADDR names

@@ -41,6 +41,9 @@ type Manager struct {
 	Dir string
 	// Target is the local address traffic is forwarded to, as host:port.
 	Target string
+	// NoServerRoute keeps the server itself off the public hostname; the
+	// identity and certificate are then only used for PortLinks.
+	NoServerRoute bool
 	// HTTPClient performs the API calls. Optional.
 	HTTPClient *http.Client
 	// PollInterval is how often a pending certificate is checked. Optional.
@@ -91,6 +94,18 @@ func (m *Manager) certificate() *tls.Certificate {
 		return nil
 	}
 	return id.Certificate
+}
+
+// readyIdentity is the identity once it has a certificate to serve with.
+func (m *Manager) readyIdentity() *Identity {
+	m.certMu.RLock()
+	defer m.certMu.RUnlock()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.identity == nil || !m.identity.Ready() {
+		return nil
+	}
+	return m.identity
 }
 
 // Start provisions the tunnel if this is the first run, then serves it in the
@@ -276,9 +291,15 @@ func (m *Manager) supervise(ctx context.Context, store Store) {
 			m.refreshCertificates(certCtx, store, id)
 		}()
 
+		if m.NoServerRoute {
+			<-certCtx.Done()
+			stopRefresh()
+			return
+		}
+
 		connectedAt := time.Time{}
 		sess := newSession(sessionConfig{
-			api: m.apiURL, id: id.ID, token: id.Token, hostname: id.Hostname, target: m.Target,
+			api: m.apiURL, id: id.ID, token: id.Token, hostname: id.Hostname, target: m.Target, route: serverRoute,
 			cert: m.certificate, log: m.log(),
 			onAttached: func() {
 				connectedAt = time.Now()

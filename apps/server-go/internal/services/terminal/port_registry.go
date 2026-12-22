@@ -88,6 +88,9 @@ func (r *PortRegistry) SetURLFunc(fn func(port int) string) {
 	r.notify()
 }
 
+// URLsChanged tells clients that a forwarded port's public URL changed.
+func (r *PortRegistry) URLsChanged() { r.notify() }
+
 // sanitizeTerminalOutput strips CSI/OSC sequences and expands OSC-8
 // hyperlinks so piped vite URLs survive.
 func sanitizeTerminalOutput(text string) string {
@@ -309,6 +312,13 @@ func (r *PortRegistry) Unforward(port int, projectID string) bool {
 func (r *PortRegistry) Reserve(port int) {
 	r.mu.Lock()
 	r.reserved[port] = true
+	r.mu.Unlock()
+}
+
+// Release undoes Reserve.
+func (r *PortRegistry) Release(port int) {
+	r.mu.Lock()
+	delete(r.reserved, port)
 	r.mu.Unlock()
 }
 
