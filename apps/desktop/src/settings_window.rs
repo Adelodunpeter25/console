@@ -1253,7 +1253,7 @@ impl Render for SettingsWindow {
                             current: d.current,
                         })
                         .collect(),
-                    loading: account.loading,
+                    loading: account.loading && account.loading_shown,
                     error: account.error.clone(),
                     on_refresh,
                     on_resolve: resolve_enrollment(self.app.clone()),

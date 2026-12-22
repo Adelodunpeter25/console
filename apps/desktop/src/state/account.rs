@@ -59,6 +59,8 @@ pub struct AccountState {
     pub updates: HashMap<String, console_ui::settings::ServerUpdateState>,
     pub busy: bool,
     pub loading: bool,
+    /// The running load was asked for, so the page says it is refreshing.
+    pub loading_shown: bool,
     /// When the server list was last loaded, so opening the page again shows
     /// what is already known instead of checking every server again.
     pub refreshed_at: Option<std::time::Instant>,
@@ -458,6 +460,13 @@ impl ConsoleDesktopApp {
         };
         let state = self.account.read(cx);
         if state.loading {
+            // Refresh pressed during a quiet check: show that one instead.
+            if force {
+                self.account.update(cx, |state, cx| {
+                    state.loading_shown = true;
+                    cx.notify();
+                });
+            }
             return;
         }
         if !force
@@ -469,6 +478,7 @@ impl ConsoleDesktopApp {
         }
         self.account.update(cx, |state, cx| {
             state.loading = true;
+            state.loading_shown = force || state.servers.is_empty();
             state.error = None;
             cx.notify();
         });
@@ -520,6 +530,8 @@ impl ConsoleDesktopApp {
             return;
         }
         self.account.update(cx, |state, cx| {
+            // A failed load counts too, or the status loop retries every tick.
+            state.refreshed_at = Some(std::time::Instant::now());
             state.loading = false;
             state.busy = false;
             state.error = Some(account::user_message(&error));
@@ -652,6 +664,32 @@ impl ConsoleDesktopApp {
                     .upsert(&env_id, &url, Some(token.clone()))
                     .await;
                 client.set_auth_token(Some(token)).await;
+            }
+        })
+        .detach();
+    }
+
+    /// Re-check while the Account page stays open. Ticks often because
+    /// `refresh_account` itself holds to the one-minute window.
+    pub(crate) fn start_account_status_loop(&mut self, cx: &mut Context<Self>) {
+        cx.spawn(async move |entity, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_secs(10))
+                    .await;
+                let _ = cx.update(|cx| {
+                    let Some(app) = entity.upgrade() else { return };
+                    app.update(cx, |this, cx| {
+                        let on_account_page = this.settings_open
+                            && this.settings_view.as_ref().is_some_and(|view| {
+                                view.read(cx).active_tab()
+                                    == console_ui::settings::SettingsTab::Account
+                            });
+                        if on_account_page {
+                            this.refresh_account(cx);
+                        }
+                    });
+                });
             }
         })
         .detach();

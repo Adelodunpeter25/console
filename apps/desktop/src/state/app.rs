@@ -943,6 +943,7 @@ impl ConsoleDesktopApp {
             app.refresh_account(cx);
         }
         app.start_account_token_loop(cx);
+        app.start_account_status_loop(cx);
 
         app.init_notifications(cx);
 

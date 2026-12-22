@@ -33,6 +33,15 @@ private const val TOKEN_REFRESH_EARLY_MS = 120_000L
 /** A phone clock that runs ahead makes every token look spent; reuse a fresh one anyway. */
 private const val TOKEN_MIN_REUSE_MS = 60_000L
 
+/** What the Account page last learned, kept here so reopening it shows it at once. */
+data class AccountOverview(
+    val devices: List<AccountDevice> = emptyList(),
+    val pending: List<PendingEnrollment> = emptyList(),
+    /** Server id to reachability; null while the first check runs. */
+    val online: Map<String, Boolean?> = emptyMap(),
+    val loadedAt: Long = 0L,
+)
+
 /**
  * The Console account on this device: sign-in, the server list, and the
  * short-lived tokens servers accept. Everything here talks to the control plane
@@ -51,6 +60,8 @@ class AccountRepository(
 
     private val _servers = MutableStateFlow<List<AccountServer>>(emptyList())
     val servers: StateFlow<List<AccountServer>> = _servers
+
+    val overview = MutableStateFlow(AccountOverview())
 
     // Startup-only view: just ids and addresses, fetched by the minimal
     // endpoint so the first loads can mint tokens without the full list.
@@ -126,6 +137,7 @@ class AccountRepository(
         tokens.clear()
         _session.value = null
         _servers.value = emptyList()
+        overview.value = AccountOverview()
         _startupServers.value = emptyList()
         if (!serversReady.isCompleted) serversReady.complete(Unit)
         onSignedOut()

@@ -45,7 +45,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.ui.focus.FocusRequester
 import com.console.mobile.AppContainer
 import com.console.mobile.core.util.formatTimeAgo
@@ -71,16 +74,16 @@ import com.console.mobile.ui.components.confirmAlert
 import com.console.mobile.ui.theme.ConsoleMonoFamily
 import com.console.mobile.ui.theme.NewTheme
 import dev.chrisbanes.haze.hazeSource
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
 
 /** Live answer from a direct check of one server; null while it is being checked. */
-private typealias Online = Map<String, Boolean?>
 
 /**
  * The Console account: who is signed in, machines waiting for approval, the
@@ -92,50 +95,59 @@ fun AccountSettings(onBack: () -> Unit) {
     val repo = AppContainer.accountRepository
     val session by repo.session.collectAsStateWithLifecycle()
     val servers by repo.servers.collectAsStateWithLifecycle()
-    var pending by remember { mutableStateOf<List<PendingEnrollment>>(emptyList()) }
-    var devices by remember { mutableStateOf<List<AccountDevice>>(emptyList()) }
-    var online by remember { mutableStateOf<Online>(emptyMap()) }
+    val overview by repo.overview.collectAsStateWithLifecycle()
+    val pending = overview.pending
+    val devices = overview.devices
+    val online = overview.online
     var adding by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<AccountDevice?>(null) }
     var refreshing by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var detail by remember { mutableStateOf<String?>(null) }
-    // When the list was last loaded, so reopening this page shows what is
-    // already known instead of checking every server again.
-    var loadedAt by remember { mutableStateOf(0L) }
+    var job by remember { mutableStateOf<Job?>(null) }
     val scope = rememberCoroutineScope()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
 
-    fun refresh(force: Boolean = false) {
-        if (refreshing) return
-        // Within a minute the last known list and statuses are shown as they
-        // are; pull to refresh forces a fresh check.
-        if (!force && loadedAt != 0L && System.currentTimeMillis() - loadedAt < 60_000) return
-        refreshing = true
-        error = null
-        scope.launch {
-            try {
-                val list = repo.refreshServers()
-                runCatching { AppContainer.accountSync.sync() }
-                pending = runCatching { repo.pendingEnrollments() }.getOrDefault(pending)
-                devices = runCatching { repo.devices() }.getOrDefault(devices)
-                loadedAt = System.currentTimeMillis()
-                // Keep the last known badges while the new answers come in, so
-                // nothing flips back to "Checking" on every visit.
-                online = online.filterKeys { id -> list.any { it.id == id } } +
-                    list.filter { it.id !in online }.associate { it.id to null }
-                // The control plane only knows the last check-in, so ask each server itself.
-                coroutineScope {
-                    list
-                        .map { s -> async { s.id to repo.isOnline(s) } }
-                        .awaitAll()
-                        .forEach { (id, up) -> online = online + (id to up) }
+    // Quiet unless [showSpinner]; [force] skips the one-minute window.
+    fun refresh(
+        force: Boolean = false,
+        showSpinner: Boolean = false,
+    ) {
+        if (showSpinner) refreshing = true
+        if (!force && (job?.isActive == true || System.currentTimeMillis() - repo.overview.value.loadedAt < 60_000)) return
+        job?.cancel()
+        job =
+            scope.launch {
+                try {
+                    val list = repo.refreshServers()
+                    runCatching { AppContainer.accountSync.sync() }
+                    val newPending = runCatching { repo.pendingEnrollments() }.getOrNull()
+                    val newDevices = runCatching { repo.devices() }.getOrNull()
+                    repo.overview.update { o ->
+                        o.copy(
+                            pending = newPending ?: o.pending,
+                            devices = newDevices ?: o.devices,
+                            online = list.associate { it.id to o.online[it.id] },
+                        )
+                    }
+                    // The control plane only knows the last check-in, so ask each server itself.
+                    coroutineScope {
+                        list.forEach { s ->
+                            launch {
+                                val up = repo.isOnline(s)
+                                repo.overview.update { it.copy(online = it.online + (s.id to up)) }
+                            }
+                        }
+                    }
+                    error = null
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    error = e.message ?: "Could not refresh."
                 }
-            } catch (e: Exception) {
-                error = e.message ?: "Could not refresh."
-            } finally {
+                repo.overview.update { it.copy(loadedAt = System.currentTimeMillis()) }
                 refreshing = false
             }
-        }
     }
 
     fun resolve(
@@ -144,13 +156,20 @@ fun AccountSettings(onBack: () -> Unit) {
     ) {
         AppContainer.actionScope.launch {
             runCatching { repo.resolveEnrollment(p.id, approve) }
-                .onSuccess { pending = pending.filterNot { it.id == p.id } }
+                .onSuccess { repo.overview.update { o -> o.copy(pending = o.pending.filterNot { it.id == p.id }) } }
                 .onFailure { error = it.message }
             refresh(force = true)
         }
     }
 
-    LaunchedEffect(Unit) { refresh() }
+    LaunchedEffect(Unit) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                refresh()
+                delay(10_000)
+            }
+        }
+    }
     // A change on the details page needs a fresh list, past the window above.
 
     val open = servers.firstOrNull { it.id == detail }
@@ -169,7 +188,7 @@ fun AccountSettings(onBack: () -> Unit) {
     if (adding) {
         AddServerDialog(
             pending = pending,
-            onPending = { pending = it },
+            onPending = { list -> repo.overview.update { it.copy(pending = list) } },
             onResolve = ::resolve,
             onClose = {
                 adding = false
@@ -203,7 +222,7 @@ fun AccountSettings(onBack: () -> Unit) {
 
     ProvideHazeState { hazeState ->
         Box(modifier = Modifier.fillMaxSize().background(NewTheme.Background)) {
-            PullToRefreshBox(isRefreshing = refreshing, onRefresh = { refresh(force = true) }, modifier = Modifier.fillMaxSize()) {
+            PullToRefreshBox(isRefreshing = refreshing, onRefresh = { refresh(force = true, showSpinner = true) }, modifier = Modifier.fillMaxSize()) {
                 Column(
                     modifier =
                         Modifier
@@ -224,7 +243,7 @@ fun AccountSettings(onBack: () -> Unit) {
                     ) {
                         if (servers.isEmpty()) {
                             InlineEmptyState(
-                                title = if (refreshing) "Loading…" else "No servers yet",
+                                title = if (overview.loadedAt == 0L) "Loading…" else "No servers yet",
                                 description = "Tap Add server, then run the command on the machine.",
                             )
                         }
