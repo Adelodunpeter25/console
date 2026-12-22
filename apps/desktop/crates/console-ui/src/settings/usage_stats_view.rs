@@ -62,10 +62,10 @@ fn card(theme: &Theme, title: &str) -> gpui::Div {
 fn card_with_action(theme: &Theme, title: &str, action: Option<gpui::AnyElement>) -> gpui::Div {
     div()
         .p(px(14.0))
-        .rounded(px(8.0))
+        .rounded(px(12.0))
         .border_1()
         .border_color(theme.border)
-        .bg(theme.surface)
+        .bg(theme.raised)
         .flex()
         .flex_col()
         .gap(px(10.0))
@@ -460,10 +460,10 @@ pub fn usage_stats_view(
                 .child(
                     div()
                         .flex()
-                        .rounded(px(8.0))
+                        .rounded(px(12.0))
                         .border_1()
                         .border_color(theme.border)
-                        .bg(theme.surface)
+                        .bg(theme.raised)
                         .child(stat_cell(
                             theme,
                             "Processed tokens",

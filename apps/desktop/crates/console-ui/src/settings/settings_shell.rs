@@ -9,7 +9,7 @@ use gpui::{
 use std::rc::Rc;
 
 /// The width of the settings navigation column.
-pub const SETTINGS_NAV_WIDTH: f32 = 220.0;
+pub const SETTINGS_NAV_WIDTH: f32 = 232.0;
 
 struct SettingsGroup {
     title: &'static str,
@@ -109,137 +109,78 @@ impl RenderOnce for SettingsShell {
                     .bg(theme.sidebar)
                     .flex()
                     .flex_col()
-                    .justify_between()
-                    .pt(px(16.0))
+                    .gap(px(2.0))
+                    .pt(px(8.0))
                     .pb(px(16.0))
                     .px(px(12.0))
-                    .child(
+                    .id("settings-nav")
+                    .overflow_y_scroll()
+                    .children(
+                        self.server_selector
+                            .map(|selector| div().px(px(10.0)).child(selector)),
+                    )
+                    .children(SETTINGS_GROUPS.iter().map(|group| {
                         div()
                             .flex()
                             .flex_col()
-                            .gap(px(16.0))
+                            .flex_none()
+                            .gap(px(2.0))
                             .child(
                                 div()
+                                    .px(px(10.0))
+                                    .pt(px(12.0))
+                                    .pb(px(4.0))
+                                    .text_size(px(11.0))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(theme.text_tertiary)
+                                    .child(group.title),
+                            )
+                            .children(group.tabs.iter().map(|(tab, icon_name, label)| {
+                                let is_active = self.active_tab == *tab;
+                                let on_tab_click = on_select.clone();
+                                let tab_val = *tab;
+
+                                div()
+                                    .id(ElementId::from(format!("settings-tab-{:?}", tab)))
                                     .flex()
                                     .items_center()
-                                    .gap(px(8.0))
-                                    .px(px(8.0))
-                                    .py(px(4.0))
-                                    .child(app_icon(IconName::Settings, 16.0, theme.text))
+                                    .gap(px(10.0))
+                                    .h(px(32.0))
+                                    .px(px(10.0))
+                                    .rounded(px(7.0))
+                                    .cursor_pointer()
+                                    .when(is_active, |el| el.bg(theme.overlay_strong))
+                                    .when(!is_active, |el| el.hover(|s| s.bg(theme.overlay)))
+                                    .on_mouse_down(MouseButton::Left, move |_event, window, cx| {
+                                        cx.stop_propagation();
+                                        (on_tab_click)(tab_val, window, cx);
+                                    })
+                                    .child(app_icon(
+                                        *icon_name,
+                                        15.0,
+                                        if is_active {
+                                            theme.text
+                                        } else {
+                                            theme.text_secondary
+                                        },
+                                    ))
                                     .child(
                                         div()
-                                            .text_size(px(14.0))
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .text_color(theme.text)
-                                            .child("Settings"),
-                                    ),
-                            )
-                            .children(
-                                self.server_selector
-                                    .map(|selector| div().px(px(8.0)).child(selector)),
-                            )
-                            .child(div().flex().flex_col().gap(px(12.0)).children(
-                                SETTINGS_GROUPS.iter().map(|group| {
-                                    div()
-                                        .flex()
-                                        .flex_col()
-                                        .gap(px(2.0))
-                                        .child(
-                                            div()
-                                                .px(px(8.0))
-                                                .pt(px(4.0))
-                                                .pb(px(2.0))
-                                                .text_size(px(10.5))
-                                                .font_weight(FontWeight::SEMIBOLD)
-                                                .text_color(theme.text_ghost)
-                                                .child(group.title),
-                                        )
-                                        .children(group.tabs.iter().map(
-                                            |(tab, icon_name, label)| {
-                                                let is_active = self.active_tab == *tab;
-                                                let on_tab_click = on_select.clone();
-                                                let tab_id = format!("settings-tab-{:?}", tab);
-                                                let tab_val = *tab;
-
-                                                div()
-                                                    .id(ElementId::from(tab_id))
-                                                    .px(px(8.0))
-                                                    .py(px(6.0))
-                                                    .rounded(px(6.0))
-                                                    .cursor_pointer()
-                                                    .bg(if is_active {
-                                                        theme.surface
-                                                    } else {
-                                                        gpui::transparent_black()
-                                                    })
-                                                    .hover(|s| {
-                                                        if !is_active {
-                                                            s.bg(theme.overlay)
-                                                        } else {
-                                                            s
-                                                        }
-                                                    })
-                                                    .active(|s| {
-                                                        if !is_active {
-                                                            s.bg(theme.overlay_strong)
-                                                        } else {
-                                                            s
-                                                        }
-                                                    })
-                                                    .on_mouse_down(
-                                                        MouseButton::Left,
-                                                        move |_event, window, cx| {
-                                                            cx.stop_propagation();
-                                                            (on_tab_click)(tab_val, window, cx);
-                                                        },
-                                                    )
-                                                    .flex()
-                                                    .items_center()
-                                                    .justify_between()
-                                                    .child(
-                                                        div()
-                                                            .flex()
-                                                            .items_center()
-                                                            .gap(px(8.0))
-                                                            .child(app_icon(
-                                                                *icon_name,
-                                                                13.5,
-                                                                if is_active {
-                                                                    theme.accent
-                                                                } else {
-                                                                    theme.text_secondary
-                                                                },
-                                                            ))
-                                                            .child(
-                                                                div()
-                                                                    .text_size(px(12.5))
-                                                                    .font_weight(if is_active {
-                                                                        FontWeight::MEDIUM
-                                                                    } else {
-                                                                        FontWeight::NORMAL
-                                                                    })
-                                                                    .text_color(if is_active {
-                                                                        theme.text
-                                                                    } else {
-                                                                        theme.text_secondary
-                                                                    })
-                                                                    .child(*label),
-                                                            ),
-                                                    )
-                                                    .when(is_active, |el| {
-                                                        el.child(
-                                                            div()
-                                                                .w(px(2.5))
-                                                                .h(px(12.0))
-                                                                .rounded(px(1.5))
-                                                                .bg(theme.accent),
-                                                        )
-                                                    })
-                                            },
-                                        ))
-                                }),
-                            )),
-                    ),
+                                            .text_size(px(13.0))
+                                            .font_weight(if is_active {
+                                                FontWeight::MEDIUM
+                                            } else {
+                                                FontWeight::NORMAL
+                                            })
+                                            .text_color(if is_active {
+                                                theme.text
+                                            } else {
+                                                theme.text_secondary
+                                            })
+                                            .child(*label),
+                                    )
+                            }))
+                    })),
             )
             // Right content container with readable max-width and comfortable padding
             .child(
@@ -252,9 +193,9 @@ impl RenderOnce for SettingsShell {
                     .child(
                         div()
                             .w_full()
-                            .max_w(px(860.0))
+                            .max_w(px(824.0))
                             .mx_auto()
-                            .pt(px(24.0))
+                            .pt(px(32.0))
                             .pb(px(40.0))
                             .px(px(32.0))
                             .child(self.content),

@@ -643,7 +643,8 @@ impl RenderOnce for ModelRolePicker {
             .id(ElementId::Name(
                 format!("model-role-trigger-{}", self.label).into(),
             ))
-            .w_full()
+            .w(px(260.0))
+            .flex_none()
             .p(px(9.0))
             .rounded(px(7.0))
             .border_1()
@@ -968,24 +969,28 @@ impl RenderOnce for ModelRolePicker {
         };
 
         div()
+            .flex_1()
+            .min_w_0()
             .flex()
-            .flex_col()
-            .gap(px(5.0))
+            .items_center()
+            .gap(px(14.0))
             .child(
                 div()
+                    .flex_1()
+                    .min_w_0()
                     .flex()
                     .flex_col()
-                    .gap(px(1.0))
+                    .gap(px(2.0))
                     .child(
                         div()
-                            .text_size(px(13.0))
+                            .text_size(px(13.5))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(theme.text)
                             .child(self.label),
                     )
                     .child(
                         div()
-                            .text_size(px(11.5))
+                            .text_size(px(12.0))
                             .text_color(theme.text_secondary)
                             .child(self.description),
                     ),

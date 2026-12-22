@@ -1,3 +1,4 @@
+use super::kit::{card, empty, input_box, page, row, row_text, section};
 use crate::input::ComposerInput;
 use crate::primitives::icons::{IconName, app_icon};
 use crate::theme::Theme;
@@ -912,7 +913,7 @@ fn key_chip(key: &str, theme: &Theme) -> impl IntoElement {
         .rounded(px(5.0))
         .border_1()
         .border_color(theme.border)
-        .bg(theme.surface)
+        .bg(theme.overlay_strong)
         .text_size(px(11.5))
         .text_color(theme.text)
         .child(key.to_string())
@@ -930,130 +931,51 @@ impl RenderOnce for KeybindingsPage {
             };
         let is_empty = categories.is_empty();
 
-        let mut content = div().flex().flex_col().gap(px(16.0)).child(
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(4.0))
-                .child(
-                    div()
-                        .text_size(px(16.0))
-                        .font_weight(gpui::FontWeight::SEMIBOLD)
-                        .text_color(theme.text)
-                        .child("Keyboard Shortcuts"),
-                )
-                .child(
-                    div()
-                        .text_size(px(12.5))
-                        .text_color(theme.text_secondary)
-                        .child(
-                            "Every shortcut registered in the app, grouped by surface. Read-only.",
-                        ),
-                ),
+        let mut content = page(
+            &theme,
+            "Keyboard Shortcuts",
+            "Every shortcut in Console, grouped by where it works.",
+            None,
         );
 
         if let Some(search) = self.search_input {
             content = content.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(6.0))
-                    .h(px(30.0))
-                    .px(px(8.0))
-                    .rounded(px(7.0))
-                    .border_1()
-                    .border_color(theme.border_strong)
-                    .bg(theme.inset)
-                    .child(app_icon(IconName::Search, 13.0, theme.text_ghost))
+                input_box(&theme, app_icon(IconName::Search, 14.0, theme.text_ghost))
+                    .text_size(px(13.0))
                     .child(div().flex_1().min_w_0().child(search)),
             );
         }
 
         if is_empty {
-            content = content.child(
-                div()
-                    .p(px(32.0))
-                    .rounded(px(8.0))
-                    .border_1()
-                    .border_color(theme.border)
-                    .bg(theme.surface)
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .justify_center()
-                    .gap(px(8.0))
-                    .child(app_icon(IconName::Search, 24.0, theme.text_ghost))
-                    .child(
-                        div()
-                            .text_size(px(13.0))
-                            .text_color(theme.text_secondary)
-                            .child("No shortcuts match this filter."),
-                    ),
-            );
+            content = content.child(empty(
+                &theme,
+                IconName::Search,
+                "No shortcuts match this filter.",
+            ));
         } else {
             for category in categories.iter() {
-                let rows = category.entries.iter().map(|entry| {
+                let rows = category.entries.iter().enumerate().map(|(index, entry)| {
                     let chips = entry
                         .keys
                         .iter()
                         .map(|key| key_chip(key, &theme))
                         .collect::<Vec<_>>();
-                    div()
-                        .py(px(7.0))
-                        .border_b_1()
-                        .border_color(theme.border)
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .gap(px(12.0))
-                        .child(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .gap(px(2.0))
-                                .min_w(px(0.0))
-                                .flex_1()
-                                .child(
-                                    div()
-                                        .text_size(px(13.0))
-                                        .text_color(theme.text)
-                                        .truncate()
-                                        .child(entry.description.to_string()),
-                                )
-                                .child(
-                                    div()
-                                        .text_size(px(11.0))
-                                        .text_color(theme.text_tertiary)
-                                        .child(format!(
-                                            "{} · {}",
-                                            entry.action_name, entry.context
-                                        )),
-                                ),
-                        )
+                    row(&theme, index)
+                        .min_h(px(46.0))
+                        .child(row_text(
+                            &theme,
+                            entry.description.to_string(),
+                            format!("{} · {}", entry.action_name, entry.context),
+                            theme.text_tertiary,
+                        ))
                         .child(div().flex().items_center().gap(px(4.0)).children(chips))
                 });
-                content = content.child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(px(2.0))
-                        .child(
-                            div()
-                                .text_size(px(12.0))
-                                .font_weight(gpui::FontWeight::SEMIBOLD)
-                                .text_color(theme.text_secondary)
-                                .child(category.title.to_string()),
-                        )
-                        .child(
-                            div()
-                                .px(px(12.0))
-                                .rounded(px(8.0))
-                                .border_1()
-                                .border_color(theme.border)
-                                .bg(theme.raised)
-                                .children(rows),
-                        ),
-                );
+                content = content.child(section(
+                    &theme,
+                    category.title.to_string(),
+                    None::<gpui::Div>,
+                    card(&theme).children(rows),
+                ));
             }
         }
 

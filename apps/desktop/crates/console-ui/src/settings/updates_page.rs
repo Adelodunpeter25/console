@@ -1,11 +1,9 @@
 //! Updates settings page: check for, download and install a newer build.
 
+use super::kit::{button, card, led, page, row};
 use crate::theme::Theme;
 use gpui::prelude::FluentBuilder;
-use gpui::{
-    App, FontWeight, InteractiveElement, IntoElement, ParentElement, RenderOnce,
-    StatefulInteractiveElement, Styled, Window, div, px,
-};
+use gpui::{App, IntoElement, ParentElement, RenderOnce, Styled, Window, div, px};
 use std::rc::Rc;
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -62,69 +60,55 @@ impl RenderOnce for UpdatesPage {
             self.on_check
         };
 
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(16.0))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(4.0))
+        let color = if failed {
+            theme.danger
+        } else {
+            theme.text_secondary
+        };
+        let dot = if failed {
+            theme.danger
+        } else if available {
+            theme.warning
+        } else {
+            theme.text_ghost
+        };
+        let action = button(
+            &theme,
+            "updates-action",
+            if available {
+                "Install and restart"
+            } else {
+                "Check for updates"
+            },
+            available,
+            move |window, cx| {
+                if !disabled {
+                    (on_click)(window, cx);
+                }
+            },
+        )
+        .when(disabled, |el| el.opacity(0.4));
+
+        page(
+            &theme,
+            "Updates",
+            "Console restarts to finish installing an update.",
+            None,
+        )
+        .child(
+            card(&theme).child(
+                row(&theme, 0)
+                    .child(led(dot))
                     .child(
                         div()
-                            .text_size(px(16.0))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(theme.text)
-                            .child("Updates"),
+                            .flex_1()
+                            .min_w_0()
+                            .text_color(color)
+                            .text_size(px(13.0))
+                            .child(summary),
                     )
-                    .child(
-                        div()
-                            .text_size(px(12.5))
-                            .text_color(theme.text_secondary)
-                            .child("Console restarts to finish installing an update."),
-                    ),
-            )
-            .child(
-                div()
-                    .p(px(12.0))
-                    .rounded(px(8.0))
-                    .border_1()
-                    .border_color(theme.border)
-                    .bg(theme.surface)
-                    .text_size(px(12.5))
-                    .text_color(if failed {
-                        theme.danger
-                    } else {
-                        theme.text_secondary
-                    })
-                    .child(summary),
-            )
-            .child(
-                div().flex().child(
-                    div()
-                        .id("updates-action")
-                        .when(disabled, |el| el.opacity(0.4))
-                        .cursor_pointer()
-                        .rounded(px(6.0))
-                        .bg(theme.accent)
-                        .px(px(12.0))
-                        .py(px(6.0))
-                        .text_size(px(12.0))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(theme.on_inverse)
-                        .when(!disabled, |el| el.hover(|s| s.opacity(0.9)))
-                        .child(if available {
-                            "Install and restart"
-                        } else {
-                            "Check for updates"
-                        })
-                        .on_click(move |_event, window, cx| {
-                            if !disabled {
-                                (on_click)(window, cx);
-                            }
-                        }),
-                ),
-            )
+                    .child(action),
+            ),
+        )
     }
 }

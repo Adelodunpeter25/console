@@ -1349,12 +1349,6 @@ impl Render for SettingsWindow {
                         });
                     })
                 };
-                let on_save: Rc<dyn Fn(&mut Window, &mut App) + 'static> = {
-                    let do_save = do_save.clone();
-                    Rc::new(move |_window: &mut Window, cx: &mut App| {
-                        do_save(cx);
-                    })
-                };
                 let do_save_on_clear = do_save.clone();
                 let on_select: Rc<
                     dyn Fn(String, String, String, Entity<ComposerInput>, &mut Window, &mut App)
@@ -1419,7 +1413,6 @@ impl Render for SettingsWindow {
                     on_clear,
                     on_tab,
                     on_favorite,
-                    on_save,
                     saving: self.model_saving,
                     error: self.model_error.clone(),
                 }
