@@ -1,5 +1,6 @@
 package com.console.mobile.feature.pullrequests
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -27,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -45,7 +48,6 @@ import com.console.mobile.ui.components.common.new.HeaderIconButton
 import com.console.mobile.ui.components.common.new.OptionRow
 import com.console.mobile.ui.components.common.new.PageHeader
 import com.console.mobile.ui.components.common.new.SkeletonBlock
-import com.console.mobile.ui.components.common.new.TabPill
 import com.console.mobile.ui.components.common.new.TintPill
 import com.console.mobile.ui.theme.ConsoleMonoFamily
 import com.console.mobile.ui.theme.NewTheme
@@ -54,16 +56,22 @@ import console.v1.PullRequestFile
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.ChevronDown
 import io.github.lyxnx.compose.ui.tablericons.outline.ChevronRight
+import io.github.lyxnx.compose.ui.tablericons.outline.ChevronUp
+import io.github.lyxnx.compose.ui.tablericons.outline.CircleCheck
+import io.github.lyxnx.compose.ui.tablericons.outline.CircleX
+import io.github.lyxnx.compose.ui.tablericons.outline.Clock
 import io.github.lyxnx.compose.ui.tablericons.outline.ExternalLink
+import io.github.lyxnx.compose.ui.tablericons.outline.FileDiff
 import io.github.lyxnx.compose.ui.tablericons.outline.GitPullRequest
+import io.github.lyxnx.compose.ui.tablericons.outline.Message
+import io.github.lyxnx.compose.ui.tablericons.outline.Terminal2
+import io.github.lyxnx.compose.ui.tablericons.outline.UserCheck
 import kotlinx.coroutines.launch
 
-private enum class DetailTab(
-    val label: String,
-) {
-    Summary("Summary"),
-    Timeline("Timeline"),
-    Code("Code"),
+private enum class DetailPage {
+    Overview,
+    Activity,
+    Files,
 }
 
 @Composable
@@ -81,8 +89,12 @@ fun PullRequestDetailScreen(
     var detail by remember { mutableStateOf<PullRequestDetail?>(repository.cachedDetail(serverId, owner, repo, number)) }
     var error by remember { mutableStateOf<String?>(null) }
     var reload by remember { mutableStateOf(0) }
-    var tab by remember { mutableStateOf(DetailTab.Summary) }
+    var page by remember { mutableStateOf(DetailPage.Overview) }
     var mergeSheet by remember { mutableStateOf(false) }
+    var confirmMethod by remember { mutableStateOf<String?>(null) }
+    var chosenMethod by remember { mutableStateOf<String?>(null) }
+    var checksSheet by remember { mutableStateOf(false) }
+    var sessionsSheet by remember { mutableStateOf(false) }
     var merged by remember { mutableStateOf<String?>(null) }
     var mergeError by remember { mutableStateOf<String?>(null) }
     var merging by remember { mutableStateOf(false) }
@@ -97,11 +109,12 @@ fun PullRequestDetailScreen(
     }
 
     val summary = detail?.summary
+    BackHandler(enabled = page != DetailPage.Overview) { page = DetailPage.Overview }
     Column(modifier = modifier.fillMaxSize().background(NewTheme.Background)) {
         PageHeader(
             title = "#$number",
             subtitle = "$owner/$repo",
-            onBack = onBack,
+            onBack = { if (page == DetailPage.Overview) onBack() else page = DetailPage.Overview },
             actions = {
                 summary?.url?.takeIf { it.isNotBlank() }?.let {
                     HeaderIconButton(TablerIcons.Outline.ExternalLink, "Open on GitHub", { openInBrowser(context, it) })
@@ -111,15 +124,29 @@ fun PullRequestDetailScreen(
         val d = detail
         when {
             d != null && summary != null -> {
-                Row(
-                    Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) { DetailTab.entries.forEach { t -> TabPill(t.label, tab == t) { tab = t } } }
                 Box(Modifier.weight(1f)) {
-                    when (tab) {
-                        DetailTab.Summary -> SummaryTab(d, merged, onOpenSession)
-                        DetailTab.Timeline -> TimelineTab(d)
-                        DetailTab.Code -> CodeTab(serverId, owner, repo, number)
+                    when (page) {
+                        DetailPage.Overview -> {
+                            OverviewPage(
+                                d = d,
+                                merged = merged,
+                                onChecks = { checksSheet = true },
+                                onActivity = { page = DetailPage.Activity },
+                                onFiles = { page = DetailPage.Files },
+                                onSessions = {
+                                    val only = d.linked_sessions.singleOrNull()
+                                    if (only != null) onOpenSession(only.id) else sessionsSheet = true
+                                },
+                            )
+                        }
+
+                        DetailPage.Activity -> {
+                            TimelineTab(d)
+                        }
+
+                        DetailPage.Files -> {
+                            CodeTab(serverId, owner, repo, number)
+                        }
                     }
                 }
                 if (summary.state == "open" && merged == null) {
@@ -128,7 +155,9 @@ fun PullRequestDetailScreen(
                         merging = merging,
                         markingReady = markingReady,
                         error = mergeError,
-                        onMerge = { mergeSheet = true },
+                        method = chosenMethod ?: d.allowed_merge_methods.firstOrNull(),
+                        onMerge = { confirmMethod = it },
+                        onPickMethod = { mergeSheet = true },
                         onMarkReady = {
                             markingReady = true
                             mergeError = null
@@ -160,27 +189,66 @@ fun PullRequestDetailScreen(
         }
     }
 
-    val d = detail
-    if (mergeSheet && d != null) {
-        BaseSheet(onDismiss = { mergeSheet = false }, title = "Merge pull request") {
+    val d = detail ?: return
+    if (mergeSheet) {
+        BaseSheet(onDismiss = { mergeSheet = false }, title = "Merge method") {
             d.allowed_merge_methods.forEach { method ->
                 OptionRow(
                     title = mergeLabel(method),
                     subtitle = mergeHint(method),
+                    selected = method == (chosenMethod ?: d.allowed_merge_methods.firstOrNull()),
                     onClick = {
-                        if (merging) return@OptionRow
-                        merging = true
-                        mergeError = null
+                        chosenMethod = method
                         mergeSheet = false
-                        AppContainer.actionScope.launch {
-                            repository
-                                .merge(serverId, owner, repo, number, method, d.head_ref_oid)
-                                .onSuccess {
-                                    merged = it.method
-                                    reload++
-                                }.onFailure { mergeError = it.message ?: "Merge failed" }
-                            merging = false
-                        }
+                    },
+                )
+            }
+        }
+    }
+    confirmMethod?.let { method ->
+        BaseSheet(onDismiss = { confirmMethod = null }, title = "Merge pull request?") {
+            OptionRow(
+                title = mergeLabel(method),
+                subtitle = "Merge #$number into ${d.summary?.base_ref_name.orEmpty()}",
+                onClick = {
+                    if (merging) return@OptionRow
+                    merging = true
+                    mergeError = null
+                    confirmMethod = null
+                    AppContainer.actionScope.launch {
+                        repository
+                            .merge(serverId, owner, repo, number, method, d.head_ref_oid)
+                            .onSuccess {
+                                merged = it.method
+                                reload++
+                            }.onFailure { mergeError = it.message ?: "Merge failed" }
+                        merging = false
+                    }
+                },
+            )
+        }
+    }
+    if (checksSheet) {
+        BaseSheet(onDismiss = { checksSheet = false }, title = "Checks") {
+            d.checks.forEach { c ->
+                OptionRow(
+                    title = c.name,
+                    subtitle = c.conclusion.ifBlank { c.status }.replace('_', ' '),
+                    leading = { Box(Modifier.padding(end = 12.dp).size(9.dp).clip(CircleShape).background(checkTint(c))) },
+                    onClick = {},
+                )
+            }
+        }
+    }
+    if (sessionsSheet) {
+        BaseSheet(onDismiss = { sessionsSheet = false }, title = "Sessions") {
+            d.linked_sessions.forEach { session ->
+                OptionRow(
+                    title = session.title,
+                    subtitle = if (session.settled_at != null) "Settled" else null,
+                    onClick = {
+                        sessionsSheet = false
+                        onOpenSession(session.id)
                     },
                 )
             }
@@ -208,19 +276,26 @@ private fun MergeBar(
     merging: Boolean,
     markingReady: Boolean,
     error: String?,
-    onMerge: () -> Unit,
+    method: String?,
+    onMerge: (String) -> Unit,
+    onPickMethod: () -> Unit,
     onMarkReady: () -> Unit,
 ) {
-    val ready = d.merge_state == "ready"
     val draft = d.merge_state == "draft"
+    val ready = d.merge_state == "ready" && method != null
+    val (note, tint) =
+        when {
+            draft -> "This pull request is a draft" to NewTheme.TextMuted
+            ready -> "Ready to merge" to NewTheme.Success
+            d.merge_state == "checking" -> "Checking mergeability…" to NewTheme.TextMuted
+            else -> d.merge_blocker.ifBlank { "Cannot merge yet" } to NewTheme.Warning
+        }
     Column(
         Modifier.fillMaxWidth().background(NewTheme.Background).padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         error?.let { Text(it, color = NewTheme.Danger, fontSize = 13.sp) }
-        if (!ready && !draft && d.merge_blocker.isNotBlank()) {
-            Text(d.merge_blocker, color = NewTheme.Warning, fontSize = 13.sp)
-        }
+        Text(note, color = tint, fontSize = 13.sp)
         if (draft) {
             ActionButton(
                 text = if (markingReady) "Marking ready…" else "Ready for review",
@@ -231,28 +306,30 @@ private fun MergeBar(
             )
             return@Column
         }
-        ActionButton(
-            text =
-                when {
-                    merging -> "Merging…"
-                    d.merge_state == "checking" -> "Checking mergeability…"
-                    ready -> "Merge"
-                    else -> "Cannot merge yet"
-                },
-            onClick = onMerge,
-            loading = merging,
-            enabled = ready && d.allowed_merge_methods.isNotEmpty(),
-            kind = ActionButtonKind.Primary,
-            modifier = Modifier.fillMaxWidth(),
-        )
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+            ActionButton(
+                text = if (merging) "Merging…" else mergeLabel(method.orEmpty()),
+                onClick = { method?.let(onMerge) },
+                loading = merging,
+                enabled = ready,
+                kind = ActionButtonKind.Primary,
+                modifier = Modifier.weight(1f),
+            )
+            if (d.allowed_merge_methods.size > 1) {
+                HeaderIconButton(TablerIcons.Outline.ChevronUp, "Choose merge method", onPickMethod, enabled = ready && !merging)
+            }
+        }
     }
 }
 
 @Composable
-private fun SummaryTab(
+private fun OverviewPage(
     d: PullRequestDetail,
     merged: String?,
-    onOpenSession: (String) -> Unit = {},
+    onChecks: () -> Unit,
+    onActivity: () -> Unit,
+    onFiles: () -> Unit,
+    onSessions: () -> Unit,
 ) {
     val s = d.summary ?: return
     LazyColumn(
@@ -266,122 +343,90 @@ private fun SummaryTab(
             Text(s.title, color = NewTheme.TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold, lineHeight = 28.sp)
         }
         item {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TintPill(
-                    if (merged !=
-                        null
-                    ) {
-                        "Merged"
-                    } else {
-                        s.state.replaceFirstChar { it.uppercase() }
-                    },
-                    if (merged !=
-                        null
-                    ) {
-                        NewTheme.VisualSeries[4]
-                    } else {
-                        prStateTint(s)
-                    },
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TintPill(
+                        if (merged != null) "Merged" else s.state.replaceFirstChar { it.uppercase() },
+                        if (merged != null) NewTheme.VisualSeries[4] else prStateTint(s),
+                    )
+                    if (s.status_label.isNotBlank()) TintPill(s.status_label, NewTheme.TextSecondary)
+                    Text("${s.author} · ${prTimeAgo(s.updated_at)}", color = NewTheme.TextMuted, fontSize = 13.sp)
+                }
+                Text(
+                    "${s.head_ref_name} → ${s.base_ref_name}",
+                    color = NewTheme.TextSecondary,
+                    fontSize = 13.sp,
+                    fontFamily = ConsoleMonoFamily,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
-                if (s.status_label.isNotBlank()) TintPill(s.status_label, NewTheme.TextSecondary)
-                Text("${s.author} · ${prTimeAgo(s.updated_at)}", color = NewTheme.TextMuted, fontSize = 13.sp)
             }
         }
         item {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(NewTheme.FieldRadius))
-                    .background(NewTheme.Card)
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                PropRow("Branch") {
-                    Text(
-                        "${s.head_ref_name} → ${s.base_ref_name}",
-                        color = NewTheme.TextPrimary,
-                        fontSize = 13.sp,
-                        fontFamily = ConsoleMonoFamily,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(NewTheme.FieldRadius)).background(NewTheme.Card)) {
+                if (d.checks.isNotEmpty()) {
+                    val tints = d.checks.map(::checkTint)
+                    val failed = tints.count { it == NewTheme.Danger }
+                    val running = tints.count { it == NewTheme.Warning }
+                    val total = if (d.checks.size == 1) "1 check" else "${d.checks.size} checks"
+                    OverviewRow(
+                        icon =
+                            when {
+                                failed > 0 -> TablerIcons.Outline.CircleX
+                                running > 0 -> TablerIcons.Outline.Clock
+                                else -> TablerIcons.Outline.CircleCheck
+                            },
+                        tint =
+                            when {
+                                failed > 0 -> NewTheme.Danger
+                                running > 0 -> NewTheme.Warning
+                                else -> NewTheme.Success
+                            },
+                        title =
+                            when {
+                                failed > 0 -> "$failed of $total failed"
+                                running > 0 -> "$running of $total running"
+                                else -> "$total completed"
+                            },
+                        subtitle = d.checks.joinToString { it.name },
+                        onClick = onChecks,
                     )
+                    RowDivider()
                 }
-                PropRow("Changes") {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("+${s.additions ?: 0}", color = NewTheme.Success, fontSize = 13.sp)
-                        Text("-${s.deletions ?: 0}", color = NewTheme.Danger, fontSize = 13.sp)
-                        Text("${s.changed_files} files", color = NewTheme.TextMuted, fontSize = 13.sp)
-                    }
-                }
-                PropRow("Reviews") {
-                    if (d.reviews.isEmpty()) {
-                        Text("No reviews yet", color = NewTheme.TextMuted, fontSize = 13.sp)
-                    } else {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            d.reviews.forEach { r ->
-                                Text("${r.author} · ${reviewLabel(r.state)}", color = reviewTint(r.state), fontSize = 13.sp)
-                            }
-                        }
-                    }
-                }
-                PropRow(
-                    "Comments",
-                ) { Text("${d.comments.size}${if (d.comments_has_more) "+" else ""}", color = NewTheme.TextPrimary, fontSize = 13.sp) }
-            }
-        }
-        if (d.linked_sessions.isNotEmpty()) {
-            item {
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(NewTheme.FieldRadius))
-                        .background(NewTheme.Card)
-                        .padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Text("Sessions", color = NewTheme.TextMuted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                    d.linked_sessions.forEach { session ->
-                        Row(
-                            Modifier.fillMaxWidth().clickable { onOpenSession(session.id) }.padding(vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(session.title, color = NewTheme.TextPrimary, fontSize = 13.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            if (session.settled_at != null) TintPill("Settled", NewTheme.TextMuted)
-                        }
-                    }
-                }
-            }
-        }
-        if (d.checks.isNotEmpty()) {
-            item {
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(NewTheme.FieldRadius)).background(NewTheme.Card)) {
-                    d.checks.forEachIndexed { i, c ->
-                        val tint = checkTint(c)
-                        Row(
-                            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Box(Modifier.size(9.dp).clip(CircleShape).background(tint))
-                            Text(
-                                c.name,
-                                color = NewTheme.TextPrimary,
-                                fontSize = 14.sp,
-                                modifier = Modifier.weight(1f).padding(start = 12.dp),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(c.conclusion.ifBlank { c.status }.replace('_', ' '), color = NewTheme.TextMuted, fontSize = 12.sp)
-                        }
-                        if (i != d.checks.lastIndex) {
-                            Box(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .padding(start = 16.dp)
-                                    .size(1.dp)
-                                    .background(NewTheme.Divider),
-                            )
-                        }
-                    }
+                val review = d.reviews.lastOrNull { it.state == "APPROVED" || it.state == "CHANGES_REQUESTED" }
+                OverviewRow(
+                    icon = TablerIcons.Outline.UserCheck,
+                    tint = review?.let { reviewTint(it.state) } ?: NewTheme.TextSecondary,
+                    title = review?.let { "${reviewLabel(it.state)} by ${it.author}" } ?: "No approval yet",
+                    subtitle = review?.let { prTimeAgo(it.submitted_at) } ?: "Reviews: ${d.reviews.size}",
+                    onClick = onActivity,
+                )
+                RowDivider()
+                OverviewRow(
+                    icon = TablerIcons.Outline.FileDiff,
+                    tint = NewTheme.TextSecondary,
+                    title = if (s.changed_files == 1) "1 file changed" else "${s.changed_files} files changed",
+                    subtitle = "+${s.additions ?: 0}  −${s.deletions ?: 0}",
+                    onClick = onFiles,
+                )
+                RowDivider()
+                val comments = "${d.comments.size}${if (d.comments_has_more) "+" else ""}"
+                OverviewRow(
+                    icon = TablerIcons.Outline.Message,
+                    tint = NewTheme.TextSecondary,
+                    title = if (comments == "1") "1 comment" else "$comments comments",
+                    subtitle = d.comments.lastOrNull()?.let { "${it.author} · ${prTimeAgo(it.created_at)}" } ?: "No comments yet",
+                    onClick = onActivity,
+                )
+                if (d.linked_sessions.isNotEmpty()) {
+                    RowDivider()
+                    OverviewRow(
+                        icon = TablerIcons.Outline.Terminal2,
+                        tint = NewTheme.TextSecondary,
+                        title = d.linked_sessions.singleOrNull()?.title ?: "${d.linked_sessions.size} sessions",
+                        subtitle = if (d.linked_sessions.size == 1) "Linked session" else "Linked sessions",
+                        onClick = onSessions,
+                    )
                 }
             }
         }
@@ -399,14 +444,30 @@ private fun SummaryTab(
 }
 
 @Composable
-private fun PropRow(
-    label: String,
-    content: @Composable () -> Unit,
+private fun OverviewRow(
+    icon: ImageVector,
+    tint: Color,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
 ) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-        Text(label, color = NewTheme.TextMuted, fontSize = 13.sp, modifier = Modifier.size(width = 84.dp, height = 20.dp))
-        Box(Modifier.weight(1f)) { content() }
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Icon(icon, null, tint = tint, modifier = Modifier.size(20.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, color = NewTheme.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, color = NewTheme.TextMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Icon(TablerIcons.Outline.ChevronRight, null, tint = NewTheme.TextMuted, modifier = Modifier.size(16.dp))
     }
+}
+
+@Composable
+private fun RowDivider() {
+    Box(Modifier.fillMaxWidth().padding(start = 46.dp).height(1.dp).background(NewTheme.Divider))
 }
 
 private fun checkTint(c: console.v1.PullRequestCheck): Color =
