@@ -332,10 +332,10 @@ impl AgentBrowserPreview {
             _ => rest,
         };
         let state = match self.stream.read(cx).status() {
-            BrowserStreamStatus::Connecting => "Connecting…",
-            BrowserStreamStatus::Disconnected => "Reconnecting…",
-            BrowserStreamStatus::Streaming if self.working => "Working",
-            BrowserStreamStatus::Streaming => "Live",
+            BrowserStreamStatus::Connecting => Some("Connecting…"),
+            BrowserStreamStatus::Disconnected => Some("Reconnecting…"),
+            BrowserStreamStatus::Streaming if self.working => Some("Working"),
+            BrowserStreamStatus::Streaming => None,
         };
         let tuck_icon = if right {
             IconName::ChevronRight
@@ -378,12 +378,12 @@ impl AgentBrowserPreview {
                     .text_color(theme.text)
                     .child(site_label(tab)),
             )
-            .child(
+            .children(state.map(|state| {
                 div()
                     .text_size(px(10.0))
                     .text_color(theme.text_secondary)
-                    .child(state),
-            );
+                    .child(state)
+            }));
         // Opposite the resize corner.
         let label = if right {
             label.right(px(8.0))

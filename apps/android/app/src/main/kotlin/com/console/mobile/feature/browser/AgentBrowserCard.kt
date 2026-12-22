@@ -262,16 +262,15 @@ private fun FloatingCard(
                         .padding(horizontal = 6.dp, vertical = 2.dp),
             ) {
                 Text(site, color = NewTheme.TextPrimary, fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 130.dp))
-                Text(
+                val state =
                     when {
                         status == "disconnected" || status == "error" -> "Reconnecting…"
                         working -> "Working"
-                        else -> "Live"
-                    },
-                    color = NewTheme.TextSecondary,
-                    fontSize = 9.sp,
-                    lineHeight = 11.sp,
-                )
+                        else -> null
+                    }
+                if (state != null) {
+                    Text(state, color = NewTheme.TextSecondary, fontSize = 9.sp, lineHeight = 11.sp)
+                }
             }
         }
         Box(
