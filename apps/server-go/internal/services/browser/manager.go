@@ -176,6 +176,7 @@ func (m *Manager) ensureBrowser() (context.Context, error) {
 		if err := os.MkdirAll(profileDir, 0o700); err != nil {
 			return nil, fmt.Errorf("failed to create browser profile dir: %w", err)
 		}
+		reclaimProfile(profileDir)
 	} else {
 		profileDir, err = os.MkdirTemp("", "console-browser-profile-")
 		if err != nil {

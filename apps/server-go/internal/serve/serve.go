@@ -368,6 +368,9 @@ func Run() error {
 	// shutdown waits for exactly that. Ending them first turns a shutdown
 	// that would sit out the full timeout into an immediate one.
 	routes.CloseStreams()
+	// Before the slower cleanup: a supervisor that gives up waiting and kills
+	// this process would leave the browser running and holding its profile.
+	runs.BrowserManager().Close()
 	// The HTTP listener drains first, then everything the server owns stops.
 	_ = app.ShutdownWithTimeout(2 * time.Second)
 	// Stop the server means stop everything it owns: in-flight agent runs,
