@@ -486,7 +486,6 @@ fun AppNavGraph() {
                                         launchSingleTop = true
                                     }
                                 },
-                                onOpenWeb = { url -> navController.navigate(RouteWebPage(url)) { launchSingleTop = true } },
                             )
                         }
                         composable<RoutePullRequestFiles> { entry ->
@@ -496,12 +495,6 @@ fun AppNavGraph() {
                                 owner = route.owner,
                                 repo = route.repo,
                                 number = route.number,
-                                onBack = { navController.popBackStack() },
-                            )
-                        }
-                        composable<RouteWebPage> { entry ->
-                            com.console.mobile.feature.browser.WebPageScreen(
-                                url = entry.toRoute<RouteWebPage>().url,
                                 onBack = { navController.popBackStack() },
                             )
                         }

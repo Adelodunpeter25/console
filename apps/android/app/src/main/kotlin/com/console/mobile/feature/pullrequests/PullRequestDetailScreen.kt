@@ -30,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -40,8 +41,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.console.mobile.AppContainer
 import com.console.mobile.SharedNative
+import com.console.mobile.core.util.openInBrowser
 import com.console.mobile.feature.chat.DiffView
 import com.console.mobile.feature.chat.markdown.CustomMarkdown
+import com.console.mobile.ui.components.FileIcon
 import com.console.mobile.ui.components.common.new.ActionButton
 import com.console.mobile.ui.components.common.new.ActionButtonKind
 import com.console.mobile.ui.components.common.new.BaseSheet
@@ -78,13 +81,13 @@ fun PullRequestDetailScreen(
     onBack: () -> Unit,
     onOpenSession: (String) -> Unit = {},
     onOpenFiles: () -> Unit = {},
-    onOpenWeb: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val repository = AppContainer.pullRequestRepository
     var detail by remember { mutableStateOf<PullRequestDetail?>(repository.cachedDetail(serverId, owner, repo, number)) }
     var error by remember { mutableStateOf<String?>(null) }
     var reload by remember { mutableStateOf(0) }
+    val context = LocalContext.current
     var mergeSheet by remember { mutableStateOf(false) }
     var checksSheet by remember { mutableStateOf(false) }
     var reviewsSheet by remember { mutableStateOf(false) }
@@ -111,7 +114,7 @@ fun PullRequestDetailScreen(
             onBack = onBack,
             actions = {
                 summary?.url?.takeIf { it.isNotBlank() }?.let {
-                    HeaderIconButton(TablerIcons.Outline.ExternalLink, "Open on GitHub", { onOpenWeb(it) })
+                    HeaderIconButton(TablerIcons.Outline.ExternalLink, "Open on GitHub", { openInBrowser(context, it) })
                 }
             },
         )
@@ -396,9 +399,6 @@ private fun OverviewPage(
                     )
                 }
             }
-        }
-        item {
-            Text("Description", color = NewTheme.TextSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         }
         item {
             if (d.body.isBlank()) {
@@ -715,6 +715,7 @@ private fun FileCard(
                 tint = NewTheme.TextMuted,
                 modifier = Modifier.size(16.dp),
             )
+            FileIcon(filename = f.filename, iconKey = f.icon_key?.ifBlank { null }, sizeDp = 16)
             Text(
                 f.filename,
                 color = NewTheme.TextPrimary,

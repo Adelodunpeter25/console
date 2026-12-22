@@ -40,10 +40,6 @@ import kotlinx.serialization.Serializable
     val number: Int,
 )
 
-@Serializable data class RouteWebPage(
-    val url: String,
-)
-
 @Serializable object RouteChanges
 
 @Serializable data class RouteHtmlPreview(
