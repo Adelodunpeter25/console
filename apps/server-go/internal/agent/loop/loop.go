@@ -197,8 +197,10 @@ type CompactionHooks struct {
 	PreTurn func(ctx context.Context, history []any) []any
 	// IsOverflow reports context-window failures for emergency recovery.
 	IsOverflow func(err error) bool
-	// Emergency rewrites history after an overflow (single retry).
-	Emergency func(history []any) []any
+	// Emergency returns the shortened history to retry with after an overflow
+	// (single retry). The loop keeps the full history, so remember, called only
+	// once the retry succeeded, must save the result for PreTurn to reuse.
+	Emergency func(history []any) (shortened []any, remember func())
 }
 
 // Agent runs the loop for one user prompt: provider turns + tool execution
@@ -385,23 +387,28 @@ func (a *Agent) run(ctx context.Context, sessionID string, history []any, user U
 // AssistantMessage and re-emitting stream events. A context-overflow
 // failure triggers emergency compaction and exactly one retry.
 func (a *Agent) turn(ctx context.Context, sessionID string, history []any, toolsList []tools.Definition, events *stream.Stream[Event]) (AssistantMessage, error) {
-	overflowRetried := false
+	var recovered []any
+	var remember func()
 	for {
 		working := history
-		if a.Compaction != nil && a.Compaction.PreTurn != nil {
+		if recovered != nil {
+			working = recovered
+		} else if a.Compaction != nil && a.Compaction.PreTurn != nil {
 			working = a.Compaction.PreTurn(ctx, history)
 		}
 		assistant, err := a.turnOnce(ctx, sessionID, working, toolsList, events)
 		if err == nil {
+			if remember != nil && assistant.StopReason != StopError {
+				remember()
+			}
 			return assistant, nil
 		}
-		if overflowRetried || ctx.Err() != nil || a.Compaction == nil ||
+		if recovered != nil || ctx.Err() != nil || a.Compaction == nil ||
 			a.Compaction.IsOverflow == nil || a.Compaction.Emergency == nil ||
 			!a.Compaction.IsOverflow(err) {
 			return assistant, err
 		}
-		overflowRetried = true
-		history = a.Compaction.Emergency(history)
+		recovered, remember = a.Compaction.Emergency(history)
 	}
 }
 

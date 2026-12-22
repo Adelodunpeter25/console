@@ -181,11 +181,10 @@ func (s *Service) roleRef(role string) string {
 }
 
 // compactionHooks builds the per-turn context management hooks: payload
-// threshold checks with structural summaries, smol-model narratives when
-// configured, and emergency recovery on context overflow.
+// threshold checks with model-written summaries (structural when that fails),
+// and emergency recovery on context overflow.
 func (s *Service) compactionHooks(sessionID string, model types.Model, systemPrompt string, defs []tools.Definition, pins *accountPins, hub *Hub) *loop.CompactionHooks {
-	options := compaction.Options{}
-	emergencyChars := compaction.EmergencyChars
+	options := compactionOptions(model.ContextWindow)
 	return &loop.CompactionHooks{
 		PreTurn: func(ctx context.Context, history []any) []any {
 			checkpoint := s.checkpoint(sessionID)
@@ -208,11 +207,47 @@ func (s *Service) compactionHooks(sessionID string, model types.Model, systemPro
 			return working
 		},
 		IsOverflow: compaction.IsContextOverflowError,
-		Emergency: func(history []any) []any {
-			shaken := compaction.ShakeConversation(history, emergencyChars, len(history), true)
-			options.KeepRecentTokens = 20000
-			return compaction.CompactHistory(shaken, options).CompactedMessages
+		Emergency: func(history []any) ([]any, func()) {
+			return s.emergencyCompact(sessionID, history, options)
 		},
+	}
+}
+
+// compactionOptions keeps the default sizes, scaled down for windows too small
+// to hold them.
+func compactionOptions(contextWindow int) compaction.Options {
+	options := compaction.Options{KeepRecentTokens: 40_000, MaxCompactedTokens: 50_000}
+	if contextWindow > 0 {
+		options.KeepRecentTokens = min(options.KeepRecentTokens, contextWindow/3)
+		options.MaxCompactedTokens = min(options.MaxCompactedTokens, contextWindow/2)
+	}
+	return options
+}
+
+// emergencyCompact shrinks history after the provider rejected it as too long.
+// remember makes the result the checkpoint: the retry's small reported usage
+// hides the real size of the full history, so later turns would not compact it
+// again. It is separate so a retry that fails too does not cost the history.
+func (s *Service) emergencyCompact(sessionID string, history []any, options compaction.Options) (compacted []any, remember func()) {
+	checkpoint := s.checkpoint(sessionID)
+	working, reused := checkpoint.Apply(history)
+	if !reused {
+		working = history
+	}
+	shaken := compaction.ShakeConversation(working, compaction.EmergencyChars, len(working), true)
+	options.KeepRecentTokens /= 2
+	compacted = compaction.CompactHistory(shaken, options).CompactedMessages
+	before, after := compaction.EstimateMessageTokens(working), compaction.EstimateMessageTokens(compacted)
+	if after >= before {
+		return compacted, nil
+	}
+	compacted = withCarry(compacted, s.prompts.carryForward(sessionID))
+	return compacted, func() {
+		checkpoint.Set(history, compacted)
+		s.persistCheckpoint(sessionID, checkpoint)
+		s.invalidateContextCache(sessionID)
+		slog.Info("emergency compaction applied", "session", sessionID, "reused", reused,
+			"messageTokensBefore", before, "messageTokensAfter", after)
 	}
 }
 
@@ -228,6 +263,10 @@ func (s *Service) compactHistory(ctx context.Context, sessionID string, model ty
 			result = compaction.CompactHistoryWithSummary(working, options, summary)
 			summaryKind = "llm"
 		}
+	}
+	// Cancelled, not failed: the fallback summary must not replace the history.
+	if ctx.Err() != nil {
+		return nil, false
 	}
 	if result.TokensAfter >= result.TokensBefore {
 		return nil, false
@@ -277,19 +316,21 @@ func (s *Service) compactHistory(ctx context.Context, sessionID string, model ty
 	return result.CompactedMessages, true
 }
 
-// summarizeCompaction produces an smol-model narrative summary when a smol
-// role is configured; false keeps the structural summary. The summarizer
-// runs under the run's pinned account.
+// summaryTimeout bounds the whole narrative summary, which the run waits for;
+// a long history takes several model calls.
+const summaryTimeout = 3 * time.Minute
+
+// summarizeCompaction produces a narrative summary with the smol role model,
+// falling back to the run model; false (failure or timeout) keeps the
+// structural summary. The summarizer runs under the run's pinned account.
 func (s *Service) summarizeCompaction(ctx context.Context, model types.Model, history []any, pins *accountPins) (string, bool) {
-	ref := s.roleRef(roles.Smol)
-	if strings.TrimSpace(ref) == "" {
-		return "", false
-	}
-	smol := roles.ResolveRoleModel(roles.Smol, model, ref)
+	smol := roles.ResolveRoleModel(roles.Smol, model, s.roleRef(roles.Smol))
 	provider, err := s.Lookup(smol.Provider)
 	if err != nil {
 		return "", false
 	}
+	ctx, cancel := context.WithTimeout(ctx, summaryTimeout)
+	defer cancel()
 	summary, err := compaction.SummarizeWithProvider(ctx, provider, smol.ID, history, "", pins.forProvider(smol.Provider))
 	if err != nil || strings.TrimSpace(summary) == "" {
 		return "", false

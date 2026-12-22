@@ -55,14 +55,19 @@ func sliceLine(text string) string {
 	return flat
 }
 
-// userLine renders a user message. A summary left by an earlier compaction is
+// userLines renders a user message. A summary left by an earlier compaction is
 // kept whole, never cut to a one-line slice, so repeated compaction does not
 // erase what the first one preserved.
-func userLine(content string) string {
+func userLines(content string) []string {
+	var lines []string
 	if isSummaryMessage(content) {
-		return "[earlier summary] " + carryForward(content)
+		lines = append(lines, "[earlier summary] "+carryForward(content))
+		content, _ = mergedRequest(content)
 	}
-	return "[user] " + sliceLine(content)
+	if strings.TrimSpace(content) != "" {
+		lines = append(lines, "[user] "+sliceLine(content))
+	}
+	return lines
 }
 
 // BuildSummaryTranscript flattens discarded turns to transcript lines,
@@ -72,17 +77,13 @@ func BuildSummaryTranscript(history []any) []string {
 	for _, m := range history {
 		switch msg := m.(type) {
 		case loop.UserMessage:
-			if strings.TrimSpace(msg.Content) != "" {
-				lines = append(lines, userLine(msg.Content))
-			}
+			lines = append(lines, userLines(msg.Content)...)
 			for _, a := range msg.Attachments {
 				lines = append(lines, "[user] (image attached: "+a.MimeType+")")
 			}
 		case *loop.UserMessage:
 			if msg != nil {
-				if strings.TrimSpace(msg.Content) != "" {
-					lines = append(lines, userLine(msg.Content))
-				}
+				lines = append(lines, userLines(msg.Content)...)
 				for _, a := range msg.Attachments {
 					lines = append(lines, "[user] (image attached: "+a.MimeType+")")
 				}
@@ -252,6 +253,9 @@ func summarizeOnce(ctx context.Context, provider loop.Provider, modelID, systemP
 				return "", err
 			}
 			break
+		}
+		if event.StopReason == loop.StopMaxTok {
+			return "", fmt.Errorf("compaction summary was cut off")
 		}
 		if event.Kind == loop.EventText {
 			out.WriteString(event.Text)
