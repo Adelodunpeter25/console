@@ -5,6 +5,7 @@
 use crate::input::ComposerInput;
 use crate::markdown::render::MONO_FAMILY;
 use crate::primitives::icons::{IconName, app_icon};
+use crate::primitives::{ContextMenuHandle, MenuAlign, MenuItem, dropdown_menu};
 use crate::theme::Theme;
 use gpui::prelude::FluentBuilder;
 use gpui::{
@@ -51,9 +52,29 @@ pub enum ServerUpdateState {
     Failed(String),
 }
 
+/// A server's internet settings as last read from it.
+#[derive(Clone, Debug, Default)]
+pub struct InternetSettings {
+    pub status: Option<console_core::services::EgressStatus>,
+    pub busy: bool,
+    pub error: Option<String>,
+    /// Result of the last test.
+    pub test: Option<String>,
+}
+
+/// A change to one server's internet settings, or a test of them.
+pub enum InternetAction {
+    Share(bool),
+    Via(String),
+    Test,
+}
+
+type OnInternet = Rc<dyn Fn(String, InternetAction, &mut Window, &mut App) + 'static>;
+
 /// The page for one server.
 #[derive(Clone)]
 pub struct ServerDetail {
+    pub internet: InternetSettings,
     pub row: AccountServerRow,
     pub build: String,
     pub update: ServerUpdateState,
@@ -118,6 +139,7 @@ pub struct AccountPage {
     pub on_back: OnClick,
     /// The flag is true to install, false to only check.
     pub on_update: OnResolve,
+    pub on_internet: OnInternet,
     pub on_rename: OnId,
     pub on_remove: OnId,
     pub on_rename_device: OnId,
@@ -399,7 +421,177 @@ fn fact(theme: &Theme, index: usize, label: &'static str, value: String) -> gpui
         )
 }
 
-fn server_page(theme: &Theme, d: &ServerDetail, page: &AccountPage) -> gpui::Div {
+fn switch(theme: &Theme, on: bool) -> gpui::Div {
+    div()
+        .flex_none()
+        .w(px(32.0))
+        .h(px(18.0))
+        .p(px(2.0))
+        .rounded_full()
+        .flex()
+        .when(on, |el| el.justify_end().bg(theme.success))
+        .when(!on, |el| el.bg(theme.border_strong))
+        .child(div().size(px(14.0)).rounded_full().bg(theme.text))
+}
+
+fn internet_section(
+    theme: &Theme,
+    d: &ServerDetail,
+    page: &AccountPage,
+    menu: &ContextMenuHandle,
+) -> gpui::Div {
+    let s = &d.row;
+    let internet = &d.internet;
+    let online = s.live == ServerLive::Online;
+    let mut body = card(theme);
+
+    if let Some(status) = internet.status.as_ref().filter(|_| online) {
+        let enabled = !internet.busy;
+        let act = page.on_internet.clone();
+        let id = s.id.clone();
+        let share = status.share;
+        body = body.child(
+            row(theme, 0)
+                .child(row_text(
+                    theme,
+                    "Share internet".to_string(),
+                    format!("Let your other servers browse through {}", s.name),
+                    theme.text_secondary,
+                ))
+                .child(
+                    switch(theme, share)
+                        .id("internet-share")
+                        .cursor_pointer()
+                        .when(!enabled, |el| el.opacity(0.5))
+                        .on_click(move |_, window, cx| {
+                            if enabled {
+                                act(id.clone(), InternetAction::Share(!share), window, cx)
+                            }
+                        }),
+                ),
+        );
+
+        let chosen = status.peers.iter().find(|p| p.id == status.via);
+        let label = match chosen {
+            Some(peer) => peer.name.clone(),
+            None if status.via.is_empty() => "Direct".to_string(),
+            None => "Removed server".to_string(),
+        };
+        let trigger = div()
+            .id("internet-via")
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(4.0))
+            .px(px(10.0))
+            .py(px(5.0))
+            .rounded(px(7.0))
+            .border_1()
+            .border_color(theme.border_strong)
+            .bg(theme.raised)
+            .cursor_pointer()
+            .text_size(px(12.5))
+            .text_color(theme.text)
+            .child(label)
+            .child(app_icon(IconName::ChevronDown, 12.0, theme.text_tertiary));
+        let act = page.on_internet.clone();
+        let id = s.id.clone();
+        let via = status.via.clone();
+        let peers = status.peers.clone();
+        body = body.child(
+            row(theme, 1)
+                .child(row_text(
+                    theme,
+                    "Agent browses through".to_string(),
+                    format!("The browser the agent uses on {}", s.name),
+                    theme.text_secondary,
+                ))
+                .child(dropdown_menu(
+                    trigger,
+                    "internet-via-menu",
+                    menu,
+                    MenuAlign::BelowRight,
+                    move |_| {
+                        let pick = |to: String, name: String, allowed: bool| {
+                            let act = act.clone();
+                            let id = id.clone();
+                            let selected = via == to;
+                            MenuItem::new(name, move |window, cx| {
+                                act(id.clone(), InternetAction::Via(to.clone()), window, cx)
+                            })
+                            .selected(selected)
+                            .disabled(!allowed || !enabled)
+                        };
+                        let mut items = vec![pick(String::new(), "Direct".to_string(), true)];
+                        for peer in &peers {
+                            let name = if peer.share {
+                                peer.name.clone()
+                            } else {
+                                format!("{} (not sharing)", peer.name)
+                            };
+                            items.push(pick(peer.id.clone(), name, peer.share));
+                        }
+                        items
+                    },
+                )),
+        );
+
+        let act = page.on_internet.clone();
+        let id = s.id.clone();
+        body = body.child(
+            row(theme, 2)
+                .child(row_text(
+                    theme,
+                    "Check the connection".to_string(),
+                    internet
+                        .test
+                        .clone()
+                        .unwrap_or_else(|| "See which address websites see".to_string()),
+                    theme.text_secondary,
+                ))
+                .child(button(
+                    theme,
+                    "internet-test",
+                    "Test",
+                    false,
+                    move |w, cx| {
+                        if enabled {
+                            act(id.clone(), InternetAction::Test, w, cx)
+                        }
+                    },
+                )),
+        );
+    } else {
+        let note = if !online {
+            format!("Bring {} online to change these.", s.name)
+        } else if internet.busy {
+            "Loading…".to_string()
+        } else {
+            "These settings could not be loaded.".to_string()
+        };
+        body = body.child(
+            row(theme, 0)
+                .text_size(px(13.0))
+                .text_color(theme.text_secondary)
+                .child(note),
+        );
+    }
+
+    section(theme, "Internet", None::<gpui::Div>, body).children(
+        internet
+            .error
+            .clone()
+            .filter(|_| online)
+            .map(|error| note(theme, error)),
+    )
+}
+
+fn server_page(
+    theme: &Theme,
+    d: &ServerDetail,
+    page: &AccountPage,
+    menu: &ContextMenuHandle,
+) -> gpui::Div {
     let s = &d.row;
     let back = page.on_back.clone();
     let header = div()
@@ -496,6 +688,7 @@ fn server_page(theme: &Theme, d: &ServerDetail, page: &AccountPage) -> gpui::Div
         .gap(px(16.0))
         .child(header)
         .child(facts)
+        .child(internet_section(theme, d, page, menu))
         .child(
             div()
                 .flex()
@@ -572,11 +765,15 @@ fn device_row(
 }
 
 impl RenderOnce for AccountPage {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = Theme::current(cx);
 
         if let Some(detail) = &self.detail {
-            return server_page(&theme, detail, &self)
+            let menu = window
+                .use_keyed_state("internet-via-menu", cx, |_, cx| ContextMenuHandle::new(cx))
+                .read(cx)
+                .clone();
+            return server_page(&theme, detail, &self, &menu)
                 .when_some(self.error.clone(), |el, error| {
                     el.child(
                         div()

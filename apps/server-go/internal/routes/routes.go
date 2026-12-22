@@ -5,7 +5,8 @@ import (
 	"context"
 	device "github.com/Adelodunpeter25/console/apps/server-go/internal/services/device"
 	draft "github.com/Adelodunpeter25/console/apps/server-go/internal/services/draft"
-	favorite "github.com/Adelodunpeter25/console/apps/server-go/internal/services/favorite"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/egress"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/favorite"
 	filecomment "github.com/Adelodunpeter25/console/apps/server-go/internal/services/file_comment"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/git"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/layout"
@@ -49,6 +50,7 @@ type Config struct {
 	DB            *db.DB
 	Watch         *fs.FsWatchService
 	Ports         *terminal.PortRegistry
+	Egress        *egress.Service
 	Notifications *notification.Service
 	// TokenIssuer mints the device tokens the pairing flow hands out.
 	// Nil builds one internally (persistent secret, ephemeral fallback).
@@ -139,6 +141,7 @@ func New(cfg Config) (*fiber.App, *run.Service, func()) {
 	RegisterPairingRoutes(app, authManager)
 	app.Use(RequireDeviceToken(authManager))
 	RegisterAccountRoutes(app, cfg.Account, func() string { return cfg.Identity.Name }, cfg.StorageDir)
+	RegisterEgressRoutes(app, cfg.Egress, cfg.Account)
 
 	RegisterFavoriteRoutes(app, favorite.NewService(cfg.DB))
 	RegisterPromptRoutes(app, prompt.NewService(cfg.DB))

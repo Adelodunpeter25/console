@@ -943,6 +943,7 @@ impl ConsoleDesktopApp {
         if app.is_signed_in(cx) {
             app.refresh_account(cx);
         }
+        app.start_browser_route(cx);
         app.start_account_token_loop(cx);
         app.start_account_status_loop(cx);
 

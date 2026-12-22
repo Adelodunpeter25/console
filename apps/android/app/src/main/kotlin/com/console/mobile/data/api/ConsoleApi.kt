@@ -62,6 +62,19 @@ data class ServerUpdate(
     val latest: String = "",
 )
 
+data class EgressPeer(
+    val id: String,
+    val name: String,
+    val share: Boolean,
+)
+
+/** Whose internet connection a server's agent browser uses; an empty [via] is direct. */
+data class EgressStatus(
+    val share: Boolean,
+    val via: String,
+    val peers: List<EgressPeer>,
+)
+
 interface ConsoleApi {
     suspend fun getSessions(
         cwd: String? = null,
@@ -114,6 +127,17 @@ interface ConsoleApi {
 
     /** This server's build state; [apply] asks it to update. */
     suspend fun serverUpdate(apply: Boolean): ServerUpdate
+
+    suspend fun egressStatus(): EgressStatus
+
+    /** Replaces only the settings given. */
+    suspend fun updateEgress(
+        share: Boolean? = null,
+        via: String? = null,
+    ): EgressStatus
+
+    /** The address websites see from this server's agent browser. */
+    suspend fun testEgress(): String
 
     /** Bytes for a transcript image whose inline data was replaced by a ref marker. */
     suspend fun getSessionImage(

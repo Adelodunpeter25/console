@@ -13,6 +13,7 @@ mod automations;
 mod background_shells;
 mod bootstrap;
 mod browser_annotations;
+mod browser_route;
 mod chrome_import;
 mod deleted_sessions;
 mod draft_sync;

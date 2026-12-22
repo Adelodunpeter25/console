@@ -5,6 +5,7 @@ pub mod browser_stream;
 pub mod chrome;
 pub mod device;
 pub mod drafts;
+pub mod egress;
 pub mod events;
 pub mod file_comments;
 pub mod fs;
@@ -37,6 +38,9 @@ pub use browser_stream::{BrowserStreamState, BrowserStreamStatus};
 pub use chrome::{ChromeImportData, ChromeService};
 pub use device::DeviceService;
 pub use drafts::DraftService;
+pub use egress::{
+    EgressPeer, EgressStatus, egress_status, panel_proxy, test_egress, update_egress,
+};
 pub use events::{BusFrame, EventBusService};
 pub use file_comments::FileCommentService;
 pub use fs::{FsService, RawFileError};

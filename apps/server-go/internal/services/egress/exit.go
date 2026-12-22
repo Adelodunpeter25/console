@@ -72,6 +72,8 @@ func (s *Service) ServeStream(nodeID string, conn net.Conn) {
 		refuse(err.Error())
 		return
 	}
+	// Cutting the site side ends the pipe without blocking on the iroh stream.
+	defer s.track(routeLent, upstream)()
 	if _, err := io.WriteString(conn, "OK\n"); err != nil {
 		_ = upstream.Close()
 		return

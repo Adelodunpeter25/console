@@ -23,7 +23,7 @@ func EgressCommand() *cobra.Command {
 		ValidArgs: []string{"on", "off"},
 		RunE: func(_ *cobra.Command, args []string) error {
 			return egressSave(func(s *egress.Settings) { s.Share = args[0] == "on" },
-				"Saved. Run 'console restart' so your other servers see it right away.")
+				"Saved. Your other servers see it within a few minutes.")
 		},
 	})
 	root.AddCommand(&cobra.Command{
@@ -40,7 +40,7 @@ func EgressCommand() *cobra.Command {
 				via = peer.ID
 			}
 			return egressSave(func(s *egress.Settings) { s.Via = via },
-				"Saved. Run 'console restart' to apply it to the browser.")
+				"Saved. It applies to new connections.")
 		},
 	})
 	return root

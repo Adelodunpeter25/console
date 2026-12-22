@@ -57,6 +57,7 @@ pub struct AccountState {
     /// The server whose page is showing.
     pub open_server: Option<String>,
     pub updates: HashMap<String, console_ui::settings::ServerUpdateState>,
+    pub internet: HashMap<String, console_ui::settings::InternetSettings>,
     pub busy: bool,
     pub loading: bool,
     /// The running load was asked for, so the page says it is refreshing.
@@ -902,7 +903,67 @@ impl ConsoleDesktopApp {
         });
     }
 
+    /// Read a server's internet settings, or change or test them.
+    pub fn account_internet(
+        &mut self,
+        id: String,
+        action: Option<console_ui::settings::InternetAction>,
+        cx: &mut Context<Self>,
+    ) {
+        use console_core::services::{egress_status, test_egress, update_egress};
+        use console_ui::settings::InternetAction;
+        let Some(client) = console_core::connections::shared().get(&format!("acct-{id}")) else {
+            return;
+        };
+        self.account.update(cx, |state, cx| {
+            let entry = state.internet.entry(id.clone()).or_default();
+            entry.busy = true;
+            entry.error = None;
+            entry.test = matches!(action, Some(InternetAction::Test)).then(|| "Testing…".into());
+            cx.notify();
+        });
+        cx.spawn(async move |app, cx| {
+            let transport = client.transport();
+            let mut test = None;
+            let result = match action {
+                None => egress_status(transport).await.map(Some),
+                Some(InternetAction::Share(on)) => {
+                    update_egress(transport, serde_json::json!({ "share": on }))
+                        .await
+                        .map(Some)
+                }
+                Some(InternetAction::Via(via)) => {
+                    update_egress(transport, serde_json::json!({ "via": via }))
+                        .await
+                        .map(Some)
+                }
+                Some(InternetAction::Test) => test_egress(transport).await.map(|ip| {
+                    test = Some(format!("Websites see {ip}"));
+                    None
+                }),
+            };
+            let _ = app.update(cx, |this, cx| {
+                this.account.update(cx, |state, cx| {
+                    let entry = state.internet.entry(id).or_default();
+                    entry.busy = false;
+                    entry.test = test;
+                    match result {
+                        Ok(Some(status)) => entry.status = Some(status),
+                        Ok(None) => {}
+                        Err(error) => entry.error = Some(error.to_string()),
+                    }
+                    cx.notify();
+                });
+                this.refresh_browser_route(cx);
+            });
+        })
+        .detach();
+    }
+
     pub fn show_server_page(&mut self, id: Option<String>, cx: &mut Context<Self>) {
+        if let Some(id) = &id {
+            self.account_internet(id.clone(), None, cx);
+        }
         self.account.update(cx, |state, cx| {
             // A result from an earlier visit may no longer be true.
             if let Some(id) = &id {

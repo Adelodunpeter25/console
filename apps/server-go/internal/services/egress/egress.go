@@ -28,6 +28,11 @@ type Settings struct {
 	Share bool `json:"share"`
 	// Via is the id of the server the browser goes through; empty is direct.
 	Via string `json:"via"`
+	// Panel is the same choice for a desktop app's browser panel on this machine.
+	Panel string `json:"panel,omitempty"`
+	// PanelPort keeps the panel proxy at one address across restarts, so the
+	// app can apply it before the server answers.
+	PanelPort int `json:"panelPort,omitempty"`
 }
 
 func settingsPath(dir string) string { return filepath.Join(dir, "egress.json") }
@@ -91,9 +96,13 @@ type Service struct {
 	// OnListen reports the local proxy port, so it is never port-forwarded.
 	OnListen func(port int)
 
-	mu    sync.Mutex
-	open  func(nodeID string) (net.Conn, error)
-	proxy string
+	mu     sync.Mutex
+	open   func(nodeID string) (net.Conn, error)
+	agent  string
+	panel  string
+	routes map[net.Conn]route
+
+	applyMu sync.Mutex
 }
 
 // SetOpener installs the iroh dialer once the endpoint is bound.
@@ -103,12 +112,17 @@ func (s *Service) SetOpener(open func(nodeID string) (net.Conn, error)) {
 	s.open = open
 }
 
-// dialVia connects to addr through the chosen server. It never falls back to a
-// direct connection.
-func (s *Service) dialVia(ctx context.Context, addr string) (net.Conn, error) {
+// dial connects to addr the way pick says: directly, or through a chosen server.
+// It never falls back from a server to a direct connection.
+func (s *Service) dial(ctx context.Context, pick func(Settings) string, addr string) (net.Conn, error) {
 	settings, err := LoadSettings(s.Dir)
 	if err != nil {
 		return nil, err
+	}
+	via := pick(settings)
+	// Local addresses mean this machine and its network, whatever the route.
+	if via == "" || isLocal(addr) {
+		return (&net.Dialer{Timeout: dialTimeout}).DialContext(ctx, "tcp", addr)
 	}
 	s.mu.Lock()
 	open := s.open
@@ -116,11 +130,11 @@ func (s *Service) dialVia(ctx context.Context, addr string) (net.Conn, error) {
 	if open == nil {
 		return nil, errors.New("egress: remote access is not running on this server")
 	}
-	peer, ok := FindPeer(s.Peers(), settings.Via)
+	peer, ok := FindPeer(s.Peers(), via)
 	if !ok {
 		s.Refresh(ctx)
-		if peer, ok = FindPeer(s.Peers(), settings.Via); !ok {
-			return nil, fmt.Errorf("egress: server %q is not on this account", settings.Via)
+		if peer, ok = FindPeer(s.Peers(), via); !ok {
+			return nil, fmt.Errorf("egress: server %q is not on this account", via)
 		}
 	}
 	conn, err := open(peer.NodeID)

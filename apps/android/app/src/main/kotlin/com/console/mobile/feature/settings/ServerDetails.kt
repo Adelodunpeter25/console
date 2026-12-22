@@ -121,6 +121,8 @@ fun ServerDetails(
                 }
                 error?.let { Text(it, color = NewTheme.Danger, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp, start = 4.dp)) }
 
+                ServerInternet(server, online)
+
                 val available = update?.state == "available"
                 ActionButton(
                     text =

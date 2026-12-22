@@ -287,8 +287,10 @@ func Run() error {
 		DB: manager, Watch: watch, Ports: ports, Notifications: notifications,
 		TokenIssuer: tokenIssuer, Identity: identity,
 		Account: account, StorageDir: utils.ConsoleStorageDir(),
+		Egress: egressService,
 	})
 	runs.BrowserManager().Proxy = egressService.ProxyURL
+	egressService.Start()
 	// Keeps the server on the latest release, restarting only while idle.
 	// Its routes must exist before the listener starts.
 	updater := commands.StartAutoUpdate(commands.AutoUpdateOptions{

@@ -191,7 +191,8 @@ func (m *Manager) ensureBrowser() (context.Context, error) {
 	opts = append(opts, chromedp.UserDataDir(profileDir))
 	if m.Proxy != nil {
 		if proxy := m.Proxy(); proxy != "" {
-			// QUIC and WebRTC use UDP, which would skip the proxy.
+			// QUIC and WebRTC use UDP, which would skip the proxy. These are
+			// launch flags, so they apply even while the proxy goes direct.
 			opts = append(opts,
 				chromedp.ProxyServer(proxy),
 				chromedp.Flag("disable-quic", true),

@@ -1076,6 +1076,7 @@ impl Render for SettingsWindow {
                     .map(|s| console_ui::settings::ServerDetail {
                         row: server_row(s),
                         build: s.version.clone(),
+                        internet: account.internet.get(&s.id).cloned().unwrap_or_default(),
                         update: account.updates.get(&s.id).cloned().unwrap_or_default(),
                     });
                 let on_open: Rc<dyn Fn(String, &mut Window, &mut App) + 'static> = {
@@ -1235,6 +1236,16 @@ impl Render for SettingsWindow {
                     on_open,
                     on_back,
                     on_update,
+                    on_internet: {
+                        let app_handle = self.app.clone();
+                        Rc::new(move |id, action, _w, cx| {
+                            if let Some(app) = app_handle.upgrade() {
+                                app.update(cx, |this, cx| {
+                                    this.account_internet(id, Some(action), cx)
+                                });
+                            }
+                        })
+                    },
                     devices: account
                         .devices
                         .iter()
