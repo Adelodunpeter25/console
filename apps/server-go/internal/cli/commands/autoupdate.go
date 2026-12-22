@@ -17,6 +17,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/cli/daemon"
@@ -54,46 +55,125 @@ func autoUpdateDisabled() bool {
 	return false
 }
 
-// StartAutoUpdate runs the updater until the returned stop func is called. It
-// does nothing for dev storage and for go-run builds, which are not installs.
-func StartAutoUpdate(opts AutoUpdateOptions) func() {
-	noop := func() {}
+// Update states reported to clients.
+const (
+	UpdateDisabled  = "disabled"
+	UpdateUnknown   = "unknown"
+	UpdateUpToDate  = "up_to_date"
+	UpdateAvailable = "available"
+	UpdatePending   = "updating"
+	UpdateFailed    = "failed"
+)
+
+// UpdateStatus is what a client is told about this server's build.
+type UpdateStatus struct {
+	State   string `json:"state"`
+	Current string `json:"current"`
+	Latest  string `json:"latest"`
+}
+
+// AutoUpdater is the running updater. A nil one reports updates as disabled.
+type AutoUpdater struct {
+	u         *updater
+	done      chan struct{}
+	now       chan struct{}
+	requested atomic.Value // commit a client asked for
+}
+
+// StartAutoUpdate runs the updater until Stop. It returns nil when updates are
+// off, and for dev storage and go-run builds, which are not installs.
+func StartAutoUpdate(opts AutoUpdateOptions) *AutoUpdater {
 	if autoUpdateDisabled() {
 		slog.Info("auto-update is off (CONSOLE_AUTO_UPDATE)")
-		return noop
+		return nil
 	}
 	if daemon.ResolveMode() == daemon.ModeDev {
-		return noop
+		return nil
 	}
 	exe, err := os.Executable()
 	if err != nil || isGoBuildTemp(exe) {
-		return noop
+		return nil
 	}
 	target, err := resolveUpgradeTarget()
 	if err != nil {
 		slog.Warn("auto-update unavailable", "error", err)
-		return noop
+		return nil
 	}
 	if opts.Busy == nil {
-		return noop
+		return nil
 	}
 
-	u := &updater{target: target, opts: opts}
-	done := make(chan struct{})
+	a := &AutoUpdater{u: &updater{target: target, opts: opts}, done: make(chan struct{}), now: make(chan struct{}, 1)}
 	go func() {
 		defer crashreport.Recover()
 		timer := time.NewTimer(autoUpdateFirstCheck)
 		defer timer.Stop()
 		for {
 			select {
-			case <-done:
+			case <-a.done:
 				return
+			case <-a.now:
+				a.u.lastCheck = time.Time{}
 			case <-timer.C:
-				timer.Reset(u.step())
 			}
+			next := a.u.step()
+			// Nothing staged means a download or install failed: offer it again.
+			if a.u.staged == nil {
+				a.requested.Store("")
+			}
+			timer.Reset(next)
 		}
 	}()
-	return func() { close(done) }
+	return a
+}
+
+// Stop ends the updater loop.
+func (a *AutoUpdater) Stop() {
+	if a != nil {
+		close(a.done)
+	}
+}
+
+// Status compares this build with the published one.
+func (a *AutoUpdater) Status() UpdateStatus {
+	status := UpdateStatus{State: UpdateDisabled, Current: ShortSHA(vcsSetting("vcs.revision"))}
+	if a == nil {
+		return status
+	}
+	if _, err := os.Stat(pinPath(a.u.target)); err == nil {
+		return status
+	}
+	published := fetchPublishedCommit()
+	status.Latest = ShortSHA(published)
+	switch {
+	case published == "" || status.Current == "dev":
+		status.State = UpdateUnknown
+	case status.Latest == status.Current:
+		status.State = UpdateUpToDate
+	case a.u.isBad(published):
+		status.State = UpdateFailed
+	case a.requested.Load() == published:
+		status.State = UpdatePending
+	default:
+		status.State = UpdateAvailable
+	}
+	return status
+}
+
+// Update checks now instead of at the next interval. The restart still waits
+// for the server to be idle.
+func (a *AutoUpdater) Update() UpdateStatus {
+	status := a.Status()
+	if status.State != UpdateAvailable && status.State != UpdatePending {
+		return status
+	}
+	a.requested.Store(fetchPublishedCommit())
+	select {
+	case a.now <- struct{}{}:
+	default:
+	}
+	status.State = UpdatePending
+	return status
 }
 
 type updater struct {

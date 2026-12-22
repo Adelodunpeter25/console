@@ -43,14 +43,14 @@ import com.console.mobile.data.model.SessionStatus
 import com.console.mobile.data.repo.PullRequestRepository
 import com.console.mobile.data.store.MobileTab
 import com.console.mobile.data.store.collectFor
-import com.console.mobile.feature.files.FilePreviewSheet
-import com.console.mobile.feature.scripts.ScriptsSheet
-import com.console.mobile.feature.subagents.SubagentDetailsSheet
 import com.console.mobile.feature.browser.AgentBrowserCard
 import com.console.mobile.feature.browser.AgentBrowserSheet
 import com.console.mobile.feature.browser.BrowserCardMode
 import com.console.mobile.feature.browser.BrowserCards
 import com.console.mobile.feature.browser.shownBrowserTab
+import com.console.mobile.feature.files.FilePreviewSheet
+import com.console.mobile.feature.scripts.ScriptsSheet
+import com.console.mobile.feature.subagents.SubagentDetailsSheet
 import com.console.mobile.ui.components.common.new.ActionButton
 import com.console.mobile.ui.components.common.new.ChatLoadingSkeleton
 import com.console.mobile.ui.components.common.new.EmptyView
@@ -93,7 +93,7 @@ fun ChatScreen(
     onOpenUrl: (String) -> Unit,
     onOpenHtmlPreview: (com.console.mobile.data.model.HtmlArtifact) -> Unit = {},
     onOpenPullRequest: (String, String, String, Int) -> Unit = { _, _, _, _ -> },
-    onOpenAgentBrowser: (String, String?) -> Unit = { _, _ -> },
+    onOpenAgentBrowser: (String) -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     val appState by AppContainer.appStateHolder.state.collectAsStateWithLifecycle()
@@ -164,7 +164,6 @@ fun ChatScreen(
     var shellSheet by remember { mutableStateOf(false) }
     var automationsSheet by remember { mutableStateOf(false) }
     var agentBrowserSheet by remember { mutableStateOf(false) }
-    var agentBrowserPickedTabId by remember { mutableStateOf<String?>(null) }
     val allAutomations by AppContainer.automationsRepository.automations.collectAsStateWithLifecycle()
     val allWebhooks by AppContainer.automationsRepository.webhooks.collectAsStateWithLifecycle()
     val sessionAutomations =
@@ -180,14 +179,23 @@ fun ChatScreen(
     // event bus, so links made mid-run appear without reopening the chat.
     val chatServerId = AppContainer.chatServerRouter.serverOrDefault(sessionId)
     val sessionPullRequestRows by AppContainer.pullRequestRepository.sessionPullRequests.collectAsStateWithLifecycle()
-    val linkedPullRequests = remember(sessionPullRequestRows, chatServerId, sessionId) {
-        val serverId = chatServerId
-        val currentSessionId = sessionId
-        if (serverId == null || currentSessionId == null) emptyList()
-        else sessionPullRequestRows[PullRequestRepository.SessionKey(serverId, currentSessionId)] ?: emptyList()
-    }
+    val linkedPullRequests =
+        remember(sessionPullRequestRows, chatServerId, sessionId) {
+            val serverId = chatServerId
+            val currentSessionId = sessionId
+            if (serverId == null || currentSessionId == null) {
+                emptyList()
+            } else {
+                sessionPullRequestRows[PullRequestRepository.SessionKey(serverId, currentSessionId)] ?: emptyList()
+            }
+        }
     LaunchedEffect(sessionId) {
-        if (sessionId == null || com.console.mobile.core.chat.isNewChatId(sessionId)) return@LaunchedEffect
+        if (sessionId == null ||
+            com.console.mobile.core.chat
+                .isNewChatId(sessionId)
+        ) {
+            return@LaunchedEffect
+        }
         val serverId = AppContainer.chatServerRouter.serverOrDefault(sessionId) ?: return@LaunchedEffect
         AppContainer.pullRequestRepository.sessionPullRequests(serverId, sessionId)
     }
@@ -197,10 +205,16 @@ fun ChatScreen(
     var agentBrowserTabs by remember(sessionId) { mutableStateOf<List<com.console.mobile.data.model.AgentBrowserTab>>(emptyList()) }
     val browserTabsTick by AppContainer.chatStateHolder.agentBrowserTabsTick.collectAsStateWithLifecycle()
     LaunchedEffect(sessionId, browserTabsTick) {
-        if (sessionId == null || com.console.mobile.core.chat.isNewChatId(sessionId)) return@LaunchedEffect
-        val tabs = runCatching {
-            AppContainer.chatServerRouter.awaitApiFor(sessionId)?.getAgentBrowserTabs(sessionId)
-        }.getOrNull()
+        if (sessionId == null ||
+            com.console.mobile.core.chat
+                .isNewChatId(sessionId)
+        ) {
+            return@LaunchedEffect
+        }
+        val tabs =
+            runCatching {
+                AppContainer.chatServerRouter.awaitApiFor(sessionId)?.getAgentBrowserTabs(sessionId)
+            }.getOrNull()
         if (tabs != null) agentBrowserTabs = tabs
     }
     // The card appears by itself once the agent browses during a run. Tabs left
@@ -250,7 +264,13 @@ fun ChatScreen(
     LaunchedEffect(sessionId, loadAttempt) {
         // Loaded at launch and kept current by the event stream; only a miss is made up for.
         AppContainer.chatServerRouter.serverOrDefault(sessionId)?.let {
-            if (AppContainer.promptsStateHolder.stateOf(it).prompts.isEmpty()) AppContainer.promptsRepository.loadPrompts(it)
+            if (AppContainer.promptsStateHolder
+                    .stateOf(it)
+                    .prompts
+                    .isEmpty()
+            ) {
+                AppContainer.promptsRepository.loadPrompts(it)
+            }
         }
         loadingMessages = true
         loadFailed = false
@@ -290,7 +310,12 @@ fun ChatScreen(
             }
         }
         // A saved copy leaves no "Retry" on screen, so keep trying behind it.
-        if (header == null && AppContainer.chatStateHolder.get(sessionId).turns.isNotEmpty()) {
+        if (header == null &&
+            AppContainer.chatStateHolder
+                .get(sessionId)
+                .turns
+                .isNotEmpty()
+        ) {
             NetworkMonitor.waitForRetry((5_000L shl loadAttempt.coerceAtMost(3)).coerceAtMost(30_000L))
             loadAttempt++
         }
@@ -372,9 +397,10 @@ fun ChatScreen(
         mutableStateOf<List<GitFileEntry>>(emptyList())
     }
     var changeSummary by remember(cwd, selectedCommit) { mutableStateOf<console.v1.GitStatusSummary?>(null) }
-    val changeTotals = remember(selectedFiles, changeSummary) {
-        if (selectedCommit == null && changeSummary != null) fileChangeTotals(changeSummary) else fileChangeTotals(selectedFiles)
-    }
+    val changeTotals =
+        remember(selectedFiles, changeSummary) {
+            if (selectedCommit == null && changeSummary != null) fileChangeTotals(changeSummary) else fileChangeTotals(selectedFiles)
+        }
 
     // Track the selected list. The working tree is watched (the server pushes a
     // snapshot on subscribe and on every change); a commit is fixed, so it is
@@ -506,8 +532,11 @@ fun ChatScreen(
                 // composer, so the newest message stays visible while typing.
                 Box(modifier = Modifier.fillMaxSize().imePadding().hazeSource(state = hazeState)) {
                     when {
-                        loadingMessages && !hasMessages -> ChatLoadingSkeleton(modifier = Modifier.padding(top = PageHeaderHeight))
-                        loadFailed && !hasMessages ->
+                        loadingMessages && !hasMessages -> {
+                            ChatLoadingSkeleton(modifier = Modifier.padding(top = PageHeaderHeight))
+                        }
+
+                        loadFailed && !hasMessages -> {
                             EmptyView(
                                 title = "Couldn't load this chat",
                                 description = "Check the connection and try again.",
@@ -518,60 +547,64 @@ fun ChatScreen(
                                     ActionButton(text = "Retry", onClick = { loadAttempt++ })
                                 },
                             )
-                        !hasMessages && !isStreaming ->
+                        }
+
+                        !hasMessages && !isStreaming -> {
                             EmptyView(
                                 title = "Start the conversation",
                                 description = "Ask anything about your project.",
                                 icon = TablerIcons.Outline.Message,
                                 modifier = Modifier.fillMaxSize().padding(top = PageHeaderHeight, bottom = 80.dp),
                             )
+                        }
+
                         else -> {
                             // Stay invisible until the restored position is in place, so the
                             // list never shows a frame at the wrong scroll offset.
                             Box(modifier = Modifier.fillMaxSize().graphicsLayer { alpha = if (transcriptScroll.settledInitialPage || displaySize == 0) 1f else 0f }) {
-                            ChatTranscript(
-                                sessionId = sessionId,
-                                turns = turns,
-                                listState = transcriptScroll.listState,
-                                turnChanges = turnChanges,
-                                sessionChanges = sessionChanges,
-                                running = chat.running,
-                                awaitingAnswer = chat.pendingQuestions.isNotEmpty(),
-                                sendingMessageId = chat.sendingMessageId,
-                                reconnecting = chat.reconnecting,
-                                isStreaming = isStreaming,
-                                streamingText = chat.streamingText,
-                                streamingThinking = chat.streamingThinking,
-                                cwd = cwd,
-                                onOpenChange = { inspectingChange = it },
-                                onFork = { messageId ->
-                                    AppContainer.actionScope.launch {
-                                        try {
-                                            val forked = AppContainer.sessionRepository.forkSession(sessionId, messageId)
-                                            if (scope.isActive) AppContainer.appStateHolder.setSelectedSessionId(forked.id)
-                                        } catch (e: Exception) {
-                                            confirmAlert("Couldn't fork the chat", e.message ?: "Try again.")
+                                ChatTranscript(
+                                    sessionId = sessionId,
+                                    turns = turns,
+                                    listState = transcriptScroll.listState,
+                                    turnChanges = turnChanges,
+                                    sessionChanges = sessionChanges,
+                                    running = chat.running,
+                                    awaitingAnswer = chat.pendingQuestions.isNotEmpty(),
+                                    sendingMessageId = chat.sendingMessageId,
+                                    reconnecting = chat.reconnecting,
+                                    isStreaming = isStreaming,
+                                    streamingText = chat.streamingText,
+                                    streamingThinking = chat.streamingThinking,
+                                    cwd = cwd,
+                                    onOpenChange = { inspectingChange = it },
+                                    onFork = { messageId ->
+                                        AppContainer.actionScope.launch {
+                                            try {
+                                                val forked = AppContainer.sessionRepository.forkSession(sessionId, messageId)
+                                                if (scope.isActive) AppContainer.appStateHolder.setSelectedSessionId(forked.id)
+                                            } catch (e: Exception) {
+                                                confirmAlert("Couldn't fork the chat", e.message ?: "Try again.")
+                                            }
                                         }
-                                    }
-                                },
-                                onReply = onReply,
-                                onOpenHtmlPreview = onOpenHtmlPreview,
-                                onOpenHtmlEditor = { path ->
-                                    AppContainer.appStateHolder.openFile(path, forceEditor = true)
-                                    onOpenTab(MobileTab.Files)
-                                },
-                                // The measured chrome already includes the keyboard inset it
-                                // lifts itself by, and the transcript is padded by that same
-                                // inset, so only the chrome's own height is added back.
-                                onUserRows = { rows ->
-                                    userRows.clear()
-                                    userRows.addAll(rows)
-                                },
-                                bottomClearance = (bottomChromeHeight - imeInset).coerceAtLeast(1.dp) + 16.dp,
-                                onExpandToolCall = { messageId, callId ->
-                                    AppContainer.chatRepository.fetchToolResult(sessionId, messageId, callId)
-                                },
-                            )
+                                    },
+                                    onReply = onReply,
+                                    onOpenHtmlPreview = onOpenHtmlPreview,
+                                    onOpenHtmlEditor = { path ->
+                                        AppContainer.appStateHolder.openFile(path, forceEditor = true)
+                                        onOpenTab(MobileTab.Files)
+                                    },
+                                    // The measured chrome already includes the keyboard inset it
+                                    // lifts itself by, and the transcript is padded by that same
+                                    // inset, so only the chrome's own height is added back.
+                                    onUserRows = { rows ->
+                                        userRows.clear()
+                                        userRows.addAll(rows)
+                                    },
+                                    bottomClearance = (bottomChromeHeight - imeInset).coerceAtLeast(1.dp) + 16.dp,
+                                    onExpandToolCall = { messageId, callId ->
+                                        AppContainer.chatRepository.fetchToolResult(sessionId, messageId, callId)
+                                    },
+                                )
                             }
                             ScrollThumb(
                                 state = transcriptScroll.listState,
@@ -597,16 +630,17 @@ fun ChatScreen(
                     modifier = Modifier.align(Alignment.TopCenter),
                 )
 
-                val cardTab = shownBrowserTab(agentBrowserTabs, agentBrowserPickedTabId)
+                val cardTab = shownBrowserTab(agentBrowserTabs)
                 val cardMode = BrowserCards.modes[sessionId]
-                // The sheet shows the same stream, so the card steps aside for it.
-                if (cardTab != null && cardMode != null && cardMode != BrowserCardMode.Closed && !agentBrowserSheet) {
+                if (cardTab != null && cardMode != null) {
                     AgentBrowserCard(
                         sessionId = sessionId,
                         tab = cardTab,
                         working = chat.running,
                         topInset = PageHeaderHeight + 8.dp,
                         bottomInset = bottomChromeHeight + 8.dp,
+                        // The sheet shows the same stream, so the card steps aside for it.
+                        hidden = cardMode == BrowserCardMode.Closed || agentBrowserSheet,
                         onOpen = { agentBrowserSheet = true },
                     )
                 }
@@ -799,8 +833,6 @@ fun ChatScreen(
                 AgentBrowserSheet(
                     sessionId = sessionId,
                     tabs = agentBrowserTabs,
-                    pickedTabId = agentBrowserPickedTabId,
-                    onPickTab = { agentBrowserPickedTabId = it },
                     onDismiss = { agentBrowserSheet = false },
                 )
             }

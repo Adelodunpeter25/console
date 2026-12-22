@@ -5,7 +5,7 @@
 use crate::input::ComposerInput;
 use crate::markdown::render::MONO_FAMILY;
 use crate::primitives::icons::{IconName, app_icon};
-use crate::primitives::menu::{ContextMenuHandle, MenuAlign, MenuItem, dropdown_menu};
+use crate::primitives::{ContextMenuHandle, MenuAlign, MenuItem, dropdown_menu};
 use crate::theme::Theme;
 use gpui::prelude::FluentBuilder;
 use gpui::{
@@ -37,17 +37,61 @@ pub struct AccountServerRow {
     pub live: ServerLive,
     /// Shown for an offline server, e.g. "Last seen 2h ago".
     pub last_seen: Option<String>,
-    pub menu: ContextMenuHandle,
+}
+
+/// Where one server's update check stands.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum ServerUpdateState {
+    #[default]
+    Idle,
+    Busy,
+    UpToDate,
+    Available(String),
+    Updating,
+    Disabled,
+    Failed(String),
+}
+
+/// A server's internet settings as last read from it.
+#[derive(Clone, Debug, Default)]
+pub struct InternetSettings {
+    pub status: Option<console_core::services::EgressStatus>,
+    pub busy: bool,
+    pub error: Option<String>,
+    /// Result of the last test.
+    pub test: Option<String>,
+}
+
+/// A change to one server's internet settings, or a test of them.
+pub enum InternetAction {
+    Share(bool),
+    Via(String),
+    Test,
+}
+
+type OnInternet = Rc<dyn Fn(String, InternetAction, &mut Window, &mut App) + 'static>;
+
+/// The page for one server.
+#[derive(Clone)]
+pub struct ServerDetail {
+    pub internet: InternetSettings,
+    pub row: AccountServerRow,
+    pub build: String,
+    pub update: ServerUpdateState,
 }
 
 impl AccountServerRow {
-    fn status(&self) -> String {
-        let platform = match self.platform.as_str() {
+    fn platform_name(&self) -> &str {
+        match self.platform.as_str() {
             "darwin" => "macOS",
             "linux" => "Linux",
             "windows" => "Windows",
             other => other,
-        };
+        }
+    }
+
+    fn status(&self) -> String {
+        let platform = self.platform_name();
         match self.live {
             ServerLive::Checking => "Checking…".to_string(),
             ServerLive::Online if platform.is_empty() => "Online".to_string(),
@@ -89,8 +133,16 @@ pub struct AccountPage {
     pub on_refresh: OnClick,
     pub on_resolve: OnResolve,
     pub on_add_server: OnClick,
+    /// The server whose page is showing, if any.
+    pub detail: Option<ServerDetail>,
+    pub on_open: OnId,
+    pub on_back: OnClick,
+    /// The flag is true to install, false to only check.
+    pub on_update: OnResolve,
+    pub on_internet: OnInternet,
     pub on_rename: OnId,
     pub on_remove: OnId,
+    pub on_rename_device: OnId,
     pub on_revoke_device: OnId,
     pub on_revoke_others: OnClick,
     pub on_sign_out: OnClick,
@@ -330,27 +382,21 @@ fn server_row(
     theme: &Theme,
     index: usize,
     s: &AccountServerRow,
-    on_rename: &OnId,
-    on_remove: &OnId,
-) -> gpui::Div {
+    on_open: &OnId,
+) -> impl IntoElement {
     let dot = match s.live {
         ServerLive::Online => theme.success,
         ServerLive::Offline => theme.text_tertiary,
         ServerLive::Checking => theme.text_ghost,
     };
     let hover = theme.overlay;
-    let trigger = div()
-        .id(ElementId::from(format!("server-options-{}", s.id)))
-        .flex_none()
-        .p(px(5.0))
-        .rounded(px(6.0))
-        .cursor_pointer()
-        .hover(move |el| el.bg(hover))
-        .child(app_icon(IconName::Ellipsis, 16.0, theme.text_secondary));
-    let rename = on_rename.clone();
-    let remove = on_remove.clone();
+    let open = on_open.clone();
     let id = s.id.clone();
     row(theme, index)
+        .id(ElementId::from(format!("server-row-{}", s.id)))
+        .cursor_pointer()
+        .hover(move |el| el.bg(hover))
+        .on_click(move |_, window, cx| open(id.clone(), window, cx))
         .child(div().flex_none().size(px(8.0)).rounded_full().bg(dot))
         .child(row_text(
             theme,
@@ -358,28 +404,334 @@ fn server_row(
             s.status(),
             theme.text_secondary,
         ))
-        .child(dropdown_menu(
-            trigger,
-            ElementId::from(format!("server-menu-{}", s.id)),
-            &s.menu,
-            MenuAlign::BelowRight,
-            move |_| {
-                let rename = rename.clone();
-                let remove = remove.clone();
-                let rename_id = id.clone();
-                let remove_id = id.clone();
-                vec![
-                    MenuItem::new("Rename", move |w, cx| rename(rename_id.clone(), w, cx))
-                        .icon(IconName::Pencil.path()),
-                    MenuItem::new("Remove", move |w, cx| remove(remove_id.clone(), w, cx))
-                        .icon(IconName::TrashBinMinimalistic.path())
-                        .destructive(true),
-                ]
-            },
-        ))
+        .child(app_icon(IconName::ChevronRight, 14.0, theme.text_tertiary))
 }
 
-fn device_row(theme: &Theme, index: usize, d: &DeviceRow, on_revoke: &OnId) -> gpui::Div {
+fn fact(theme: &Theme, index: usize, label: &'static str, value: String) -> gpui::Div {
+    row(theme, index)
+        .justify_between()
+        .text_size(px(13.0))
+        .child(div().text_color(theme.text_secondary).child(label))
+        .child(
+            div()
+                .min_w_0()
+                .truncate()
+                .text_color(theme.text)
+                .child(value),
+        )
+}
+
+fn switch(theme: &Theme, on: bool) -> gpui::Div {
+    div()
+        .flex_none()
+        .w(px(32.0))
+        .h(px(18.0))
+        .p(px(2.0))
+        .rounded_full()
+        .flex()
+        .when(on, |el| el.justify_end().bg(theme.success))
+        .when(!on, |el| el.bg(theme.border_strong))
+        .child(div().size(px(14.0)).rounded_full().bg(theme.text))
+}
+
+fn internet_section(
+    theme: &Theme,
+    d: &ServerDetail,
+    page: &AccountPage,
+    menu: &ContextMenuHandle,
+) -> gpui::Div {
+    let s = &d.row;
+    let internet = &d.internet;
+    let online = s.live == ServerLive::Online;
+    let mut body = card(theme);
+
+    if let Some(status) = internet.status.as_ref().filter(|_| online) {
+        let enabled = !internet.busy;
+        let act = page.on_internet.clone();
+        let id = s.id.clone();
+        let share = status.share;
+        body = body.child(
+            row(theme, 0)
+                .child(row_text(
+                    theme,
+                    "Share internet".to_string(),
+                    format!("Let your other servers browse through {}", s.name),
+                    theme.text_secondary,
+                ))
+                .child(
+                    switch(theme, share)
+                        .id("internet-share")
+                        .cursor_pointer()
+                        .when(!enabled, |el| el.opacity(0.5))
+                        .on_click(move |_, window, cx| {
+                            if enabled {
+                                act(id.clone(), InternetAction::Share(!share), window, cx)
+                            }
+                        }),
+                ),
+        );
+
+        let chosen = status.peers.iter().find(|p| p.id == status.via);
+        let label = match chosen {
+            Some(peer) => peer.name.clone(),
+            None if status.via.is_empty() => "Direct".to_string(),
+            None => "Removed server".to_string(),
+        };
+        let trigger = div()
+            .id("internet-via")
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(4.0))
+            .px(px(10.0))
+            .py(px(5.0))
+            .rounded(px(7.0))
+            .border_1()
+            .border_color(theme.border_strong)
+            .bg(theme.raised)
+            .cursor_pointer()
+            .text_size(px(12.5))
+            .text_color(theme.text)
+            .child(label)
+            .child(app_icon(IconName::ChevronDown, 12.0, theme.text_tertiary));
+        let act = page.on_internet.clone();
+        let id = s.id.clone();
+        let via = status.via.clone();
+        let peers = status.peers.clone();
+        body = body.child(
+            row(theme, 1)
+                .child(row_text(
+                    theme,
+                    "Agent browses through".to_string(),
+                    format!("The browser the agent uses on {}", s.name),
+                    theme.text_secondary,
+                ))
+                .child(dropdown_menu(
+                    trigger,
+                    "internet-via-menu",
+                    menu,
+                    MenuAlign::BelowRight,
+                    move |_| {
+                        let pick = |to: String, name: String, allowed: bool| {
+                            let act = act.clone();
+                            let id = id.clone();
+                            let selected = via == to;
+                            MenuItem::new(name, move |window, cx| {
+                                act(id.clone(), InternetAction::Via(to.clone()), window, cx)
+                            })
+                            .selected(selected)
+                            .disabled(!allowed || !enabled)
+                        };
+                        let mut items = vec![pick(String::new(), "Direct".to_string(), true)];
+                        for peer in &peers {
+                            let name = if peer.share {
+                                peer.name.clone()
+                            } else {
+                                format!("{} (not sharing)", peer.name)
+                            };
+                            items.push(pick(peer.id.clone(), name, peer.share));
+                        }
+                        items
+                    },
+                )),
+        );
+
+        let act = page.on_internet.clone();
+        let id = s.id.clone();
+        body = body.child(
+            row(theme, 2)
+                .child(row_text(
+                    theme,
+                    "Check the connection".to_string(),
+                    internet
+                        .test
+                        .clone()
+                        .unwrap_or_else(|| "See which address websites see".to_string()),
+                    theme.text_secondary,
+                ))
+                .child(button(
+                    theme,
+                    "internet-test",
+                    "Test",
+                    false,
+                    move |w, cx| {
+                        if enabled {
+                            act(id.clone(), InternetAction::Test, w, cx)
+                        }
+                    },
+                )),
+        );
+    } else {
+        let note = if !online {
+            format!("Bring {} online to change these.", s.name)
+        } else if internet.busy {
+            "Loading…".to_string()
+        } else {
+            "These settings could not be loaded.".to_string()
+        };
+        body = body.child(
+            row(theme, 0)
+                .text_size(px(13.0))
+                .text_color(theme.text_secondary)
+                .child(note),
+        );
+    }
+
+    section(theme, "Internet", None::<gpui::Div>, body).children(
+        internet
+            .error
+            .clone()
+            .filter(|_| online)
+            .map(|error| note(theme, error)),
+    )
+}
+
+fn server_page(
+    theme: &Theme,
+    d: &ServerDetail,
+    page: &AccountPage,
+    menu: &ContextMenuHandle,
+) -> gpui::Div {
+    let s = &d.row;
+    let back = page.on_back.clone();
+    let header = div()
+        .flex()
+        .items_center()
+        .gap(px(8.0))
+        .child(
+            div()
+                .id("server-back")
+                .flex_none()
+                .p(px(4.0))
+                .cursor_pointer()
+                .on_click(move |_, window, cx| back(window, cx))
+                .child(app_icon(IconName::ArrowLeft, 16.0, theme.text_secondary)),
+        )
+        .child(
+            div()
+                .min_w_0()
+                .truncate()
+                .text_size(px(16.0))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(theme.text)
+                .child(s.name.clone()),
+        );
+    let status = match s.live {
+        ServerLive::Checking => "Checking…",
+        ServerLive::Online => "Online",
+        ServerLive::Offline => "Offline",
+    };
+    let unknown = || "Unknown".to_string();
+    let mut facts = card(theme)
+        .child(fact(theme, 0, "Status", status.to_string()))
+        .child(fact(
+            theme,
+            1,
+            "Platform",
+            Some(s.platform_name().to_string())
+                .filter(|p| !p.is_empty())
+                .unwrap_or_else(unknown),
+        ))
+        .child(fact(
+            theme,
+            2,
+            "Build",
+            Some(d.build.clone())
+                .filter(|b| !b.is_empty())
+                .unwrap_or_else(unknown),
+        ));
+    if s.live == ServerLive::Offline
+        && let Some(seen) = &s.last_seen
+    {
+        facts = facts.child(fact(theme, 3, "Activity", seen.clone()));
+    }
+
+    let (note, label, apply) = match &d.update {
+        ServerUpdateState::Idle => (None, "Check for updates", false),
+        ServerUpdateState::Busy => (None, "Checking…", false),
+        ServerUpdateState::UpToDate => (Some("Up to date".to_string()), "Check for updates", false),
+        ServerUpdateState::Available(latest) => {
+            (Some(format!("Build {latest} is available")), "Update", true)
+        }
+        ServerUpdateState::Updating => {
+            (Some("Updates when idle".to_string()), "Check again", false)
+        }
+        ServerUpdateState::Disabled => (
+            Some("Updates are turned off on this server".to_string()),
+            "Check for updates",
+            false,
+        ),
+        ServerUpdateState::Failed(message) => (Some(message.clone()), "Check for updates", false),
+    };
+    let enabled = s.live == ServerLive::Online && d.update != ServerUpdateState::Busy;
+    let update = page.on_update.clone();
+    let update_id = s.id.clone();
+    let update_button = if enabled {
+        button(theme, "server-update", label, apply, move |w, cx| {
+            update(update_id.clone(), apply, w, cx)
+        })
+        .into_any_element()
+    } else {
+        div()
+            .opacity(0.5)
+            .child(button(theme, "server-update", label, apply, |_, _| {}))
+            .into_any_element()
+    };
+    let rename = page.on_rename.clone();
+    let rename_id = s.id.clone();
+    let remove = page.on_remove.clone();
+    let remove_id = s.id.clone();
+
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(16.0))
+        .child(header)
+        .child(facts)
+        .child(internet_section(theme, d, page, menu))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(8.0))
+                .child(update_button)
+                .children(note.map(|text| {
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_size(px(12.5))
+                        .text_color(theme.text_secondary)
+                        .child(text)
+                })),
+        )
+        .child(
+            div()
+                .flex()
+                .gap(px(8.0))
+                .child(button(
+                    theme,
+                    "server-rename",
+                    "Rename",
+                    false,
+                    move |w, cx| rename(rename_id.clone(), w, cx),
+                ))
+                .child(button(
+                    theme,
+                    "server-remove",
+                    "Remove",
+                    false,
+                    move |w, cx| remove(remove_id.clone(), w, cx),
+                )),
+        )
+}
+
+fn device_row(
+    theme: &Theme,
+    index: usize,
+    d: &DeviceRow,
+    on_rename: &OnId,
+    on_revoke: &OnId,
+) -> gpui::Div {
     let icon = match d.platform.as_str() {
         "android" | "ios" => IconName::Smartphone,
         _ => IconName::Laptop,
@@ -391,9 +743,17 @@ fn device_row(theme: &Theme, index: usize, d: &DeviceRow, on_revoke: &OnId) -> g
     };
     let revoke = on_revoke.clone();
     let id = d.id.clone();
+    let rename = on_rename.clone();
+    let rename_id = d.id.clone();
     row(theme, index)
         .child(app_icon(icon, 18.0, theme.text_secondary))
         .child(row_text(theme, d.name.clone(), line, line_color))
+        .child(quiet_button(
+            theme,
+            ElementId::from(format!("rename-device-{}", d.id)),
+            "Rename",
+            move |w, cx| rename(rename_id.clone(), w, cx),
+        ))
         .when(!d.current, |el| {
             el.child(quiet_button(
                 theme,
@@ -405,8 +765,25 @@ fn device_row(theme: &Theme, index: usize, d: &DeviceRow, on_revoke: &OnId) -> g
 }
 
 impl RenderOnce for AccountPage {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = Theme::current(cx);
+
+        if let Some(detail) = &self.detail {
+            let menu = window
+                .use_keyed_state("internet-via-menu", cx, |_, cx| ContextMenuHandle::new(cx))
+                .read(cx)
+                .clone();
+            return server_page(&theme, detail, &self, &menu)
+                .when_some(self.error.clone(), |el, error| {
+                    el.child(
+                        div()
+                            .text_size(px(12.5))
+                            .text_color(theme.danger)
+                            .child(error),
+                    )
+                })
+                .into_any_element();
+        }
 
         let refresh = self.on_refresh.clone();
         let sign_out = self.on_sign_out.clone();
@@ -485,9 +862,7 @@ impl RenderOnce for AccountPage {
             self.servers
                 .iter()
                 .enumerate()
-                .map(|(i, s)| {
-                    server_row(&theme, i, s, &self.on_rename, &self.on_remove).into_any_element()
-                })
+                .map(|(i, s)| server_row(&theme, i, s, &self.on_open).into_any_element())
                 .collect()
         };
         let add = self.on_add_server.clone();
@@ -518,12 +893,9 @@ impl RenderOnce for AccountPage {
                         move |w, cx| revoke_others(w, cx),
                     )
                 }),
-                card(&theme).children(
-                    devices
-                        .iter()
-                        .enumerate()
-                        .map(|(i, d)| device_row(&theme, i, d, &self.on_revoke_device)),
-                ),
+                card(&theme).children(devices.iter().enumerate().map(|(i, d)| {
+                    device_row(&theme, i, d, &self.on_rename_device, &self.on_revoke_device)
+                })),
             )
         });
 
@@ -548,6 +920,7 @@ impl RenderOnce for AccountPage {
             )
             .child(servers)
             .children(devices_section)
+            .into_any_element()
     }
 }
 
@@ -709,6 +1082,7 @@ impl RenderOnce for AddServerModal {
 
 #[derive(IntoElement)]
 pub struct RenameServerModal {
+    pub device: bool,
     pub input: Entity<ComposerInput>,
     pub busy: bool,
     pub error: Option<String>,
@@ -719,19 +1093,23 @@ pub struct RenameServerModal {
 impl RenderOnce for RenameServerModal {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = Theme::current(cx);
-        let content =
-            field(&theme, "Server name", self.input).when_some(self.error, |el, error| {
-                el.child(
-                    div()
-                        .text_size(px(11.5))
-                        .text_color(theme.danger)
-                        .child(error),
-                )
-            });
+        let (title, label) = if self.device {
+            ("Rename device", "Device name")
+        } else {
+            ("Rename server", "Server name")
+        };
+        let content = field(&theme, label, self.input).when_some(self.error, |el, error| {
+            el.child(
+                div()
+                    .text_size(px(11.5))
+                    .text_color(theme.danger)
+                    .child(error),
+            )
+        });
         let save = self.on_save.clone();
         let cancel = self.on_close.clone();
         super::Modal {
-            title: "Rename server".to_string(),
+            title: title.to_string(),
             width: 360.0,
             content: content.into_any_element(),
             footer: div()

@@ -186,7 +186,8 @@ fun Composer(
                             color = NewTheme.Danger,
                             fontSize = 12.sp,
                             modifier =
-                                Modifier.clickable { dictation.clearError() }
+                                Modifier
+                                    .clickable { dictation.clearError() }
                                     .padding(horizontal = 6.dp, vertical = 2.dp),
                         )
                     }

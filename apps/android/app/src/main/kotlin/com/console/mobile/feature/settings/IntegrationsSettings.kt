@@ -27,13 +27,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.console.mobile.AppContainer
 import com.console.mobile.data.store.collectFor
 import com.console.mobile.ui.components.common.new.ActionButton
-import com.console.mobile.ui.components.common.new.TonalIconButton
 import com.console.mobile.ui.components.common.new.ActionButtonKind
 import com.console.mobile.ui.components.common.new.Banner
 import com.console.mobile.ui.components.common.new.InlineEmptyState
+import com.console.mobile.ui.components.common.new.LoadingState
 import com.console.mobile.ui.components.common.new.Note
 import com.console.mobile.ui.components.common.new.PageBottomPadding
-import com.console.mobile.ui.components.common.new.LoadingState
 import com.console.mobile.ui.components.common.new.PageHeader
 import com.console.mobile.ui.components.common.new.PageHeaderHeight
 import com.console.mobile.ui.components.common.new.ProvideHazeState
@@ -41,6 +40,7 @@ import com.console.mobile.ui.components.common.new.Section
 import com.console.mobile.ui.components.common.new.SectionDivider
 import com.console.mobile.ui.components.common.new.SectionSkeleton
 import com.console.mobile.ui.components.common.new.SkeletonLoader
+import com.console.mobile.ui.components.common.new.TonalIconButton
 import com.console.mobile.ui.theme.NewTheme
 import console.v1.IntegrationStatus
 import dev.chrisbanes.haze.hazeSource
@@ -132,8 +132,21 @@ private fun IntegrationCard(
         ) {
             Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                 Text(
-                    if (!installed) "Not installed" else if (updateAvailable) "Update available" else "Installed",
-                    color = if (!installed) NewTheme.TextMuted else if (updateAvailable) NewTheme.Warning else NewTheme.Success,
+                    if (!installed) {
+                        "Not installed"
+                    } else if (updateAvailable) {
+                        "Update available"
+                    } else {
+                        "Installed"
+                    },
+                    color =
+                        if (!installed) {
+                            NewTheme.TextMuted
+                        } else if (updateAvailable) {
+                            NewTheme.Warning
+                        } else {
+                            NewTheme.Success
+                        },
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,

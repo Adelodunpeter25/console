@@ -186,7 +186,7 @@ impl Render for SnoozeCustomPanel {
         // Header: month title + prev/next.
         let nav_btn =
             |id: &'static str, icon: IconName, entity: gpui::WeakEntity<Self>, delta: i32| {
-                let e2 = entity.clone();
+                let e2 = entity;
                 div()
                     .id(id)
                     .size(px(26.0))
@@ -248,8 +248,7 @@ impl Render for SnoozeCustomPanel {
                         .text_size(px(11.0))
                         .text_color(theme.text_ghost)
                         .child(d.to_string())
-                })
-                .collect::<Vec<_>>(),
+                }),
         );
         // Day grid.
         let mut grid = div().flex().flex_col().gap(px(2.0));
@@ -315,7 +314,7 @@ impl Render for SnoozeCustomPanel {
                     label: &'static str,
                     date: NaiveDate,
                     entity: gpui::WeakEntity<Self>| {
-            let e2 = entity.clone();
+            let e2 = entity;
             div()
                 .id(id)
                 .px(px(10.0))
@@ -440,7 +439,7 @@ impl Render for SnoozeCustomPanel {
                             .text_color(theme.text_secondary)
                             .hover(|s| s.bg(theme.overlay))
                             .on_mouse_down(gpui::MouseButton::Left, {
-                                let e = entity.clone();
+                                let e = entity;
                                 move |_, window, cx| {
                                     if let Some(p) = e.upgrade() {
                                         p.update(cx, |this, cx| this.hide(cx));

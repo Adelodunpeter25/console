@@ -72,6 +72,7 @@ type heartbeatBody struct {
 	NodeID    string `json:"node_id"`
 	PublicURL string `json:"public_url"`
 	Version   string `json:"version"`
+	Share     bool   `json:"share_internet"`
 }
 
 type heartbeatReply struct {
@@ -79,6 +80,15 @@ type heartbeatReply struct {
 	Name         string `json:"name"`
 	TokenVersion int    `json:"token_version"`
 	AccountID    string `json:"account_id"`
+	Peers        []Peer `json:"peers"`
+}
+
+// Peer is another server on the same account.
+type Peer struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	NodeID string `json:"node_id"`
+	Share  bool   `json:"share_internet"`
 }
 
 type jwk struct {

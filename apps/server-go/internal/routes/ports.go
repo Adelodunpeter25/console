@@ -67,7 +67,7 @@ func RegisterPortRoutes(app *fiber.App, registry *terminalsvc.PortRegistry) {
 		if err != nil {
 			return fail400(c, fmt.Errorf("Port must be an integer."))
 		}
-		if !registry.Remove(port, c.Query("projectId")) {
+		if !registry.Unforward(port, c.Query("projectId")) {
 			return fail400(c, fmt.Errorf("Port %d is not forwarded.", port))
 		}
 		raw, err := protoMarshal.Marshal(&consolev1.UnforwardPortResponse{Port: int32(port)})

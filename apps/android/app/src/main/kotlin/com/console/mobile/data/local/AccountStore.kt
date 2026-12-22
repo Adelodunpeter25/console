@@ -62,15 +62,24 @@ class AccountStore(
         prefs.edit().putString(KEY_ADDRESSES, ConsoleJson.encodeToString(ServerAddressesReply.serializer(), ServerAddressesReply(servers))).apply()
     }
 
+    /** The id the account knows this install by. It outlives the sign-in. */
+    fun deviceId(): String = session()?.deviceId?.takeIf { it.isNotEmpty() } ?: prefs.getString(KEY_DEVICE, null).orEmpty()
+
     @Synchronized
     fun clear() {
-        prefs.edit().remove(KEY).remove(KEY_ADDRESSES).apply()
+        prefs
+            .edit()
+            .putString(KEY_DEVICE, deviceId())
+            .remove(KEY)
+            .remove(KEY_ADDRESSES)
+            .apply()
         cached = null
         loaded = true
     }
 
     private companion object {
         const val KEY = "session"
+        const val KEY_DEVICE = "device_id"
         const val KEY_ADDRESSES = "server_addresses"
     }
 }

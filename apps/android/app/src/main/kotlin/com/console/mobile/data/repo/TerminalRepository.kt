@@ -310,13 +310,23 @@ class TerminalRepository(
                         // Control frames arrive as the oneof shape ({"spawned":{...}}).
                         val msg = serverAdapter.fromJson(text) ?: return
                         when (val event = msg.event) {
-                            is TerminalServerMessage.Event.Spawned -> onSpawned(event.value)
-                            is TerminalServerMessage.Event.Exit -> end(TerminalStatus.Exited)
+                            is TerminalServerMessage.Event.Spawned -> {
+                                onSpawned(event.value)
+                            }
+
+                            is TerminalServerMessage.Event.Exit -> {
+                                end(TerminalStatus.Exited)
+                            }
+
                             is TerminalServerMessage.Event.Error -> {
                                 val message = event.value.message
                                 if (id == null) failOpening(Exception(message)) else end(TerminalStatus.Error, message)
                             }
-                            is TerminalServerMessage.Event.Output -> id?.let { terminalState.appendOutput(it, event.value.data_) }
+
+                            is TerminalServerMessage.Event.Output -> {
+                                id?.let { terminalState.appendOutput(it, event.value.data_) }
+                            }
+
                             null -> {
                                 // Unknown control frame; binary output keeps flowing.
                             }

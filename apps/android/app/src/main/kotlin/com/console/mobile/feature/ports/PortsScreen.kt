@@ -14,8 +14,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -35,26 +35,26 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.console.mobile.AppContainer
 import com.console.mobile.ui.components.common.new.ActionButton
-import com.console.mobile.ui.components.common.new.HeaderButtonSize
-import com.console.mobile.ui.components.common.new.TonalIconButton
 import com.console.mobile.ui.components.common.new.ActionButtonKind
 import com.console.mobile.ui.components.common.new.Banner
 import com.console.mobile.ui.components.common.new.EmptyView
+import com.console.mobile.ui.components.common.new.HeaderButtonSize
+import com.console.mobile.ui.components.common.new.HeaderIconButton
 import com.console.mobile.ui.components.common.new.InlineTextInput
 import com.console.mobile.ui.components.common.new.LoadingState
 import com.console.mobile.ui.components.common.new.OverflowMenu
 import com.console.mobile.ui.components.common.new.OverflowMenuItem
-import com.console.mobile.ui.components.common.new.HeaderIconButton
 import com.console.mobile.ui.components.common.new.PageHeader
 import com.console.mobile.ui.components.common.new.TintPill
+import com.console.mobile.ui.components.common.new.TonalIconButton
 import com.console.mobile.ui.theme.ConsoleMonoFamily
 import com.console.mobile.ui.theme.NewTheme
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.DotsVertical
-import io.github.lyxnx.compose.ui.tablericons.outline.World
 import io.github.lyxnx.compose.ui.tablericons.outline.PlugConnected
 import io.github.lyxnx.compose.ui.tablericons.outline.PlugOff
 import io.github.lyxnx.compose.ui.tablericons.outline.Refresh
+import io.github.lyxnx.compose.ui.tablericons.outline.World
 import kotlinx.coroutines.launch
 
 /** Privileged ports are not forwardable server-side, so do not offer them. */
@@ -99,9 +99,15 @@ fun PortsScreen(
     val forward: () -> Unit = {
         val port = draft.trim().toIntOrNull()
         when {
-            port == null -> draftError = "Enter a port number"
-            port !in FORWARDABLE_PORTS -> draftError = "Ports below 1024 can't be forwarded"
-            else ->
+            port == null -> {
+                draftError = "Enter a port number"
+            }
+
+            port !in FORWARDABLE_PORTS -> {
+                draftError = "Ports below 1024 can't be forwarded"
+            }
+
+            else -> {
                 scope.launch {
                     draftError = null
                     notice = null
@@ -112,6 +118,7 @@ fun PortsScreen(
                         draftError = result.exceptionOrNull()?.message ?: "Could not forward $port"
                     }
                 }
+            }
         }
     }
 
@@ -156,9 +163,11 @@ fun PortsScreen(
         }
 
         when {
-            isLoading && rows.isEmpty() -> LoadingState("Loading ports")
+            isLoading && rows.isEmpty() -> {
+                LoadingState("Loading ports")
+            }
 
-            rows.isEmpty() ->
+            rows.isEmpty() -> {
                 EmptyView(
                     title = if (error != null) "Could not load ports" else "No forwarded ports",
                     description =
@@ -177,8 +186,9 @@ fun PortsScreen(
                             null
                         },
                 )
+            }
 
-            else ->
+            else -> {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
@@ -195,7 +205,7 @@ fun PortsScreen(
                                     notice = null
                                     val url = repo.openUrl(serverId ?: return@launch, row.port)
                                     openingPort = null
-                                    if (url != null) onOpenPort(url) else notice = "Port ${row.port} has no public URL yet. The relay is still connecting."
+                                    if (url != null) onOpenPort(url) else notice = "Port ${row.port} has no public URL yet. Try again in a moment."
                                 }
                             },
                             onUnforward = {
@@ -210,6 +220,7 @@ fun PortsScreen(
                         )
                     }
                 }
+            }
         }
     }
 }

@@ -45,6 +45,7 @@ pub struct McpTabState {
     pub expanded_server_id: Option<String>,
     pub action_error: Option<String>,
     pub is_submitting: bool,
+    pub is_loading: bool,
 }
 
 impl McpTabState {
@@ -102,6 +103,7 @@ impl McpTabState {
             expanded_server_id: None,
             action_error: None,
             is_submitting: false,
+            is_loading: false,
         }
     }
 
@@ -122,11 +124,11 @@ impl McpTabState {
         client: console_core::ConsoleClient,
         cx: &mut Context<SettingsWindow>,
     ) {
+        self.is_loading = true;
+        cx.notify();
         let app = self.app.clone();
         cx.spawn(async move |entity, cx| {
-            let Ok(servers) = client.mcp.list_servers().await else {
-                return;
-            };
+            let result = client.mcp.list_servers().await;
             let _ = cx.update(|cx| {
                 let still_shown = app
                     .upgrade()
@@ -135,7 +137,7 @@ impl McpTabState {
                     return;
                 }
                 let _ = entity.update(cx, |window: &mut SettingsWindow, cx| {
-                    window.mcp.servers = servers;
+                    window.mcp.apply_server_list(result);
                     cx.notify();
                 });
             });
@@ -148,17 +150,29 @@ impl McpTabState {
         client: console_core::ConsoleClient,
         cx: &mut Context<SettingsWindow>,
     ) {
+        self.is_loading = true;
+        cx.notify();
         cx.spawn(async move |entity, cx| {
-            if let Ok(servers) = client.mcp.list_servers().await {
-                let _ = cx.update(|cx| {
-                    let _ = entity.update(cx, |window: &mut SettingsWindow, cx| {
-                        window.mcp.servers = servers;
-                        cx.notify();
-                    });
+            let result = client.mcp.list_servers().await;
+            let _ = cx.update(|cx| {
+                let _ = entity.update(cx, |window: &mut SettingsWindow, cx| {
+                    window.mcp.apply_server_list(result);
+                    cx.notify();
                 });
-            }
+            });
         })
         .detach();
+    }
+
+    fn apply_server_list(&mut self, result: anyhow::Result<Vec<McpServerConfig>>) {
+        self.is_loading = false;
+        match result {
+            Ok(servers) => {
+                self.servers = servers;
+                self.action_error = None;
+            }
+            Err(e) => self.action_error = Some(format!("Failed to load servers: {}", e)),
+        }
     }
 }
 
@@ -690,6 +704,7 @@ impl McpTabState {
 
         McpPage {
             servers: self.servers.clone(),
+            loading: self.is_loading,
             expanded_server_id: self.expanded_server_id.clone(),
             action_error: self.action_error.clone(),
             on_open_add: modal.on_open_add,

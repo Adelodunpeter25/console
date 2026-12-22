@@ -209,7 +209,7 @@ fn entries_from_results(
             let label = item.relative_path;
             let modal = modal.clone();
             let on_open_file = on_open_file.clone();
-            let name = base_name(&label).to_string();
+            let name = base_name(&label);
             let mut entry = PaletteEntry::new(path.clone(), name, move |window, cx| {
                 if let Some(on_open_file) = &on_open_file {
                     on_open_file(path.clone(), window, cx);
@@ -229,7 +229,7 @@ fn entries_from_results(
                 entry = entry.icon(IconName::Folder);
             } else {
                 // Prefer basename so extension/name rules hit (Cargo.toml, *.rs, …).
-                entry = entry.file_icon(base_name(&label).to_string());
+                entry = entry.file_icon(base_name(&label));
             }
             entry
         })

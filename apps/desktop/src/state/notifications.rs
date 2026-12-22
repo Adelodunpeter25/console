@@ -39,7 +39,7 @@ impl ConsoleDesktopApp {
 
         #[cfg(not(target_os = "macos"))]
         {
-            let click_entity = entity.clone();
+            let click_entity = entity;
             cx.on_system_notification_response(move |response, cx| {
                 if let Some(session_id) = parse_session_id_from_ident(&response.tag)
                     && let Some(app) = click_entity.upgrade()
@@ -157,7 +157,7 @@ impl ConsoleDesktopApp {
         let session_id = event.session_id.clone();
         let title = normalize_notification_title(&event.title);
         let subtitle = event.subtitle.clone();
-        let body = event.body.clone();
+        let body = event.body;
         // A banner click must find its server even for a chat the sidebar has
         // not listed yet, and a chat that just finished should show up there.
         self.record_chat_server(&session_id, env_id);

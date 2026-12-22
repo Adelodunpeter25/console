@@ -18,6 +18,7 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/mcp"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/stt"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/utils"
 )
 
 // runOneTurn builds the agent for one prompt and pumps its events to the
@@ -112,6 +113,7 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 		hub.Broadcast(loop.Event{Kind: loop.EventError, Text: err.Error()})
 		return err
 	}
+	utils.MarkHeldFilesSent(sessionID, dto.ContextFiles)
 	user := loop.UserMessage{
 		Role:           loop.RoleUser,
 		Content:        dto.Text,

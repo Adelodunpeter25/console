@@ -11,10 +11,10 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
@@ -68,14 +68,18 @@ object BrowserCards {
 }
 
 private val CardWidth = 208.dp
-// The page area of the server's 1280x800 browser window.
-private val CardHeight = CardWidth * (657f / 1280f)
+private val CardHeight = 132.dp
+
+// The page area of the server's 1280x800 browser window. The picture is wider
+// than the card, so the taller card trims its sides instead of adding bars.
+private val PictureWidth = CardHeight * (1280f / 657f)
 private val EdgeGap = 10.dp
 
 /**
  * The agent's browser, floating over the chat between [topInset] and
  * [bottomInset]. Drag it to either side, or into the edge to tuck it away
- * behind a small handle; a tucked card does not stream.
+ * behind a small handle. While [hidden], tucked or closed it waits off screen
+ * without streaming, keeping its web view so it returns with its picture.
  */
 @Composable
 fun AgentBrowserCard(
@@ -84,21 +88,21 @@ fun AgentBrowserCard(
     working: Boolean,
     topInset: Dp,
     bottomInset: Dp,
+    hidden: Boolean,
     onOpen: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val tucked = BrowserCards.modes[sessionId] == BrowserCardMode.Tucked
+    val mode = BrowserCards.modes[sessionId]
     BoxWithConstraints(modifier = modifier.fillMaxSize().padding(top = topInset, bottom = bottomInset)) {
         // An open keyboard can leave less room than the card needs.
-        if (maxHeight < CardHeight) return@BoxWithConstraints
-        if (tucked) {
+        val fits = maxHeight >= CardHeight
+        FloatingCard(sessionId, tab, working, maxWidth, maxHeight, hidden = hidden || !fits || mode != BrowserCardMode.Open, onOpen)
+        if (!hidden && fits && mode == BrowserCardMode.Tucked) {
             TuckedHandle(
                 onRight = BrowserCards.onRight,
                 freeHeight = maxHeight - HandleHeight,
                 onClick = { BrowserCards.modes[sessionId] = BrowserCardMode.Open },
             )
-        } else {
-            FloatingCard(sessionId, tab, working, maxWidth, maxHeight, onOpen)
         }
     }
 }
@@ -111,7 +115,7 @@ private fun TuckedHandle(
     freeHeight: Dp,
     onClick: () -> Unit,
 ) {
-    val shape = if (onRight) RoundedCornerShape(topStart = 14.dp, bottomStart = 14.dp) else RoundedCornerShape(topEnd = 14.dp, bottomEnd = 14.dp)
+    val shape = if (onRight) RoundedCornerShape(topStart = 8.dp, bottomStart = 8.dp) else RoundedCornerShape(topEnd = 8.dp, bottomEnd = 8.dp)
     Box(modifier = Modifier.fillMaxSize()) {
         // Wider than it looks, so it is easy to hit at the screen edge.
         Box(
@@ -124,7 +128,12 @@ private fun TuckedHandle(
             contentAlignment = if (onRight) Alignment.CenterEnd else Alignment.CenterStart,
         ) {
             Box(
-                modifier = Modifier.size(width = 24.dp, height = HandleHeight).clip(shape).background(NewTheme.Raised).border(1.dp, NewTheme.TextMuted.copy(alpha = 0.3f), shape),
+                modifier =
+                    Modifier
+                        .size(width = 24.dp, height = HandleHeight)
+                        .clip(shape)
+                        .background(NewTheme.Raised)
+                        .border(1.dp, NewTheme.TextMuted.copy(alpha = 0.3f), shape),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
@@ -145,23 +154,30 @@ private fun FloatingCard(
     working: Boolean,
     areaWidth: Dp,
     areaHeight: Dp,
+    hidden: Boolean,
     onOpen: () -> Unit,
 ) {
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
-    var status by remember { mutableStateOf("idle") }
+    var status by remember(tab.id) { mutableStateOf("idle") }
+    var hasPicture by remember(tab.id) { mutableStateOf(false) }
     val cardW = with(density) { CardWidth.toPx() }
     val areaW = with(density) { areaWidth.toPx() }
     val gap = with(density) { EdgeGap.toPx() }
     val freeH = with(density) { (areaHeight - CardHeight).toPx() }
     val fling = with(density) { 900.dp.toPx() }
+
     fun restX(right: Boolean) = if (right) areaW - cardW - gap else gap
 
     // Starts off the edge so it slides in rather than popping over the text.
     val x = remember { Animatable(if (BrowserCards.onRight) areaW else -cardW) }
     val y = remember { Animatable(freeH * BrowserCards.heightFraction) }
     var dragging by remember { mutableStateOf(false) }
-    LaunchedEffect(areaW, freeH) {
+    LaunchedEffect(areaW, freeH, hidden) {
+        if (hidden) {
+            x.snapTo(if (BrowserCards.onRight) areaW + gap else -cardW - gap)
+            return@LaunchedEffect
+        }
         if (dragging) return@LaunchedEffect
         launch { y.animateTo(freeH * BrowserCards.heightFraction, spring(stiffness = 500f)) }
         x.animateTo(restX(BrowserCards.onRight), spring(stiffness = 400f))
@@ -187,7 +203,7 @@ private fun FloatingCard(
         Unit
     }
 
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(10.dp)
     val site = remember(tab.url, tab.title) { siteLabel(tab) }
     Box(
         modifier =
@@ -199,7 +215,22 @@ private fun FloatingCard(
                 .background(NewTheme.SurfaceContainerLow)
                 .border(1.dp, NewTheme.TextMuted.copy(alpha = 0.3f), shape),
     ) {
-        AgentBrowserPlayer(sessionId, tab.id, onStatus = { status = it }, modifier = Modifier.fillMaxSize())
+        AgentBrowserPlayer(
+            sessionId,
+            tab.id,
+            onStatus = {
+                status = it
+                if (it == "streaming") hasPicture = true
+            },
+            modifier = Modifier.align(Alignment.Center).requiredSize(PictureWidth, CardHeight),
+            paused = hidden,
+        )
+        // Hides the web page's own loading spinner, which shows as a stray white arc at this size.
+        if (!hasPicture) {
+            Box(modifier = Modifier.fillMaxSize().background(NewTheme.SurfaceContainerLow), contentAlignment = Alignment.Center) {
+                Text("Connecting…", color = NewTheme.TextSecondary, fontSize = 11.sp)
+            }
+        }
         // Over the WebView, which would otherwise take the touches.
         Box(
             modifier =
@@ -221,46 +252,48 @@ private fun FloatingCard(
                                 y.snapTo((y.value + amount.y).coerceIn(0f, freeH.coerceAtLeast(0f)))
                             }
                             // The card moves under the finger, so its own coordinates barely change.
-                            tracker.addPosition(change.uptimeMillis, androidx.compose.ui.geometry.Offset(x.value + change.position.x, y.value + change.position.y))
+                            tracker.addPosition(
+                                change.uptimeMillis,
+                                androidx.compose.ui.geometry
+                                    .Offset(x.value + change.position.x, y.value + change.position.y),
+                            )
                         }
-                    }
-                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClickLabel = "Open the browser full size", onClick = onOpen),
+                    }.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClickLabel = "Open the browser full size", onClick = onOpen),
         )
-        Row(
-            modifier =
-                Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(6.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(NewTheme.Background.copy(alpha = 0.82f))
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column {
-                Text(site, color = NewTheme.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 150.dp))
-                Text(
+        if (hasPicture) {
+            Column(
+                modifier =
+                    Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(4.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(NewTheme.Background.copy(alpha = 0.82f))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+            ) {
+                Text(site, color = NewTheme.TextPrimary, fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 130.dp))
+                val state =
                     when {
-                        status != "streaming" -> "Connecting…"
+                        status == "disconnected" || status == "error" -> "Reconnecting…"
                         working -> "Working"
-                        else -> "Live"
-                    },
-                    color = NewTheme.TextSecondary,
-                    fontSize = 10.sp,
-                )
+                        else -> null
+                    }
+                if (state != null) {
+                    Text(state, color = NewTheme.TextSecondary, fontSize = 9.sp, lineHeight = 11.sp)
+                }
             }
         }
         Box(
             modifier =
                 Modifier
                     .align(Alignment.TopStart)
-                    .size(44.dp)
+                    .size(36.dp)
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClickLabel = "Close") {
                         BrowserCards.modes[sessionId] = BrowserCardMode.Closed
                     },
             contentAlignment = Alignment.Center,
         ) {
-            Box(modifier = Modifier.size(26.dp).clip(CircleShape).background(NewTheme.Background.copy(alpha = 0.82f)), contentAlignment = Alignment.Center) {
-                Icon(TablerIcons.Outline.X, contentDescription = "Close the browser preview", tint = NewTheme.TextPrimary, modifier = Modifier.size(15.dp))
+            Box(modifier = Modifier.size(20.dp).clip(CircleShape).background(NewTheme.Background.copy(alpha = 0.82f)), contentAlignment = Alignment.Center) {
+                Icon(TablerIcons.Outline.X, contentDescription = "Close the browser preview", tint = NewTheme.TextPrimary, modifier = Modifier.size(12.dp))
             }
         }
     }

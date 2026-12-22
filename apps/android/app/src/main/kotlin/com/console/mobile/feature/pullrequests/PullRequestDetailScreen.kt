@@ -33,10 +33,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.console.mobile.AppContainer
-import com.console.mobile.core.util.openInBrowser
-import com.console.mobile.feature.chat.markdown.CustomMarkdown
 import com.console.mobile.SharedNative
+import com.console.mobile.core.util.openInBrowser
 import com.console.mobile.feature.chat.DiffView
+import com.console.mobile.feature.chat.markdown.CustomMarkdown
 import com.console.mobile.ui.components.common.new.ActionButton
 import com.console.mobile.ui.components.common.new.ActionButtonKind
 import com.console.mobile.ui.components.common.new.BaseSheet
@@ -143,7 +143,8 @@ fun PullRequestDetailScreen(
                     )
                 }
             }
-            error != null ->
+
+            error != null -> {
                 EmptyView(
                     title = "Could not load pull request",
                     description = error,
@@ -151,7 +152,11 @@ fun PullRequestDetailScreen(
                     iconTint = NewTheme.Danger,
                     action = { ActionButton("Retry", { reload++ }) },
                 )
-            else -> DetailSkeleton()
+            }
+
+            else -> {
+                DetailSkeleton()
+            }
         }
     }
 
@@ -327,7 +332,11 @@ private fun SummaryTab(
         if (d.linked_sessions.isNotEmpty()) {
             item {
                 Column(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(NewTheme.FieldRadius)).background(NewTheme.Card).padding(12.dp),
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(NewTheme.FieldRadius))
+                        .background(NewTheme.Card)
+                        .padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Text("Sessions", color = NewTheme.TextMuted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
@@ -496,16 +505,24 @@ private fun CodeTab(
     LaunchedEffect(nearEnd, state.files.size) { if (nearEnd) state.loadMore() }
 
     when {
-        state.files.isEmpty() && state.error != null ->
+        state.files.isEmpty() && state.error != null -> {
             EmptyView(
                 "Could not load files",
                 description = state.error,
                 icon = TablerIcons.Outline.GitPullRequest,
                 iconTint = NewTheme.Danger,
             )
-        state.files.isEmpty() && (state.loading || !state.requested) -> FilesSkeleton()
-        state.files.isEmpty() -> EmptyView("No changed files", icon = TablerIcons.Outline.GitPullRequest)
-        else ->
+        }
+
+        state.files.isEmpty() && (state.loading || !state.requested) -> {
+            FilesSkeleton()
+        }
+
+        state.files.isEmpty() -> {
+            EmptyView("No changed files", icon = TablerIcons.Outline.GitPullRequest)
+        }
+
+        else -> {
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
@@ -528,6 +545,7 @@ private fun CodeTab(
                     ) { Text(message, color = NewTheme.Danger, fontSize = 13.sp, modifier = Modifier.padding(8.dp)) }
                 }
             }
+        }
     }
 }
 

@@ -55,6 +55,21 @@ Rules that matter:
 - Dialogs: `sim.alert()` reads the title and buttons (throws if none);
   `sim.handle_alert({choice: "accept"|"dismiss"|"<button label>"})` answers it.
   iOS dialog detection is unverified.
+- `sim.fill` REPLACES the field's contents. Check `fill.status` in the result:
+  `verified`, `reformatted` (same letters/digits, different punctuation or
+  case), `mismatch` (the field shows something else; `fill.got` says what) or
+  `unverified` (masked or not found). A mismatch is a report, not an error, so
+  read it. Masked values are never returned.
+- Logs: `sim.logs({app?, since?: "10m", lines?, crashes_only?})` instead of
+  `adb logcat`. Defaults to 5m and 200 lines; the newest lines are kept, so a
+  small `lines` can cut the exception message off the top of a crash trace.
+- Launch options: `sim.launch({app, extras: {key: "v", flag: true, n: 3}})`
+  instead of `am start` with extras (iOS passes them as `-key value` args).
+  `fresh: true` WIPES the app's data (logins, databases) before launching, like
+  `pm clear`. It is destructive: never set it unless the user asked for a
+  clean state. Android only; iOS rejects it.
+- Errors from snapshot/find after an emulator crash include the exit status and
+  log tail; read them rather than retrying blindly.
 - Use `sim.wait({selector})` for loading screens instead of sleeping.
 - `quality` other than `full` means the tree is incomplete (games, webviews,
   custom canvases). Call `sim.screenshot()` and tap by normalized point.

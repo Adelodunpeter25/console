@@ -1,6 +1,6 @@
 # console control plane
 
-One Cloudflare Worker that hosts the Console cloud services. Modules live under `src/` and each owns a slice of the URL space; `src/index.ts` mounts them. Today there is one, the **relay**. Accounts, enrollment and artifacts are planned (see `docs/plan/cloudflare-account-control-plane.md`) and will mount ahead of it.
+One Cloudflare Worker that hosts the Console cloud services. Modules live under `src/` and each owns a slice of the URL space; `src/index.ts` mounts them. Today there are two: **account** (`src/account/`: sign-in, devices, enrollment, servers, tokens) and the **relay**, mounted last. Artifacts are planned (see `docs/plan/cloudflare-account-control-plane.md`).
 
 ## Relay module (`src/relay/`)
 
@@ -8,11 +8,11 @@ Cloudflare Worker + Durable Object that gives a console server a public URL on w
 without opening ports: `https://control-plane.<account>.workers.dev/<name>/...`
 
 ## Flow
-1. `POST /register` with optional `{"name":"peter-dev"}` -> `{name, token, url}` (no name = generated like `quiet-otter-42`; taken = 409) (store these; the token is shown once, only its hash is kept).
+1. `POST /register`, authenticated with the server credential, with optional `{"name":"peter-dev"}` -> `{name, token, url}` (no name = the name the server already holds, else generated like `quiet-otter-42`; owned by another server = 409). Store these; the token is shown once, only its hash is kept. Registering again rotates the token. Taking a different name frees the old one, and so does revoking the server.
 2. The server opens an outbound WebSocket to `/connect/<id>` with `Authorization: Bearer <token>`.
 3. Visitors hit `/<name>/<path>`; the Worker forwards them to that id's Durable Object, which
    sends them down the server's socket. The server replays them against its local port and answers.
-   A new server connection replaces an older one. No connection -> 502.
+   A new server connection replaces an older one and fails whatever was still running on it. No connection -> 502; no response head within 2 minutes -> 504.
 
 The server must send `relay:ping` text frames to keep idle sockets alive (answered with `relay:pong` without waking the DO). The string is prefixed because the auto-response applies to visitor websockets too, and an app that sends a plain `ping` must still reach its own server.
 
@@ -47,10 +47,8 @@ scripts against `https://control-plane-preview.<account>.workers.dev`, then buil
 `--mode` and deploy production. The first deploy of a new Durable Object class needs a migration.
 
 ## Account API
-All JSON. `/v1/auth/{signup,login,logout}`, `/v1/me`, `/.well-known/console-keys`.
+All JSON; errors are `{error:{code,message}}`. `/v1/auth/{signup,login,logout}`, `/v1/me`, `/.well-known/console-keys`.
 Machines: `POST /v1/enroll/request` (email), `GET /v1/enroll/status?request=`, `POST /v1/enroll/code`,
 `POST /v1/servers/heartbeat`. Signed-in apps: `/v1/app/servers`, `/v1/app/enroll-codes`,
 `/v1/app/enrollments` (+ `/:id/approve|reject`), `/v1/app/token`.
 A machine generates its own secret and sends only the sha256 of it when enrolling.
-
-Note: `/register` is open to anyone; add a shared secret or rate limit before sharing the URL widely.

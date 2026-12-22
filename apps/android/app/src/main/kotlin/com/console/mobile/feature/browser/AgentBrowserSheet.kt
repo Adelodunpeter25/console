@@ -15,8 +15,6 @@ import com.console.mobile.ui.components.common.new.BaseSheet
 fun AgentBrowserSheet(
     sessionId: String,
     tabs: List<AgentBrowserTab>,
-    pickedTabId: String?,
-    onPickTab: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
     BaseSheet(
@@ -28,8 +26,6 @@ fun AgentBrowserSheet(
         AgentBrowserContent(
             sessionId = sessionId,
             tabs = tabs,
-            pickedTabId = pickedTabId,
-            onPickTab = onPickTab,
             modifier = Modifier.fillMaxSize(),
         )
     }

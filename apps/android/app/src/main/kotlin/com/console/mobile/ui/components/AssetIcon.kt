@@ -14,7 +14,9 @@ import coil3.request.ImageRequest
 import coil3.svg.SvgDecoder
 
 /** Centralized paths for the app-level SVG assets used outside file types. */
-enum class AssetIconName(val file: String) {
+enum class AssetIconName(
+    val file: String,
+) {
     OpenFile("open-file.svg"),
     RevealInFileTree("reveal-in-file-tree.svg"),
     Sparkle("sparkle.svg"),
@@ -35,12 +37,14 @@ fun AssetIcon(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val request = remember(context, icon) {
-        ImageRequest.Builder(context)
-            .data(icon.path)
-            .decoderFactory(SvgDecoder.Factory())
-            .build()
-    }
+    val request =
+        remember(context, icon) {
+            ImageRequest
+                .Builder(context)
+                .data(icon.path)
+                .decoderFactory(SvgDecoder.Factory())
+                .build()
+        }
     AsyncImage(
         model = request,
         contentDescription = contentDescription,

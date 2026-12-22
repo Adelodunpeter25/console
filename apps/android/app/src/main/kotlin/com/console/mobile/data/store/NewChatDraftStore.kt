@@ -28,7 +28,9 @@ data class NewChatPicks(
     val worktreeBranch: String? = null,
 )
 
-class NewChatDraftStore(initial: NewChatPicks? = null) {
+class NewChatDraftStore(
+    initial: NewChatPicks? = null,
+) {
     private val _picks = MutableStateFlow(initial)
     val picks: StateFlow<NewChatPicks?> = _picks.asStateFlow()
 

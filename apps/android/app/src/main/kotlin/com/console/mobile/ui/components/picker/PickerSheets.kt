@@ -32,8 +32,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -44,7 +44,6 @@ import com.console.mobile.data.api.ApiException
 import com.console.mobile.data.model.GithubRepo
 import com.console.mobile.data.model.favoriteKey
 import com.console.mobile.data.store.collectFor
-import com.console.mobile.ui.components.confirmAlert
 import com.console.mobile.ui.components.common.new.ActionButton
 import com.console.mobile.ui.components.common.new.ActionButtonKind
 import com.console.mobile.ui.components.common.new.ActionRow
@@ -61,6 +60,7 @@ import com.console.mobile.ui.components.common.new.SectionCard
 import com.console.mobile.ui.components.common.new.SectionDivider
 import com.console.mobile.ui.components.common.new.TabPill
 import com.console.mobile.ui.components.common.new.TintPill
+import com.console.mobile.ui.components.confirmAlert
 import com.console.mobile.ui.theme.NewTheme
 import console.v1.Model
 import console.v1.ProjectInfo
@@ -217,23 +217,37 @@ private fun GithubPickerSection(
     }
     Section(title = "GitHub") {
         when {
-            loading -> Note("Loading repositories…")
+            loading -> {
+                Note("Loading repositories…")
+            }
+
             error != null -> {
                 Note("Couldn't load repositories")
                 ActionRow(icon = TablerIcons.Outline.Refresh, title = "Retry") { load() }
             }
-            repos == null -> ActionRow(icon = TablerIcons.Outline.BrandGithub, title = "Connect GitHub…") { onConnectGithub() }
-            repos?.isEmpty() == true ->
+
+            repos == null -> {
+                ActionRow(icon = TablerIcons.Outline.BrandGithub, title = "Connect GitHub…") { onConnectGithub() }
+            }
+
+            repos?.isEmpty() == true -> {
                 InlineEmptyState(
                     title = "No repositories found",
                     description = "Nothing on this GitHub account matches.",
                     icon = TablerIcons.Outline.BrandGithub,
                 )
+            }
+
             else -> {
                 repos?.take(20)?.forEach { repo ->
                     val label = repo.fullName.ifBlank { repo.name }
                     val busy = cloning?.label == label
-                    val percent = cloning?.progress?.percent?.let { " $it%" }.orEmpty()
+                    val percent =
+                        cloning
+                            ?.progress
+                            ?.percent
+                            ?.let { " $it%" }
+                            .orEmpty()
                     OptionRow(
                         title = if (busy) "Cloning $label…$percent" else label,
                         subtitle = repo.description ?: if (repo.private) "Private" else null,
@@ -420,12 +434,17 @@ fun ModelPickerSheet(
                         }
                     }
                 when {
-                    (providerState.loadingFavorites || anyModelLoading || bootstrapping) && favoriteEntries.isEmpty() -> LoadingState()
-                    visibleFavorites.isEmpty() ->
+                    (providerState.loadingFavorites || anyModelLoading || bootstrapping) && favoriteEntries.isEmpty() -> {
+                        LoadingState()
+                    }
+
+                    visibleFavorites.isEmpty() -> {
                         ModelPlaceholder(
                             if (search.isNotEmpty()) "No matching favorites" else "No favorites yet — tap a star to pin a model",
                         )
-                    else ->
+                    }
+
+                    else -> {
                         ModelListCard(visibleFavorites, key = { favoriteKey(it.provider, it.model.id) }) { entry ->
                             val isSelected = entry.model.id == selectedModel && entry.provider == selectedProvider
                             OptionRow(
@@ -441,6 +460,7 @@ fun ModelPickerSheet(
                                 trailing = { starFor(entry.provider, entry.model.id) },
                             ) { onSelect(entry.model.id, entry.provider) }
                         }
+                    }
                 }
             } else {
                 val pageProvider = providers.getOrNull(page - 1)?.name
@@ -448,9 +468,15 @@ fun ModelPickerSheet(
                 val pageLoading = pageProvider?.let { providerState.loadingModels[it] } == true || providerState.loadingProviders
                 val filtered = if (q.isEmpty()) models else models.filter { it.id.lowercase().contains(q) }
                 when {
-                    (pageLoading || bootstrapping) && models.isEmpty() -> LoadingState()
-                    filtered.isEmpty() -> ModelPlaceholder(if (search.isNotEmpty()) "No matching models found" else "No models available")
-                    else ->
+                    (pageLoading || bootstrapping) && models.isEmpty() -> {
+                        LoadingState()
+                    }
+
+                    filtered.isEmpty() -> {
+                        ModelPlaceholder(if (search.isNotEmpty()) "No matching models found" else "No models available")
+                    }
+
+                    else -> {
                         ModelListCard(filtered.take(100), key = { it.id }) { m ->
                             val providerId = pageProvider.orEmpty()
                             val isSelected = m.id == selectedModel
@@ -468,6 +494,7 @@ fun ModelPickerSheet(
                                 trailing = { starFor(providerId, m.id) },
                             ) { onSelect(m.id, pageProvider) }
                         }
+                    }
                 }
             }
         }
@@ -599,14 +626,19 @@ fun BranchPickerSheet(
                 }
             }
             when {
-                loading && branches == null -> LoadingState()
-                branches.isNullOrEmpty() ->
+                loading && branches == null -> {
+                    LoadingState()
+                }
+
+                branches.isNullOrEmpty() -> {
                     InlineEmptyState(
                         title = "No branches found",
                         description = "This repository has no branches to switch to.",
                         icon = TablerIcons.Outline.GitBranch,
                     )
-                else ->
+                }
+
+                else -> {
                     LazyColumn(
                         modifier =
                             Modifier
@@ -629,6 +661,7 @@ fun BranchPickerSheet(
                             if (index < branches.lastIndex) SectionDivider()
                         }
                     }
+                }
             }
         }
     }

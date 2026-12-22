@@ -37,6 +37,7 @@ fun WebLinkSheet(
     onDismiss: () -> Unit,
 ) {
     val target = url ?: return
+
     @Suppress("DEPRECATION")
     val clipboard = LocalClipboardManager.current
     val uriHandler = LocalUriHandler.current

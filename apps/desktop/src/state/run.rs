@@ -576,7 +576,7 @@ impl ConsoleDesktopApp {
             attachments: if attachments.is_empty() {
                 None
             } else {
-                Some(attachments.clone())
+                Some(attachments)
             },
             annotations: if annotations.is_empty() {
                 None
@@ -1441,14 +1441,14 @@ impl ConsoleDesktopApp {
                             Some(u) => console_core::AgentMessage::user_from_proto(u, Some(now)),
                             None => console_core::AgentMessage::User {
                                 id: None,
-                                content: prompt.clone(),
+                                content: prompt,
                                 attachments: None,
                                 context_files: None,
                                 annotations: None,
                                 created_at: Some(now),
                                 approval_mode: None,
-                                source: event_source.clone(),
-                                source_provider: event_source_provider.clone(),
+                                source: event_source,
+                                source_provider: event_source_provider,
                                 display_text: None,
                                 mentions: Vec::new(),
                             },

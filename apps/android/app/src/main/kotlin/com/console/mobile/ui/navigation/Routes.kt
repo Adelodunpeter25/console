@@ -20,7 +20,6 @@ import kotlinx.serialization.Serializable
 
 @Serializable data class RouteAgentBrowser(
     val sessionId: String,
-    val tabId: String? = null,
 )
 
 @Serializable object RoutePorts

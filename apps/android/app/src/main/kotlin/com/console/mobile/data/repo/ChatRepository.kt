@@ -5,9 +5,9 @@ import com.console.mobile.core.chat.RunActivityState
 import com.console.mobile.core.chat.RunStatus
 import com.console.mobile.core.chat.TranscriptTurn
 import com.console.mobile.core.chat.abortSessionRun
-import com.console.mobile.core.chat.isNewChatId
 import com.console.mobile.core.chat.applyChatEvent
 import com.console.mobile.core.chat.finalizeSessionRun
+import com.console.mobile.core.chat.isNewChatId
 import com.console.mobile.core.chat.newMessageId
 import com.console.mobile.core.chat.toChatSnapshot
 import com.console.mobile.core.net.NetworkMonitor
@@ -48,6 +48,9 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonElement
 import java.io.IOException
 import java.util.UUID
+
+/** The server's stand-in session id for files whose chat does not exist yet. */
+private const val UNSENT_UPLOADS = "unsent"
 
 class ChatRepository(
     private val router: ChatServerRouter,
@@ -193,7 +196,10 @@ class ChatRepository(
         sessionId: String,
         value: String,
     ) {
-        if (value.isNotEmpty() && com.console.mobile.core.chat.isNewChatId(sessionId) && sessionId != floatingConsumedDraftId) {
+        if (value.isNotEmpty() &&
+            com.console.mobile.core.chat
+                .isNewChatId(sessionId) && sessionId != floatingConsumedDraftId
+        ) {
             floatingClearedAt = 0L
             floatingConsumedDraftId = null
         }
@@ -422,8 +428,14 @@ class ChatRepository(
         val pick = choices.project_id.takeIf { it.isNotBlank() }
         val (projectId, cwd) =
             when {
-                pick == null -> current.projectId to current.sessionCwd
-                projects.isEmpty() -> pick to current.sessionCwd
+                pick == null -> {
+                    current.projectId to current.sessionCwd
+                }
+
+                projects.isEmpty() -> {
+                    pick to current.sessionCwd
+                }
+
                 else -> {
                     // A pick missing from the loaded list is kept, not
                     // substituted: the list may be partial, and a project that
@@ -545,7 +557,12 @@ class ChatRepository(
         val sentAt = last.createdAt ?: return
         val typedAt = state.draftUpdatedAt ?: return
         if (state.input.trim() != unsent.prompt || sentAt < typedAt - CLOCK_SLACK_MS) return
-        if (last.content != com.console.mobile.core.util.sentPromptText(unsent.prompt)) return
+        if (last.content !=
+            com.console.mobile.core.util
+                .sentPromptText(unsent.prompt)
+        ) {
+            return
+        }
         unsentPrompts.remove(sessionId)
         chats.update(sessionId) { it.copy(input = "", draftUpdatedAt = null) }
         markSentClear(sessionId)
@@ -594,7 +611,10 @@ class ChatRepository(
         }
     }
 
-    fun clearFloatingDraft(consumedDraftId: String? = null, consumedText: String? = null) {
+    fun clearFloatingDraft(
+        consumedDraftId: String? = null,
+        consumedText: String? = null,
+    ) {
         draftPushJobs.remove(FLOATING_DRAFT_KEY)?.second?.cancel()
         draftConfirmed(FLOATING_DRAFT_KEY)
         // The sent prompt's picks stay: only the text is dropped, so the next
@@ -604,8 +624,10 @@ class ChatRepository(
         // other device's next new chat.
         val choices =
             consumedDraftId
-                ?.takeIf { com.console.mobile.core.chat.isNewChatId(it) }
-                ?.let { buildFloatingChoices(it) }
+                ?.takeIf {
+                    com.console.mobile.core.chat
+                        .isNewChatId(it)
+                }?.let { buildFloatingChoices(it) }
         // Stand down pushes armed by edits made up to this send; the matching
         // text is remembered so the dispose flush of the consumed draft (same
         // text, empty state) cannot re-push it either.
@@ -860,6 +882,8 @@ class ChatRepository(
         onMentioned: (String) -> Unit = {},
     ) {
         if (files.isEmpty()) return
+        // A new chat has no session yet, so its files go to the server's holding area.
+        val uploadTo = if (isNewChatId(sessionId)) UNSENT_UPLOADS else sessionId
         scope.launch {
             // Chip in place (desktop parity): each picked file lands a
             // `@placeholder` mention in the composer immediately — a spinner
@@ -872,13 +896,14 @@ class ChatRepository(
                 for (p in placeholders) sb.append('@').append(p).append(' ')
                 current.copy(
                     input = sb.toString(),
-                    pendingFiles = current.pendingFiles.map { staged ->
-                        if (files.any { it.id == staged.id }) {
-                            StagedFile(staged.id, staged.fileName, staged.bytes, staged.mimeType, uploading = true)
-                        } else {
-                            staged
-                        }
-                    },
+                    pendingFiles =
+                        current.pendingFiles.map { staged ->
+                            if (files.any { it.id == staged.id }) {
+                                StagedFile(staged.id, staged.fileName, staged.bytes, staged.mimeType, uploading = true)
+                            } else {
+                                staged
+                            }
+                        },
                     uploadingMentions = current.uploadingMentions + placeholders,
                     draftUpdatedAt = System.currentTimeMillis(),
                 )
@@ -889,12 +914,13 @@ class ChatRepository(
                 try {
                     val path =
                         withContext(Dispatchers.IO) {
-                            api.uploadFile(sessionId, file.fileName, file.bytes, file.mimeType) { sent ->
-                                val percent = (sent * 100 / file.bytes.size.coerceAtLeast(1)).coerceIn(0, 100)
-                                chats.update(sessionId) { current ->
-                                    current.copy(uploadPercent = current.uploadPercent + (placeholder to percent))
-                                }
-                            }.path
+                            api
+                                .uploadFile(uploadTo, file.fileName, file.bytes, file.mimeType) { sent ->
+                                    val percent = (sent * 100 / file.bytes.size.coerceAtLeast(1)).coerceIn(0, 100)
+                                    chats.update(sessionId) { current ->
+                                        current.copy(uploadPercent = current.uploadPercent + (placeholder to percent))
+                                    }
+                                }.path
                         }
                     chats.update(sessionId) { current ->
                         val token = "@$placeholder "
@@ -926,13 +952,22 @@ class ChatRepository(
             }
             chats.update(sessionId) { current ->
                 current.copy(
-                    pendingFiles = current.pendingFiles.filter { staged ->
-                        files.none { it.id == staged.id }
-                    },
+                    pendingFiles =
+                        current.pendingFiles.filter { staged ->
+                            files.none { it.id == staged.id }
+                        },
                     draftUpdatedAt = System.currentTimeMillis(),
                 )
             }
         }
+    }
+
+    /** Files uploaded for a new chat stay on the server they were sent to. */
+    fun failUnsentUploads(sessionId: String) {
+        val stranded = mentionPathsFor(chats.get(sessionId).input).filter { "/uploads/$UNSENT_UPLOADS/" in it.replace('\\', '/') }
+        if (stranded.isEmpty()) return
+        chats.update(sessionId) { it.copy(failedMentions = it.failedMentions + stranded) }
+        markError(sessionId, "Attach the file again for this server.")
     }
 
     fun removePendingFile(
@@ -956,25 +991,31 @@ class ChatRepository(
     suspend fun resolvePendingFiles(
         sessionId: String,
         files: List<StagedFile>,
-    ): Pair<List<String>, List<String>> = withContext(Dispatchers.IO) {
-        val api = apiFor(sessionId)
-        val paths = mutableListOf<String>()
-        val errors = mutableListOf<String>()
-        for (file in files) {
-            try {
-                paths += api.uploadFile(sessionId, file.fileName, file.bytes, file.mimeType).path
-            } catch (e: Exception) {
-                errors += "${file.fileName}: ${e.message ?: "upload failed"}"
+    ): Pair<List<String>, List<String>> =
+        withContext(Dispatchers.IO) {
+            val api = apiFor(sessionId)
+            val paths = mutableListOf<String>()
+            val errors = mutableListOf<String>()
+            for (file in files) {
+                try {
+                    paths += api.uploadFile(sessionId, file.fileName, file.bytes, file.mimeType).path
+                } catch (e: Exception) {
+                    errors += "${file.fileName}: ${e.message ?: "upload failed"}"
+                }
             }
+            paths to errors
         }
-        paths to errors
-    }
 
     fun removeAttachment(
         sessionId: String,
         index: Int,
     ) {
-        val removedPath = chats.get(sessionId).attachments.getOrNull(index)?.uploadedPath
+        val removedPath =
+            chats
+                .get(sessionId)
+                .attachments
+                .getOrNull(index)
+                ?.uploadedPath
         if (removedPath != null) deleteUploads(sessionId, listOf(removedPath))
         chats.update(sessionId) { current ->
             val next = current.attachments.filterIndexed { i, _ -> i != index }
@@ -1086,18 +1127,23 @@ class ChatRepository(
         return subagents.mapNotNull { s ->
             val w = finished[s.subagent_id] ?: return@mapNotNull s
             when (w.status) {
-                "completed" -> null
-                else ->
+                "completed" -> {
+                    null
+                }
+
+                else -> {
                     s.copy(
                         status = if (w.status == "cancelled") "aborted" else "error",
                         summary = w.summary ?: s.summary,
                         error = w.error ?: s.error,
                     )
+                }
             }
         }
     }
 
     /** Hydrate the chat's detached shell list; the chip filters it to running shells. */
+
     /** Bumps the agent-browser tabs tick so an open chat refetches its tabs. */
     fun bumpAgentBrowserTabs() = chats.bumpAgentBrowserTabs()
 
@@ -1180,7 +1226,16 @@ class ChatRepository(
                 } catch (e: Exception) {
                     e.message ?: "Could not compact."
                 }
-            val snap = if (error == null) try { withContext(Dispatchers.IO) { apiFor(sessionId).getSessionContext(sessionId) } } catch (_: Exception) { null } else null
+            val snap =
+                if (error == null) {
+                    try {
+                        withContext(Dispatchers.IO) { apiFor(sessionId).getSessionContext(sessionId) }
+                    } catch (_: Exception) {
+                        null
+                    }
+                } else {
+                    null
+                }
             chats.update(sessionId) { it.copy(compacting = false, compactError = error, context = snap ?: it.context) }
         }
     }
@@ -1414,6 +1469,7 @@ class ChatRepository(
                 }
                 return
             }
+
             "questionResolved" -> {
                 val resolvedId = event.requestId?.takeIf { it.isNotBlank() } ?: return
                 var remainingEmpty = false
@@ -1429,6 +1485,7 @@ class ChatRepository(
                 }
                 return
             }
+
             "sessionTitleUpdated" -> {
                 val title = event.title?.trim()
                 if (!title.isNullOrEmpty()) {
@@ -1436,6 +1493,7 @@ class ChatRepository(
                 }
                 return
             }
+
             "sessionApprovalModeUpdated" -> {
                 val mode = event.approvalMode?.trim()
                 if (!mode.isNullOrEmpty()) {
@@ -1443,7 +1501,10 @@ class ChatRepository(
                 }
                 return
             }
-            else -> chats.update(sessionId) { applyChatEvent(it, event) }
+
+            else -> {
+                chats.update(sessionId) { applyChatEvent(it, event) }
+            }
         }
     }
 
@@ -1905,7 +1966,9 @@ class ChatRepository(
         val view = sessions.getView(sessionId)
         val body =
             RunPromptDto(
-                prompt = com.console.mobile.core.util.sentPromptText(prompt),
+                prompt =
+                    com.console.mobile.core.util
+                        .sentPromptText(prompt),
                 modelId = view.sessionModelId,
                 provider = view.sessionProvider,
                 approvalMode = view.approvalMode.takeIf { it.isNotBlank() },
@@ -1984,6 +2047,7 @@ class ChatRepository(
      * Attach to a server-side active run (re-attach). Called when entering a
      * session whose server status is working but no local stream exists.
      */
+
     /**
      * The server reports the chat settled while this device still thinks it runs:
      * the run stream missed its end. Close the run locally so the transcript stops
@@ -1992,7 +2056,11 @@ class ChatRepository(
     fun settleStaleRun(sessionId: String): Boolean {
         val current = chats.get(sessionId)
         if (!isRunning(sessionId) || pendingRuns.containsKey(sessionId) || current.queuedPrompt != null) return false
-        val startedAt = current.turns.lastOrNull()?.run?.startedAt
+        val startedAt =
+            current.turns
+                .lastOrNull()
+                ?.run
+                ?.startedAt
         // A late "done" from the previous run must not cut off a prompt just sent.
         if (startedAt != null && System.currentTimeMillis() - startedAt < STALE_RUN_GRACE_MS) return false
         controllers.remove(sessionId)?.cancel()

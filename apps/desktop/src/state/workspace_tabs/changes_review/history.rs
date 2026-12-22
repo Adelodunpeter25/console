@@ -223,7 +223,7 @@ impl ConsoleDesktopApp {
 
         let client = self.changes_review_client(server_id);
         let transport = self.transport;
-        let watch_path = repo_path.clone();
+        let watch_path = repo_path;
         let headline = Self::changes_review_history_key(&key, "");
         let task = cx.spawn(async move |entity, cx| {
             use futures_util::StreamExt;

@@ -46,15 +46,24 @@ class AccountSync(
         name: String,
     ) {
         accounts.renameServer(id, name)
-        val saved = accounts.servers.value.firstOrNull { it.id == id }?.let { savedFor(it) }
+        val saved =
+            accounts.servers.value
+                .firstOrNull { it.id == id }
+                ?.let { savedFor(it) }
         if (saved != null) environments.updateEnvironment(saved.id, name = name)
     }
+
+    /** The id of the saved connection for [s], if it has one. */
+    fun connectionId(s: AccountServer): String? = savedFor(s)?.id
 
     /** Signs out and forgets the servers that came with the account. */
     suspend fun signOut() {
         accounts.signOut()
         withContext(Dispatchers.IO) {
-            for (env in state.state.value.environments.toList()) environments.removeEnvironment(env.id)
+            for (env in state.state.value.environments
+                .toList()) {
+                environments.removeEnvironment(env.id)
+            }
         }
     }
 

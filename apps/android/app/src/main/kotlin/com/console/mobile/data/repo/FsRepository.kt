@@ -56,8 +56,10 @@ class FsRepository(
         serverId: String,
         path: String,
     ): Flow<FsChangeEvent> {
-        val connection = servers.connection(serverId)
-            ?: throw com.console.mobile.data.api.ApiException("No server is saved for this project yet.")
+        val connection =
+            servers.connection(serverId)
+                ?: throw com.console.mobile.data.api
+                    .ApiException("No server is saved for this project yet.")
         val url =
             connection
                 .baseUrl()
@@ -197,7 +199,9 @@ class FsRepository(
         path: String,
     ): ByteArray =
         withContext(Dispatchers.IO) {
-            val api = router.awaitApiFor(sessionId) ?: throw com.console.mobile.data.api.ApiException("No server is saved for this chat yet.")
+            val api =
+                router.awaitApiFor(sessionId) ?: throw com.console.mobile.data.api
+                    .ApiException("No server is saved for this chat yet.")
             api.readFileRaw(path)
         }
 

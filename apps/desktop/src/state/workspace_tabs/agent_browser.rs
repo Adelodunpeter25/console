@@ -20,7 +20,7 @@ impl ConsoleDesktopApp {
         let pane_id = self.target_subtab_pane_id();
         let tab = WorkspaceTabConfig::AgentBrowser {
             session_id: session_id.to_string(),
-            server_id: server_id.clone(),
+            server_id: server_id,
             tab_id: active_tab_id,
             title: "Agent browser".to_string(),
             project_id: self.pane_workspace_key(&pane_id),

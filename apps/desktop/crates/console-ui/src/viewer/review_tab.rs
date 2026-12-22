@@ -303,7 +303,7 @@ impl RenderOnce for ReviewTab {
                     .min_h_0()
                     .size_full()
                     .child({
-                        let list_state = list_state.clone();
+                        let list_state = list_state;
                         list(list_state.clone(), move |ix, window, cx| {
                             let entry = &rows[ix];
                             let is_collapsed = !expanded.contains(&entry.path);
@@ -891,7 +891,7 @@ pub fn render_review_entry(
                                         .text_size(px(12.0))
                                         .font_weight(FontWeight::MEDIUM)
                                         .text_color(theme.text)
-                                        .child(file_name.to_string()),
+                                        .child(file_name),
                                 )
                                 .when(!short_dir.is_empty(), |el| {
                                     el.child(

@@ -13,8 +13,8 @@ import com.console.mobile.data.model.OAuthCallbackDto
 import com.console.mobile.data.model.OAuthLoginUrlDto
 import com.console.mobile.data.model.PromptUpdate
 import com.console.mobile.data.model.RunPromptDto
-import com.console.mobile.data.model.UploadResult
 import com.console.mobile.data.model.SessionDetailResponse
+import com.console.mobile.data.model.UploadResult
 import com.console.mobile.data.model.WebhookSubscription
 import console.v1.ChatDraft
 import console.v1.ConsoleSettings
@@ -30,7 +30,6 @@ import console.v1.GitCommitsResponse
 import console.v1.GitDiffResponse
 import console.v1.GitStatusSummary
 import console.v1.McpServerStatus
-import kotlinx.serialization.json.JsonElement
 import console.v1.Model
 import console.v1.ModelFavorite
 import console.v1.ProjectInfo
@@ -47,6 +46,7 @@ import console.v1.SessionSnoozeResponse
 import console.v1.SubagentInfo
 import console.v1.UsageReport
 import console.v1.UsageStats
+import kotlinx.serialization.json.JsonElement
 
 fun getRunStreamPath(
     sessionId: String,
@@ -55,6 +55,25 @@ fun getRunStreamPath(
     val base = "/api/sessions/$sessionId/run/stream"
     return if (since != null) "$base?since=$since" else base
 }
+
+/** `state` is disabled, unknown, up_to_date, available, updating or failed. */
+data class ServerUpdate(
+    val state: String,
+    val latest: String = "",
+)
+
+data class EgressPeer(
+    val id: String,
+    val name: String,
+    val share: Boolean,
+)
+
+/** Whose internet connection a server's agent browser uses; an empty [via] is direct. */
+data class EgressStatus(
+    val share: Boolean,
+    val via: String,
+    val peers: List<EgressPeer>,
+)
 
 interface ConsoleApi {
     suspend fun getSessions(
@@ -105,6 +124,20 @@ interface ConsoleApi {
 
     /** What this server can do beyond the base API; empty from a server that does not say. */
     suspend fun getServerFeatures(): Set<String>
+
+    /** This server's build state; [apply] asks it to update. */
+    suspend fun serverUpdate(apply: Boolean): ServerUpdate
+
+    suspend fun egressStatus(): EgressStatus
+
+    /** Replaces only the settings given. */
+    suspend fun updateEgress(
+        share: Boolean? = null,
+        via: String? = null,
+    ): EgressStatus
+
+    /** The address websites see from this server's agent browser. */
+    suspend fun testEgress(): String
 
     /** Bytes for a transcript image whose inline data was replaced by a ref marker. */
     suspend fun getSessionImage(
@@ -173,7 +206,10 @@ interface ConsoleApi {
     suspend fun unsettleSession(id: String): SessionSettleResponse
 
     /** POST /api/sessions/:id/snooze — park until an epoch-millis deadline; refused while running/queued/settled. */
-    suspend fun snoozeSession(id: String, untilMs: Long): SessionSnoozeResponse
+    suspend fun snoozeSession(
+        id: String,
+        untilMs: Long,
+    ): SessionSnoozeResponse
 
     /** POST /api/sessions/:id/unsnooze — bring a snoozed chat back now. */
     suspend fun unsnoozeSession(id: String): SessionSnoozeResponse

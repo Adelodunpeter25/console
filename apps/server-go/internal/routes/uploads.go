@@ -40,8 +40,6 @@ import (
 // near-limit upload mid-body.
 const uploadMaxBytes = int64(50 << 20)
 
-const uploadFileStaleAfter = 7 * 24 * time.Hour
-
 // chunkedUpload tracks one in-flight chunked upload. The client sends raw
 // byte chunks with X-Upload-Id / X-Upload-Name / X-Upload-Total headers so it
 // can render a percent while a large file climbs the wire; the file finalizes
@@ -67,15 +65,18 @@ type uploadResult struct {
 	Size int64  `json:"size"`
 }
 
+func acceptsUploads(runs *run.Service, id string) bool {
+	return id == utils.UnsentUploadID || runs.SessionExists(id)
+}
+
 var errUploadTooLarge = fmt.Errorf("upload exceeds size limit")
 
 // RegisterUploadRoutes wires POST /api/sessions/:id/uploads (multipart field
-// "file") and its hourly sweeper: dead-session dirs go at once, live-session
-// uploads after 7 days unused.
+// "file") and its hourly sweeper.
 func RegisterUploadRoutes(app *fiber.App, runs *run.Service) {
 	app.Post("/api/sessions/:id/uploads", func(c fiber.Ctx) error {
 		sessionID := c.Params("id")
-		if !runs.SessionExists(sessionID) {
+		if !acceptsUploads(runs, sessionID) {
 			return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"success": false, "error": "No session '" + sessionID + "'."})
 		}
 		file, err := c.FormFile("file")
@@ -130,7 +131,7 @@ func RegisterUploadRoutes(app *fiber.App, runs *run.Service) {
 	// payload as the plain multipart endpoint.
 	app.Post("/api/sessions/:id/uploads/chunks", func(c fiber.Ctx) error {
 		sessionID := c.Params("id")
-		if !runs.SessionExists(sessionID) {
+		if !acceptsUploads(runs, sessionID) {
 			return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"success": false, "error": "No session '" + sessionID + "'."})
 		}
 		name := sanitizeUploadName(c.Get("X-Upload-Name"))
@@ -382,47 +383,22 @@ func SweepUploadsOnce(dir string, sessionExists func(string) bool) {
 	sweepUploadsOnce(dir, sessionExists)
 }
 
+// A chat's uploads last as long as its record does, which includes the window
+// where a deleted chat can still be restored.
 func sweepUploadsOnce(dir string, sessionExists func(string) bool) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return
 	}
-	now := time.Now()
 	for _, entry := range entries {
 		if !entry.IsDir() {
 			continue
 		}
-		sessionID := entry.Name()
-		path := filepath.Join(dir, sessionID)
-		// A session that no longer exists has nothing left that can reference
-		// its uploads — drop the whole directory regardless of age.
-		if sessionExists != nil && !sessionExists(sessionID) {
+		path := filepath.Join(dir, entry.Name())
+		if entry.Name() == utils.UnsentUploadID {
+			utils.SweepHeldFiles(path, sessionExists)
+		} else if sessionExists != nil && !sessionExists(entry.Name()) {
 			_ = os.RemoveAll(path)
-			continue
-		}
-		uploads, err := os.ReadDir(path)
-		if err != nil {
-			continue
-		}
-		staleOnly := len(uploads) > 0
-		for _, up := range uploads {
-			if !up.IsDir() {
-				staleOnly = false
-				continue
-			}
-			info, statErr := up.Info()
-			if statErr != nil {
-				staleOnly = false
-				continue
-			}
-			if now.Sub(info.ModTime()) > uploadFileStaleAfter {
-				_ = os.RemoveAll(filepath.Join(path, up.Name()))
-				continue
-			}
-			staleOnly = false
-		}
-		if staleOnly || len(uploads) == 0 {
-			_ = os.Remove(path)
 		}
 	}
 }

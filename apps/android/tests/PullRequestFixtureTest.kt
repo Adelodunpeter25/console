@@ -72,6 +72,7 @@ class PullRequestFixtureTest {
         assertTrue(list.has_more)
         assertEquals("cur-2", list.cursor)
     }
+
     @Test
     fun decodesGoldenLinkFixture() {
         val raw = fixture("linked_pull_request.json")

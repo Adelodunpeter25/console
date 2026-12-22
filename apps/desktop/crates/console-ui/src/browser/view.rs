@@ -32,13 +32,25 @@ use super::host::{
     SystemWebviewHost,
 };
 use super::inspector::{BrowserElementInspection, INSPECTOR_SCRIPT, InspectorIpcMessage};
+use super::route::BrowserRoute;
 use crate::common::input::{ComposerEvent, ComposerInput};
 use crate::primitives::tooltip::Tooltip;
-use crate::primitives::{IconName, app_icon};
+use crate::primitives::{
+    ContextMenuHandle, IconName, MenuAlign, MenuItem, app_icon, dropdown_menu,
+};
 use crate::theme::Theme;
 
 const TOOLBAR_HEIGHT: f32 = 42.0;
 const SUGGESTION_LIMIT: usize = 10;
+
+fn invalid_address_error() -> NativeNavigationError {
+    // NSURLErrorBadURL
+    NativeNavigationError::new(
+        -1000,
+        "NSURLErrorDomain".to_string(),
+        "This address is not valid.".to_string(),
+    )
+}
 
 /// A script/driver result plus the live page identity at completion. The
 /// committed tab URL lags behind `pushState` routes, so callers should prefer
@@ -75,6 +87,7 @@ impl Deferred {
 }
 
 pub struct BrowserView {
+    route_menu: ContextMenuHandle,
     focus_handle: FocusHandle,
     address: Entity<ComposerInput>,
     host: Option<Rc<BrowserHost>>,
@@ -246,6 +259,7 @@ impl BrowserView {
         Self {
             focus_handle,
             address,
+            route_menu: ContextMenuHandle::new(cx),
             host: None,
             host_error: None,
             navigation_error: None,
@@ -856,12 +870,10 @@ impl BrowserView {
     }
 
     pub fn navigate_to_url(&mut self, url: String, cx: &mut Context<Self>) {
-        if let Some(host) = &self.host {
-            host.load_url(&url);
-        }
+        let rejected = self.host.as_ref().is_some_and(|host| !host.load_url(&url));
         self.navigation_requested = true;
-        self.loading = true;
-        self.navigation_error = None;
+        self.loading = !rejected;
+        self.navigation_error = rejected.then(invalid_address_error);
         self.current_url = Some(url);
         self.address_dirty = false;
         // Only the active tab's surface may be shown or take keyboard focus;
@@ -892,8 +904,13 @@ impl BrowserView {
             return;
         };
         self.build_webview(window, cx);
-        if let Some(host) = self.host.clone() {
-            host.load_url(&url);
+        if let Some(host) = self.host.clone()
+            && !host.load_url(&url)
+        {
+            self.loading = false;
+            self.navigation_error = Some(invalid_address_error());
+            self.apply_native_visibility(cx);
+            cx.notify();
         }
     }
 
@@ -1277,6 +1294,7 @@ impl BrowserView {
                         element.child(gpui::deferred(panel))
                     }),
             )
+            .children(self.render_route_picker(theme, cx))
             .child(self.toolbar_button(
                 "browser-inspect",
                 IconName::Inspector,
@@ -1299,6 +1317,55 @@ impl BrowserView {
                 |this, _, cx| this.open_external(cx),
                 cx,
             ))
+    }
+
+    fn render_route_picker(&self, theme: Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let route = cx.try_global::<BrowserRoute>()?.clone();
+        if route.options.is_empty() {
+            return None;
+        }
+        let selected = route.options.iter().find(|o| o.id == route.selected);
+        let label = selected.map(|o| format!("Via {}", o.name));
+        let handle = self.route_menu.clone();
+        let trigger = div()
+            .id("browser-route")
+            .h(px(26.0))
+            .px(px(6.0))
+            .rounded(px(6.0))
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(4.0))
+            .text_size(px(12.0))
+            .text_color(theme.text_secondary)
+            .hover(|element| element.bg(theme.overlay))
+            .child(app_icon(IconName::Globe, 14.0, theme.text_secondary))
+            .children(label);
+        Some(dropdown_menu(
+            trigger,
+            "browser-route-menu",
+            &handle,
+            MenuAlign::BelowRight,
+            move |_| {
+                let pick = |id: String, name: String, enabled: bool| {
+                    let choose = route.choose.clone();
+                    let selected = route.selected == id;
+                    MenuItem::new(name, move |_, cx| choose(id.clone(), cx))
+                        .selected(selected)
+                        .disabled(!enabled)
+                };
+                let mut items = vec![pick(String::new(), "Direct".to_string(), true)];
+                for option in &route.options {
+                    let name = if option.sharing {
+                        format!("Through {}", option.name)
+                    } else {
+                        format!("Through {} (not sharing)", option.name)
+                    };
+                    items.push(pick(option.id.clone(), name, option.sharing));
+                }
+                items
+            },
+        ))
     }
 
     /// The dropdown under the omnibox while it holds edits: top history

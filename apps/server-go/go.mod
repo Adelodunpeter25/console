@@ -4,7 +4,7 @@ go 1.26.1
 
 require (
 	github.com/Adelodunpeter25/iroh-go v0.0.0-20261107173249-9605c02ec0fb
-	github.com/Adelodunpeter25/sim-go v0.0.0-20261219211634-5a3d0ea15611
+	github.com/Adelodunpeter25/sim-go v0.0.0-20261222113146-aca4e7c53c8d
 	github.com/BurntSushi/toml v1.6.0
 	github.com/MoeForge/moego v0.1.0-alpha.6
 	github.com/MoeForge/moejs v0.2.0-alpha.3
@@ -13,6 +13,7 @@ require (
 	github.com/creack/pty v1.1.24
 	github.com/fasthttp/websocket v1.5.12
 	github.com/fsnotify/fsnotify v1.10.1
+	github.com/gen2brain/folio v0.3.3
 	github.com/gofiber/fiber/v3 v3.8.0
 	github.com/invopop/jsonschema v0.14.0
 	github.com/modelcontextprotocol/go-sdk v1.9.1
@@ -28,7 +29,6 @@ require (
 )
 
 require (
-	github.com/gen2brain/folio v0.3.3 // indirect
 	github.com/go-json-experiment/json v0.0.0-20260213210345-44df1a37e875 // indirect
 	github.com/gofiber/schema v1.11.2 // indirect
 	github.com/gofiber/utils/v2 v2.6.6 // indirect

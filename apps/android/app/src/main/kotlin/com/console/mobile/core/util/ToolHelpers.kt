@@ -11,13 +11,13 @@ import io.github.lyxnx.compose.ui.tablericons.outline.Code
 import io.github.lyxnx.compose.ui.tablericons.outline.FilePencil
 import io.github.lyxnx.compose.ui.tablericons.outline.FileText
 import io.github.lyxnx.compose.ui.tablericons.outline.FolderOpen
-import io.github.lyxnx.compose.ui.tablericons.outline.World
 import io.github.lyxnx.compose.ui.tablericons.outline.ListCheck
 import io.github.lyxnx.compose.ui.tablericons.outline.PlugConnected
 import io.github.lyxnx.compose.ui.tablericons.outline.Search
 import io.github.lyxnx.compose.ui.tablericons.outline.Sparkles
 import io.github.lyxnx.compose.ui.tablericons.outline.Terminal
 import io.github.lyxnx.compose.ui.tablericons.outline.Tool
+import io.github.lyxnx.compose.ui.tablericons.outline.World
 
 // Tool names are classified server-side (console.v1 ToolCall.icon); this
 // maps the server's icon keys to glyphs.

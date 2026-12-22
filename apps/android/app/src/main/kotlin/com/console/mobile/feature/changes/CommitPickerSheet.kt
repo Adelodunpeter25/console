@@ -271,17 +271,33 @@ fun formatCommitDate(iso: String): String {
             .between(parsed.toInstant(), java.time.Instant.now())
             .toMinutes()
     return when {
-        minutes < 1 -> "just now"
-        minutes < 60 -> "$minutes min ago"
-        minutes < 60 * 24 -> "${minutes / 60} hr ago"
-        minutes < 60 * 24 * 7 -> "${minutes / (60 * 24)} d ago"
-        minutes < 60 * 24 * 30 -> "${minutes / (60 * 24 * 7)} wk ago"
+        minutes < 1 -> {
+            "just now"
+        }
+
+        minutes < 60 -> {
+            "$minutes min ago"
+        }
+
+        minutes < 60 * 24 -> {
+            "${minutes / 60} hr ago"
+        }
+
+        minutes < 60 * 24 * 7 -> {
+            "${minutes / (60 * 24)} d ago"
+        }
+
+        minutes < 60 * 24 * 30 -> {
+            "${minutes / (60 * 24 * 7)} wk ago"
+        }
+
         // Past a month a count of weeks stops being readable, so it becomes a
         // date: the same cut-off the desktop uses.
-        else ->
+        else -> {
             parsed.format(
                 java.time.format.DateTimeFormatter
                     .ofPattern("d MMM"),
             )
+        }
     }
 }

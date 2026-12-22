@@ -39,15 +39,22 @@ func upgradeURL(asset string) string {
 	return base + "/" + asset
 }
 
-// publishedCommitURL is the release asset naming the commit the published
-// binary was built from, written by the release workflow.
-func publishedCommitURL() string { return upgradeURL("console-server.commit") }
-
-// fetchPublishedCommit reads the published commit, or "" when the release
-// does not carry one (an older release, or an asset that failed to upload).
-// Best-effort by design: a missing stamp must never block an upgrade.
+// fetchPublishedCommit reads the commit this platform's published binary was
+// built from, or "" when the release does not say. A platform whose build
+// failed keeps its older binary, so each has its own stamp; the shared one
+// covers releases that predate that. Best-effort by design: a missing stamp
+// must never block an upgrade.
 func fetchPublishedCommit() string {
-	resp, err := upgradeClient.Get(publishedCommitURL()) //nolint:gosec // fixed release URL
+	if target, err := resolveUpgradeTarget(); err == nil {
+		if commit := fetchCommitAsset("console-server-" + target.suffix + ".commit"); commit != "" {
+			return commit
+		}
+	}
+	return fetchCommitAsset("console-server.commit")
+}
+
+func fetchCommitAsset(name string) string {
+	resp, err := upgradeClient.Get(upgradeURL(name)) //nolint:gosec // fixed release URL
 	if err != nil {
 		return ""
 	}

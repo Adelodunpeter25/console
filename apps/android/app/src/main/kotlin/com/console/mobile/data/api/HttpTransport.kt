@@ -405,7 +405,10 @@ class HttpTransport(
                 object : okio.ForwardingSink(sink) {
                     var written = 0
 
-                    override fun write(source: okio.Buffer, byteCount: Long) {
+                    override fun write(
+                        source: okio.Buffer,
+                        byteCount: Long,
+                    ) {
                         super.write(source, byteCount)
                         written += byteCount.toInt()
                         onProgress((written.toLong() * 100 / total.coerceAtLeast(1)).toInt())

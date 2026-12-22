@@ -78,8 +78,8 @@ import io.github.lyxnx.compose.ui.tablericons.outline.AlertTriangle
 import io.github.lyxnx.compose.ui.tablericons.outline.Code
 import io.github.lyxnx.compose.ui.tablericons.outline.ExternalLink
 import io.github.lyxnx.compose.ui.tablericons.outline.FileTypePdf
-import io.github.lyxnx.compose.ui.tablericons.outline.World
 import io.github.lyxnx.compose.ui.tablericons.outline.PlayerPlay
+import io.github.lyxnx.compose.ui.tablericons.outline.World
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -116,7 +116,7 @@ internal fun FilePreviewBody(
     val details = if (kind == FilePreviewKind.DETAILS) fileDetails(fileName, size) else null
     Box(modifier.fillMaxSize()) {
         when {
-            kind == FilePreviewKind.BLOCKED && block != null ->
+            kind == FilePreviewKind.BLOCKED && block != null -> {
                 Column(
                     modifier =
                         Modifier
@@ -129,11 +129,16 @@ internal fun FilePreviewBody(
                     Text(block.title, color = NewTheme.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                     Text(block.message, color = NewTheme.TextSecondary, fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp))
                 }
+            }
+
             kind == FilePreviewKind.VIDEO || kind == FilePreviewKind.AUDIO -> {
                 val mediaUrl = state.mediaUrl
                 when {
-                    state.loading && mediaUrl == null -> LoadingState("Loading media…", Modifier.fillMaxSize())
-                    state.error != null && mediaUrl == null ->
+                    state.loading && mediaUrl == null -> {
+                        LoadingState("Loading media…", Modifier.fillMaxSize())
+                    }
+
+                    state.error != null && mediaUrl == null -> {
                         EmptyView(
                             title = "Failed to load media",
                             description = state.error,
@@ -141,20 +146,30 @@ internal fun FilePreviewBody(
                             iconTint = NewTheme.Danger,
                             modifier = Modifier.fillMaxSize(),
                         )
-                    mediaUrl != null ->
+                    }
+
+                    mediaUrl != null -> {
                         MediaPreview(
                             url = mediaUrl,
                             isVideo = kind == FilePreviewKind.VIDEO,
                             modifier = Modifier.fillMaxSize().padding(top = topPadding),
                         )
-                    else -> LoadingState("Loading media…", Modifier.fillMaxSize())
+                    }
+
+                    else -> {
+                        LoadingState("Loading media…", Modifier.fillMaxSize())
+                    }
                 }
             }
+
             kind == FilePreviewKind.PDF -> {
                 val pdfFile = state.file
                 when {
-                    state.loading && pdfFile == null -> LoadingState("Loading PDF…", Modifier.fillMaxSize())
-                    state.error != null && pdfFile == null ->
+                    state.loading && pdfFile == null -> {
+                        LoadingState("Loading PDF…", Modifier.fillMaxSize())
+                    }
+
+                    state.error != null && pdfFile == null -> {
                         EmptyView(
                             title = "Failed to load PDF",
                             description = state.error,
@@ -162,6 +177,8 @@ internal fun FilePreviewBody(
                             iconTint = NewTheme.Danger,
                             modifier = Modifier.fillMaxSize(),
                         )
+                    }
+
                     pdfFile != null -> {
                         PdfPreview(
                             file = pdfFile,
@@ -170,10 +187,14 @@ internal fun FilePreviewBody(
                             onOpenExternal = { openCopyExternally(scope, context, fileName, pdfFile) },
                         )
                     }
-                    else -> LoadingState("Loading PDF…", Modifier.fillMaxSize())
+
+                    else -> {
+                        LoadingState("Loading PDF…", Modifier.fillMaxSize())
+                    }
                 }
             }
-            kind == FilePreviewKind.DETAILS && details != null ->
+
+            kind == FilePreviewKind.DETAILS && details != null -> {
                 FileDetailsCard(
                     details = details,
                     fileName = fileName,
@@ -186,10 +207,15 @@ internal fun FilePreviewBody(
                             .padding(20.dp),
                     onOpenExternal = { openFetchedFileExternally(scope, context, fileName, path, serverId, api) },
                 )
-            kind == FilePreviewKind.IMAGE ->
+            }
+
+            kind == FilePreviewKind.IMAGE -> {
                 when {
-                    state.loading && state.bytes == null -> LoadingState("Loading image…", Modifier.fillMaxSize())
-                    state.error != null && state.bytes == null ->
+                    state.loading && state.bytes == null -> {
+                        LoadingState("Loading image…", Modifier.fillMaxSize())
+                    }
+
+                    state.error != null && state.bytes == null -> {
                         EmptyView(
                             title = "Failed to load image",
                             description = state.error,
@@ -197,7 +223,9 @@ internal fun FilePreviewBody(
                             iconTint = NewTheme.Danger,
                             modifier = Modifier.fillMaxSize(),
                         )
-                    else ->
+                    }
+
+                    else -> {
                         Box(
                             modifier =
                                 Modifier
@@ -220,10 +248,16 @@ internal fun FilePreviewBody(
                                 )
                             }
                         }
+                    }
                 }
+            }
+
             // loading is still false before the fetch starts (e.g. while the project root resolves).
-            state.error == null && state.content == null -> LoadingState("Loading file…", Modifier.fillMaxSize())
-            state.error != null && state.content == null ->
+            state.error == null && state.content == null -> {
+                LoadingState("Loading file…", Modifier.fillMaxSize())
+            }
+
+            state.error != null && state.content == null -> {
                 EmptyView(
                     title = "Failed to load file",
                     description = state.error,
@@ -231,6 +265,8 @@ internal fun FilePreviewBody(
                     iconTint = NewTheme.Danger,
                     modifier = Modifier.fillMaxSize(),
                 )
+            }
+
             else -> {
                 val content = state.content ?: ""
                 if (isMarkdownPath(path)) {
@@ -584,8 +620,7 @@ private fun openFetchedFileExternally(
                     val copy = externalCopyFile(context, fileName)
                     AppContainer.fsRepository.readFileRawTo(serverId ?: error(NO_SERVER), path, copy)
                     externalUri(context, copy)
-                }
-                    .getOrElse { Uri.parse((api ?: error(NO_SERVER)).fsMediaUrl(path)) }
+                }.getOrElse { Uri.parse((api ?: error(NO_SERVER)).fsMediaUrl(path)) }
             }
         openExternal(context, fileName, uri)
     }

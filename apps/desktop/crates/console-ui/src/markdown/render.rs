@@ -31,7 +31,8 @@ use gpui::{
 };
 
 use super::file_links::{
-    is_file_link, is_html_link, is_http_url, is_web_url, resolve_file_link, strip_line_suffix,
+    has_valid_web_host, is_file_link, is_html_link, is_http_url, is_web_url, resolve_file_link,
+    strip_line_suffix,
 };
 use super::file_status;
 use super::highlight::TokenClass;
@@ -292,7 +293,7 @@ fn file_link_exists(url: &str, cwd: Option<&str>) -> bool {
 
 /// The icon a link deserves, or `None` for plain destinations.
 fn link_icon_kind(url: &str, cwd: Option<&str>) -> Option<IconKind> {
-    if is_web_url(url) {
+    if is_web_url(url) && has_valid_web_host(url) {
         Some(IconKind::Favicon(url.to_owned()))
     } else if is_file_link(url) && file_link_exists(url, cwd) {
         Some(IconKind::File(url.to_owned()))
@@ -1073,7 +1074,7 @@ impl gpui::RenderOnce for FileLinkMenu {
                         .icon(crate::primitives::IconName::Copy.path()),
                     );
                     if let Some(open) = open_browser.clone() {
-                        let open_url = url.clone();
+                        let open_url = url;
                         items.push(
                             MenuItem::new("Open in browser", move |window, cx| {
                                 open(&open_url, window, cx)
@@ -1120,7 +1121,7 @@ impl gpui::RenderOnce for FileLinkMenu {
                     );
                 }
                 if let Some(download) = FILE_LINK_DOWNLOAD.with(|slot| slot.borrow().clone()) {
-                    let download_url = url.clone();
+                    let download_url = url;
                     items.push(MenuItem::Separator);
                     items.push(
                         MenuItem::new("Download", move |window, cx| {
@@ -1590,7 +1591,7 @@ pub fn install_selection_input(
 
     window.on_mouse_event({
         let state = state.clone();
-        let viewport = viewport.clone();
+        let viewport = viewport;
         move |event: &MouseMoveEvent, phase, window, cx| {
             if phase != DispatchPhase::Bubble || !event.dragging() {
                 return;

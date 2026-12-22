@@ -34,13 +34,13 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -107,10 +107,14 @@ class SessionRepository(
     private val listJobs = java.util.concurrent.ConcurrentHashMap<String, Job>()
 
     /** Servers whose running list load began before a change it may have missed. */
-    private val listQueued: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+    private val listQueued: MutableSet<String> =
+        java.util.concurrent.ConcurrentHashMap
+            .newKeySet()
 
     /** Servers whose lists have come from the server since launch. */
-    private val listedServers: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+    private val listedServers: MutableSet<String> =
+        java.util.concurrent.ConcurrentHashMap
+            .newKeySet()
 
     private fun environments() =
         environmentsState
@@ -163,8 +167,7 @@ class SessionRepository(
     }
 
     /** A saved row says how the chat was left, never that it is running now. */
-    private fun settledRow(item: SessionListItem): SessionListItem =
-        if (item.status != "working" && item.row_status != "running") item else item.copy(status = "idle", row_status = "quiet")
+    private fun settledRow(item: SessionListItem): SessionListItem = if (item.status != "working" && item.row_status != "running") item else item.copy(status = "idle", row_status = "quiet")
 
     /**
      * Refresh one server's chats and projects. A load already running is shared;
@@ -334,22 +337,27 @@ class SessionRepository(
         val stored = newChatPicks.current
         val picks =
             when {
-                projectId != null ->
+                projectId != null -> {
                     (stored ?: NewChatPicks(approvalMode = ApprovalMode.PlanMode.value)).copy(
                         serverId = serverId,
                         projectId = projectId,
                         projectCwd = cwd,
                         projectCleared = false,
                     )
-                stored != null ->
+                }
+
+                stored != null -> {
                     stored.copy(serverId = stored.serverId?.takeIf { it in router.savedServerIds() } ?: serverId)
-                else ->
+                }
+
+                else -> {
                     NewChatPicks(
                         serverId = serverId,
                         projectId = projectId,
                         projectCwd = cwd,
                         approvalMode = ApprovalMode.PlanMode.value,
                     )
+                }
             }
         newChatPicks.set(picks)
         sessions.setView(id, picks.toSessionView())
@@ -378,7 +386,9 @@ class SessionRepository(
             projectState.state.value
                 .projectsOf(serverId)
                 .firstOrNull()
+        val moved = sessions.getView(id).serverId != serverId
         sessions.setView(id, sessions.getView(id).onServer(serverId, first))
+        if (moved) chatRepo.failUnsentUploads(id)
         newChatPicks.saveFromView(sessions.getView(id))
         chatRepo.scheduleDraftPush(id)
     }
@@ -403,8 +413,7 @@ class SessionRepository(
                     worktreeBase = null,
                     worktreeBranch = null,
                     launchError = null,
-                )
-                .toNewChatPicks(),
+                ).toNewChatPicks(),
         )
         sessions.removeView(id)
     }
@@ -480,7 +489,9 @@ class SessionRepository(
                 withContext(Dispatchers.IO) {
                     if (firstPrompt != null) {
                         api.launchPromptSession(
-                            java.util.UUID.randomUUID().toString(),
+                            java.util.UUID
+                                .randomUUID()
+                                .toString(),
                             CreateSessionDto(
                                 clearProject = view.projectCleared,
                                 cwd = view.sessionCwd,
@@ -674,6 +685,7 @@ class SessionRepository(
                         loadDetail(sessionId)
                         return@launch
                     }
+
                     "failed" -> {
                         applyHeader(sessionId, detail.header)
                         return@launch
@@ -684,7 +696,10 @@ class SessionRepository(
     }
 
     /** Remember a launched chat's project so the next new chat starts there. */
-    private fun noteLastChatProject(projectId: String?, serverId: String) {
+    private fun noteLastChatProject(
+        projectId: String?,
+        serverId: String,
+    ) {
         if (projectId.isNullOrBlank()) {
             // A "No project" chat is the last pick too; keeping the older
             // project would bring it back on a cold start.
@@ -732,7 +747,7 @@ class SessionRepository(
         val next =
             when {
                 // No folder means no worktree to cut from, and the server refuses one.
-                dto.clearProject ->
+                dto.clearProject -> {
                     view.copy(
                         sessionCwd = null,
                         projectId = null,
@@ -741,16 +756,22 @@ class SessionRepository(
                         worktreeBase = null,
                         worktreeBranch = null,
                     )
+                }
+
                 // A project pick carries the id, not just the folder: a
                 // worktree chat's cwd moves outside the project path, so the
                 // id is what survives the move.
-                dto.cwd != null || dto.projectId != null ->
+                dto.cwd != null || dto.projectId != null -> {
                     view.copy(
                         sessionCwd = dto.cwd ?: view.sessionCwd,
                         projectId = dto.projectId,
                         projectCleared = false,
                     )
-                else -> view
+                }
+
+                else -> {
+                    view
+                }
             }.let {
                 it.copy(
                     sessionModelId = dto.modelId ?: it.sessionModelId,
@@ -827,7 +848,9 @@ class SessionRepository(
         mode: String,
     ) {
         sessions.updateApprovalMode(sessionId, mode)
-        if (com.console.mobile.core.chat.isNewChatId(sessionId)) {
+        if (com.console.mobile.core.chat
+                .isNewChatId(sessionId)
+        ) {
             newChatPicks.saveFromView(sessions.getView(sessionId))
             chatRepo.scheduleDraftPush(sessionId)
         }
@@ -855,7 +878,10 @@ class SessionRepository(
      * active or a prompt is queued; the exception carries its message and the
      * local mark is only applied after the call succeeds.
      */
-    suspend fun snoozeSession(id: String, untilMs: Long) = withContext(Dispatchers.IO) {
+    suspend fun snoozeSession(
+        id: String,
+        untilMs: Long,
+    ) = withContext(Dispatchers.IO) {
         router.apiFor(id).snoozeSession(id, untilMs)
         withContext(Dispatchers.Main.immediate) {
             headerOf(id)?.let { h -> projectState.patchSession(id, h.copy(snoozed_until = untilMs, settled_at = null, pinned_at = null)) }
@@ -863,12 +889,13 @@ class SessionRepository(
         LocalNotificationPresenter.clear(AppContainer.appContext, id)
     }
 
-    suspend fun unsnoozeSession(id: String) = withContext(Dispatchers.IO) {
-        router.apiFor(id).unsnoozeSession(id)
-        withContext(Dispatchers.Main.immediate) {
-            headerOf(id)?.let { h -> projectState.patchSession(id, h.copy(snoozed_until = null)) }
+    suspend fun unsnoozeSession(id: String) =
+        withContext(Dispatchers.IO) {
+            router.apiFor(id).unsnoozeSession(id)
+            withContext(Dispatchers.Main.immediate) {
+                headerOf(id)?.let { h -> projectState.patchSession(id, h.copy(snoozed_until = null)) }
+            }
         }
-    }
 
     suspend fun settleSession(
         id: String,
@@ -1407,7 +1434,8 @@ class SessionRepository(
 
     /** The open chat's run stream may have died silently; reopen it from its cursor. */
     fun reopenOpenRun() {
-        appState.state.value.selectedSessionId?.let { chatRepo.reattachRun(it) }
+        appState.state.value.selectedSessionId
+            ?.let { chatRepo.reattachRun(it) }
     }
 
     private val settling = mutableSetOf<String>()

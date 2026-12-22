@@ -430,7 +430,7 @@ impl RenderOnce for ImageViewerModal {
                 let state = state.clone();
                 let on_state = on_state.clone();
                 let on_close = on_close.clone();
-                let placed = placed.clone();
+                let placed = placed;
                 move |event: &MouseUpEvent, window, cx| {
                     let mut next = state.clone();
                     let was_click = next.end_drag();
@@ -472,7 +472,7 @@ impl RenderOnce for ImageViewerModal {
                 }
             })
             .on_pinch({
-                let state = state.clone();
+                let state = state;
                 let on_state = on_state.clone();
                 move |event: &PinchEvent, window, cx| {
                     cx.stop_propagation();

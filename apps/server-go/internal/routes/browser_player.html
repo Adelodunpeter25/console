@@ -7,6 +7,8 @@
   html, body { margin: 0; padding: 0; height: 100%; width: 100%; background: #0c0c0e; overflow: hidden; user-select: none; -webkit-user-select: none; }
   #stage { position: fixed; top: 0; left: 0; right: 0; bottom: 0; display: flex; align-items: center; justify-content: center; }
   img { flex: none; display: block; -webkit-user-drag: none; cursor: default; outline: none; }
+  /* An empty picture box gets an outline drawn around it. */
+  img:not([src]) { visibility: hidden; }
   #status { display: none; position: absolute; left: 8px; bottom: 8px; font: 11px/1.4 -apple-system, system-ui, sans-serif; color: rgba(255,255,255,.9); background: rgba(180,30,30,.85); padding: 4px 8px; border-radius: 6px; pointer-events: none; }
   #status.loading { background: rgba(20,20,24,.85); }
   #status.loading::before { content: ''; display: inline-block; width: 9px; height: 9px; margin-right: 6px; border: 2px solid rgba(255,255,255,.35); border-top-color: #fff; border-radius: 50%; animation: spin .8s linear infinite; vertical-align: -1px; }
@@ -22,7 +24,7 @@
 (function () {
   const statusEl = document.getElementById('status');
   const img = document.getElementById('screen');
-  let ws = null, retry = null, currentUrl = null;
+  let ws = null, retry = null, currentUrl = null, lastUrl = null;
   let reportedStatus = null;
   let waitingForFrame = false;
   let objectUrl = null;
@@ -102,13 +104,18 @@
     }, 1000);
   }
 
-  function stop() {
+  // Drops the connection but leaves the last picture up, for a hidden viewer.
+  function pause() {
     if (retry) { clearTimeout(retry); retry = null; }
     if (stallTimer) { clearInterval(stallTimer); stallTimer = null; }
     currentUrl = null;
     reportedStatus = null;
     waitingForFrame = false;
     dropSocket();
+  }
+
+  function stop() {
+    pause();
     if (objectUrl) {
       try { URL.revokeObjectURL(objectUrl); } catch(e) {}
       objectUrl = null;
@@ -118,14 +125,16 @@
   }
 
   function connect(url) {
-    setStatus('Connecting to browser…', 'connecting');
+    // A picture left from before stands in until the new one arrives.
+    const resuming = img.hasAttribute('src');
+    setStatus(resuming ? null : 'Connecting to browser…', 'connecting');
     waitingForFrame = true;
     sawPing = false;
     lastMessageAt = Date.now();
     ws = new WebSocket(url);
     ws.binaryType = 'arraybuffer';
     ws.onopen = function () {
-      setStatus('Waiting for browser…', 'connecting');
+      setStatus(resuming ? null : 'Waiting for browser…', 'connecting');
     };
     ws.onmessage = function (ev) {
       lastMessageAt = Date.now();
@@ -181,13 +190,17 @@
       }
       const url = cfg && cfg.streamUrl;
       if (!url) return;
-      stop();
+      // The same stream again (same tab) keeps its picture; another tab's
+      // must not show under the new one.
+      if (url === lastUrl) pause(); else stop();
+      lastUrl = url;
       currentUrl = url;
       resizeImg();
       scheduleStallCheck();
       connect(url);
     },
-    stop: stop
+    stop: stop,
+    pause: pause
   };
 })();
 </script>

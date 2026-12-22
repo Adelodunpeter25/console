@@ -321,6 +321,46 @@ class OkHttpConsoleApi(
         return features.mapNotNullTo(HashSet()) { (it as? JsonPrimitive)?.contentOrNull }
     }
 
+    override suspend fun serverUpdate(apply: Boolean): ServerUpdate {
+        val raw = if (apply) http.post("/api/update") else http.get("/api/update")
+        val root = ConsoleJson.parseToJsonElement(raw) as? JsonObject
+
+        fun field(name: String) = (root?.get(name) as? JsonPrimitive)?.contentOrNull.orEmpty()
+        return ServerUpdate(state = field("state"), latest = field("latest"))
+    }
+
+    override suspend fun egressStatus(): EgressStatus = parseEgress(http.get("/api/egress"))
+
+    override suspend fun updateEgress(
+        share: Boolean?,
+        via: String?,
+    ): EgressStatus {
+        val body =
+            buildJsonObject {
+                share?.let { put("share", it) }
+                via?.let { put("via", it) }
+            }
+        return parseEgress(http.put("/api/egress", body.toString()))
+    }
+
+    override suspend fun testEgress(): String {
+        val root = ConsoleJson.parseToJsonElement(http.post("/api/egress/test", timeoutSeconds = 45)) as? JsonObject
+        return (root?.get("ip") as? JsonPrimitive)?.contentOrNull ?: throw ApiException("The check did not return an address.")
+    }
+
+    private fun parseEgress(raw: String): EgressStatus {
+        val root = ConsoleJson.parseToJsonElement(raw) as? JsonObject ?: throw ApiException("Unexpected reply from the server.")
+
+        fun JsonObject.text(name: String) = (get(name) as? JsonPrimitive)?.contentOrNull.orEmpty()
+
+        fun JsonObject.flag(name: String) = (get(name) as? JsonPrimitive)?.booleanOrNull ?: false
+        val peers =
+            (root["peers"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>().map {
+                EgressPeer(id = it.text("id"), name = it.text("name"), share = it.flag("share"))
+            }
+        return EgressStatus(share = root.flag("share"), via = root.text("via"), peers = peers)
+    }
+
     override suspend fun getSessionBootstrap(
         id: String,
         onRaw: (String, ByteArray) -> Unit,
@@ -446,7 +486,8 @@ class OkHttpConsoleApi(
                     }
                     attempt += 1
                     if (attempt >= LAUNCH_ATTEMPTS) throw e
-                    com.console.mobile.core.net.NetworkMonitor.waitForRetry(1_000L shl attempt)
+                    com.console.mobile.core.net.NetworkMonitor
+                        .waitForRetry(1_000L shl attempt)
                     continue
                 }
             val element = http.unwrap(raw, JsonElement.serializer(), "start chat")
@@ -533,9 +574,10 @@ class OkHttpConsoleApi(
     }
 
     private fun idsBody(ids: List<String>): String =
-        kotlinx.serialization.json.JsonObject(
-            mapOf("ids" to JsonArray(ids.map { kotlinx.serialization.json.JsonPrimitive(it) })),
-        ).toString()
+        kotlinx.serialization.json
+            .JsonObject(
+                mapOf("ids" to JsonArray(ids.map { kotlinx.serialization.json.JsonPrimitive(it) })),
+            ).toString()
 
     override suspend fun settleSession(id: String): SessionSettleResponse {
         val raw = http.post("/api/sessions/${enc(id)}/settle")

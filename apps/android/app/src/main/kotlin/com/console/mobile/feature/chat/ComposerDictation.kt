@@ -50,11 +50,13 @@ class DictationState internal constructor(
 ) {
     var recording by mutableStateOf(false)
         private set
+
     /** A take of this chat is with the server; it outlives this composer. */
     var transcribing by mutableStateOf(false)
         private set
     var error by mutableStateOf<String?>(null)
         private set
+
     /** Enabled = the chat server has a speech-to-text credential. */
     var enabled by mutableStateOf(false)
         private set
@@ -79,7 +81,10 @@ class DictationState internal constructor(
         error = message
     }
 
-    internal fun tick(secs: Int, newLevel: Float) {
+    internal fun tick(
+        secs: Int,
+        newLevel: Float,
+    ) {
         elapsedSecs = secs
         level = newLevel
         levels = (levels + newLevel).takeLast(240)
@@ -87,8 +92,7 @@ class DictationState internal constructor(
 
     internal fun amplitude(): Int = recorder.amplitude()
 
-    internal fun smoothedLevel(target: Float): Float =
-        if (target > level) level + (target - level) * 0.7f else level + (target - level) * 0.35f
+    internal fun smoothedLevel(target: Float): Float = if (target > level) level + (target - level) * 0.7f else level + (target - level) * 0.35f
 
     internal fun dispose() {
         recorder.cancel()
@@ -106,6 +110,7 @@ class DictationState internal constructor(
             error = "Couldn't start recording. ${e.message.orEmpty().trim()} In Settings, allow microphone access for Console."
         }
     }
+
     internal fun finish() {
         recording = false
         val bytes =
@@ -257,4 +262,3 @@ fun rememberDictationState(
     }
     return state to requestMic
 }
-

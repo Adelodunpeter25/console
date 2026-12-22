@@ -245,7 +245,7 @@ pub fn file_diff_block(
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(theme.text_secondary)
                             .truncate()
-                            .child(base_name(path).to_owned()),
+                            .child(base_name(path)),
                     ),
             )
             .child(

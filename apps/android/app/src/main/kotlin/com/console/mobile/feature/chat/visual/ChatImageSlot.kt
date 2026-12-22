@@ -115,8 +115,14 @@ internal fun ChatImageSlot(
     onRetry: (() -> Unit)? = null,
 ) {
     when (load) {
-        ImageLoad.Failed -> ImageNotice(failedLabel, FAILED_HEIGHT_DP, onClick = onRetry)
-        ImageLoad.Loading -> ImageNotice("Loading image…", UNKNOWN_HEIGHT_DP)
+        ImageLoad.Failed -> {
+            ImageNotice(failedLabel, FAILED_HEIGHT_DP, onClick = onRetry)
+        }
+
+        ImageLoad.Loading -> {
+            ImageNotice("Loading image…", UNKNOWN_HEIGHT_DP)
+        }
+
         is ImageLoad.Ready -> {
             val density = LocalDensity.current
             var size by remember(key) { mutableStateOf(ChatImageLoader.sizeOf(key)) }

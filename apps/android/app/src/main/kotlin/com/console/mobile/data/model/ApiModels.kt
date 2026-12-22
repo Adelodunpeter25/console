@@ -1,8 +1,8 @@
 package com.console.mobile.data.model
 
-
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
+
 /** One open agent browser tab on the server (`GET /api/sessions/:id/browser/tabs`). */
 data class AgentBrowserTab(
     val id: String,

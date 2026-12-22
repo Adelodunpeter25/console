@@ -5,6 +5,7 @@ pub mod browser_stream;
 pub mod chrome;
 pub mod device;
 pub mod drafts;
+pub mod egress;
 pub mod events;
 pub mod file_comments;
 pub mod fs;
@@ -21,6 +22,7 @@ pub mod provider;
 pub mod pull_request;
 pub mod run;
 pub mod server_auth;
+pub mod server_update;
 pub mod session;
 pub mod settings;
 pub mod stt;
@@ -36,6 +38,9 @@ pub use browser_stream::{BrowserStreamState, BrowserStreamStatus};
 pub use chrome::{ChromeImportData, ChromeService};
 pub use device::DeviceService;
 pub use drafts::DraftService;
+pub use egress::{
+    EgressPeer, EgressStatus, egress_status, panel_proxy, test_egress, update_egress,
+};
 pub use events::{BusFrame, EventBusService};
 pub use file_comments::FileCommentService;
 pub use fs::{FsService, RawFileError};
@@ -58,6 +63,7 @@ pub use server_auth::{
     DeviceInfo, PairingData, PairingGrantData, PairingGrantRequest, PairingRequest,
     ServerAuthService, ServerDevice, ServerDevicesResponse,
 };
+pub use server_update::{ServerUpdate, server_update};
 pub use session::{AgentBrowserTab, SessionLayout, SessionService};
 pub use settings::{PatchRoleMapping, PatchSettingsBody, SettingsService};
 pub use stt::SttService;

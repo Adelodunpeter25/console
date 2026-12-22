@@ -32,6 +32,7 @@ func (s *Service) stage(sessionID string, dto Prompt, front bool) (*types.Queued
 	}
 	// A queued prompt is a send too: it unsettles (and Steer inherits this).
 	s.unsettleOnSend(sessionID)
+	utils.MarkHeldFilesSent(sessionID, dto.ContextFiles)
 	qp := &types.QueuedPrompt{
 		ID: utils.RandomID(), SessionID: sessionID, Prompt: dto.Text, ContextFiles: dto.ContextFiles,
 		Annotations: dto.Annotations,
@@ -108,6 +109,7 @@ func (s *Service) EditQueuedPrompt(sessionID string, dto Prompt) (*types.QueuedP
 	}
 	existing.Prompt = dto.Text
 	existing.ContextFiles = dto.ContextFiles
+	utils.MarkHeldFilesSent(sessionID, dto.ContextFiles)
 	existing.Annotations = dto.Annotations
 	existing.ModelID = dto.ModelID
 	existing.Provider = dto.Provider

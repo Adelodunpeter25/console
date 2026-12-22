@@ -1,12 +1,11 @@
-//! Agent browser viewer: a tab switcher over the live picture of the chat's
-//! server-side agent tab. View-only.
+//! Agent browser viewer: the live picture of the server's active tab for this
+//! chat. View-only.
 
 use std::time::Duration;
 
 use console_core::{AgentBrowserTab, ConsoleClient};
 use gpui::{
-    AnyElement, AppContext, Context, Entity, InteractiveElement, IntoElement, ParentElement,
-    Render, StatefulInteractiveElement, Styled, Window, div, px,
+    AppContext, Context, Entity, IntoElement, ParentElement, Render, Styled, Window, div, px,
 };
 
 use super::stream::BrowserStreamView;
@@ -15,21 +14,12 @@ use crate::theme::Theme;
 
 pub struct AgentBrowserViewer {
     tabs: Vec<AgentBrowserTab>,
-    tab_id: Option<String>,
-    picked_tab_id: Option<String>,
     stream: Entity<BrowserStreamView>,
 }
 
-/// The tab to show: the user's pick while it exists, else the agent's current
-/// tab, else the first.
-pub(super) fn shown_tab<'a>(
-    tabs: &'a [AgentBrowserTab],
-    picked: Option<&str>,
-) -> Option<&'a AgentBrowserTab> {
-    tabs.iter()
-        .find(|tab| Some(tab.id.as_str()) == picked)
-        .or_else(|| tabs.iter().find(|tab| tab.active))
-        .or_else(|| tabs.first())
+/// The server's active tab, which follows the agent.
+pub(super) fn shown_tab(tabs: &[AgentBrowserTab]) -> Option<&AgentBrowserTab> {
+    tabs.iter().find(|tab| tab.active).or_else(|| tabs.first())
 }
 
 impl AgentBrowserViewer {
@@ -38,8 +28,6 @@ impl AgentBrowserViewer {
             cx.new(|cx| BrowserStreamView::new(client, session_id, Duration::from_millis(40), cx));
         Self {
             tabs: Vec::new(),
-            tab_id: None,
-            picked_tab_id: None,
             stream,
         }
     }
@@ -56,89 +44,11 @@ impl AgentBrowserViewer {
         }
     }
 
-    fn pick_tab(&mut self, tab_id: String, cx: &mut Context<Self>) {
-        self.picked_tab_id = Some(tab_id);
-        self.sync_shown_tab(cx);
-    }
-
     fn sync_shown_tab(&mut self, cx: &mut Context<Self>) {
-        self.tab_id =
-            shown_tab(&self.tabs, self.picked_tab_id.as_deref()).map(|tab| tab.id.clone());
-        let tab_id = self.tab_id.clone();
+        let tab_id = shown_tab(&self.tabs).map(|tab| tab.id.clone());
         self.stream
             .update(cx, |stream, cx| stream.set_tab(tab_id, cx));
         cx.notify();
-    }
-
-    fn render_tab_switcher(&self, theme: Theme, cx: &mut Context<Self>) -> AnyElement {
-        if self.tabs.is_empty() {
-            return div().into_any_element();
-        }
-        let mut row = div()
-            .id("agent-browser-tabs")
-            .flex_none()
-            .w_full()
-            .flex()
-            .flex_row()
-            .items_center()
-            .gap(px(6.0))
-            .px(px(10.0))
-            .py(px(6.0))
-            .bg(theme.surface)
-            .border_b_1()
-            .border_color(theme.border);
-        for tab in &self.tabs {
-            let is_current = self.tab_id.as_deref() == Some(tab.id.as_str());
-            let label = if tab.title.trim().is_empty() {
-                tab.url.clone()
-            } else {
-                tab.title.clone()
-            };
-            let label = if label.is_empty() {
-                tab.id.clone()
-            } else {
-                label
-            };
-            let chip_id = tab.id.clone();
-            row = row.child(
-                div()
-                    .id(gpui::ElementId::Name(chip_id.clone().into()))
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .gap(px(5.0))
-                    .h(px(24.0))
-                    .px(px(8.0))
-                    .rounded_full()
-                    .cursor_pointer()
-                    .bg(if is_current {
-                        theme.raised.blend(theme.overlay_strong)
-                    } else {
-                        theme.raised
-                    })
-                    .hover(|style| style.bg(theme.raised.blend(theme.overlay_strong)))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.pick_tab(chip_id.clone(), cx);
-                    }))
-                    .child(app_icon(
-                        IconName::Globe,
-                        11.0,
-                        if is_current {
-                            theme.accent
-                        } else {
-                            theme.text_tertiary
-                        },
-                    ))
-                    .child(
-                        div()
-                            .max_w(px(180.0))
-                            .truncate()
-                            .text_size(px(11.0))
-                            .child(label),
-                    ),
-            );
-        }
-        row.into_any_element()
     }
 }
 
@@ -170,7 +80,6 @@ impl Render for AgentBrowserViewer {
             .flex()
             .flex_col()
             .bg(theme.surface)
-            .child(self.render_tab_switcher(theme, cx))
             .child(div().flex_1().min_h_0().w_full().child(picture))
     }
 }

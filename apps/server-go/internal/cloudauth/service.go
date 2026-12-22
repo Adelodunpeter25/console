@@ -24,6 +24,8 @@ type Info struct {
 	Name      string
 	NodeID    string
 	PublicURL string
+	// ShareInternet tells the account's other servers they may borrow it.
+	ShareInternet bool
 }
 
 // Service keeps an enrolled server in touch with its account and verifies the
@@ -33,6 +35,8 @@ type Service struct {
 	Dir  string
 	Info func() Info
 	Log  *slog.Logger
+	// OnPeers receives the account's other servers after each check-in.
+	OnPeers func([]Peer)
 
 	mu      sync.Mutex
 	failed  bool
@@ -41,6 +45,34 @@ type Service struct {
 	revoked bool
 	cancel  context.CancelFunc
 	wake    chan struct{}
+	peers   []Peer
+	synced  time.Time
+}
+
+// Peers returns the account's other servers as of the last check-in.
+func (s *Service) Peers() []Peer {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.revoked || s.cred == nil {
+		return nil
+	}
+	return s.peers
+}
+
+// Sync checks in now, at most once every few seconds: a stranger dialing in can
+// trigger it.
+func (s *Service) Sync(ctx context.Context) {
+	s.mu.Lock()
+	cred := s.cred
+	due := time.Since(s.synced) > 10*time.Second
+	if due {
+		s.synced = time.Now()
+	}
+	s.mu.Unlock()
+	if cred != nil && due {
+		c := *cred
+		s.beat(ctx, &c)
+	}
 }
 
 func (s *Service) log() *slog.Logger {
@@ -138,7 +170,7 @@ func (s *Service) beat(ctx context.Context, cred *Credential) {
 		bearer = cred.AccountID + "." + bearer
 	}
 	err := newClient(cred.API).do(hctx, "POST", "/v1/servers/heartbeat", bearer, heartbeatBody{
-		Name: info.Name, NodeID: info.NodeID, PublicURL: info.PublicURL, Version: version.Commit(),
+		Name: info.Name, NodeID: info.NodeID, PublicURL: info.PublicURL, Version: version.Commit(), Share: info.ShareInternet,
 	}, &reply)
 	var ae *apiError
 	if errors.As(err, &ae) && ae.Status == 401 {
@@ -159,8 +191,12 @@ func (s *Service) beat(ctx context.Context, cred *Credential) {
 	s.mu.Lock()
 	s.failed = false
 	s.revoked = reply.Revoked
+	s.peers = reply.Peers
 	ver := s.ver
 	s.mu.Unlock()
+	if s.OnPeers != nil {
+		s.OnPeers(reply.Peers)
+	}
 	if ver != nil {
 		ver.setMinVersion(reply.TokenVersion)
 		ver.refresh(ctx, false)
@@ -185,22 +221,6 @@ func (s *Service) Credential() *Credential {
 	}
 	c := *s.cred
 	return &c
-}
-
-// RememberRelay binds a relay name/token to the credential on disk, so a
-// restarted server resumes its tunnel without registering again. Clearing
-// (empty name) forgets a dead claim so the next registration is fresh.
-func (s *Service) RememberRelay(name, token string) error {
-	s.mu.Lock()
-	if s.cred == nil {
-		s.mu.Unlock()
-		return ErrNotEnrolled
-	}
-	s.cred.RelayName = name
-	s.cred.RelayToken = token
-	c := *s.cred
-	s.mu.Unlock()
-	return SaveCredential(s.Dir, c)
 }
 
 // Authenticate verifies an account token. It reports false when this server is

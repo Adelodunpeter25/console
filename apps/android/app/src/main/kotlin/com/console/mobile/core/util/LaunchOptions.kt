@@ -49,13 +49,22 @@ data class LaunchOptions(
 /** A destination requested at launch. [argument] is the session id or settings section when present. */
 sealed class LaunchRoute {
     data object Home : LaunchRoute()
+
     data object PullRequests : LaunchRoute()
+
     data object Usage : LaunchRoute()
+
     data object Settings : LaunchRoute()
+
     data object Files : LaunchRoute()
+
     data object Terminal : LaunchRoute()
+
     data object Changes : LaunchRoute()
-    data class Chat(val sessionId: String? = null) : LaunchRoute()
+
+    data class Chat(
+        val sessionId: String? = null,
+    ) : LaunchRoute()
 
     companion object {
         fun parse(raw: String): LaunchRoute? {

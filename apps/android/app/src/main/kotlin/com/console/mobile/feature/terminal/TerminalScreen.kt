@@ -203,18 +203,22 @@ fun TerminalScreen(onBack: () -> Unit) {
             )
         }
         when {
-            needsProjectPick ->
+            needsProjectPick -> {
                 ProjectPicker(
                     projects = allProjects,
                     onSelect = { AppContainer.appStateHolder.setSelectedProjectId(it) },
                 )
-            project == null ->
+            }
+
+            project == null -> {
                 EmptyView(
                     title = "No projects yet",
                     description = "Add a project folder in Settings → Projects to open a shell.",
                     icon = TablerIcons.Outline.FolderOpen,
                     modifier = Modifier.fillMaxSize(),
                 )
+            }
+
             else -> {
                 Box(modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp)) {
                     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {

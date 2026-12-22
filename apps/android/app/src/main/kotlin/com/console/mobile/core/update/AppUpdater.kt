@@ -52,7 +52,12 @@ object AppUpdater {
 
     private fun downloadSize(): Long? =
         runCatching {
-            val request = Request.Builder().url("$RELEASE_BASE/app-release.apk").method("HEAD", null).build()
+            val request =
+                Request
+                    .Builder()
+                    .url("$RELEASE_BASE/app-release.apk")
+                    .method("HEAD", null)
+                    .build()
             AppContainer.httpCallClient.newCall(request).execute().use { response ->
                 response.header("Content-Length")?.toLongOrNull()?.takeIf { response.isSuccessful && it > 0 }
             }

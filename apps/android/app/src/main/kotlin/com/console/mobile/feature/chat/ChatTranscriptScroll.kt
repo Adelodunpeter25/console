@@ -83,7 +83,10 @@ internal class ChatTranscriptScroll(
 
     internal fun captureAnchor() {
         val index = listState.firstVisibleItemIndex
-        val key = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }?.key as? String
+        val key =
+            listState.layoutInfo.visibleItemsInfo
+                .firstOrNull { it.index == index }
+                ?.key as? String
         anchor = key?.let { ListAnchor(key = it, offset = listState.firstVisibleItemScrollOffset) }
     }
 
@@ -163,7 +166,10 @@ internal fun rememberChatTranscriptScroll(
         snapshotFlow {
             val state = scroll.listState
             val index = state.firstVisibleItemIndex
-            val key = state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }?.key as? String
+            val key =
+                state.layoutInfo.visibleItemsInfo
+                    .firstOrNull { it.index == index }
+                    ?.key as? String
             ScrollMemory.Position(index, state.firstVisibleItemScrollOffset, !state.canScrollForward, key)
         }.collect { position ->
             if (scroll.settledInitialPage) {

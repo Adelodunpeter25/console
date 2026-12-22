@@ -57,7 +57,7 @@ func simCatalog() []methodDef {
 			"settle":     boolean(false, "wait for the screen to stop changing and return it (default true)"),
 			"timeout_ms": num(false, "settle timeout, default 5000"),
 		}), handler: (*Runtime).Tap},
-		{name: "fill", description: "Tap a text field then type into it.", args: withDevice(map[string]ArgSpec{
+		{name: "fill", description: "Tap a text field and REPLACE its contents with text (it does not append). With settle the result has fill {status, got}: verified, reformatted, mismatch or unverified (masked/not found). A mismatch is reported, not thrown; check it. Masked values are never returned.", args: withDevice(map[string]ArgSpec{
 			"ref":        str(false, "ref of the field"),
 			"selector":   str(false, "selector of the field"),
 			"text":       str(true, "text to type"),
@@ -112,7 +112,17 @@ func simCatalog() []methodDef {
 		{name: "assert", description: "Throw unless a selector matches the current screen.", args: withDevice(map[string]ArgSpec{"selector": str(true, "selector such as text=Welcome")}), handler: (*Runtime).Assert},
 		{name: "open_url", description: "Open a URL or deep link on the device. If it fails on a slim-disabled package, call sim.restore() or reboot without slim.", args: withDevice(map[string]ArgSpec{"url": str(true, "URL")}), handler: (*Runtime).OpenURL},
 		{name: "apps", description: "Installed apps with running state (iOS only).", args: withDevice(nil), handler: (*Runtime).Apps},
-		{name: "launch", description: "Launch an installed app by bundle id (iOS) or package name (Android). If it fails disabled, call sim.restore() or reboot without slim.", args: withDevice(map[string]ArgSpec{"app": str(true, "bundle id or package")}), handler: (*Runtime).Launch},
+		{name: "launch", description: "Launch an installed app by bundle id (iOS) or package name (Android), optionally with extras. If it fails disabled, call sim.restore() or reboot without slim. Use extras instead of adb am start; use fresh instead of pm clear.", args: withDevice(map[string]ArgSpec{
+			"app":    str(true, "bundle id or package"),
+			"extras": {"object", false, "launch extras: values are string, boolean or number. Android intent extras; iOS passes them as '-key value' arguments"},
+			"fresh":  boolean(false, "DESTRUCTIVE: wipes the app's data (accounts, logins, databases) before launching. Android only (rejected on iOS). Never set unless the user asked for a clean state"),
+		}), handler: (*Runtime).Launch},
+		{name: "logs", description: "Recent device logs (replaces adb logcat). Defaults to the last 5m and 200 lines; the newest lines are kept, so a small lines value can cut the exception message off the top of a crash trace. Use crashes_only after a crash.", args: withDevice(map[string]ArgSpec{
+			"app":          str(false, "package or bundle id to filter on"),
+			"since":        str(false, "how far back, a duration like 30s or 10m (default 5m)"),
+			"lines":        num(false, "max newest lines to keep (default 200)"),
+			"crashes_only": boolean(false, "only crash output"),
+		}), handler: (*Runtime).Logs},
 		{name: "terminate", description: "Stop a running app.", args: withDevice(map[string]ArgSpec{"app": str(true, "bundle id or package")}), handler: (*Runtime).Terminate},
 		{name: "install", description: "Install a .apk (Android) or .app directory (iOS).", args: withDevice(map[string]ArgSpec{"path": str(true, "absolute path to the package")}), handler: (*Runtime).Install},
 		{name: "uninstall", description: "Remove an installed app.", args: withDevice(map[string]ArgSpec{"app": str(true, "bundle id or package")}), handler: (*Runtime).Uninstall},
@@ -362,6 +372,13 @@ func actionResult(res *sdk.ActionResult, err error) (*jskernel.Result, error) {
 		return nil, friendlyErr(err)
 	}
 	out := map[string]any{"applied": res.Applied, "settled": res.Settled}
+	if res.Fill != nil {
+		fill := map[string]any{"status": res.Fill.Status}
+		if res.Fill.Got != "" {
+			fill["got"] = res.Fill.Got
+		}
+		out["fill"] = fill
+	}
 	if !res.Settled && res.Observation != nil {
 		out["settle_note"] = "the screen was still changing at the timeout; this is the last capture"
 	}
@@ -725,11 +742,59 @@ func (r *Runtime) Launch(ctx context.Context, args map[string]any) (*jskernel.Re
 	c, _ := r.sdkClient()
 	unlock := r.manager.lock(t.key())
 	defer unlock()
-	out, err := c.Launch(ctx, t.platform, t.id, app)
+	lo := sdk.LaunchOptions{}
+	if v, ok := args["extras"]; ok && v != nil {
+		m, ok := v.(map[string]any)
+		if !ok {
+			return nil, fmt.Errorf("extras must be an object of string, boolean or number values")
+		}
+		for k, ev := range m {
+			switch ev.(type) {
+			case string, bool, float64, int, int32, int64:
+			default:
+				return nil, fmt.Errorf("extras.%s must be a string, boolean or number", k)
+			}
+		}
+		lo.Extras = m
+	}
+	if v, ok := args["fresh"].(bool); ok {
+		lo.Fresh = v
+	}
+	out, err := c.LaunchWith(ctx, t.platform, t.id, app, lo)
 	if err != nil {
 		return nil, r.disabledAware(t.platform, app, err)
 	}
 	return marshalResult(map[string]any{"output": out, "ok": true})
+}
+
+func (r *Runtime) Logs(ctx context.Context, args map[string]any) (*jskernel.Result, error) {
+	t, err := r.resolve(ctx, args)
+	if err != nil {
+		return nil, err
+	}
+	lo := sdk.LogOptions{App: strArg(args, "app")}
+	if v := strArg(args, "since"); v != "" {
+		dur, err := time.ParseDuration(v)
+		if err != nil || dur <= 0 {
+			return nil, fmt.Errorf("since must be a positive duration like 30s or 10m")
+		}
+		lo.Since = dur
+	}
+	if v, ok := numArg(args, "lines"); ok && v > 0 {
+		lo.Lines = int(v)
+	}
+	lo.CrashesOnly, _ = args["crashes_only"].(bool)
+	c, err := r.sdkClient()
+	if err != nil {
+		return nil, err
+	}
+	unlock := r.manager.lock(t.key())
+	defer unlock()
+	out, err := c.Logs(ctx, t.platform, t.id, lo)
+	if err != nil {
+		return nil, err
+	}
+	return marshalResult(map[string]any{"logs": out})
 }
 
 func (r *Runtime) Restore(ctx context.Context, args map[string]any) (*jskernel.Result, error) {

@@ -50,10 +50,23 @@ import io.github.lyxnx.compose.ui.tablericons.outline.Calendar
 /** Brand tint for a provider mark, mirroring desktop's provider_color; null keeps the full-color asset. */
 private fun providerBrandTint(provider: String): androidx.compose.ui.graphics.Color? =
     when (provider.lowercase()) {
-        "claude", "anthropic" -> androidx.compose.ui.graphics.Color(0xFFD97757)
-        "deepseek" -> androidx.compose.ui.graphics.Color(0xFF4D6BFE)
-        "antigravity", "google" -> null
-        else -> NewTheme.TextPrimary
+        "claude", "anthropic" -> {
+            androidx.compose.ui.graphics
+                .Color(0xFFD97757)
+        }
+
+        "deepseek" -> {
+            androidx.compose.ui.graphics
+                .Color(0xFF4D6BFE)
+        }
+
+        "antigravity", "google" -> {
+            null
+        }
+
+        else -> {
+            NewTheme.TextPrimary
+        }
     }
 
 private const val SEND_ANIMATION_MS = 180
@@ -104,44 +117,45 @@ fun UserBubble(
         horizontalAlignment = Alignment.End,
     ) {
         if (messageFromTitle != null) {
-          BoxWithConstraints(modifier = Modifier.align(Alignment.End)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.widthIn(max = maxWidth * 0.85f).padding(bottom = 6.dp, end = 2.dp),
-            ) {
-                Text(
-                    "Message from",
-                    color = NewTheme.TextMuted,
-                    fontSize = 12.sp,
-                )
-                if (!sourceProvider.isNullOrBlank() &&
-                    com.console.mobile.core.icons.getProviderIconKey(sourceProvider) != null
+            BoxWithConstraints(modifier = Modifier.align(Alignment.End)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.widthIn(max = maxWidth * 0.85f).padding(bottom = 6.dp, end = 2.dp),
                 ) {
-                    ProviderIcon(
-                        provider = sourceProvider,
-                        sizeDp = 14,
-                        tint = providerBrandTint(sourceProvider),
-                        modifier = Modifier.padding(start = 5.dp),
+                    Text(
+                        "Message from",
+                        color = NewTheme.TextMuted,
+                        fontSize = 12.sp,
                     )
-                } else {
-                    Icon(
-                        TablerIcons.Outline.Bolt,
-                        contentDescription = null,
-                        tint = NewTheme.Accent,
-                        modifier = Modifier.size(13.dp).padding(start = 5.dp),
+                    if (!sourceProvider.isNullOrBlank() &&
+                        com.console.mobile.core.icons
+                            .getProviderIconKey(sourceProvider) != null
+                    ) {
+                        ProviderIcon(
+                            provider = sourceProvider,
+                            sizeDp = 14,
+                            tint = providerBrandTint(sourceProvider),
+                            modifier = Modifier.padding(start = 5.dp),
+                        )
+                    } else {
+                        Icon(
+                            TablerIcons.Outline.Bolt,
+                            contentDescription = null,
+                            tint = NewTheme.Accent,
+                            modifier = Modifier.size(13.dp).padding(start = 5.dp),
+                        )
+                    }
+                    Text(
+                        messageFromTitle,
+                        color = NewTheme.TextPrimary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false).padding(start = 5.dp),
                     )
                 }
-                Text(
-                    messageFromTitle,
-                    color = NewTheme.TextPrimary,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false).padding(start = 5.dp),
-                )
             }
-          }
         }
         BoxWithConstraints(modifier = Modifier.align(Alignment.End)) {
             Column(
@@ -207,20 +221,26 @@ fun UserBubble(
                                 }
                             val shot = ann.screenshotBase64
                             when {
-                                shot == null -> ThumbnailPlaceholder(label)
-                                ChatImageLoader.refOf(shot) != null ->
+                                shot == null -> {
+                                    ThumbnailPlaceholder(label)
+                                }
+
+                                ChatImageLoader.refOf(shot) != null -> {
                                     LazyImageThumbnail(
                                         sessionId = sessionId,
                                         data = shot,
                                         contentDescription = label,
                                         onLoaded = { preview = it },
                                     )
-                                else ->
+                                }
+
+                                else -> {
                                     LazyInlineThumbnail(
                                         data = shot,
                                         contentDescription = label,
                                         onLoaded = { preview = it },
                                     )
+                                }
                             }
                         }
                     }
@@ -229,9 +249,12 @@ fun UserBubble(
                     val bubble =
                         remember(content, contextFiles, displayText, resolvedMentions) {
                             if (displayText != null) {
-                                com.console.mobile.core.util.bubbleMentionsFromResolved(displayText, resolvedMentions).first
+                                com.console.mobile.core.util
+                                    .bubbleMentionsFromResolved(displayText, resolvedMentions)
+                                    .first
                             } else {
-                                com.console.mobile.core.util.resolveBubbleMentions(content, contextFiles)
+                                com.console.mobile.core.util
+                                    .resolveBubbleMentions(content, contextFiles)
                             }
                         }
                     val displayContent = bubble.text
@@ -242,12 +265,20 @@ fun UserBubble(
                         } else {
                             remember(displayContent, contextFiles) {
                                 val parsed =
-                                    com.console.mobile.core.util.parseSkillMentions(displayContent)
+                                    com.console.mobile.core.util
+                                        .parseSkillMentions(displayContent)
                                 if (contextFiles.isEmpty()) parsed else parsed.filter { "skill:${it.name}" in contextFiles }
                             }
                         }
                     val chatMentions =
-                        if (displayText != null) bubble.chatMentions else remember(displayContent) { com.console.mobile.core.util.parseChatMentions(displayContent) }
+                        if (displayText != null) {
+                            bubble.chatMentions
+                        } else {
+                            remember(displayContent) {
+                                com.console.mobile.core.util
+                                    .parseChatMentions(displayContent)
+                            }
+                        }
                     val maxLines = if (expanded) Int.MAX_VALUE else 4
                     val modelMentions = bubble.modelMentions
                     if (fileMentions.isEmpty() && skillMentions.isEmpty() && chatMentions.isEmpty() && modelMentions.isEmpty()) {

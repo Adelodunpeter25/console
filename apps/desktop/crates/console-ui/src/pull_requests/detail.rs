@@ -45,7 +45,7 @@ impl PullRequestsView {
         };
         // A pull request seen before shows what it had at once; the fetch below
         // refreshes it. Only one never opened starts from the skeleton.
-        if let Some(cached) = self.cache.details.get(&(server_key.clone(), key.clone())) {
+        if let Some(cached) = self.cache.details.get(&(server_key, key)) {
             state.body_md = parsed(&cached.body);
             state.timeline = timeline_entries(cached);
             state.detail = Load::Ready(cached.clone());
@@ -384,7 +384,7 @@ impl PullRequestsView {
                     detail,
                     state.merging,
                     state.marking_ready,
-                    entity.clone(),
+                    entity,
                 ));
             }
         }
@@ -668,7 +668,7 @@ impl PullRequestsView {
         };
         // Ask for the next page while the reader is still a screen away from
         // the end, so it arrives before they stall at the bottom.
-        let paging = entity.clone();
+        let paging = entity;
         state
             .files_list
             .set_scroll_handler(move |event, _window, cx| {

@@ -24,10 +24,10 @@ import com.console.mobile.AppContainer
 import com.console.mobile.data.model.ApprovalMode
 import com.console.mobile.data.model.UpdateSessionDto
 import com.console.mobile.data.store.collectFor
+import com.console.mobile.ui.components.confirmAlert
 import com.console.mobile.ui.components.picker.PickerChip
 import com.console.mobile.ui.components.picker.PlanChip
 import com.console.mobile.ui.components.picker.ThinkingLevelPickerSheet
-import com.console.mobile.ui.components.confirmAlert
 import com.console.mobile.ui.theme.NewTheme
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.Robot

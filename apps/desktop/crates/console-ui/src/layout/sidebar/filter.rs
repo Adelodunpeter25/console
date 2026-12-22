@@ -404,7 +404,7 @@ pub fn filter_chips(
     project_names.sort_by(|a, b| a.1.cmp(&b.1));
     for (id, name) in project_names {
         let on_project = filter.on_project.clone();
-        let id = id.clone();
+        let id = id;
         let chip_id = ElementId::Name(format!("chip-project-{id}").into());
         chips.push(chip(theme, chip_id, name, move |w, cx| {
             (on_project)(Some(id.clone()), w, cx)

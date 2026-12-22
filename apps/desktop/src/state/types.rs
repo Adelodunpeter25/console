@@ -326,6 +326,9 @@ pub struct ConsoleDesktopApp {
     pub(crate) settling_runs: std::collections::HashSet<String>,
     /// Pictures being uploaded ahead of the prompt that will name them.
     pub(crate) image_uploads: std::collections::HashMap<u64, super::attachments::ImageUpload>,
+    /// Contents of the floating card's finished uploads, by server path.
+    pub(crate) floating_uploads:
+        std::collections::HashMap<String, super::floating_uploads::FloatingUpload>,
     /// A stream burst can contain many provider chunks. The render loop uses
     /// this latch to publish at most one transcript repaint per cadence window.
     pub(crate) stream_render_pending: std::collections::HashMap<String, bool>,

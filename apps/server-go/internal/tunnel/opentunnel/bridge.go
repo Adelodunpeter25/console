@@ -98,8 +98,10 @@ type sessionConfig struct {
 	token    string
 	hostname string
 	target   string
-	cert     func() *tls.Certificate
-	log      *slog.Logger
+	// route is "@" for the hostname itself, else one label under it.
+	route string
+	cert  func() *tls.Certificate
+	log   *slog.Logger
 
 	// onAttached runs once the server accepts the bridge.
 	onAttached func()
@@ -202,7 +204,7 @@ func (s *session) run(ctx context.Context) endInfo {
 	}()
 
 	s.sendControl(controlMessage{
-		Type: "attach", Token: s.cfg.token, Transport: "ws", Routes: []string{serverRoute},
+		Type: "attach", Token: s.cfg.token, Transport: "ws", Routes: []string{s.cfg.route},
 		Client: &clientInfo{Version: clientVersion, MaxConns: maxConns},
 	})
 
@@ -302,7 +304,7 @@ func (s *session) channel(id uint32) *channel {
 
 // open starts a public connection. Everything slow runs off the read loop.
 func (s *session) open(msg controlMessage) {
-	if !routeMatches(msg.SNI, s.cfg.hostname) {
+	if !routeMatches(msg.SNI, s.cfg.route, s.cfg.hostname) {
 		s.sendControl(controlMessage{Type: "reset", Conn: msg.Conn, Code: codeUnknownRoute})
 		return
 	}
@@ -324,9 +326,11 @@ func (s *session) open(msg controlMessage) {
 	}()
 }
 
-// routeMatches reports whether sni names the tunnel hostname itself, the only
-// route this client claims.
-func routeMatches(sni, hostname string) bool {
+// routeMatches reports whether sni names the one route this bridge claimed.
+func routeMatches(sni, route, hostname string) bool {
+	if route != serverRoute {
+		hostname = route + "." + hostname
+	}
 	return strings.EqualFold(strings.TrimSuffix(sni, "."), hostname)
 }
 

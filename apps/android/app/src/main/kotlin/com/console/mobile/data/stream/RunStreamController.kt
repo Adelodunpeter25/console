@@ -133,12 +133,20 @@ class RunStreamController(
                 deps.onStreamReset()
                 return
             }
+
             "done", "aborted" -> {
                 finish(false)
                 return
             }
-            "sessionEnd" -> sawEnd = true
-            "sessionStart", "turnStart" -> sawEnd = false
+
+            "sessionEnd" -> {
+                sawEnd = true
+            }
+
+            "sessionStart", "turnStart" -> {
+                sawEnd = false
+            }
+
             "error" -> {
                 val message = event.error?.message.orEmpty()
                 if (message == ALREADY_SETTLED) {
@@ -283,8 +291,14 @@ class RunStreamController(
                                     deps.onRunOpened()
                                 }
                             }
-                            is StreamOutcome.Frame -> onEvent(outcome.frame.event, outcome.frame.seq)
-                            is StreamOutcome.End -> onClosed(outcome.end)
+
+                            is StreamOutcome.Frame -> {
+                                onEvent(outcome.frame.event, outcome.frame.seq)
+                            }
+
+                            is StreamOutcome.End -> {
+                                onClosed(outcome.end)
+                            }
                         }
                     }
                 } catch (e: CancellationException) {
@@ -300,9 +314,11 @@ class RunStreamController(
         if (userCancelled || finished) return
         when (end) {
             is StreamEnd.Failed -> if (sawEnd) finish(hadError) else onError(end.message, end.statusCode)
+
             // The server closes the stream right after the run's end. A close
             // without one is a restart or a proxy cutting the connection.
             is StreamEnd.Completed -> if (sawEnd) finish(hadError) else onError("The connection closed early.", null)
+
             is StreamEnd.Aborted -> finish(hadError)
         }
     }

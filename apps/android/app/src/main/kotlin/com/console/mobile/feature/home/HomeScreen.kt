@@ -1,17 +1,7 @@
 package com.console.mobile.feature.home
 
 import androidx.compose.foundation.background
-import com.console.mobile.ui.components.confirmAlert
-import androidx.compose.material3.SnackbarResult
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.Snackbar
-import com.console.mobile.ui.components.common.new.roundedClickable
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,6 +10,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -28,8 +19,14 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
@@ -65,8 +62,8 @@ import com.console.mobile.data.store.ServerHealth
 import com.console.mobile.ui.components.common.new.ActionButton
 import com.console.mobile.ui.components.common.new.BaseSheet
 import com.console.mobile.ui.components.common.new.EmptyView
-import com.console.mobile.ui.components.common.new.ExpressivePill
 import com.console.mobile.ui.components.common.new.ExpandingSearchHeader
+import com.console.mobile.ui.components.common.new.ExpressivePill
 import com.console.mobile.ui.components.common.new.HeaderIconButton
 import com.console.mobile.ui.components.common.new.PageBottomPadding
 import com.console.mobile.ui.components.common.new.PageHeader
@@ -77,6 +74,8 @@ import com.console.mobile.ui.components.common.new.SectionCard
 import com.console.mobile.ui.components.common.new.SectionDivider
 import com.console.mobile.ui.components.common.new.ServerIconVector
 import com.console.mobile.ui.components.common.new.hideKeyboardOnScroll
+import com.console.mobile.ui.components.common.new.roundedClickable
+import com.console.mobile.ui.components.confirmAlert
 import com.console.mobile.ui.theme.NewTheme
 import console.v1.SessionListItem
 import dev.chrisbanes.haze.hazeSource
@@ -375,11 +374,12 @@ fun HomeScreen(
                                     title = if (searchQuery.isNotBlank()) "No matching sessions" else "No chat sessions",
                                     description = if (searchQuery.isNotBlank()) "No chats found matching \"$searchQuery\"." else "Start a new chat or select a project folder to get started.",
                                     icon = if (searchQuery.isNotBlank()) TablerIcons.Outline.Search else TablerIcons.Outline.Message,
-                                    action = if (searchQuery.isBlank()) {
-                                        { ActionButton(text = "New chat", onClick = { startChat(AppContainer.lastChatProject()?.id) }) }
-                                    } else {
-                                        null
-                                    },
+                                    action =
+                                        if (searchQuery.isBlank()) {
+                                            { ActionButton(text = "New chat", onClick = { startChat(AppContainer.lastChatProject()?.id) }) }
+                                        } else {
+                                            null
+                                        },
                                 )
                             }
                         }
@@ -503,10 +503,14 @@ fun HomeScreen(
                                                 // open prompt before the next header lands.
                                                 val snoozedNow = (session.snoozed_until ?: 0L) > System.currentTimeMillis()
                                                 val rowStatus =
-                                                    if (snoozedNow) SessionRowStatus.Snoozed else when (sessionStatuses[session.id]) {
-                                                        SessionStatus.Working -> SessionRowStatus.Running
-                                                        SessionStatus.NeedsAttention -> SessionRowStatus.NeedsAttention
-                                                        else -> SessionRowStatus.fromValue(session.row_status)
+                                                    if (snoozedNow) {
+                                                        SessionRowStatus.Snoozed
+                                                    } else {
+                                                        when (sessionStatuses[session.id]) {
+                                                            SessionStatus.Working -> SessionRowStatus.Running
+                                                            SessionStatus.NeedsAttention -> SessionRowStatus.NeedsAttention
+                                                            else -> SessionRowStatus.fromValue(session.row_status)
+                                                        }
                                                     }
                                                 val hostEnv = sessionEnvMap[session.id]
                                                 SessionRow(

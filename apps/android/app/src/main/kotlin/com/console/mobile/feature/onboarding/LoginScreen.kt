@@ -80,10 +80,21 @@ fun LoginScreen() {
     }
 
     Column(
-        modifier = Modifier.fillMaxSize().background(NewTheme.Background).statusBarsPadding().navigationBarsPadding().imePadding(),
+        modifier =
+            Modifier
+                .fillMaxSize()
+                .background(NewTheme.Background)
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .imePadding(),
     ) {
         Column(
-            modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+            modifier =
+                Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -168,7 +179,13 @@ fun NoServersScreen() {
     }
 
     Column(
-        modifier = Modifier.fillMaxSize().background(NewTheme.Background).statusBarsPadding().navigationBarsPadding().padding(horizontal = 16.dp),
+        modifier =
+            Modifier
+                .fillMaxSize()
+                .background(NewTheme.Background)
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {

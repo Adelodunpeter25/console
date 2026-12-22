@@ -32,7 +32,6 @@ import com.console.mobile.AppContainer
 import com.console.mobile.data.store.collectFor
 import com.console.mobile.data.store.settingsServerId
 import com.console.mobile.ui.components.common.new.ActionButton
-import com.console.mobile.ui.components.common.new.TonalIconButton
 import com.console.mobile.ui.components.common.new.ActionButtonKind
 import com.console.mobile.ui.components.common.new.AddButton
 import com.console.mobile.ui.components.common.new.Banner
@@ -48,6 +47,7 @@ import com.console.mobile.ui.components.common.new.ProvideHazeState
 import com.console.mobile.ui.components.common.new.SectionCard
 import com.console.mobile.ui.components.common.new.SectionDivider
 import com.console.mobile.ui.components.common.new.TextInput
+import com.console.mobile.ui.components.common.new.TonalIconButton
 import com.console.mobile.ui.theme.NewTheme
 import dev.chrisbanes.haze.hazeSource
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons

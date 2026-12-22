@@ -102,9 +102,18 @@ internal fun UsageStatsContent(
     )
     val totals = stats?.totals
     when {
-        error != null && stats == null -> Section("Usage") { Note(error) }
-        stats == null || totals == null -> Section("Usage") { Note(if (loading) "Loading usage..." else "No usage data yet.") }
-        totals.runs == 0 -> Section("Usage") { Note("No runs recorded in this range yet. Usage is counted from new runs.") }
+        error != null && stats == null -> {
+            Section("Usage") { Note(error) }
+        }
+
+        stats == null || totals == null -> {
+            Section("Usage") { Note(if (loading) "Loading usage..." else "No usage data yet.") }
+        }
+
+        totals.runs == 0 -> {
+            Section("Usage") { Note("No runs recorded in this range yet. Usage is counted from new runs.") }
+        }
+
         else -> {
             Section("Overview") {
                 StatRow("Processed tokens", formatTokens(totals.processed), "${totals.turns} turns · ${totals.runs} runs")

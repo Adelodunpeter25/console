@@ -712,6 +712,7 @@ impl ConsoleDesktopApp {
             unsent_prompts: std::collections::HashMap::new(),
             settling_runs: std::collections::HashSet::new(),
             image_uploads: std::collections::HashMap::new(),
+            floating_uploads: std::collections::HashMap::new(),
             session_run_tokens: std::collections::HashMap::new(),
             session_run_panes: std::collections::HashMap::new(),
             stream_render_pending: std::collections::HashMap::new(),
@@ -942,7 +943,9 @@ impl ConsoleDesktopApp {
         if app.is_signed_in(cx) {
             app.refresh_account(cx);
         }
+        app.start_browser_route(cx);
         app.start_account_token_loop(cx);
+        app.start_account_status_loop(cx);
 
         app.init_notifications(cx);
 

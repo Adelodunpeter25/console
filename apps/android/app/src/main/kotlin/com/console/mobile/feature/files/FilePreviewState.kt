@@ -208,6 +208,7 @@ class FilePreviewStateHolder internal constructor(
                             }
                             if (_selection?.path == path) _state = _state.copy(file = target) else target.delete()
                         }
+
                         FilePreviewKind.IMAGE -> {
                             val bytes =
                                 withContext(Dispatchers.IO) {
@@ -215,6 +216,7 @@ class FilePreviewStateHolder internal constructor(
                                 }
                             if (_selection?.path == path) _state = _state.copy(bytes = bytes)
                         }
+
                         FilePreviewKind.VIDEO, FilePreviewKind.AUDIO -> {
                             val url =
                                 withContext(Dispatchers.IO) {
@@ -222,6 +224,7 @@ class FilePreviewStateHolder internal constructor(
                                 }
                             if (_selection?.path == path) _state = _state.copy(mediaUrl = url)
                         }
+
                         else -> {
                             val file =
                                 withContext(Dispatchers.IO) {

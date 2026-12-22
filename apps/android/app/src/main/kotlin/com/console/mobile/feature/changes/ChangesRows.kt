@@ -215,14 +215,22 @@ private fun DiffBodyShell(
 ) {
     Column(modifier = Modifier.fillMaxWidth().background(NewTheme.Black)) {
         when {
-            loading -> Text("Loading diff…", color = NewTheme.TextMuted, fontSize = 13.sp, modifier = Modifier.padding(16.dp))
-            error != null -> Banner(error)
-            parsed == null ->
+            loading -> {
+                Text("Loading diff…", color = NewTheme.TextMuted, fontSize = 13.sp, modifier = Modifier.padding(16.dp))
+            }
+
+            error != null -> {
+                Banner(error)
+            }
+
+            parsed == null -> {
                 InlineEmptyState(
                     title = "No diff for this file",
                     description = "Git reported no patch, which happens to binary and renamed files.",
                     icon = TablerIcons.Outline.FileDiff,
                 )
+            }
+
             else -> {
                 val diff = remember(parsed) { SharedNative.diffFromParsed(parsed) }
                 DiffView(

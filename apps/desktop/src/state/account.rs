@@ -34,6 +34,8 @@ pub struct AddServer {
 /// The open Rename server dialog.
 pub struct ServerRename {
     pub id: String,
+    /// A signed-in device rather than a server.
+    pub device: bool,
     pub busy: bool,
     pub error: Option<String>,
 }
@@ -52,8 +54,14 @@ pub struct AccountState {
     pub code: Option<EnrollCode>,
     pub add_server: Option<AddServer>,
     pub rename_server: Option<ServerRename>,
+    /// The server whose page is showing.
+    pub open_server: Option<String>,
+    pub updates: HashMap<String, console_ui::settings::ServerUpdateState>,
+    pub internet: HashMap<String, console_ui::settings::InternetSettings>,
     pub busy: bool,
     pub loading: bool,
+    /// The running load was asked for, so the page says it is refreshing.
+    pub loading_shown: bool,
     /// When the server list was last loaded, so opening the page again shows
     /// what is already known instead of checking every server again.
     pub refreshed_at: Option<std::time::Instant>,
@@ -391,8 +399,16 @@ impl ConsoleDesktopApp {
                 if creating {
                     api.sign_up(&email, &password, &name).await?;
                 }
-                api.sign_in(&email, &password, &device_display_name(), "desktop")
-                    .await
+                let device_id =
+                    account::load_device_id(&crate::persistence::store::storage_directory());
+                api.sign_in(
+                    &email,
+                    &password,
+                    &device_display_name(),
+                    "desktop",
+                    &device_id,
+                )
+                .await
             }
             .await;
             let _ = cx.update(|cx| {
@@ -445,6 +461,13 @@ impl ConsoleDesktopApp {
         };
         let state = self.account.read(cx);
         if state.loading {
+            // Refresh pressed during a quiet check: show that one instead.
+            if force {
+                self.account.update(cx, |state, cx| {
+                    state.loading_shown = true;
+                    cx.notify();
+                });
+            }
             return;
         }
         if !force
@@ -456,6 +479,7 @@ impl ConsoleDesktopApp {
         }
         self.account.update(cx, |state, cx| {
             state.loading = true;
+            state.loading_shown = force || state.servers.is_empty();
             state.error = None;
             cx.notify();
         });
@@ -507,6 +531,8 @@ impl ConsoleDesktopApp {
             return;
         }
         self.account.update(cx, |state, cx| {
+            // A failed load counts too, or the status loop retries every tick.
+            state.refreshed_at = Some(std::time::Instant::now());
             state.loading = false;
             state.busy = false;
             state.error = Some(account::user_message(&error));
@@ -592,7 +618,7 @@ impl ConsoleDesktopApp {
                         .any(|a| a.trim_end_matches('/') == existing.url.trim_end_matches('/'));
                     if existing.name != server.name || !known {
                         let url = if known {
-                            existing.url.clone()
+                            existing.url
                         } else {
                             server.base_url.clone()
                         };
@@ -639,6 +665,32 @@ impl ConsoleDesktopApp {
                     .upsert(&env_id, &url, Some(token.clone()))
                     .await;
                 client.set_auth_token(Some(token)).await;
+            }
+        })
+        .detach();
+    }
+
+    /// Re-check while the Account page stays open. Ticks often because
+    /// `refresh_account` itself holds to the one-minute window.
+    pub(crate) fn start_account_status_loop(&mut self, cx: &mut Context<Self>) {
+        cx.spawn(async move |entity, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_secs(10))
+                    .await;
+                let _ = cx.update(|cx| {
+                    let Some(app) = entity.upgrade() else { return };
+                    app.update(cx, |this, cx| {
+                        let on_account_page = this.settings_open
+                            && this.settings_view.as_ref().is_some_and(|view| {
+                                view.read(cx).active_tab()
+                                    == console_ui::settings::SettingsTab::Account
+                            });
+                        if on_account_page {
+                            this.refresh_account(cx);
+                        }
+                    });
+                });
             }
         })
         .detach();
@@ -839,15 +891,123 @@ impl ConsoleDesktopApp {
         }
     }
 
-    pub fn open_server_rename(&mut self, id: String, cx: &mut Context<Self>) {
+    pub fn open_server_rename(&mut self, id: String, device: bool, cx: &mut Context<Self>) {
         self.account.update(cx, |state, cx| {
             state.rename_server = Some(ServerRename {
                 id,
+                device,
                 busy: false,
                 error: None,
             });
             cx.notify();
         });
+    }
+
+    /// Read a server's internet settings, or change or test them.
+    pub fn account_internet(
+        &mut self,
+        id: String,
+        action: Option<console_ui::settings::InternetAction>,
+        cx: &mut Context<Self>,
+    ) {
+        use console_core::services::{egress_status, test_egress, update_egress};
+        use console_ui::settings::InternetAction;
+        let Some(client) = console_core::connections::shared().get(&format!("acct-{id}")) else {
+            return;
+        };
+        self.account.update(cx, |state, cx| {
+            let entry = state.internet.entry(id.clone()).or_default();
+            entry.busy = true;
+            entry.error = None;
+            entry.test = matches!(action, Some(InternetAction::Test)).then(|| "Testing…".into());
+            cx.notify();
+        });
+        cx.spawn(async move |app, cx| {
+            let transport = client.transport();
+            let mut test = None;
+            let result = match action {
+                None => egress_status(transport).await.map(Some),
+                Some(InternetAction::Share(on)) => {
+                    update_egress(transport, serde_json::json!({ "share": on }))
+                        .await
+                        .map(Some)
+                }
+                Some(InternetAction::Via(via)) => {
+                    update_egress(transport, serde_json::json!({ "via": via }))
+                        .await
+                        .map(Some)
+                }
+                Some(InternetAction::Test) => test_egress(transport).await.map(|ip| {
+                    test = Some(format!("Websites see {ip}"));
+                    None
+                }),
+            };
+            let _ = app.update(cx, |this, cx| {
+                this.account.update(cx, |state, cx| {
+                    let entry = state.internet.entry(id).or_default();
+                    entry.busy = false;
+                    entry.test = test;
+                    match result {
+                        Ok(Some(status)) => entry.status = Some(status),
+                        Ok(None) => {}
+                        Err(error) => entry.error = Some(error.to_string()),
+                    }
+                    cx.notify();
+                });
+                this.refresh_browser_route(cx);
+            });
+        })
+        .detach();
+    }
+
+    pub fn show_server_page(&mut self, id: Option<String>, cx: &mut Context<Self>) {
+        if let Some(id) = &id {
+            self.account_internet(id.clone(), None, cx);
+        }
+        self.account.update(cx, |state, cx| {
+            // A result from an earlier visit may no longer be true.
+            if let Some(id) = &id {
+                state.updates.remove(id);
+            }
+            state.open_server = id;
+            cx.notify();
+        });
+    }
+
+    /// Ask a server whether it has a newer build, or with `apply` to install it.
+    pub fn update_account_server(&mut self, id: String, apply: bool, cx: &mut Context<Self>) {
+        use console_ui::settings::ServerUpdateState;
+        let Some(client) = console_core::connections::shared().get(&format!("acct-{id}")) else {
+            return;
+        };
+        self.account.update(cx, |state, cx| {
+            state.updates.insert(id.clone(), ServerUpdateState::Busy);
+            cx.notify();
+        });
+        let account = self.account.clone();
+        cx.spawn(async move |_, cx| {
+            let result = console_core::services::server_update(client.transport(), apply).await;
+            let state = match result {
+                Ok(update) => match update.state.as_str() {
+                    "up_to_date" => ServerUpdateState::UpToDate,
+                    "available" => ServerUpdateState::Available(update.latest),
+                    "updating" => ServerUpdateState::Updating,
+                    "disabled" => ServerUpdateState::Disabled,
+                    "failed" => ServerUpdateState::Failed(
+                        "The latest build failed on this server".to_string(),
+                    ),
+                    _ => ServerUpdateState::Failed("Could not check for updates".to_string()),
+                },
+                Err(error) => ServerUpdateState::Failed(error.to_string()),
+            };
+            let _ = cx.update(|cx| {
+                account.update(cx, |account, cx| {
+                    account.updates.insert(id, state);
+                    cx.notify();
+                });
+            });
+        })
+        .detach();
     }
 
     pub fn close_account_dialogs(&mut self, cx: &mut Context<Self>) {
@@ -860,18 +1020,18 @@ impl ConsoleDesktopApp {
         });
     }
 
-    /// Rename the server the Rename dialog is open on, for every device on the
+    /// Rename the server or device the Rename dialog is open on, for the whole
     /// account. The dialog stays open with the reason when that fails.
     pub fn rename_account_server(&mut self, name: String, cx: &mut Context<Self>) {
         let state = self.account.read(cx);
         let Some(session) = state.session.clone() else {
             return;
         };
-        let Some(id) = state
+        let Some((id, device)) = state
             .rename_server
             .as_ref()
             .filter(|rename| !rename.busy)
-            .map(|rename| rename.id.clone())
+            .map(|rename| (rename.id.clone(), rename.device))
         else {
             return;
         };
@@ -883,12 +1043,19 @@ impl ConsoleDesktopApp {
             cx.notify();
         });
         cx.spawn(async move |entity, cx| {
-            let result = AccountApi::default()
-                .rename_server(&session.token, &id, &name)
-                .await;
+            let api = AccountApi::default();
+            let result = if device {
+                api.rename_device(&session.token, &id, &name).await
+            } else {
+                api.rename_server(&session.token, &id, &name).await
+            };
             let _ = cx.update(|cx| {
                 if let Some(app) = entity.upgrade() {
                     app.update(cx, |this, cx| match result {
+                        Ok(()) if device => {
+                            this.close_account_dialogs(cx);
+                            this.refresh_account_forced(cx);
+                        }
                         Ok(()) => this.apply_server_rename(id, name, cx),
                         Err(error) if account::is_unauthorized(&error) => {
                             this.account_failed(error, cx)

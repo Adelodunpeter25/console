@@ -199,12 +199,16 @@ class NativeTerminalView(
                     keepFocusAfterInput()
                     true
                 }
+
                 event.isCtrlPressed && keyCode in KeyEvent.KEYCODE_A..KeyEvent.KEYCODE_Z -> {
                     onInput?.invoke((keyCode - KeyEvent.KEYCODE_A + 1).toChar().toString())
                     keepFocusAfterInput()
                     true
                 }
-                else -> false
+
+                else -> {
+                    false
+                }
             }
         }
         inputView.addTextChangedListener(

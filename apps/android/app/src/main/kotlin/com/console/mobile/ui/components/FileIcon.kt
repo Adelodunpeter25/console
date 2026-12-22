@@ -146,7 +146,11 @@ fun ProviderIcon(
         model = request,
         contentDescription = provider,
         onError = { if (useColor) useColor = false },
-        colorFilter = tint?.let { androidx.compose.ui.graphics.ColorFilter.tint(it) },
+        colorFilter =
+            tint?.let {
+                androidx.compose.ui.graphics.ColorFilter
+                    .tint(it)
+            },
         contentScale = ContentScale.Fit,
         modifier = modifier.size(sizeDp.dp),
     )

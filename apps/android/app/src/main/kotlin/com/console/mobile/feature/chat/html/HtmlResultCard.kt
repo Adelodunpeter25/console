@@ -28,10 +28,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.console.mobile.core.util.openInBrowser
 import com.console.mobile.data.model.HtmlArtifact
 import com.console.mobile.ui.components.common.new.OverflowMenu
 import com.console.mobile.ui.components.common.new.OverflowMenuItem
@@ -39,8 +41,8 @@ import com.console.mobile.ui.theme.NewTheme
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.Code
 import io.github.lyxnx.compose.ui.tablericons.outline.DotsVertical
-import io.github.lyxnx.compose.ui.tablericons.outline.World
 import io.github.lyxnx.compose.ui.tablericons.outline.Maximize
+import io.github.lyxnx.compose.ui.tablericons.outline.World
 
 /** Tallest inline frame: pages measured taller than this are capped here and
  *  opened full screen from the card menu instead of building one huge layer. */
@@ -53,8 +55,7 @@ private const val INLINE_MAX_HEIGHT_DP = 1600
  * never taller than the screen; taller pages are cut off and open full screen.
  */
 @Composable
-internal fun inlineWebViewMaxHeightDp(cap: Int): Int =
-    minOf(cap, LocalConfiguration.current.screenHeightDp.takeIf { it > 0 } ?: cap)
+internal fun inlineWebViewMaxHeightDp(cap: Int): Int = minOf(cap, LocalConfiguration.current.screenHeightDp.takeIf { it > 0 } ?: cap)
 
 /**
  * Transcript card for a `render` tool result. Renders the page live in a
@@ -79,6 +80,7 @@ fun HtmlResultCard(
     }
     val expanded = expandedHtml[artifact.path] ?: false
     val maxHeight = inlineWebViewMaxHeightDp(INLINE_MAX_HEIGHT_DP)
+    val context = LocalContext.current
     // Sized to the page so it never scrolls inside the card; the hint is only
     // used until the page reports its real height.
     var frameHeight by remember(artifact.path) {
@@ -168,6 +170,7 @@ fun HtmlResultCard(
                             path = artifact.path,
                             sessionId = sessionId.takeIf { it.isNotBlank() },
                             nestedInList = true,
+                            onExternalUrl = { openInBrowser(context, it) },
                             onContentHeight = { frameHeight = it.coerceIn(80, INLINE_MAX_HEIGHT_DP) },
                             // The frame above has the height; the WebView must fill it.
                             // With only fillMaxWidth its Box took a height of 0, since

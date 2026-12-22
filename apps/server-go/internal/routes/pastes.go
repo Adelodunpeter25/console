@@ -30,13 +30,8 @@ import (
 // than silently dropping lines.
 const pasteMaxBytes = 2 << 20 // 2 MiB
 
-// pasteFileStaleAfter is how long a paste file survives without the sweeper
-// deciding by session liveness. Session deletion removes the directory at
-// once; this only bounds files left behind a live session.
-const pasteFileStaleAfter = 7 * 24 * time.Hour
-
-// pasteSweepInterval is how often unused paste files and dead-session dirs
-// are swept.
+// pasteSweepInterval is how often unsent pastes and dead-session dirs are
+// swept.
 const pasteSweepInterval = time.Hour
 
 // pasteTimestampName is the filename body layout: date + time + 4 random hex
@@ -57,7 +52,7 @@ var pasteLogLinePattern = regexp.MustCompile(
 func RegisterPasteRoutes(app *fiber.App, runs *run.Service) {
 	app.Post("/api/sessions/:id/pastes", func(c fiber.Ctx) error {
 		sessionID := c.Params("id")
-		if !runs.SessionExists(sessionID) {
+		if !acceptsUploads(runs, sessionID) {
 			return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"success": false, "error": "No session '" + sessionID + "'."})
 		}
 		var body struct {
@@ -175,7 +170,7 @@ func countLogLines(text string) int {
 	return count
 }
 
-// sweepPastes removes stale paste files and the paste directories of
+// sweepPastes removes abandoned unsent pastes and the paste directories of
 // sessions that no longer exist. Started once with the daemon; runs forever.
 // The directory is captured at registration so a later CONSOLE_PASTES_DIR
 // change (tests, dev switches) can never redirect the sweeper at a foreign
@@ -199,46 +194,16 @@ func sweepOnce(dir string, sessionExists func(string) bool) {
 	if err != nil {
 		return
 	}
-	now := time.Now()
 	for _, entry := range entries {
 		if !entry.IsDir() {
 			continue
 		}
-		sessionID := entry.Name()
-		path := filepath.Join(dir, sessionID)
-		// A session that no longer exists (deleted, or the daemon was reset
-		// with a fresh DB) has nothing left that can reference its paste
-		// file — drop the whole directory regardless of age.
-		if sessionExists != nil && !sessionExists(sessionID) {
+		path := filepath.Join(dir, entry.Name())
+		if entry.Name() == utils.UnsentUploadID {
+			utils.SweepHeldFiles(path, sessionExists)
+		} else if sessionExists != nil && !sessionExists(entry.Name()) {
+			// Deleted for good, or the daemon was reset with a fresh DB.
 			_ = os.RemoveAll(path)
-			continue
-		}
-		files, err := os.ReadDir(path)
-		if err != nil {
-			continue
-		}
-		staleOnly := len(files) > 0
-		for _, file := range files {
-			if file.IsDir() {
-				staleOnly = false
-				continue
-			}
-			full := filepath.Join(path, file.Name())
-			info, statErr := file.Info()
-			if statErr != nil {
-				staleOnly = false
-				continue
-			}
-			if now.Sub(info.ModTime()) > pasteFileStaleAfter {
-				if unlinkErr := os.Remove(full); unlinkErr != nil {
-					staleOnly = false
-				}
-				continue
-			}
-			staleOnly = false
-		}
-		if staleOnly || len(files) == 0 {
-			_ = os.Remove(path)
 		}
 	}
 }

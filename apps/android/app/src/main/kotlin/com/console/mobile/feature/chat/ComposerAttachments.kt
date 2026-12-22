@@ -4,6 +4,8 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.provider.OpenableColumns
+import android.webkit.MimeTypeMap
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -36,8 +38,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.request.ImageRequest
-import android.provider.OpenableColumns
-import android.webkit.MimeTypeMap
 import com.console.mobile.AppContainer
 import com.console.mobile.core.util.downscaleForUpload
 import com.console.mobile.core.util.exifMatrix
@@ -130,14 +130,14 @@ private fun readGenericFile(
 ): StagedFile? =
     try {
         val bytes = readCapped(context, uri, MAX_GENERIC_BYTES) ?: return null
-            val fileName = displayName(context, uri) ?: "upload"
-            val mimeType =
-                context.contentResolver.getType(uri)?.lowercase()
-                    ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(
-                        fileName.substringAfterLast('.', "").lowercase(),
-                    )
-                    ?: "application/octet-stream"
-            StagedFile(id = newAttachmentId(), fileName = fileName, bytes = bytes, mimeType = mimeType)
+        val fileName = displayName(context, uri) ?: "upload"
+        val mimeType =
+            context.contentResolver.getType(uri)?.lowercase()
+                ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(
+                    fileName.substringAfterLast('.', "").lowercase(),
+                )
+                ?: "application/octet-stream"
+        StagedFile(id = newAttachmentId(), fileName = fileName, bytes = bytes, mimeType = mimeType)
     } catch (_: Exception) {
         null
     }
@@ -299,7 +299,7 @@ fun PendingFileStrip(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (file.uploading) {
-                    LoadingIndicator(modifier = Modifier.size(14.dp),)
+                    LoadingIndicator(modifier = Modifier.size(14.dp))
                 } else {
                     Icon(TablerIcons.Outline.FileText, contentDescription = null, tint = NewTheme.TextMuted, modifier = Modifier.size(16.dp))
                 }
