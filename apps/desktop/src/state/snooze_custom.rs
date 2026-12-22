@@ -1,12 +1,13 @@
 //! Custom snooze deadline picker: a modal calendar with a visual month
-//! grid (GPUI has no native date picker), an hour/minute time field and
-//! quick chips for the common cases. A live preview names the exact
-//! deadline (or why it is invalid) before anything is sent.
+//! grid (GPUI has no native date picker), one-tap times with a typed
+//! fallback, and a confirm button that names the exact deadline (or says
+//! why it is invalid) before anything is sent.
 
 use chrono::{Datelike, Local, NaiveDate, TimeZone, Timelike};
 use gpui::{
-    App, AppContext as _, Context, Entity, InteractiveElement, IntoElement, ParentElement, Render,
-    Styled, Window, div, prelude::FluentBuilder, px,
+    App, AppContext as _, Context, Entity, FocusHandle, InteractiveElement, IntoElement,
+    ParentElement, Render, StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder,
+    px,
 };
 
 use console_ui::input::ComposerInput;
@@ -27,6 +28,8 @@ pub struct SnoozeCustomPanel {
     view_year: i32,
     view_month: u32,
     selected: Option<NaiveDate>,
+    typing_time: bool,
+    focus: FocusHandle,
 }
 
 impl SnoozeCustomPanel {
@@ -44,6 +47,8 @@ impl SnoozeCustomPanel {
             view_year: Local::now().year(),
             view_month: Local::now().month(),
             selected: None,
+            typing_time: false,
+            focus: cx.focus_handle(),
         }
     }
 
@@ -61,9 +66,10 @@ impl SnoozeCustomPanel {
         self.view_year = now.year();
         self.view_month = now.month();
         self.selected = Some(now.date_naive() + chrono::Duration::days(1));
+        self.typing_time = false;
         self.time_input
-            .update(cx, |input, cx| input.set_content("09:00", cx));
-        let focus = self.time_input.read(cx).focus();
+            .update(cx, |input, cx| input.set_content(TIMES[0], cx));
+        let focus = self.focus.clone();
         window.on_next_frame(move |window, _| {
             window.on_next_frame(move |window, cx| window.focus(&focus, cx));
         });
@@ -101,6 +107,21 @@ impl SnoozeCustomPanel {
         cx.notify();
     }
 
+    fn pick_time(&mut self, time: &'static str, window: &mut Window, cx: &mut Context<Self>) {
+        self.typing_time = false;
+        self.time_input
+            .update(cx, |input, cx| input.set_content(time, cx));
+        window.focus(&self.focus, cx);
+        cx.notify();
+    }
+
+    fn type_time(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.typing_time = true;
+        let focus = self.time_input.read(cx).focus();
+        window.on_next_frame(move |window, cx| window.focus(&focus, cx));
+        cx.notify();
+    }
+
     fn shift_month(&mut self, delta: i32, cx: &mut Context<Self>) {
         let mut y = self.view_year;
         let mut m = self.view_month as i32 + delta;
@@ -111,6 +132,10 @@ impl SnoozeCustomPanel {
         while m > 12 {
             m -= 12;
             y += 1;
+        }
+        let now = Local::now();
+        if (y, m as u32) < (now.year(), now.month()) {
+            return;
         }
         self.view_year = y;
         self.view_month = m as u32;
@@ -134,6 +159,8 @@ impl SnoozeCustomPanel {
         }
     }
 }
+
+const TIMES: [&str; 3] = ["09:00", "13:00", "18:00"];
 
 fn month_cells(year: i32, month: u32) -> Vec<Option<NaiveDate>> {
     let first = NaiveDate::from_ymd_opt(year, month, 1).expect("valid month");
@@ -175,7 +202,7 @@ impl Render for SnoozeCustomPanel {
                 let dt =
                     chrono::DateTime::from_timestamp_millis(*ms).map(|d| d.with_timezone(&Local));
                 match dt {
-                    Some(d) => format!("Snooze until {}", d.format("%a %d %b, %H:%M")),
+                    Some(d) => format!("Snooze until {}", d.format("%a %-d %b, %H:%M")),
                     None => String::new(),
                 }
             }
@@ -253,7 +280,10 @@ impl Render for SnoozeCustomPanel {
         // Day grid.
         let mut grid = div().flex().flex_col().gap(px(2.0));
         let cells = month_cells(self.view_year, self.view_month);
-        for week in cells.chunks(7) {
+        let current_weeks = cells
+            .chunks(7)
+            .filter(|week| week.iter().flatten().any(|date| *date >= today));
+        for week in current_weeks {
             let mut row = div().flex().gap(px(2.0));
             for cell in week {
                 match cell {
@@ -278,14 +308,13 @@ impl Render for SnoozeCustomPanel {
                             .justify_center()
                             .text_size(px(12.5))
                             .when(is_sel, |s| {
-                                s.bg(theme.accent)
-                                    .text_color(gpui::white())
+                                s.bg(theme.text)
+                                    .text_color(theme.canvas)
                                     .font_weight(gpui::FontWeight::SEMIBOLD)
                             })
                             .when(!is_sel && is_today, |s| {
-                                s.border_1()
-                                    .border_color(theme.accent)
-                                    .text_color(theme.text)
+                                s.text_color(theme.accent)
+                                    .font_weight(gpui::FontWeight::SEMIBOLD)
                             })
                             .when(!is_sel && !is_today && past, |s| {
                                 s.text_color(theme.text_ghost)
@@ -294,7 +323,7 @@ impl Render for SnoozeCustomPanel {
                         if !past || is_sel {
                             c = c
                                 .cursor_pointer()
-                                .hover(|s| s.bg(theme.overlay))
+                                .when(!is_sel, |s| s.hover(|s| s.bg(theme.overlay)))
                                 .on_mouse_down(gpui::MouseButton::Left, move |_, window, cx| {
                                     window.refresh();
                                     if let Some(p) = e2.upgrade() {
@@ -309,167 +338,106 @@ impl Render for SnoozeCustomPanel {
             }
             grid = grid.child(row);
         }
-        // Quick chips.
-        let chip = |id: &'static str,
-                    label: &'static str,
-                    date: NaiveDate,
-                    entity: gpui::WeakEntity<Self>| {
-            let e2 = entity;
+        let typed = self.time_input.read(cx).content().trim().to_string();
+        let time_chip = |id: &'static str, label: &'static str, active: bool| {
             div()
                 .id(id)
-                .px(px(10.0))
-                .py(px(5.0))
-                .rounded_full()
-                .border_1()
-                .border_color(theme.border_strong)
+                .flex_1()
+                .h(px(30.0))
+                .rounded(px(8.0))
+                .flex()
+                .items_center()
+                .justify_center()
                 .cursor_pointer()
                 .text_size(px(12.0))
-                .text_color(theme.text_secondary)
-                .hover(|s| s.bg(theme.overlay).text_color(theme.text))
-                .on_mouse_down(gpui::MouseButton::Left, move |_, window, cx| {
-                    window.refresh();
-                    if let Some(p) = e2.upgrade() {
-                        p.update(cx, |this, cx| this.pick_day(date, cx));
-                    }
-                    cx.stop_propagation();
+                .when(active, |s| s.bg(theme.text).text_color(theme.canvas))
+                .when(!active, |s| {
+                    s.bg(theme.overlay)
+                        .text_color(theme.text)
+                        .hover(|s| s.bg(theme.overlay_strong))
                 })
-                .child(label.to_string())
+                .child(label)
         };
-        let today_plus = |n: i64| today + chrono::Duration::days(n);
-        let chips = div()
+        let times = div()
             .flex()
             .gap(px(6.0))
-            .child(chip("snooze-chip-today", "Today", today, entity.clone()))
-            .child(chip(
-                "snooze-chip-tomorrow",
-                "Tomorrow",
-                today_plus(1),
-                entity.clone(),
-            ))
-            .child(chip(
-                "snooze-chip-3d",
-                "In 3 days",
-                today_plus(3),
-                entity.clone(),
-            ))
-            .child(chip(
-                "snooze-chip-week",
-                "Next week",
-                today_plus(7),
-                entity.clone(),
-            ));
+            .children(TIMES.into_iter().map(|time| {
+                time_chip(time, time, !self.typing_time && typed == time).on_click(
+                    cx.listener(move |this, _, window, cx| this.pick_time(time, window, cx)),
+                )
+            }))
+            .child(
+                time_chip("snooze-time-other", "Other", self.typing_time)
+                    .on_click(cx.listener(|this, _, window, cx| this.type_time(window, cx))),
+            );
+        let confirm = div()
+            .id("snooze-confirm")
+            .h(px(34.0))
+            .rounded(px(8.0))
+            .flex()
+            .items_center()
+            .justify_center()
+            .text_size(px(12.5))
+            .font_weight(gpui::FontWeight::SEMIBOLD)
+            .when(valid, |s| {
+                s.bg(theme.text)
+                    .text_color(theme.canvas)
+                    .cursor_pointer()
+                    .hover(|s| s.opacity(0.9))
+            })
+            .when(!valid, |s| s.bg(theme.overlay).text_color(theme.warning))
+            .on_mouse_down(gpui::MouseButton::Left, move |_, window, cx| {
+                if valid && let Some(p) = confirm_entity.upgrade() {
+                    p.update(cx, |this, cx| this.confirm(window, cx));
+                }
+                window.refresh();
+            })
+            .child(preview);
         let card = div()
             .occlude()
+            .track_focus(&self.focus)
             .key_context(SNOOZE_CUSTOM_CONTEXT)
             .on_action(
                 cx.listener(|this, _: &SnoozeCustomConfirm, window, cx| this.confirm(window, cx)),
             )
             .on_action(cx.listener(|this, _: &SnoozeCustomCancel, _, cx| this.hide(cx)))
             .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .w(px(360.0))
-            .p(px(16.0))
+            .w(px(294.0))
+            .p(px(14.0))
             .flex()
             .flex_col()
-            .gap(px(10.0))
-            .rounded(px(12.0))
+            .gap(px(12.0))
+            .rounded(px(14.0))
             .border_1()
             .border_color(theme.border_strong)
             .bg(theme.menu)
             .shadow_lg()
-            .child(
-                div()
-                    .text_size(px(14.0))
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .text_color(theme.text)
-                    .child("Snooze until"),
-            )
             .child(header)
-            .child(weekday_row)
-            .child(grid)
             .child(
                 div()
                     .flex()
-                    .items_center()
-                    .gap(px(8.0))
-                    .child(
-                        div()
-                            .text_size(px(12.5))
-                            .text_color(theme.text_secondary)
-                            .child("at"),
-                    )
-                    .child(
-                        div()
-                            .id("snooze-time-field")
-                            .w(px(84.0))
-                            .h(px(32.0))
-                            .px(px(10.0))
-                            .rounded(px(8.0))
-                            .border_1()
-                            .border_color(theme.border_strong)
-                            .bg(theme.inset)
-                            .flex()
-                            .items_center()
-                            .child(self.time_input.clone()),
-                    ),
+                    .flex_col()
+                    .gap(px(2.0))
+                    .child(weekday_row)
+                    .child(grid),
             )
-            .child(chips)
-            .child(
-                div()
-                    .text_size(px(12.5))
-                    .text_color(if valid {
-                        theme.text_secondary
-                    } else {
-                        theme.warning
-                    })
-                    .child(preview),
-            )
-            .child(
-                div()
-                    .flex()
-                    .justify_end()
-                    .gap(px(8.0))
-                    .child(
-                        div()
-                            .id("snooze-cancel")
-                            .px(px(12.0))
-                            .py(px(6.0))
-                            .rounded(px(7.0))
-                            .cursor_pointer()
-                            .text_size(px(13.0))
-                            .text_color(theme.text_secondary)
-                            .hover(|s| s.bg(theme.overlay))
-                            .on_mouse_down(gpui::MouseButton::Left, {
-                                let e = entity;
-                                move |_, window, cx| {
-                                    if let Some(p) = e.upgrade() {
-                                        p.update(cx, |this, cx| this.hide(cx));
-                                    }
-                                    window.refresh();
-                                }
-                            })
-                            .child("Cancel"),
-                    )
-                    .child(
-                        div()
-                            .id("snooze-confirm")
-                            .px(px(12.0))
-                            .py(px(6.0))
-                            .rounded(px(7.0))
-                            .cursor_pointer()
-                            .text_size(px(13.0))
-                            .when(valid, |s| s.bg(theme.accent).text_color(gpui::white()))
-                            .when(!valid, |s| s.text_color(theme.text_ghost))
-                            .on_mouse_down(gpui::MouseButton::Left, move |_, window, cx| {
-                                if valid {
-                                    if let Some(p) = confirm_entity.upgrade() {
-                                        p.update(cx, |this, cx| this.confirm(window, cx));
-                                    }
-                                }
-                                window.refresh();
-                            })
-                            .child("Snooze"),
-                    ),
-            )
+            .child(div().h(px(1.0)).bg(theme.border))
+            .child(times)
+            .when(self.typing_time, |el| {
+                el.child(
+                    div()
+                        .h(px(32.0))
+                        .px(px(10.0))
+                        .rounded(px(8.0))
+                        .border_1()
+                        .border_color(theme.border_strong)
+                        .bg(theme.inset)
+                        .flex()
+                        .items_center()
+                        .child(self.time_input.clone()),
+                )
+            })
+            .child(confirm)
             .into_any_element();
         div()
             .absolute()
