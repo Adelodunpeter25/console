@@ -212,6 +212,9 @@ fun HtmlPreviewWebView(
                                 ) {
                                     return false
                                 }
+                                // An inline card renders without being asked, so only a
+                                // tap may take the user out of the chat.
+                                if (nestedInList && !request.hasGesture()) return true
                                 externalCallback.get()?.invoke(target)
                                 return true
                             }

@@ -28,10 +28,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.console.mobile.core.util.openInBrowser
 import com.console.mobile.data.model.HtmlArtifact
 import com.console.mobile.ui.components.common.new.OverflowMenu
 import com.console.mobile.ui.components.common.new.OverflowMenuItem
@@ -78,6 +80,7 @@ fun HtmlResultCard(
     }
     val expanded = expandedHtml[artifact.path] ?: false
     val maxHeight = inlineWebViewMaxHeightDp(INLINE_MAX_HEIGHT_DP)
+    val context = LocalContext.current
     // Sized to the page so it never scrolls inside the card; the hint is only
     // used until the page reports its real height.
     var frameHeight by remember(artifact.path) {
@@ -167,6 +170,7 @@ fun HtmlResultCard(
                             path = artifact.path,
                             sessionId = sessionId.takeIf { it.isNotBlank() },
                             nestedInList = true,
+                            onExternalUrl = { openInBrowser(context, it) },
                             onContentHeight = { frameHeight = it.coerceIn(80, INLINE_MAX_HEIGHT_DP) },
                             // The frame above has the height; the WebView must fill it.
                             // With only fillMaxWidth its Box took a height of 0, since
