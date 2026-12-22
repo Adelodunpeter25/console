@@ -205,7 +205,7 @@ fun PortsScreen(
                                     notice = null
                                     val url = repo.openUrl(serverId ?: return@launch, row.port)
                                     openingPort = null
-                                    if (url != null) onOpenPort(url) else notice = "Port ${row.port} has no public URL yet. The relay is still connecting."
+                                    if (url != null) onOpenPort(url) else notice = "Port ${row.port} has no public URL yet. Try again in a moment."
                                 }
                             },
                             onUnforward = {

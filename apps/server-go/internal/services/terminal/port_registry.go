@@ -1,6 +1,6 @@
 // Localhost port discovery: observe terminal and job output for localhost
 // URLs, probe liveness, track which ports are forwarded and reap dead
-// entries. Public URLs come from the relay (see SetURLFunc).
+// entries. Public URLs come from the tunnel (see SetURLFunc).
 package terminal
 
 import (
@@ -22,6 +22,8 @@ import (
 
 const (
 	probeTimeout = 2 * time.Second
+	// How long Forward waits for a new port's public URL.
+	urlWait = 10 * time.Second
 	// A candidate (host:port) is well under this, so the carried partial line
 	// only needs its last bytes. Without a cap, output with no newline (a
 	// \r progress bar) grows the tail and rescans it on every read.
@@ -80,7 +82,7 @@ func NewPortRegistry() *PortRegistry {
 }
 
 // SetURLFunc sets how a forwarded port is turned into the public URL clients
-// open. It returns "" until the relay has a URL.
+// open. It returns "" until the port's link is connected.
 func (r *PortRegistry) SetURLFunc(fn func(port int) string) {
 	r.mu.Lock()
 	r.urlFor = fn
@@ -223,13 +225,27 @@ func (r *PortRegistry) Forward(port int, projectID string) (types.ClientPort, er
 			r.mu.Unlock()
 			r.notify()
 		}
-		return r.clientEntry(existing), nil
+		return r.withURL(existing), nil
 	}
 	entry, err := r.createEntry(port, nil, true, projectID)
 	if err != nil {
 		return types.ClientPort{}, err
 	}
-	return r.clientEntry(entry), nil
+	return r.withURL(entry), nil
+}
+
+// withURL waits briefly for the link to connect: clients open the URL from the
+// reply.
+func (r *PortRegistry) withURL(entry *portEntry) types.ClientPort {
+	r.mu.Lock()
+	linked := r.urlFor != nil
+	r.mu.Unlock()
+	out := r.clientEntry(entry)
+	for deadline := time.Now().Add(urlWait); linked && out.URL == "" && time.Now().Before(deadline); {
+		time.Sleep(100 * time.Millisecond)
+		out = r.clientEntry(entry)
+	}
+	return out
 }
 
 func (r *PortRegistry) createEntry(port int, owner *PortOwner, manual bool, projectID string) (*portEntry, error) {

@@ -36,7 +36,6 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/usagestats"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/sysproc"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/tunnel"
-	"github.com/Adelodunpeter25/console/apps/server-go/internal/tunnel/cfrelay"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/tunnel/opentunnel"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/utils"
 )
@@ -266,9 +265,6 @@ func Run() error {
 		if remote, ok := tunnel.ReadInfo(tunnelDir); ok {
 			info.NodeID, info.PublicURL = remote.NodeID, remote.URL
 		}
-		if relay, ok := cfrelay.ReadInfo(filepath.Join(tunnelDir, "relay")); ok {
-			info.PublicURL = relay.URL
-		}
 		if settings, err := egress.LoadSettings(utils.ConsoleStorageDir()); err == nil {
 			info.ShareInternet = settings.Share
 		}
@@ -422,7 +418,6 @@ func startRemoteAccess(listenAddr string, ports *terminal.PortRegistry) func() {
 	}
 	target := net.JoinHostPort("127.0.0.1", port)
 	dir := filepath.Join(utils.ConsoleStorageDir(), "tunnel")
-	relayURL, stopRelay := startPortRelay(dir, ports)
 	webhooks, portLinks := webhookTunnelEnabled(), portLinksEnabled()
 	if tunnel.IrohSelected() {
 		stopIroh, err := tunnel.StartIroh(dir, target, tunnel.Protocol{ALPN: egress.ALPN, Serve: egressService.ServeStream}, func(id string, open tunnel.Opener) {
@@ -440,11 +435,10 @@ func startRemoteAccess(listenAddr string, ports *terminal.PortRegistry) func() {
 				manager, stop := startOpenTunnel(dir, target, false, !webhooks)
 				stopOpen = stop
 				if manager != nil && portLinks {
-					stopOpen = startPortLinks(manager, ports, relayURL, stop)
+					stopOpen = startPortLinks(manager, ports, stop)
 				}
 			}
 			return func() {
-				stopRelay()
 				stopOpen()
 				stopIroh()
 			}
@@ -453,54 +447,16 @@ func startRemoteAccess(listenAddr string, ports *terminal.PortRegistry) func() {
 	}
 	manager, stopOpen := startOpenTunnel(dir, target, true, false)
 	if manager != nil && portLinks {
-		stopOpen = startPortLinks(manager, ports, relayURL, stopOpen)
+		stopOpen = startPortLinks(manager, ports, stopOpen)
 	}
 	return func() {
-		stopRelay()
 		stopOpen()
 	}
 }
 
-// startPortRelay gives every forwarded port a public URL through the relay
-// module of the control plane in apps/control-plane. CONSOLE_RELAY_API points it at another relay,
-// CONSOLE_RELAY_NAME asks for a name on the first run, and CONSOLE_RELAY_API=off
-// turns it off.
 var accountService *cloudauth.Service
 
 var egressService *egress.Service
-
-// The returned URL function gives a port's address on the relay, or "".
-func startPortRelay(dir string, ports *terminal.PortRegistry) (func(int) string, func()) {
-	none := func(int) string { return "" }
-	api := os.Getenv("CONSOLE_RELAY_API")
-	switch strings.ToLower(strings.TrimSpace(api)) {
-	case "off", "0", "false", "no", "disabled":
-		return none, func() {}
-	}
-	manager := &cfrelay.Manager{
-		API:    api,
-		Name:   os.Getenv("CONSOLE_RELAY_NAME"),
-		Dir:    filepath.Join(dir, "relay"),
-		Logger: slog.Default(),
-		Ports:  ports.Forwarded,
-	}
-	// /register now requires enrollment: the relay manager authenticates
-	// with this server's account credential and resumes its held name.
-	if accountService != nil {
-		manager.Credentials = accountService.Credential
-		manager.RememberRelay = accountService.RememberRelay
-	}
-	manager.OnReady = func(url string) {
-		slog.Info("port relay ready", "url", url)
-		ports.URLsChanged()
-	}
-	ports.SetURLFunc(manager.PortURL)
-	if err := manager.Start(context.Background()); err != nil {
-		slog.Warn("port relay is unavailable", "error", err)
-		return none, func() {}
-	}
-	return manager.PortURL, manager.Close
-}
 
 func webhookTunnelEnabled() bool {
 	switch strings.ToLower(strings.TrimSpace(os.Getenv("CONSOLE_WEBHOOK_TUNNEL"))) {
@@ -511,7 +467,7 @@ func webhookTunnelEnabled() bool {
 }
 
 // portLinksEnabled reports whether forwarded ports get their own OpenTunnel
-// hostname. CONSOLE_PORT_TUNNEL=off leaves them on the relay only.
+// hostname. CONSOLE_PORT_TUNNEL=off gives them no public URL.
 func portLinksEnabled() bool {
 	switch strings.ToLower(strings.TrimSpace(os.Getenv("CONSOLE_PORT_TUNNEL"))) {
 	case "0", "off", "false", "no", "disabled":
@@ -520,24 +476,17 @@ func portLinksEnabled() bool {
 	return true
 }
 
-// startPortLinks prefers a port's own hostname over its relay path, which is
-// used until the hostname is connected.
-func startPortLinks(manager *opentunnel.Manager, ports *terminal.PortRegistry, relayURL func(int) string, stopTunnel func()) func() {
+// startPortLinks gives every forwarded port its own public hostname.
+func startPortLinks(manager *opentunnel.Manager, ports *terminal.PortRegistry, stopTunnel func()) func() {
 	links := &opentunnel.PortLinks{
-		Manager: manager,
-		Ports:   ports.Forwarded,
-		Dial:    terminal.DialLoopbackContext,
-		Reserve: ports.Reserve,
-		Release: ports.Release,
+		Manager:  manager,
+		Ports:    ports.Forwarded,
+		Dial:     terminal.DialLoopbackContext,
+		Reserve:  ports.Reserve,
+		Release:  ports.Release,
+		OnChange: ports.URLsChanged,
 	}
-	urlFor := func(port int) string {
-		if url := links.URL(port); url != "" {
-			return url
-		}
-		return relayURL(port)
-	}
-	links.OnChange = ports.URLsChanged
-	ports.SetURLFunc(urlFor)
+	ports.SetURLFunc(links.URL)
 	ctx, cancel := context.WithCancel(context.Background())
 	go func() {
 		defer crashreport.Recover()

@@ -174,6 +174,11 @@ func (p *PortLinks) proxy(port int) http.Handler {
 			r.Out.Host = host
 			r.Out.Header.Set("X-Forwarded-Host", r.In.Host)
 			r.Out.Header.Set("X-Forwarded-Proto", "https")
+			// Apps compare a websocket's Origin with their Host. Another site's
+			// Origin is left alone, so it is still refused.
+			if r.In.Header.Get("Origin") == "https://"+r.In.Host {
+				r.Out.Header.Set("Origin", "http://"+host)
+			}
 		},
 		Transport: &http.Transport{
 			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
