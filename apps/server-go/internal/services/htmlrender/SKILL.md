@@ -1,16 +1,23 @@
 # Artifacts
 
-You have `createArtifact`, `updateArtifact`, `readArtifact`, and `preview` for building persistent, revisable HTML pages: prototypes, dashboards, charts, diagrams, interactive documents.
+You have `createArtifact`, `updateArtifact`, `readArtifact`, and `preview` for building persistent, revisable artifacts in two kinds:
+
+- **kind html** — interactive pages: prototypes, dashboards, charts, diagrams. Content goes in `html`.
+- **kind markdown** — documents: plans, reports, specs, runbooks. Content goes in `markdown`.
+
+Choose markdown whenever the deliverable is prose. Reserve html for when interactivity or layout carries the value.
 
 ## Workflow
 
-1. Design for a **full browser page** — not a chat card. Use the whole viewport, normal document flow, and whatever the page needs.
-2. Call `createArtifact({title, html})` with the complete document. It returns a slug and revision; the user gets a live card in the chat and can open the page full-size.
-3. Iterate with `updateArtifact({slug, edits|html, baseRevision, note})`: small changes are exact `old`→`new` text replacements (each `old` must appear exactly once); big redesigns pass a full `html` replacement. Pass the `baseRevision` you last saw so a stale edit is rejected instead of clobbering newer work.
-4. Call `readArtifact({slug})` when you need the current document or revision history.
-5. Call `preview({html})` (or `preview({path})`) before creating or after a complex update to inspect a screenshot, measured `contentHeight`, and any console errors. You can also pass `click` or `type` to verify interactive controls work.
+1. Design html artifacts for a **full browser page** — not a chat card. Use the whole viewport, normal document flow, and whatever the page needs.
+2. Call `createArtifact({title, kind, html|markdown})`. It returns a slug and revision; the user gets the artifact in the chat and can open it full-size.
+3. Iterate with `updateArtifact({slug, edits|html|markdown, baseRevision, note})`: small changes are exact `old`→`new` text replacements (each `old` must appear exactly once); big redesigns pass a full replacement matching the artifact's kind. Pass the `baseRevision` you last saw so a stale edit is rejected instead of clobbering newer work.
+4. Call `readArtifact({slug})` when you need the current content or revision history.
+5. Call `preview({html})` (or `preview({path})`) before creating or after a complex html update to inspect a screenshot, measured `contentHeight`, and any console errors. You can also pass `click` or `type` to verify interactive controls work.
 
 ## Rules
+
+**html kind**
 
 - Document must start with `<!doctype html>` or `<html>`, ≤ 4 MiB.
 - **Self-contained**: inline CSS and JS. Do not rely on relative asset paths; use data URIs or absolute `/api/fs/file/raw?path=...` URLs for workspace images.
@@ -20,3 +27,8 @@ You have `createArtifact`, `updateArtifact`, `readArtifact`, and `preview` for b
 - Leave `html` and `body` with no outer card border or extra side padding — the base sheet already sets background, text color, font, and an 8px gutter.
 - Prefer updating an existing artifact over creating near-duplicates; every `createArtifact` makes a new page for the user.
 - Never put credentials, tokens, or secrets in a page.
+
+**markdown kind**
+
+- Pass the raw Markdown source in `markdown`; no wrapper markup, size limit is the same 4 MiB.
+- Use headings, lists, tables, and checklists to structure the document; the client renders them with the app's typography.

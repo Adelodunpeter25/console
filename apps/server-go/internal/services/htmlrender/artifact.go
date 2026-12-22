@@ -29,9 +29,15 @@ type Revision struct {
 type Meta struct {
 	Title     string     `json:"title"`
 	Slug      string     `json:"slug"`
+	Kind      string     `json:"kind"` // "html" or "markdown"
 	Created   time.Time  `json:"created"`
 	Revisions []Revision `json:"revisions"`
 }
+
+const (
+	KindHTML     = "html"
+	KindMarkdown = "markdown"
+)
 
 // Revision returns the current revision number; zero means no artifact yet.
 func (m *Meta) Revision() int {
@@ -48,17 +54,20 @@ type Edit struct {
 }
 
 type createInput struct {
-	Title string `json:"title" jsonschema:"required,description=Human-readable artifact name; also derives its slug."`
-	HTML  string `json:"html" jsonschema:"required,description=The full HTML document (starts with <!doctype html> or <html>; inline CSS/JS, workspace images via absolute /api/fs/file/raw URLs)."`
-	Note  string `json:"note,omitempty" jsonschema:"description=Short description of this first version."`
+	Title    string `json:"title" jsonschema:"required,description=Human-readable artifact name; also derives its slug."`
+	Kind     string `json:"kind,omitempty" jsonschema:"description=html (default) for a visual/interactive page, or markdown for a document such as a plan or report."`
+	HTML     string `json:"html,omitempty" jsonschema:"description=For kind html: the full HTML document (starts with <!doctype html> or <html>; inline CSS/JS, workspace images via absolute /api/fs/file/raw URLs)."`
+	Markdown string `json:"markdown,omitempty" jsonschema:"description=For kind markdown: the Markdown source of the document."`
+	Note     string `json:"note,omitempty" jsonschema:"description=Short description of this first version."`
 }
 
 type updateInput struct {
-	Slug        string `json:"slug" jsonschema:"required,description=Artifact slug returned by createArtifact."`
-	HTML        string `json:"html,omitempty" jsonschema:"description=Full replacement document. Mutually exclusive with edits."`
-	Edits       []Edit `json:"edits,omitempty" jsonschema:"description=Exact text replacements: each old snippet must appear exactly once in the current document. Mutually exclusive with html."`
-	BaseRevision int   `json:"baseRevision,omitempty" jsonschema:"description=Revision the edits were written against. The update is rejected when the artifact has moved past it."`
-	Note        string `json:"note,omitempty" jsonschema:"description=Short description of what changed."`
+	Slug         string `json:"slug" jsonschema:"required,description=Artifact slug returned by createArtifact."`
+	HTML         string `json:"html,omitempty" jsonschema:"description=For kind html: full replacement document. Mutually exclusive with edits."`
+	Markdown     string `json:"markdown,omitempty" jsonschema:"description=For kind markdown: full replacement Markdown source. Mutually exclusive with edits."`
+	Edits        []Edit `json:"edits,omitempty" jsonschema:"description=Exact text replacements: each old snippet must appear exactly once in the current document. Mutually exclusive with html/markdown."`
+	BaseRevision int    `json:"baseRevision,omitempty" jsonschema:"description=Revision the edits were written against. The update is rejected when the artifact has moved past it."`
+	Note         string `json:"note,omitempty" jsonschema:"description=Short description of what changed."`
 }
 
 type readInput struct {
@@ -69,7 +78,7 @@ type readInput struct {
 func NewCreateArtifactTool(root string) tools.Tool {
 	return tools.NewTool(
 		"createArtifact",
-		"Create a persistent artifact: a named, revisable HTML page (prototype, dashboard, chart, interactive document) that the user can open full-page and that you can update in place later. Pass the complete HTML document.",
+		"Create a persistent artifact: a named, revisable page the user can open full-page and that you can update in place later. kind html (default) takes html (a prototype, dashboard, or interactive page); kind markdown takes markdown (a plan, report, or document).",
 		tools.TierWrite,
 		func(_ context.Context, in createInput) (any, error) {
 			return executeCreate(root, in)
@@ -81,7 +90,7 @@ func NewCreateArtifactTool(root string) tools.Tool {
 func NewUpdateArtifactTool(root string) tools.Tool {
 	return tools.NewTool(
 		"updateArtifact",
-		"Update an existing artifact: pass edits (exact old/new text replacements) for small changes, or html for a full rewrite. The artifact keeps its name and history.",
+		"Update an existing artifact: pass edits (exact old/new text replacements) for small changes, or html/markdown (matching the artifact's kind) for a full rewrite. The artifact keeps its name and history.",
 		tools.TierWrite,
 		func(_ context.Context, in updateInput) (any, error) {
 			return executeUpdate(root, in)
@@ -107,19 +116,50 @@ func executeCreate(root string, in createInput) (any, error) {
 		return nil, tools.NewToolError("title is required")
 	}
 	title = truncateTitle(title)
-	doc, err := validatedDoc(in.HTML)
+	kind, doc, err := createContent(in)
 	if err != nil {
 		return nil, err
 	}
-	if err := RejectViewportUnits(doc); err != nil {
-		return nil, tools.NewToolError("%v", err)
-	}
-	meta := Meta{Title: title, Created: time.Now().UTC()}
+	meta := Meta{Title: title, Kind: kind, Created: time.Now().UTC()}
 	slug, err := storeArtifact(root, slugify(title, root), doc, &meta, in.Note)
 	if err != nil {
 		return nil, tools.NewToolError("%v", err)
 	}
 	return artifactEnvelope(root, slug, meta, fmt.Sprintf("Created artifact %q (revision %d).", title, meta.Revision()))
+}
+
+// createContent resolves the kind and validates the matching content field.
+func createContent(in createInput) (string, string, error) {
+	kind := KindHTML
+	if strings.TrimSpace(in.Kind) != "" {
+		kind = strings.ToLower(strings.TrimSpace(in.Kind))
+	}
+	if kind != KindHTML && kind != KindMarkdown {
+		return "", "", tools.NewToolError("kind must be %q or %q", KindHTML, KindMarkdown)
+	}
+	switch kind {
+	case KindHTML:
+		if strings.TrimSpace(in.HTML) == "" {
+			return "", "", tools.NewToolError("html is required for kind html")
+		}
+		doc, err := validatedDoc(in.HTML)
+		if err != nil {
+			return "", "", err
+		}
+		if err := RejectViewportUnits(doc); err != nil {
+			return "", "", tools.NewToolError("%v", err)
+		}
+		return kind, doc, nil
+	default: // markdown
+		if strings.TrimSpace(in.Markdown) == "" {
+			return "", "", tools.NewToolError("markdown is required for kind markdown")
+		}
+		doc, err := validatedMarkdown(in.Markdown)
+		if err != nil {
+			return "", "", err
+		}
+		return kind, doc, nil
+	}
 }
 
 func executeUpdate(root string, in updateInput) (any, error) {
@@ -134,13 +174,13 @@ func executeUpdate(root string, in updateInput) (any, error) {
 	if in.BaseRevision != 0 && in.BaseRevision != meta.Revision() {
 		return nil, tools.NewToolError("artifact is at revision %d, not %d; call readArtifact to see the current document", meta.Revision(), in.BaseRevision)
 	}
-	doc, err := readDoc(root, slug)
+	doc, err := readDoc(root, slug, meta.Kind)
 	if err != nil {
 		return nil, err
 	}
 	switch {
-	case len(in.Edits) > 0 && strings.TrimSpace(in.HTML) != "":
-		return nil, tools.NewToolError("pass either html or edits, not both")
+	case len(in.Edits) > 0 && (strings.TrimSpace(in.HTML) != "" || strings.TrimSpace(in.Markdown) != ""):
+		return nil, tools.NewToolError("pass either html/markdown or edits, not both")
 	case len(in.Edits) > 0:
 		for i, e := range in.Edits {
 			if e.Old == "" {
@@ -151,16 +191,28 @@ func executeUpdate(root string, in updateInput) (any, error) {
 			}
 			doc = strings.Replace(doc, e.Old, e.New, 1)
 		}
-	case strings.TrimSpace(in.HTML) != "":
-		doc, err = validatedDoc(in.HTML)
+	case strings.TrimSpace(in.HTML) != "" || strings.TrimSpace(in.Markdown) != "":
+		if meta.Kind == KindMarkdown && strings.TrimSpace(in.HTML) != "" {
+			return nil, tools.NewToolError("%q is a markdown artifact; pass markdown, not html", slug)
+		}
+		if meta.Kind != KindMarkdown && strings.TrimSpace(in.Markdown) != "" {
+			return nil, tools.NewToolError("%q is an html artifact; pass html, not markdown", slug)
+		}
+		if meta.Kind == KindMarkdown {
+			doc, err = validatedMarkdown(in.Markdown)
+		} else {
+			doc, err = validatedDoc(in.HTML)
+		}
 		if err != nil {
 			return nil, err
 		}
+		if meta.Kind == KindHTML {
+			if err := RejectViewportUnits(doc); err != nil {
+				return nil, tools.NewToolError("%v", err)
+			}
+		}
 	default:
 		return nil, tools.NewToolError("pass html or edits")
-	}
-	if err := RejectViewportUnits(doc); err != nil {
-		return nil, tools.NewToolError("%v", err)
 	}
 	if err := writeArtifact(root, slug, doc, &meta, in.Note); err != nil {
 		return nil, tools.NewToolError("%v", err)
@@ -177,7 +229,7 @@ func executeRead(root string, in readInput) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	doc, err := readDoc(root, slug)
+	doc, err := readDoc(root, slug, meta.Kind)
 	if err != nil {
 		return nil, err
 	}
@@ -192,9 +244,10 @@ func executeRead(root string, in readInput) (any, error) {
 	return map[string]any{
 		"slug":     meta.Slug,
 		"title":    meta.Title,
+		"kind":     meta.Kind,
 		"revision": meta.Revision(),
 		"history":  history,
-		"html":     doc,
+		"content":  doc,
 	}, nil
 }
 
@@ -210,23 +263,41 @@ func validatedDoc(html string) (string, error) {
 	return html, nil
 }
 
-// artifactEnvelope is the tool result: model-facing text plus the Html card
-// the client renders (Height 0 means auto-fit).
+// validatedMarkdown applies the size cap to Markdown content; there is no
+// structural requirement beyond being non-empty text.
+func validatedMarkdown(md string) (string, error) {
+	md = strings.TrimSpace(md) + "\n"
+	if len(md) > MaxFileBytes {
+		return "", tools.NewToolError("document is %d bytes; artifacts are capped at %d", len(md), MaxFileBytes)
+	}
+	return md, nil
+}
+
+// artifactEnvelope is the tool result: model-facing text plus, for html
+// artifacts, the card the client renders (Height 0 means auto-fit). Markdown
+// artifacts carry no card until clients render the markdown kind.
 func artifactEnvelope(root, slug string, meta Meta, text string) (any, error) {
 	meta, err := readMeta(root, slug)
 	if err != nil {
 		return nil, err
 	}
-	return tools.Envelope{
-		Content: []map[string]any{{"type": "text", "text": text}},
-		Html: &tools.HtmlArtifact{
-			Path:  docPath(root, slug),
+	env := tools.Envelope{Content: []map[string]any{{"type": "text", "text": text}}}
+	if meta.Kind != KindMarkdown {
+		env.Html = &tools.HtmlArtifact{
+			Path:  docPath(root, slug, meta.Kind),
 			Title: meta.Title,
-		},
-	}, nil
+		}
+	}
+	return env, nil
 }
 
-func docPath(root, slug string) string { return filepath.Join(root, slug+".html") }
+// docPath joins the artifact's document path; the extension follows its kind.
+func docPath(root, slug, kind string) string {
+	if kind == KindMarkdown {
+		return filepath.Join(root, slug+".md")
+	}
+	return filepath.Join(root, slug+".html")
+}
 func metaPath(root, slug string) string { return filepath.Join(root, slug+".json") }
 
 func readMeta(root, slug string) (Meta, error) {
@@ -244,11 +315,14 @@ func readMeta(root, slug string) (Meta, error) {
 	if err := json.Unmarshal(data, &meta); err != nil {
 		return Meta{}, err
 	}
+	if meta.Kind == "" {
+		meta.Kind = KindHTML // artifacts created before kinds existed
+	}
 	return meta, nil
 }
 
-func readDoc(root, slug string) (string, error) {
-	data, err := os.ReadFile(docPath(root, slug))
+func readDoc(root, slug, kind string) (string, error) {
+	data, err := os.ReadFile(docPath(root, slug, kind))
 	if err != nil {
 		if os.IsNotExist(err) {
 			return "", tools.NewToolError("no artifact named %q", slug)
@@ -280,7 +354,7 @@ func storeArtifact(root, slug, doc string, meta *Meta, note string) (string, err
 }
 
 func writeArtifactFiles(root, slug, doc string, meta Meta) error {
-	if err := os.WriteFile(docPath(root, slug), []byte(doc), 0o644); err != nil {
+	if err := os.WriteFile(docPath(root, slug, meta.Kind), []byte(doc), 0o644); err != nil {
 		return err
 	}
 	data, err := json.MarshalIndent(meta, "", "  ")
