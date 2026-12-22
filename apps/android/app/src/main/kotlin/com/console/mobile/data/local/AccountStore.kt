@@ -67,7 +67,12 @@ class AccountStore(
 
     @Synchronized
     fun clear() {
-        prefs.edit().putString(KEY_DEVICE, deviceId()).remove(KEY).remove(KEY_ADDRESSES).apply()
+        prefs
+            .edit()
+            .putString(KEY_DEVICE, deviceId())
+            .remove(KEY)
+            .remove(KEY_ADDRESSES)
+            .apply()
         cached = null
         loaded = true
     }

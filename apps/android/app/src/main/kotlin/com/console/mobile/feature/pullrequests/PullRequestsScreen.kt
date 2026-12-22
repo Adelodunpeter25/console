@@ -37,13 +37,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.console.mobile.AppContainer
+import com.console.mobile.data.api.ConsoleJson
 import com.console.mobile.data.repo.PullRequestRepository
 import com.console.mobile.ui.components.common.new.ActionButton
 import com.console.mobile.ui.components.common.new.EmptyView
 import com.console.mobile.ui.components.common.new.ExpandingSearchHeader
-import com.console.mobile.data.api.ConsoleJson
-import kotlinx.serialization.decodeFromString
-import kotlinx.serialization.encodeToString
 import com.console.mobile.ui.components.common.new.FilterDropdown
 import com.console.mobile.ui.components.common.new.HeaderIconButton
 import com.console.mobile.ui.components.common.new.PageBottomPadding
@@ -56,6 +54,8 @@ import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.GitPullRequest
 import io.github.lyxnx.compose.ui.tablericons.outline.Search
 import kotlinx.coroutines.launch
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
 
 private enum class Scope(
     val wire: String,
@@ -353,7 +353,7 @@ fun PullRequestsScreen(
             modifier = Modifier.fillMaxSize(),
         ) {
             when {
-                serverId == null ->
+                serverId == null -> {
                     Scrollable {
                         EmptyView(
                             "No server",
@@ -361,8 +361,13 @@ fun PullRequestsScreen(
                             icon = TablerIcons.Outline.GitPullRequest,
                         )
                     }
-                loading && rows == null -> PullRequestsSkeleton()
-                error != null ->
+                }
+
+                loading && rows == null -> {
+                    PullRequestsSkeleton()
+                }
+
+                error != null -> {
                     Scrollable {
                         val notConnected = error.orEmpty().contains("not connected", ignoreCase = true)
                         EmptyView(
@@ -378,7 +383,9 @@ fun PullRequestsScreen(
                             },
                         )
                     }
-                visible.isEmpty() ->
+                }
+
+                visible.isEmpty() -> {
                     Scrollable {
                         EmptyView(
                             title = "No pull requests",
@@ -386,7 +393,9 @@ fun PullRequestsScreen(
                             icon = TablerIcons.Outline.GitPullRequest,
                         )
                     }
-                else ->
+                }
+
+                else -> {
                     LazyColumn(
                         state = listState,
                         modifier = Modifier.fillMaxSize(),
@@ -426,6 +435,7 @@ fun PullRequestsScreen(
                             item(key = "more-loading", contentType = "pull-request-skeleton") { PullRequestRowSkeleton() }
                         }
                     }
+                }
             }
         }
     }

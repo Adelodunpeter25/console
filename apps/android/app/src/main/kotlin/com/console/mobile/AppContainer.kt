@@ -2,8 +2,8 @@ package com.console.mobile
 
 import android.content.Context
 import com.console.mobile.core.notification.LocalNotificationPresenter
-import com.console.mobile.core.util.LaunchOptions
 import com.console.mobile.core.notification.NotificationCoordinator
+import com.console.mobile.core.util.LaunchOptions
 import com.console.mobile.data.api.HttpTransport
 import com.console.mobile.data.api.OkHttpConsoleApi
 import com.console.mobile.data.api.ServerConnections
@@ -100,7 +100,8 @@ object AppContainer {
     lateinit var accountRepository: com.console.mobile.data.repo.AccountRepository
         private set
     val accountSync by lazy {
-        com.console.mobile.data.repo.AccountSync(accountRepository, environmentsRepository, environmentsStateHolder)
+        com.console.mobile.data.repo
+            .AccountSync(accountRepository, environmentsRepository, environmentsStateHolder)
     }
 
     /** Saved lists, chats and unsynced drafts, shown before the network answers. */
@@ -135,7 +136,8 @@ object AppContainer {
     /** The project of the last chat launched, if that project still exists. */
     fun lastChatProject(): console.v1.ProjectInfo? {
         val id = preferencesStore.lastChatProjectId ?: return null
-        return projectStateHolder.state.value.allProjects.firstOrNull { it.id == id }
+        return projectStateHolder.state.value.allProjects
+            .firstOrNull { it.id == id }
     }
 
     /** Where a new chat's dropdown starts: Home's filter, else the last chat's server, else the first. */
@@ -301,7 +303,6 @@ object AppContainer {
     /** The coordinator once initialization has reached it. */
     fun eventBus(): com.console.mobile.core.realtime.EventBusCoordinator? = if (::eventBusCoordinator.isInitialized) eventBusCoordinator else null
 
-
     lateinit var authRepository: AuthRepository
         private set
 
@@ -340,9 +341,14 @@ object AppContainer {
     fun initialize(context: Context) {
         val app = context.applicationContext
         appContext = app
-        com.console.mobile.core.net.NetworkMonitor.start(app)
-        savedCopies = com.console.mobile.data.local.SavedCopies(app)
-        sessionImageCache = com.console.mobile.data.local.SessionImageCache(app)
+        com.console.mobile.core.net.NetworkMonitor
+            .start(app)
+        savedCopies =
+            com.console.mobile.data.local
+                .SavedCopies(app)
+        sessionImageCache =
+            com.console.mobile.data.local
+                .SessionImageCache(app)
 
         // One budget for every server's long-lived SSE streams (notifications,
         // automations, webhooks) plus the run POST itself. OkHttp's default
@@ -394,8 +400,12 @@ object AppContainer {
         tokenStore = TokenStore(app)
         accountRepository =
             com.console.mobile.data.repo.AccountRepository(
-                api = com.console.mobile.data.account.AccountApi(httpCallClient),
-                store = com.console.mobile.data.local.AccountStore(app),
+                api =
+                    com.console.mobile.data.account
+                        .AccountApi(httpCallClient),
+                store =
+                    com.console.mobile.data.local
+                        .AccountStore(app),
                 probeClient = httpCallClient,
                 tokenStore = tokenStore,
                 onSignedOut = {

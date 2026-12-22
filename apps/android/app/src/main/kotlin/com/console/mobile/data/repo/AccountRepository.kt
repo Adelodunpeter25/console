@@ -2,14 +2,14 @@ package com.console.mobile.data.repo
 
 import com.console.mobile.core.util.resolveReachableUrl
 import com.console.mobile.data.account.AccountApi
-import com.console.mobile.data.account.AccountException
 import com.console.mobile.data.account.AccountDevice
+import com.console.mobile.data.account.AccountException
 import com.console.mobile.data.account.AccountProfile
 import com.console.mobile.data.account.AccountServer
 import com.console.mobile.data.account.AccountSession
-import com.console.mobile.data.account.ServerAddress
 import com.console.mobile.data.account.EnrollCode
 import com.console.mobile.data.account.PendingEnrollment
+import com.console.mobile.data.account.ServerAddress
 import com.console.mobile.data.local.AccountStore
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -106,16 +106,25 @@ class AccountRepository(
         _session.value = s
     }
 
-    suspend fun signUp(email: String, password: String, displayName: String): AccountProfile =
+    suspend fun signUp(
+        email: String,
+        password: String,
+        displayName: String,
+    ): AccountProfile =
         withContext(Dispatchers.IO) {
             api.signUp(email, password, displayName)
             signInBlocking(email, password).profile
         }
 
-    suspend fun signIn(email: String, password: String): AccountProfile =
-        withContext(Dispatchers.IO) { signInBlocking(email, password).profile }
+    suspend fun signIn(
+        email: String,
+        password: String,
+    ): AccountProfile = withContext(Dispatchers.IO) { signInBlocking(email, password).profile }
 
-    private fun signInBlocking(email: String, password: String): AccountSession {
+    private fun signInBlocking(
+        email: String,
+        password: String,
+    ): AccountSession {
         val s = api.signIn(email, password, deviceName(), "android", store.deviceId())
         store.save(s)
         // Known before anyone sees the sign-in, so what it sets off can mint tokens.
@@ -200,21 +209,23 @@ class AccountRepository(
 
     suspend fun devices(): List<AccountDevice> = withContext(Dispatchers.IO) { withToken { api.devices(it) } }
 
-    suspend fun revokeDevice(id: String) =
-        withContext(Dispatchers.IO) { withToken { api.revokeDevice(it, id) } }
+    suspend fun revokeDevice(id: String) = withContext(Dispatchers.IO) { withToken { api.revokeDevice(it, id) } }
 
     suspend fun renameDevice(
         id: String,
         name: String,
     ) = withContext(Dispatchers.IO) { withToken { api.renameDevice(it, id, name) } }
 
-    suspend fun revokeOtherDevices() =
-        withContext(Dispatchers.IO) { withToken { api.revokeOtherDevices(it) } }
+    suspend fun revokeOtherDevices() = withContext(Dispatchers.IO) { withToken { api.revokeOtherDevices(it) } }
 
     /** The name this install signs in as, e.g. "Pixel 8". */
     private fun deviceName(): String {
-        val manufacturer = android.os.Build.MANUFACTURER.replaceFirstChar { it.uppercase() }
-        val model = android.os.Build.MODEL.trim()
+        val manufacturer =
+            android.os.Build.MANUFACTURER
+                .replaceFirstChar { it.uppercase() }
+        val model =
+            android.os.Build.MODEL
+                .trim()
         return when {
             model.isBlank() -> "Android phone"
             manufacturer.isNotBlank() && model.startsWith(manufacturer, ignoreCase = true) -> model
@@ -317,8 +328,7 @@ class AccountRepository(
     suspend fun reachableAddress(server: AccountServer): String? = reachableAddress(server.addresses)
 
     /** The first of [addresses], in order, that answers. */
-    suspend fun reachableAddress(addresses: List<String>): String? =
-        withContext(Dispatchers.IO) { addresses.firstOrNull { healthy(it) } }
+    suspend fun reachableAddress(addresses: List<String>): String? = withContext(Dispatchers.IO) { addresses.firstOrNull { healthy(it) } }
 
     /** True when any of [server]'s addresses answers right now. */
     suspend fun isOnline(server: AccountServer): Boolean = reachableAddress(server) != null

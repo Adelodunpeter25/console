@@ -925,8 +925,7 @@ impl ConsoleDesktopApp {
         });
         let account = self.account.clone();
         cx.spawn(async move |_, cx| {
-            let result =
-                console_core::services::server_update(client.transport(), apply).await;
+            let result = console_core::services::server_update(client.transport(), apply).await;
             let state = match result {
                 Ok(update) => match update.state.as_str() {
                     "up_to_date" => ServerUpdateState::UpToDate,

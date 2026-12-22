@@ -27,7 +27,8 @@ fun rememberChatFileLinkActions(serverId: String?): FileLinkActions {
             open = { path ->
                 AppContainer.appStateHolder.openFileInSheet(
                     stripLineSuffix(path),
-                    com.console.mobile.core.util.parseLineSuffix(path),
+                    com.console.mobile.core.util
+                        .parseLineSuffix(path),
                 )
             },
             reveal = { path ->
@@ -35,18 +36,20 @@ fun rememberChatFileLinkActions(serverId: String?): FileLinkActions {
             },
             download = { path ->
                 scope.launch {
-                    val server = serverId ?: run {
-                        confirmAlert("Couldn't download", "No server is saved.")
-                        return@launch
-                    }
+                    val server =
+                        serverId ?: run {
+                            confirmAlert("Couldn't download", "No server is saved.")
+                            return@launch
+                        }
                     try {
                         val clean = stripLineSuffix(path)
                         val name = File(clean).name.ifBlank { "download" }
-                        val saved = withContext(Dispatchers.IO) {
-                            downloadToDevice(context, name) {
-                                AppContainer.fsRepository.downloadFile(server, clean, it)
+                        val saved =
+                            withContext(Dispatchers.IO) {
+                                downloadToDevice(context, name) {
+                                    AppContainer.fsRepository.downloadFile(server, clean, it)
+                                }
                             }
-                        }
                         confirmAlert("Downloaded ${saved.displayName}", "Saved to Downloads.")
                     } catch (e: Exception) {
                         confirmAlert("Couldn't download", e.message ?: "Try again.")

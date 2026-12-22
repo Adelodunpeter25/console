@@ -38,6 +38,7 @@ class MentionState internal constructor(
     val onChange: (String) -> Unit,
 ) {
     var fieldValue by mutableStateOf(TextFieldValue(text = "", selection = TextRange(0)))
+
     // Paths inserted from the autocomplete popup. Only these count as
     // confirmed chips for atomic backspace - freshly typed query text
     // (even when it parses as a mention) keeps char-by-char deletion.
@@ -71,7 +72,10 @@ internal class MentionDerived(
 )
 
 @Composable
-internal fun rememberMentionDerived(state: MentionState, sessionId: String): MentionDerived {
+internal fun rememberMentionDerived(
+    state: MentionState,
+    sessionId: String,
+): MentionDerived {
     // Paths inserted from the autocomplete popup. Only these count as
     // confirmed chips for atomic backspace — freshly typed `@query` text
     // (even when it parses as a mention) keeps char-by-char deletion.
@@ -149,18 +153,22 @@ internal fun rememberMentionDerived(state: MentionState, sessionId: String): Men
     return MentionDerived(trigger, mentionVisual)
 }
 
-internal fun applySuggestion(state: MentionState,
+internal fun applySuggestion(
+    state: MentionState,
     insert: String,
     replaceFrom: Int,
 ) {
     val current = state.fieldValue.text
-    val cursor = state.fieldValue.selection.start.coerceIn(0, current.length)
+    val cursor =
+        state.fieldValue.selection.start
+            .coerceIn(0, current.length)
     val newText = current.substring(0, replaceFrom) + insert + current.substring(cursor)
     state.fieldValue = TextFieldValue(text = newText, selection = TextRange(replaceFrom + insert.length))
     state.onChange(newText)
 }
 
-internal fun applyChatSuggestion(state: MentionState,
+internal fun applyChatSuggestion(
+    state: MentionState,
     session: SessionListItem,
     replaceFrom: Int,
 ) {
@@ -169,7 +177,8 @@ internal fun applyChatSuggestion(state: MentionState,
     applySuggestion(state, "\$$slug ", replaceFrom)
 }
 
-internal fun applyFileSuggestion(state: MentionState,
+internal fun applyFileSuggestion(
+    state: MentionState,
     file: FileSearchResult,
     replaceFrom: Int,
 ) {
@@ -178,7 +187,8 @@ internal fun applyFileSuggestion(state: MentionState,
     applySuggestion(state, "@$path ", replaceFrom)
 }
 
-internal fun applyModelSuggestion(state: MentionState,
+internal fun applyModelSuggestion(
+    state: MentionState,
     provider: String,
     modelId: String,
     replaceFrom: Int,
@@ -188,7 +198,8 @@ internal fun applyModelSuggestion(state: MentionState,
     applySuggestion(state, "#" + modelId + " ", replaceFrom)
 }
 
-internal fun applySkillSuggestion(state: MentionState,
+internal fun applySkillSuggestion(
+    state: MentionState,
     command: SlashCommandInfo,
     replaceFrom: Int,
 ) {
@@ -213,7 +224,10 @@ internal fun insertedText(
  * chip-atomic backspace for confirmed mentions, confirmation pruning,
  * and pending-upload pruning. Extracted verbatim from the composer body.
  */
-internal fun handleFieldChange(state: MentionState, new: TextFieldValue) {
+internal fun handleFieldChange(
+    state: MentionState,
+    new: TextFieldValue,
+) {
     val pasted = insertedText(state.fieldValue, new)
     if (pasted != null && !isNewChatId(state.sessionId) && SharedNative.isLargePaste(pasted.second)) {
         val (at, text) = pasted

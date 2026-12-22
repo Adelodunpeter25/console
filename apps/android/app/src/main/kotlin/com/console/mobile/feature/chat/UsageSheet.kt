@@ -103,20 +103,27 @@ fun UsageSheet(
             modifier = Modifier.padding(horizontal = 4.dp).padding(top = 22.dp, bottom = 8.dp),
         )
         when {
-            loading && report == null -> Note("Loading usage data…")
-            report == null ->
+            loading && report == null -> {
+                Note("Loading usage data…")
+            }
+
+            report == null -> {
                 InlineEmptyState(
                     title = "No quota limits",
                     description = "This provider does not report any.",
                     icon = TablerIcons.Outline.ChartBar,
                 )
-            report.limits.isEmpty() ->
+            }
+
+            report.limits.isEmpty() -> {
                 InlineEmptyState(
                     title = "No active rate limits",
                     description = "No rate limit windows are in effect.",
                     icon = TablerIcons.Outline.ChartBar,
                 )
-            else ->
+            }
+
+            else -> {
                 report.limits.forEachIndexed { i, limit ->
                     if (i > 0) {
                         Box(
@@ -130,6 +137,7 @@ fun UsageSheet(
                     }
                     LimitRow(limit)
                 }
+            }
         }
 
         ActionButton(

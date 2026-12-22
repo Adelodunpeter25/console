@@ -17,8 +17,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -80,6 +80,7 @@ internal fun groupEvents(events: List<ActivityEvent>): List<RenderGroup> {
     var calls: MutableList<ToolCall>? = null
     var results: MutableList<ToolResult>? = null
     var toolsId = ""
+
     fun flushTools() {
         val c = calls ?: return
         groups.add(RenderGroup.Tools(toolsId, c, results.orEmpty()))
@@ -92,10 +93,12 @@ internal fun groupEvents(events: List<ActivityEvent>): List<RenderGroup> {
                 flushTools()
                 groups.add(RenderGroup.Text(e.id, e.text))
             }
+
             is ActivityEvent.Thinking -> {
                 flushTools()
                 groups.add(RenderGroup.Thinking(e.id, e.text))
             }
+
             is ActivityEvent.ToolCallEvent -> {
                 val c = calls
                 if (c != null && c.last().name != e.call.name) flushTools()
@@ -239,13 +242,18 @@ internal fun RunActivityGroupItem(
     onExpandToolCall: (messageId: String, callId: String) -> Unit,
 ) {
     when (group) {
-        is RenderGroup.Thinking -> CollapsibleThinking(text = group.text)
-        is RenderGroup.Text ->
+        is RenderGroup.Thinking -> {
+            CollapsibleThinking(text = group.text)
+        }
+
+        is RenderGroup.Text -> {
             CustomMarkdown(
                 content = group.text,
                 modifier = Modifier.padding(start = 4.dp, bottom = 8.dp),
                 selectable = false,
             )
+        }
+
         is RenderGroup.Tools -> {
             val byId = remember(group.results) { group.results.associateBy { it.toolCallId } }
             if (group.calls.size == 1) {

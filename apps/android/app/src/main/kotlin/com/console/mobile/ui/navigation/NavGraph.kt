@@ -40,10 +40,10 @@ import com.console.mobile.core.util.ConsoleUriHandler
 import com.console.mobile.core.util.LaunchRoute
 import com.console.mobile.core.util.openInBrowser
 import com.console.mobile.core.util.parseLineSuffix
+import com.console.mobile.feature.browser.AgentBrowserScreen
 import com.console.mobile.feature.changes.ChangesScreen
 import com.console.mobile.feature.chat.ChatScreen
 import com.console.mobile.feature.chat.html.HtmlPreviewScreen
-import com.console.mobile.feature.browser.AgentBrowserScreen
 import com.console.mobile.feature.computer.ComputerScreen
 import com.console.mobile.feature.devices.DevicesScreen
 import com.console.mobile.feature.files.FilesScreen
@@ -118,13 +118,34 @@ fun AppNavGraph() {
         val options = AppContainer.consumeLaunchOptions()
         val route = options.route ?: return@LaunchedEffect
         when (route) {
-            is LaunchRoute.Home -> navController.navigate(RouteHome) { launchSingleTop = true }
-            is LaunchRoute.PullRequests -> navController.navigate(RoutePullRequests) { launchSingleTop = true }
-            is LaunchRoute.Usage -> navController.navigate(RouteUsage) { launchSingleTop = true }
-            is LaunchRoute.Settings -> navController.navigate(RouteSettings) { launchSingleTop = true }
-            is LaunchRoute.Files -> navController.navigate(RouteFiles) { launchSingleTop = true }
-            is LaunchRoute.Terminal -> navController.navigate(RouteTerminal) { launchSingleTop = true }
-            is LaunchRoute.Changes -> navController.navigate(RouteChanges) { launchSingleTop = true }
+            is LaunchRoute.Home -> {
+                navController.navigate(RouteHome) { launchSingleTop = true }
+            }
+
+            is LaunchRoute.PullRequests -> {
+                navController.navigate(RoutePullRequests) { launchSingleTop = true }
+            }
+
+            is LaunchRoute.Usage -> {
+                navController.navigate(RouteUsage) { launchSingleTop = true }
+            }
+
+            is LaunchRoute.Settings -> {
+                navController.navigate(RouteSettings) { launchSingleTop = true }
+            }
+
+            is LaunchRoute.Files -> {
+                navController.navigate(RouteFiles) { launchSingleTop = true }
+            }
+
+            is LaunchRoute.Terminal -> {
+                navController.navigate(RouteTerminal) { launchSingleTop = true }
+            }
+
+            is LaunchRoute.Changes -> {
+                navController.navigate(RouteChanges) { launchSingleTop = true }
+            }
+
             is LaunchRoute.Chat -> {
                 route.sessionId?.let { AppContainer.appStateHolder.openChatSession(it) }
                 navController.navigate(RouteChat) { launchSingleTop = true }
@@ -181,10 +202,14 @@ fun AppNavGraph() {
         val activeNavTab =
             when {
                 currentRoute.contains("RoutePullRequests", ignoreCase = true) -> FloatingNavTab.PullRequests
+
                 currentRoute.contains("RouteUsage", ignoreCase = true) -> FloatingNavTab.Usage
+
                 currentRoute.contains("RouteSettings", ignoreCase = true) &&
                     !currentRoute.contains("RouteSettingsProviders", ignoreCase = true) -> FloatingNavTab.Settings
+
                 currentRoute.contains("RouteHome", ignoreCase = true) -> FloatingNavTab.Chats
+
                 else -> null
             }
         Scaffold(
@@ -231,30 +256,40 @@ fun AppNavGraph() {
                                     },
                                     onOpenTab = { tab ->
                                         when (tab) {
-                                            com.console.mobile.data.store.MobileTab.Files ->
+                                            com.console.mobile.data.store.MobileTab.Files -> {
                                                 navController.navigate(
                                                     RouteFiles,
                                                 ) { launchSingleTop = true }
-                                            com.console.mobile.data.store.MobileTab.Changes ->
+                                            }
+
+                                            com.console.mobile.data.store.MobileTab.Changes -> {
                                                 navController.navigate(RouteChanges) {
                                                     launchSingleTop =
                                                         true
                                                 }
-                                            com.console.mobile.data.store.MobileTab.Terminal ->
+                                            }
+
+                                            com.console.mobile.data.store.MobileTab.Terminal -> {
                                                 navController.navigate(RouteTerminal) {
                                                     launchSingleTop =
                                                         true
                                                 }
-                                            com.console.mobile.data.store.MobileTab.Devices ->
+                                            }
+
+                                            com.console.mobile.data.store.MobileTab.Devices -> {
                                                 navController.navigate(RouteDevices) {
                                                     launchSingleTop =
                                                         true
                                                 }
-                                            com.console.mobile.data.store.MobileTab.Computer ->
+                                            }
+
+                                            com.console.mobile.data.store.MobileTab.Computer -> {
                                                 navController.navigate(RouteComputer) {
                                                     launchSingleTop =
                                                         true
                                                 }
+                                            }
+
                                             else -> {}
                                         }
                                     },
@@ -300,17 +335,23 @@ fun AppNavGraph() {
                                     }
                                 AppContainer.appStateHolder.setActiveTab(target)
                                 when (target) {
-                                    com.console.mobile.data.store.MobileTab.Home ->
+                                    com.console.mobile.data.store.MobileTab.Home -> {
                                         navController.navigate(RouteHome) {
                                             launchSingleTop =
                                                 true
                                         }
-                                    com.console.mobile.data.store.MobileTab.Chat ->
+                                    }
+
+                                    com.console.mobile.data.store.MobileTab.Chat -> {
                                         navController.navigate(RouteChat) {
                                             launchSingleTop =
                                                 true
                                         }
-                                    else -> navController.navigate(RouteHome) { launchSingleTop = true }
+                                    }
+
+                                    else -> {
+                                        navController.navigate(RouteHome) { launchSingleTop = true }
+                                    }
                                 }
                             })
                         }
@@ -327,17 +368,23 @@ fun AppNavGraph() {
                                     }
                                 AppContainer.appStateHolder.setActiveTab(target)
                                 when (target) {
-                                    com.console.mobile.data.store.MobileTab.Home ->
+                                    com.console.mobile.data.store.MobileTab.Home -> {
                                         navController.navigate(RouteHome) {
                                             launchSingleTop =
                                                 true
                                         }
-                                    com.console.mobile.data.store.MobileTab.Chat ->
+                                    }
+
+                                    com.console.mobile.data.store.MobileTab.Chat -> {
                                         navController.navigate(RouteChat) {
                                             launchSingleTop =
                                                 true
                                         }
-                                    else -> navController.navigate(RouteChat) { launchSingleTop = true }
+                                    }
+
+                                    else -> {
+                                        navController.navigate(RouteChat) { launchSingleTop = true }
+                                    }
                                 }
                             })
                         }
@@ -354,17 +401,23 @@ fun AppNavGraph() {
                                     }
                                 AppContainer.appStateHolder.setActiveTab(target)
                                 when (target) {
-                                    com.console.mobile.data.store.MobileTab.Home ->
+                                    com.console.mobile.data.store.MobileTab.Home -> {
                                         navController.navigate(RouteHome) {
                                             launchSingleTop =
                                                 true
                                         }
-                                    com.console.mobile.data.store.MobileTab.Chat ->
+                                    }
+
+                                    com.console.mobile.data.store.MobileTab.Chat -> {
                                         navController.navigate(RouteChat) {
                                             launchSingleTop =
                                                 true
                                         }
-                                    else -> navController.navigate(RouteHome) { launchSingleTop = true }
+                                    }
+
+                                    else -> {
+                                        navController.navigate(RouteHome) { launchSingleTop = true }
+                                    }
                                 }
                             })
                         }
@@ -469,12 +522,15 @@ fun AppNavGraph() {
                                             popUpTo(RouteHome)
                                         }
                                     }
+
                                     FloatingNavTab.PullRequests -> {
                                         navController.navigate(RoutePullRequests) { launchSingleTop = true }
                                     }
+
                                     FloatingNavTab.Usage -> {
                                         navController.navigate(RouteUsage) { launchSingleTop = true }
                                     }
+
                                     FloatingNavTab.Settings -> {
                                         navController.navigate(RouteSettings) { launchSingleTop = true }
                                     }

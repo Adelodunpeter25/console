@@ -134,6 +134,7 @@ internal fun DictationButton(
                     )
                 }
             }
+
             transcribing -> {
                 Box(
                     modifier = Modifier.size(SEND_SIZE),
@@ -145,6 +146,7 @@ internal fun DictationButton(
                     )
                 }
             }
+
             !enabled -> {
                 // Dim and inert until the server has a credential: a button
                 // that fails on tap is worse than a visibly disabled one.
@@ -164,6 +166,7 @@ internal fun DictationButton(
                     )
                 }
             }
+
             else -> {
                 Box(
                     modifier =

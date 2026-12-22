@@ -16,15 +16,31 @@ internal data class ListAnchor(
 
 /** Row keys shared by the transcript list and by scroll restore, which has to find a row by key. */
 internal object TranscriptKeys {
-    fun user(turnId: String, sessionId: String) = "user-$turnId-$sessionId"
+    fun user(
+        turnId: String,
+        sessionId: String,
+    ) = "user-$turnId-$sessionId"
 
-    fun wake(turnId: String, sessionId: String) = "wake-$turnId-$sessionId"
+    fun wake(
+        turnId: String,
+        sessionId: String,
+    ) = "wake-$turnId-$sessionId"
 
-    fun runHeader(runId: String, sessionId: String) = "run-header-$runId-$sessionId"
+    fun runHeader(
+        runId: String,
+        sessionId: String,
+    ) = "run-header-$runId-$sessionId"
 
-    fun runVisuals(runId: String, sessionId: String) = "run-visuals-$runId-$sessionId"
+    fun runVisuals(
+        runId: String,
+        sessionId: String,
+    ) = "run-visuals-$runId-$sessionId"
 
-    fun response(turnId: String, index: Int, sessionId: String) = "resp-$turnId-$index-$sessionId"
+    fun response(
+        turnId: String,
+        index: Int,
+        sessionId: String,
+    ) = "resp-$turnId-$index-$sessionId"
 }
 
 /** Row keys of the collapsed transcript, in list order — what a freshly opened chat renders. */

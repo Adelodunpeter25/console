@@ -212,16 +212,20 @@ private fun McpAppView(
     ) {
         val loaded = page
         when {
-            error != null ->
+            error != null -> {
                 Text(
                     "The app view could not load: $error",
                     color = NewTheme.TextSecondary,
                     fontSize = 12.5.sp,
                     modifier = Modifier.padding(12.dp),
                 )
-            loaded == null ->
+            }
+
+            loaded == null -> {
                 Text("Loading app…", color = NewTheme.TextSecondary, fontSize = 12.5.sp)
-            api != null ->
+            }
+
+            api != null -> {
                 McpAppWebView(
                     page = loaded,
                     nonce = nonce,
@@ -230,6 +234,7 @@ private fun McpAppView(
                     scope = scope,
                     onHeight = { frameHeight = it.coerceIn(40, maxHeight) },
                 )
+            }
         }
     }
 }
@@ -331,11 +336,15 @@ private fun handleHostMessage(
     onHeight: (Int) -> Unit,
 ) {
     when (msg.optString("kind")) {
-        "size" -> onHeight(msg.optInt("height", DEFAULT_HEIGHT_DP))
+        "size" -> {
+            onHeight(msg.optInt("height", DEFAULT_HEIGHT_DP))
+        }
+
         "open-link" -> {
             val url = msg.optString("url")
             if (url.startsWith("https://") || url.startsWith("http://")) openInBrowser(view.context, url)
         }
+
         "rpc" -> {
             val id = msg.optLong("id", -1L).takeIf { it >= 0 } ?: return
             val request =

@@ -39,8 +39,8 @@ import com.console.mobile.ui.theme.NewTheme
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.Code
 import io.github.lyxnx.compose.ui.tablericons.outline.DotsVertical
-import io.github.lyxnx.compose.ui.tablericons.outline.World
 import io.github.lyxnx.compose.ui.tablericons.outline.Maximize
+import io.github.lyxnx.compose.ui.tablericons.outline.World
 
 /** Tallest inline frame: pages measured taller than this are capped here and
  *  opened full screen from the card menu instead of building one huge layer. */
@@ -53,8 +53,7 @@ private const val INLINE_MAX_HEIGHT_DP = 1600
  * never taller than the screen; taller pages are cut off and open full screen.
  */
 @Composable
-internal fun inlineWebViewMaxHeightDp(cap: Int): Int =
-    minOf(cap, LocalConfiguration.current.screenHeightDp.takeIf { it > 0 } ?: cap)
+internal fun inlineWebViewMaxHeightDp(cap: Int): Int = minOf(cap, LocalConfiguration.current.screenHeightDp.takeIf { it > 0 } ?: cap)
 
 /**
  * Transcript card for a `render` tool result. Renders the page live in a

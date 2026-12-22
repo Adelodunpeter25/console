@@ -1,7 +1,5 @@
 package com.console.mobile
 
-import com.console.mobile.data.account.HarnessControlPlane
-
 import android.content.Intent
 import android.os.Bundle
 import android.util.Log
@@ -19,6 +17,7 @@ import com.console.mobile.core.update.AppUpdateManager
 import com.console.mobile.core.update.UpdatePromptHost
 import com.console.mobile.core.util.LaunchOptions
 import com.console.mobile.core.util.urlHostPort
+import com.console.mobile.data.account.HarnessControlPlane
 import com.console.mobile.data.api.HttpTransport
 import com.console.mobile.data.api.OkHttpConsoleApi
 import com.console.mobile.data.local.StoredServerAuth
@@ -96,7 +95,12 @@ class MainActivity : ComponentActivity() {
         if (!BuildConfig.DEBUG) return
         val host = intent?.getStringExtra(EXTRA_HARNESS_HOST)?.trim().orEmpty()
         val grant = intent?.getStringExtra(EXTRA_HARNESS_GRANT)?.trim().orEmpty()
-        val controlPlane = intent?.getStringExtra(EXTRA_HARNESS_CONTROL_PLANE)?.trim()?.trimEnd('/').orEmpty()
+        val controlPlane =
+            intent
+                ?.getStringExtra(EXTRA_HARNESS_CONTROL_PLANE)
+                ?.trim()
+                ?.trimEnd('/')
+                .orEmpty()
         intent?.removeExtra(EXTRA_HARNESS_HOST)
         intent?.removeExtra(EXTRA_HARNESS_GRANT)
         intent?.removeExtra(EXTRA_HARNESS_CONTROL_PLANE)

@@ -3,11 +3,6 @@ package com.console.mobile.feature.chat.markdown
 import android.view.ViewConfiguration
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -15,7 +10,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.TextLayoutResult
@@ -63,42 +63,50 @@ fun Modifier.linkLongPress(
     text: AnnotatedString,
     accepts: (String) -> Boolean,
     onLongPress: (url: String) -> Unit,
-): Modifier = composed {
-    val context = LocalContext.current
-    val haptics = LocalHapticFeedback.current
-    val touchSlopPx = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
-    val holdMillis = ViewConfiguration.getLongPressTimeout() * 3L / 4
-    val currentAccepts by rememberUpdatedState(accepts)
-    val currentOnLongPress by rememberUpdatedState(onLongPress)
-    pointerInput(text) {
-        awaitEachGesture {
-            val down = awaitFirstDown(requireUnconsumed = false)
-            val result = state.layout ?: return@awaitEachGesture
-            val char = result.getOffsetForPosition(down.position)
-            val url = text.getLinkAnnotations(char, char).firstOrNull()?.item
-                ?.let { it as? LinkAnnotation.Url }?.url
-            if (url == null || !currentAccepts(url)) return@awaitEachGesture
-            val held = withTimeoutOrNull(holdMillis) {
-                while (true) {
-                    val event = awaitPointerEvent(PointerEventPass.Initial)
-                    if (event.changes.any { it.changedToUp() }) return@withTimeoutOrNull false
-                    val moved = event.changes.any { change ->
-                        (change.position - change.previousPosition).getDistance() > touchSlopPx
+): Modifier =
+    composed {
+        val context = LocalContext.current
+        val haptics = LocalHapticFeedback.current
+        val touchSlopPx = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
+        val holdMillis = ViewConfiguration.getLongPressTimeout() * 3L / 4
+        val currentAccepts by rememberUpdatedState(accepts)
+        val currentOnLongPress by rememberUpdatedState(onLongPress)
+        pointerInput(text) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                val result = state.layout ?: return@awaitEachGesture
+                val char = result.getOffsetForPosition(down.position)
+                val url =
+                    text
+                        .getLinkAnnotations(char, char)
+                        .firstOrNull()
+                        ?.item
+                        ?.let { it as? LinkAnnotation.Url }
+                        ?.url
+                if (url == null || !currentAccepts(url)) return@awaitEachGesture
+                val held =
+                    withTimeoutOrNull(holdMillis) {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            if (event.changes.any { it.changedToUp() }) return@withTimeoutOrNull false
+                            val moved =
+                                event.changes.any { change ->
+                                    (change.position - change.previousPosition).getDistance() > touchSlopPx
+                                }
+                            if (moved) return@withTimeoutOrNull false
+                        }
                     }
-                    if (moved) return@withTimeoutOrNull false
-                }
+                // Timeout (null) means the finger stayed down: this is a long press.
+                if (held != null) return@awaitEachGesture
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                currentOnLongPress(url)
+                do {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    event.changes.forEach { it.consume() }
+                } while (event.changes.any { it.pressed })
             }
-            // Timeout (null) means the finger stayed down: this is a long press.
-            if (held != null) return@awaitEachGesture
-            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-            currentOnLongPress(url)
-            do {
-                val event = awaitPointerEvent(PointerEventPass.Initial)
-                event.changes.forEach { it.consume() }
-            } while (event.changes.any { it.pressed })
         }
     }
-}
 
 fun FileLinkMenuState.record(result: TextLayoutResult) {
     layout = result

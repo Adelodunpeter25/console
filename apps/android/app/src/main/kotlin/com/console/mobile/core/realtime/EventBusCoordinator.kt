@@ -27,13 +27,13 @@ import console.v1.BusReset
 import console.v1.NotificationEvent
 import console.v1.SessionHeader
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.buffer
@@ -250,6 +250,7 @@ class EventBusCoordinator(
                             sessionRepository.markServerOnline(serverId)
                             onConnected(serverId, resumed = replayCutoff != null)
                         }
+
                         is BusFrame.Event -> {
                             val event = frame.event
                             cursors.note(serverId, event.seq)
@@ -262,6 +263,7 @@ class EventBusCoordinator(
                                 handle(serverId, event)
                             }
                         }
+
                         is BusFrame.Reset -> {
                             cursors.reset(serverId, frame.reset.seq)
                             versions.keys.removeAll { it.first == serverId }
@@ -271,7 +273,11 @@ class EventBusCoordinator(
                             // What was missed is not coming: fetch it all once.
                             sessionRepository.loadServer(serverId, changed = true)
                             automationsRepository.loadServer(serverId)
-                            if (router.serverIdFor(appStateHolder.state.value.selectedSessionId.orEmpty()) == serverId) {
+                            if (router.serverIdFor(
+                                    appStateHolder.state.value.selectedSessionId
+                                        .orEmpty(),
+                                ) == serverId
+                            ) {
                                 sessionRepository.resyncOpenChat()
                             }
                         }
@@ -286,8 +292,14 @@ class EventBusCoordinator(
             if (!suspended) {
                 connections.report(serverId, failure)
                 when (ServerConnections.classify(failure)) {
-                    ServerStatus.Unauthorized -> sessionRepository.markServerUnauthorized(serverId)
-                    ServerStatus.Offline -> noteReconnectFailure(serverId)
+                    ServerStatus.Unauthorized -> {
+                        sessionRepository.markServerUnauthorized(serverId)
+                    }
+
+                    ServerStatus.Offline -> {
+                        noteReconnectFailure(serverId)
+                    }
+
                     else -> {
                         // The server answered, even with an error: reachable.
                         reconnectStartedAt.remove(serverId)
@@ -381,8 +393,14 @@ class EventBusCoordinator(
     ) {
         val id = event.id
         when (event.entity) {
-            "job" -> ServerSignals.changed(ServerSignals.job(id))
-            "mcp_server" -> ServerSignals.changed(ServerSignals.mcpServer(serverId, id))
+            "job" -> {
+                ServerSignals.changed(ServerSignals.job(id))
+            }
+
+            "mcp_server" -> {
+                ServerSignals.changed(ServerSignals.mcpServer(serverId, id))
+            }
+
             "session" -> {
                 ServerSignals.changed(ServerSignals.session(id))
                 if (!acceptVersion(serverId, "session", id, event.version)) return
@@ -399,26 +417,31 @@ class EventBusCoordinator(
                     }
                 }
             }
+
             "message" -> {
                 // Finalized message arrived; if that chat is open and this
                 // device is not streaming it, reload the turns so a prompt
                 // sent from another device appears.
                 SharedNative.messageSessionId(event.data_)?.let { sessionRepository.refreshOpenChat(it) }
             }
+
             "project" -> {
                 if (acceptVersion(serverId, "project", id, event.version)) {
                     sessionRepository.loadServer(serverId, changed = true)
                 }
             }
+
             "session_pull_requests" -> {
                 if (!acceptVersion(serverId, "session_pull_requests", id, event.version)) return
                 pullRequestRepository.refreshSessionPullRequests(serverId, id)
             }
+
             "session_file_changes" -> {
                 if (!acceptVersion(serverId, "session_file_changes", id, event.version)) return
                 // Any other chat gets its changes with everything else when it is opened.
                 if (appStateHolder.state.value.selectedSessionId == id) sessionRepository.loadSessionChanges(id)
             }
+
             "notification" -> {
                 event.data_?.let { data ->
                     scope.launch {
@@ -427,6 +450,7 @@ class EventBusCoordinator(
                     }
                 }
             }
+
             "automation" -> {
                 if (!acceptVersion(serverId, "automation", id, event.version)) return
                 event.data_?.let { data ->
@@ -437,6 +461,7 @@ class EventBusCoordinator(
                     }
                 }
             }
+
             "webhook" -> {
                 if (!acceptVersion(serverId, "webhook", id, event.version)) return
                 event.data_?.let { data ->
@@ -447,15 +472,20 @@ class EventBusCoordinator(
                     }
                 }
             }
+
             "prompt" -> {
                 if (!acceptVersion(serverId, "prompt", id, event.version)) return
                 promptsRepository.applyPromptEvent(serverId, id, event.op, event.data_)
             }
+
             "draft" -> {
                 if (!acceptVersion(serverId, "draft", id, event.version)) return
                 chatRepository.loadDraft(id)
             }
-            "port" -> scope.launch { portsRepository.onPortsChanged(serverId) }
+
+            "port" -> {
+                scope.launch { portsRepository.onPortsChanged(serverId) }
+            }
         }
     }
 

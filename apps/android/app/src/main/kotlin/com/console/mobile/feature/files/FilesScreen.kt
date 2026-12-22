@@ -30,7 +30,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -38,13 +37,12 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.console.mobile.AppContainer
 import com.console.mobile.SharedNative.GitBadgeInfo
 import com.console.mobile.core.util.SEARCH_DEBOUNCE_MS
-import com.console.mobile.core.util.downloadToDevice
-import com.console.mobile.ui.components.ConfirmButton
-import com.console.mobile.ui.components.confirmAlert
 import com.console.mobile.core.util.closestMatch
+import com.console.mobile.core.util.downloadToDevice
 import com.console.mobile.core.util.isBareFileName
 import com.console.mobile.core.util.openInBrowser
 import com.console.mobile.core.util.parseLineSuffix
@@ -52,6 +50,7 @@ import com.console.mobile.core.util.stripLineSuffix
 import com.console.mobile.data.model.FilePreviewKind
 import com.console.mobile.data.model.filePreviewKind
 import com.console.mobile.feature.chat.html.HtmlPreviewWebView
+import com.console.mobile.ui.components.ConfirmButton
 import com.console.mobile.ui.components.common.new.EmptyView
 import com.console.mobile.ui.components.common.new.ExpandingSearchHeader
 import com.console.mobile.ui.components.common.new.HeaderIconButton
@@ -62,6 +61,7 @@ import com.console.mobile.ui.components.common.new.PageBottomPadding
 import com.console.mobile.ui.components.common.new.PageHeader
 import com.console.mobile.ui.components.common.new.PageHeaderHeight
 import com.console.mobile.ui.components.common.new.ProvideHazeState
+import com.console.mobile.ui.components.confirmAlert
 import com.console.mobile.ui.theme.NewTheme
 import console.v1.FsTreeEntry
 import dev.chrisbanes.haze.hazeSource
@@ -70,8 +70,8 @@ import io.github.lyxnx.compose.ui.tablericons.outline.AlertTriangle
 import io.github.lyxnx.compose.ui.tablericons.outline.Code
 import io.github.lyxnx.compose.ui.tablericons.outline.DotsVertical
 import io.github.lyxnx.compose.ui.tablericons.outline.FolderOpen
-import io.github.lyxnx.compose.ui.tablericons.outline.World
 import io.github.lyxnx.compose.ui.tablericons.outline.Search
+import io.github.lyxnx.compose.ui.tablericons.outline.World
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -166,7 +166,13 @@ fun FilesScreen(onBack: () -> Unit) {
                         res
                             .map {
                                 FsTreeEntry(
-                                    name = it.relative_path.substringAfterLast('/').ifBlank { it.absolute_path.split("/").lastOrNull().orEmpty() },
+                                    name =
+                                        it.relative_path.substringAfterLast('/').ifBlank {
+                                            it.absolute_path
+                                                .split("/")
+                                                .lastOrNull()
+                                                .orEmpty()
+                                        },
                                     path = it.absolute_path,
                                     is_dir = it.is_dir,
                                     icon_key = it.icon_key,
@@ -258,11 +264,12 @@ fun FilesScreen(onBack: () -> Unit) {
         val server = serverId ?: return
         AppContainer.actionScope.launch {
             try {
-                val saved = withContext(Dispatchers.IO) {
-                    downloadToDevice(androidContext, entry.name) {
-                        AppContainer.fsRepository.downloadFile(server, entry.path, it)
+                val saved =
+                    withContext(Dispatchers.IO) {
+                        downloadToDevice(androidContext, entry.name) {
+                            AppContainer.fsRepository.downloadFile(server, entry.path, it)
+                        }
                     }
-                }
                 confirmAlert("Downloaded ${saved.displayName}", "Saved to Downloads.")
             } catch (e: Exception) {
                 confirmAlert("Couldn't download ${entry.name}", e.message ?: "Try again.")
@@ -281,34 +288,36 @@ fun FilesScreen(onBack: () -> Unit) {
         confirmAlert(
             title = "Delete",
             message = message,
-            buttons = listOf(
-                ConfirmButton("Cancel", cancel = true),
-                ConfirmButton("Delete", destructive = true, onPress = {
-                    AppContainer.actionScope.launch {
-                        try {
-                            withContext(Dispatchers.IO) {
-                                if (entry.is_dir) {
-                                    AppContainer.fsRepository.deleteDirectory(server, entry.path)
-                                } else {
-                                    AppContainer.fsRepository.deleteFile(server, entry.path)
+            buttons =
+                listOf(
+                    ConfirmButton("Cancel", cancel = true),
+                    ConfirmButton("Delete", destructive = true, onPress = {
+                        AppContainer.actionScope.launch {
+                            try {
+                                withContext(Dispatchers.IO) {
+                                    if (entry.is_dir) {
+                                        AppContainer.fsRepository.deleteDirectory(server, entry.path)
+                                    } else {
+                                        AppContainer.fsRepository.deleteFile(server, entry.path)
+                                    }
                                 }
+                                refreshTree()
+                            } catch (e: Exception) {
+                                confirmAlert("Couldn't delete ${entry.name}", e.message ?: "Try again.")
                             }
-                            refreshTree()
-                        } catch (e: Exception) {
-                            confirmAlert("Couldn't delete ${entry.name}", e.message ?: "Try again.")
                         }
-                    }
-                }),
-            ),
+                    }),
+                ),
         )
     }
 
-    val rowActions = FileTreeRowActions(
-        onDownload = ::downloadFile,
-        onDelete = ::deleteEntry,
-        onOpenHtmlBrowser = { e -> selectFile(e.path, e.size) },
-        onOpenHtmlEditor = { e -> selectFile(e.path, e.size, forceEditor = true) },
-    )
+    val rowActions =
+        FileTreeRowActions(
+            onDownload = ::downloadFile,
+            onDelete = ::deleteEntry,
+            onOpenHtmlBrowser = { e -> selectFile(e.path, e.size) },
+            onOpenHtmlEditor = { e -> selectFile(e.path, e.size, forceEditor = true) },
+        )
 
     // A link in chat asked for this file: open it once the project is known.
     val pendingFile = context.pendingFilePath
@@ -338,7 +347,6 @@ fun FilesScreen(onBack: () -> Unit) {
             selectFile(target, null, fromLink = true, line = line, forceEditor = forceEditor)
         }
     }
-
 
     // "Reveal in file tree" from a transcript link: switch to Files (already
     // done by the app state), expand the ancestors, and select the row.
@@ -527,15 +535,20 @@ fun FilesScreen(onBack: () -> Unit) {
                         .collect { scrolling -> if (scrolling) keyboard?.hide() }
                 }
                 when {
-                    projectRoot == null ->
+                    projectRoot == null -> {
                         EmptyView(
                             title = "No project selected",
                             description = "Add a project folder in Settings → Projects.",
                             icon = TablerIcons.Outline.FolderOpen,
                             modifier = Modifier.fillMaxSize().padding(top = PageHeaderHeight),
                         )
-                    entriesLoading && entries.isEmpty() && !loaded -> LoadingState(modifier = Modifier.fillMaxSize().padding(top = PageHeaderHeight))
-                    entriesError != null && entries.isEmpty() ->
+                    }
+
+                    entriesLoading && entries.isEmpty() && !loaded -> {
+                        LoadingState(modifier = Modifier.fillMaxSize().padding(top = PageHeaderHeight))
+                    }
+
+                    entriesError != null && entries.isEmpty() -> {
                         EmptyView(
                             title = "Couldn't load directory",
                             description = entriesError,
@@ -543,6 +556,8 @@ fun FilesScreen(onBack: () -> Unit) {
                             iconTint = NewTheme.Danger,
                             modifier = Modifier.fillMaxSize().padding(top = PageHeaderHeight),
                         )
+                    }
+
                     searchResults != null -> {
                         val results = searchResults ?: emptyList()
                         if (searching && results.isEmpty()) {
@@ -576,7 +591,8 @@ fun FilesScreen(onBack: () -> Unit) {
                             }
                         }
                     }
-                    entries.isEmpty() && loaded ->
+
+                    entries.isEmpty() && loaded -> {
                         // Pull-to-refresh only sees drags from a scrollable child.
                         Box(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                             EmptyView(
@@ -586,7 +602,9 @@ fun FilesScreen(onBack: () -> Unit) {
                                 modifier = Modifier.padding(top = PageHeaderHeight),
                             )
                         }
-                    else ->
+                    }
+
+                    else -> {
                         LazyColumn(
                             state = treeListState,
                             contentPadding = PaddingValues(top = PageHeaderHeight, bottom = PageBottomPadding),
@@ -605,6 +623,7 @@ fun FilesScreen(onBack: () -> Unit) {
                                 )
                             }
                         }
+                    }
                 }
             }
             ExpandingSearchHeader(
@@ -661,8 +680,7 @@ private fun HtmlOpenChoiceDialog(
 }
 
 /** Folder containing a search result, shown muted after its name; null at the project root. */
-internal fun searchSubtitle(relativePath: String): String? =
-    relativePath.substringBeforeLast('/', missingDelimiterValue = "").takeIf { it.isNotEmpty() }
+internal fun searchSubtitle(relativePath: String): String? = relativePath.substringBeforeLast('/', missingDelimiterValue = "").takeIf { it.isNotEmpty() }
 
 /** What system back does from a file preview. */
 enum class PreviewBack { ToPreviousScreen, ToFileTree }

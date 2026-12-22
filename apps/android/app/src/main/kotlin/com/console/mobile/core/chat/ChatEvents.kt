@@ -158,6 +158,7 @@ fun applyChatEvent(
                 )
             }
         }
+
         "modelStreamEnd" -> {
             val turnMsg =
                 event.turn?.let { runCatching { turnJson.fromJson(it.toString()) }.getOrNull()?.toUi() } ?: run {
@@ -193,18 +194,24 @@ fun applyChatEvent(
             val newEvents = mutableListOf<ActivityEvent>()
             for (part in turnMsg.content) {
                 when (part) {
-                    is ThinkingPart ->
+                    is ThinkingPart -> {
                         if (part.text.isNotBlank()) {
                             newEvents.add(ActivityEvent.Thinking("thinking-${part.text.take(16)}-${System.currentTimeMillis()}", part.text))
                         }
-                    is TextPart ->
+                    }
+
+                    is TextPart -> {
                         if (part.text.isNotBlank()) {
                             newEvents.add(ActivityEvent.Text("text-${part.text.take(16)}-${System.currentTimeMillis()}", part.text))
                         }
-                    is ToolCallPart ->
+                    }
+
+                    is ToolCallPart -> {
                         if (part.call.id !in existingCallIds) {
                             newEvents.add(ActivityEvent.ToolCallEvent(part.call.id, part.call))
                         }
+                    }
+
                     else -> {}
                 }
             }
@@ -212,7 +219,11 @@ fun applyChatEvent(
                 run.copy(events = run.events + newEvents)
             }
         }
-        "toolExecutionStart" -> session.copy(activeToolCalls = event.calls?.mapNotNull(::decodeToolCall) ?: emptyList())
+
+        "toolExecutionStart" -> {
+            session.copy(activeToolCalls = event.calls?.mapNotNull(::decodeToolCall) ?: emptyList())
+        }
+
         "toolExecutionResult" -> {
             val decoded = event.result?.let(::decodeToolResult) ?: return session
             val size = event.resultSize ?: 0L
@@ -226,6 +237,7 @@ fun applyChatEvent(
                 }
             updateLatestRun(session) { run -> run.copy(events = setToolCallResult(run.events, r)) }
         }
+
         "toolExecutionEnd" -> {
             val results = event.results?.mapNotNull(::decodeToolResult) ?: emptyList()
             var s = session
@@ -234,6 +246,7 @@ fun applyChatEvent(
             }
             s.copy(activeToolCalls = emptyList())
         }
+
         "sessionStart" -> {
             val now = System.currentTimeMillis()
             val serverStartedAt =
@@ -251,6 +264,7 @@ fun applyChatEvent(
                 if (run.status == RunStatus.Working) run.copy(startedAt = serverStartedAt) else run
             }.copy(running = true)
         }
+
         "turnStart" -> {
             // The server ships the full user message so turns this device did
             // not send locally (drained queue, steer, replay) paint with their
@@ -293,7 +307,11 @@ fun applyChatEvent(
             }
             ensureTailRun(session.copy(running = true))
         }
-        "turnEnd" -> commitStreamingBuffer(session)
+
+        "turnEnd" -> {
+            commitStreamingBuffer(session)
+        }
+
         "sessionEnd" -> {
             val now = System.currentTimeMillis()
             val finalized =
@@ -317,11 +335,16 @@ fun applyChatEvent(
                 )
             commitStreamingBuffer(finalized.copy(running = false, activeToolCalls = emptyList()))
         }
-        "askQuestion" -> session
+
+        "askQuestion" -> {
+            session
+        }
+
         "contextUpdate" -> {
             val snap = event.context?.let { runCatching { contextJson.fromJson(it.toString()) }.getOrNull() }
             if (snap == null) session else session.copy(context = snap)
         }
+
         "queueUpdated" -> {
             val queued =
                 (event.queuedPrompts?.firstOrNull() ?: event.queuedPrompt)?.let {
@@ -336,6 +359,7 @@ fun applyChatEvent(
             // stream still has events to deliver.
             session.copy(queuedPrompt = null, running = true)
         }
+
         "subagentStart" -> {
             val sid = event.subagentId ?: return session
             val existing = session.subagents.firstOrNull { it.subagent_id == sid }
@@ -370,6 +394,7 @@ fun applyChatEvent(
                 }
             session.copy(subagents = updatedList)
         }
+
         "subagentActivity" -> {
             val sid = event.subagentId ?: return session
             val turn = event.turnIndex ?: 1
@@ -414,6 +439,7 @@ fun applyChatEvent(
                 }
             session.copy(subagents = updatedList)
         }
+
         "subagentEnd" -> {
             val sid = event.subagentId ?: return session
             val status = event.status ?: "completed"
@@ -437,6 +463,7 @@ fun applyChatEvent(
                 }
             session.copy(subagents = updatedList)
         }
+
         "compaction" -> {
             val now = System.currentTimeMillis()
             val settled =
@@ -467,6 +494,7 @@ fun applyChatEvent(
                 )
             settled.copy(turns = settled.turns + compactionTurn)
         }
+
         "backgroundWorkContinue" -> {
             val items = event.works
             var updated = session.backgroundWork
@@ -505,6 +533,7 @@ fun applyChatEvent(
                 turns = settled.turns + wakeTurn,
             )
         }
+
         "backgroundWorkStarted", "backgroundWorkProgress", "backgroundWorkCompleted", "backgroundWorkFailed", "backgroundWorkCancelled" -> {
             val items = event.works
             if (items.isEmpty()) return session
@@ -514,7 +543,11 @@ fun applyChatEvent(
             }
             session.copy(backgroundWork = updated)
         }
-        "streamReset" -> session.copy(streamingText = "", streamingThinking = "", activeToolCalls = emptyList())
+
+        "streamReset" -> {
+            session.copy(streamingText = "", streamingThinking = "", activeToolCalls = emptyList())
+        }
+
         "error" -> {
             val msg = event.error?.message ?: "Unknown agent error"
             if (msg.lowercase().contains("abort")) {
@@ -558,7 +591,10 @@ fun applyChatEvent(
                 }
             }
         }
-        else -> session
+
+        else -> {
+            session
+        }
     }
 }
 

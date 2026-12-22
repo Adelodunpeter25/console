@@ -57,10 +57,14 @@ fun ChatDiffSheet(
         title = getFileName(change.path),
     ) {
         when {
-            loading -> LoadingState("Loading diff…")
+            loading -> {
+                LoadingState("Loading diff…")
+            }
+
             error != null -> {
                 Text(error ?: "Failed to load diff", color = NewTheme.Danger, fontSize = 13.sp, modifier = Modifier.padding(16.dp))
             }
+
             parsed != null -> {
                 DiffView(
                     diff = SharedNative.diffFromParsed(parsed),
@@ -69,6 +73,7 @@ fun ChatDiffSheet(
                     showFileHeader = false,
                 )
             }
+
             else -> {
                 InlineEmptyState(
                     title = "No diff for this file",

@@ -324,6 +324,7 @@ class OkHttpConsoleApi(
     override suspend fun serverUpdate(apply: Boolean): ServerUpdate {
         val raw = if (apply) http.post("/api/update") else http.get("/api/update")
         val root = ConsoleJson.parseToJsonElement(raw) as? JsonObject
+
         fun field(name: String) = (root?.get(name) as? JsonPrimitive)?.contentOrNull.orEmpty()
         return ServerUpdate(state = field("state"), latest = field("latest"))
     }
@@ -453,7 +454,8 @@ class OkHttpConsoleApi(
                     }
                     attempt += 1
                     if (attempt >= LAUNCH_ATTEMPTS) throw e
-                    com.console.mobile.core.net.NetworkMonitor.waitForRetry(1_000L shl attempt)
+                    com.console.mobile.core.net.NetworkMonitor
+                        .waitForRetry(1_000L shl attempt)
                     continue
                 }
             val element = http.unwrap(raw, JsonElement.serializer(), "start chat")
@@ -540,9 +542,10 @@ class OkHttpConsoleApi(
     }
 
     private fun idsBody(ids: List<String>): String =
-        kotlinx.serialization.json.JsonObject(
-            mapOf("ids" to JsonArray(ids.map { kotlinx.serialization.json.JsonPrimitive(it) })),
-        ).toString()
+        kotlinx.serialization.json
+            .JsonObject(
+                mapOf("ids" to JsonArray(ids.map { kotlinx.serialization.json.JsonPrimitive(it) })),
+            ).toString()
 
     override suspend fun settleSession(id: String): SessionSettleResponse {
         val raw = http.post("/api/sessions/${enc(id)}/settle")

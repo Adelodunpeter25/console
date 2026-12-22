@@ -397,18 +397,20 @@ object SharedNative {
     fun diffFromParsed(parsed: console.v1.ParsedDiff?): Diff {
         parsed ?: return Diff.EMPTY
         return Diff(
-            lines = parsed.lines.map { line ->
-                DiffLine(
-                    kind = when (line.kind) {
-                        console.v1.DiffLineKind.DIFF_LINE_KIND_ADDED -> DiffKind.Added
-                        console.v1.DiffLineKind.DIFF_LINE_KIND_REMOVED -> DiffKind.Removed
-                        else -> DiffKind.Context
-                    },
-                    text = line.text,
-                    oldNo = line.old_no.takeIf { it > 0 },
-                    newNo = line.new_no.takeIf { it > 0 },
-                )
-            },
+            lines =
+                parsed.lines.map { line ->
+                    DiffLine(
+                        kind =
+                            when (line.kind) {
+                                console.v1.DiffLineKind.DIFF_LINE_KIND_ADDED -> DiffKind.Added
+                                console.v1.DiffLineKind.DIFF_LINE_KIND_REMOVED -> DiffKind.Removed
+                                else -> DiffKind.Context
+                            },
+                        text = line.text,
+                        oldNo = line.old_no.takeIf { it > 0 },
+                        newNo = line.new_no.takeIf { it > 0 },
+                    )
+                },
             added = parsed.added,
             removed = parsed.removed,
         )

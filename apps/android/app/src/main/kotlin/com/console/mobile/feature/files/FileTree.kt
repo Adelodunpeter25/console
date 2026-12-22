@@ -8,8 +8,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -44,8 +44,8 @@ import io.github.lyxnx.compose.ui.tablericons.outline.Code
 import io.github.lyxnx.compose.ui.tablericons.outline.Download
 import io.github.lyxnx.compose.ui.tablericons.outline.Folder
 import io.github.lyxnx.compose.ui.tablericons.outline.FolderOpen
-import io.github.lyxnx.compose.ui.tablericons.outline.World
 import io.github.lyxnx.compose.ui.tablericons.outline.Trash
+import io.github.lyxnx.compose.ui.tablericons.outline.World
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -102,12 +102,19 @@ internal fun flattenTree(
                     // expanded folder with no children and no fetch in flight
                     // is one whose load failed, and a spinner there would spin
                     // forever.
-                    children[e.path] == null ->
+                    children[e.path] == null -> {
                         if (loading.contains(e.path)) {
                             out.add(FlatRow("loading:${e.path}", TreeKind.Loading, null, depth + 1))
                         }
-                    kids.isEmpty() -> out.add(FlatRow("empty:${e.path}", TreeKind.Empty, null, depth + 1))
-                    else -> visit(kids, depth + 1)
+                    }
+
+                    kids.isEmpty() -> {
+                        out.add(FlatRow("empty:${e.path}", TreeKind.Empty, null, depth + 1))
+                    }
+
+                    else -> {
+                        visit(kids, depth + 1)
+                    }
                 }
             }
         }
@@ -138,7 +145,7 @@ internal fun FlatTreeRow(
     onPressFile: () -> Unit,
 ) {
     when (row.kind) {
-        TreeKind.Loading ->
+        TreeKind.Loading -> {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(start = (16 + row.depth * 18).dp).padding(vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -146,7 +153,9 @@ internal fun FlatTreeRow(
                 LoadingIndicator(color = NewTheme.TextMuted, modifier = Modifier.size(14.dp))
                 Text("Loading…", color = NewTheme.TextMuted, fontSize = 13.sp, modifier = Modifier.padding(start = 8.dp))
             }
-        TreeKind.Empty ->
+        }
+
+        TreeKind.Empty -> {
             Text(
                 "(empty)",
                 color = NewTheme.TextMuted,
@@ -163,6 +172,8 @@ internal fun FlatTreeRow(
                         bottom = 8.dp,
                     ),
             )
+        }
+
         TreeKind.Entry -> {
             val entry = row.entry ?: return
             TreeRowEntry(
@@ -210,8 +221,7 @@ internal fun TreeRowEntry(
                                 menuOpen = true
                             },
                         )
-                    }
-                    .padding(start = (16 + depth * 18).dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
+                    }.padding(start = (16 + depth * 18).dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (entry.is_dir) {
@@ -296,25 +306,37 @@ private fun FileActionSheet(
                 OverflowMenuItem(
                     label = "Open in editor",
                     icon = TablerIcons.Outline.Code,
-                    onClick = { onDismiss(); actions.onOpenHtmlEditor(entry) },
+                    onClick = {
+                        onDismiss()
+                        actions.onOpenHtmlEditor(entry)
+                    },
                 )
                 OverflowMenuItem(
                     label = "Open in browser",
                     icon = TablerIcons.Outline.World,
-                    onClick = { onDismiss(); actions.onOpenHtmlBrowser(entry) },
+                    onClick = {
+                        onDismiss()
+                        actions.onOpenHtmlBrowser(entry)
+                    },
                 )
             }
             OverflowMenuItem(
                 label = "Download",
                 icon = TablerIcons.Outline.Download,
-                onClick = { onDismiss(); actions.onDownload(entry) },
+                onClick = {
+                    onDismiss()
+                    actions.onDownload(entry)
+                },
             )
         }
         OverflowMenuItem(
             label = "Delete",
             icon = TablerIcons.Outline.Trash,
             destructive = true,
-            onClick = { onDismiss(); actions.onDelete(entry) },
+            onClick = {
+                onDismiss()
+                actions.onDelete(entry)
+            },
         )
     }
 }

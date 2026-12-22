@@ -14,19 +14,19 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.material3.SwipeToDismissBox
-import androidx.compose.material3.SwipeToDismissBoxValue
-import androidx.compose.material3.rememberSwipeToDismissBoxState
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontStyle
@@ -53,10 +53,10 @@ import io.github.lyxnx.compose.ui.tablericons.outline.Check
 import io.github.lyxnx.compose.ui.tablericons.outline.Clock
 import io.github.lyxnx.compose.ui.tablericons.outline.Mail
 import io.github.lyxnx.compose.ui.tablericons.outline.MailOpened
-import io.github.lyxnx.compose.ui.tablericons.outline.Refresh
 import io.github.lyxnx.compose.ui.tablericons.outline.Pencil
-import kotlinx.coroutines.delay
+import io.github.lyxnx.compose.ui.tablericons.outline.Refresh
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -92,13 +92,19 @@ internal fun SessionRow(
             confirmValueChange = { value ->
                 val target = currentSession
                 when (value) {
-                    SwipeToDismissBoxValue.StartToEnd -> if (readAction(target) != null) toggleRead(target)
+                    SwipeToDismissBoxValue.StartToEnd -> {
+                        if (readAction(target) != null) toggleRead(target)
+                    }
+
                     SwipeToDismissBoxValue.EndToStart -> {
                         val nowSettled = (target.settled_at ?: 0L) <= 0
                         settle(target)
                         onSettled(target, nowSettled)
                     }
-                    SwipeToDismissBoxValue.Settled -> Unit
+
+                    SwipeToDismissBoxValue.Settled -> {
+                        Unit
+                    }
                 }
                 false
             },
@@ -119,167 +125,185 @@ internal fun SessionRow(
             }
         },
     ) {
-    Row(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .background(NewTheme.Background)
-                // Settled chats read as archived, like the desktop sidebar.
-                .alpha(if ((session.settled_at ?: 0L) > 0 || (session.snoozed_until ?: 0L) > System.currentTimeMillis()) SETTLED_ROW_ALPHA else 1f)
-                .combinedClickable(onClick = onClick, onLongClick = onLongPress)
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            modifier = Modifier.padding(end = 14.dp).size(20.dp),
-            contentAlignment = Alignment.Center,
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(NewTheme.Background)
+                    // Settled chats read as archived, like the desktop sidebar.
+                    .alpha(if ((session.settled_at ?: 0L) > 0 || (session.snoozed_until ?: 0L) > System.currentTimeMillis()) SETTLED_ROW_ALPHA else 1f)
+                    .combinedClickable(onClick = onClick, onLongClick = onLongPress)
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            when (rowStatus) {
-                SessionRowStatus.Running ->
-                    RollingDotSpinner(
-                        color = NewTheme.Accent,
-                        modifier = Modifier.size(19.dp),
-                    )
-                SessionRowStatus.NeedsAttention ->
-                    Icon(
-                        TablerIcons.Outline.AlertTriangle,
-                        contentDescription = "Needs attention",
-                        tint = NewTheme.Warning,
-                        modifier = Modifier.size(20.dp),
-                    )
-                SessionRowStatus.Unread ->
-                    Box(
-                        modifier = Modifier.size(14.dp).clip(CircleShape).background(NewTheme.Accent),
-                    )
-                SessionRowStatus.Done ->
-                    Icon(
-                        TablerIcons.Outline.Check,
-                        contentDescription = "Ready",
-                        tint = NewTheme.TextMuted,
-                        modifier = Modifier.size(20.dp),
-                    )
-                SessionRowStatus.Snoozed ->
-                    Icon(TablerIcons.Outline.Clock, contentDescription = "Snoozed", tint = NewTheme.TextMuted, modifier = Modifier.size(19.dp))
-                SessionRowStatus.Quiet ->
-                    Box(
-                        modifier = Modifier.size(11.dp).clip(CircleShape).background(NewTheme.TextGhost),
-                    )
-            }
-        }
+            Box(
+                modifier = Modifier.padding(end = 14.dp).size(20.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                when (rowStatus) {
+                    SessionRowStatus.Running -> {
+                        RollingDotSpinner(
+                            color = NewTheme.Accent,
+                            modifier = Modifier.size(19.dp),
+                        )
+                    }
 
-        Column(modifier = Modifier.weight(1f).padding(end = 10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (titlePending) {
-                    var dots by remember(session.id) { mutableStateOf(0) }
-                    LaunchedEffect(session.id) {
-                        while (true) {
-                            delay(400)
-                            dots = (dots + 1) % 4
+                    SessionRowStatus.NeedsAttention -> {
+                        Icon(
+                            TablerIcons.Outline.AlertTriangle,
+                            contentDescription = "Needs attention",
+                            tint = NewTheme.Warning,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+
+                    SessionRowStatus.Unread -> {
+                        Box(
+                            modifier = Modifier.size(14.dp).clip(CircleShape).background(NewTheme.Accent),
+                        )
+                    }
+
+                    SessionRowStatus.Done -> {
+                        Icon(
+                            TablerIcons.Outline.Check,
+                            contentDescription = "Ready",
+                            tint = NewTheme.TextMuted,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+
+                    SessionRowStatus.Snoozed -> {
+                        Icon(TablerIcons.Outline.Clock, contentDescription = "Snoozed", tint = NewTheme.TextMuted, modifier = Modifier.size(19.dp))
+                    }
+
+                    SessionRowStatus.Quiet -> {
+                        Box(
+                            modifier = Modifier.size(11.dp).clip(CircleShape).background(NewTheme.TextGhost),
+                        )
+                    }
+                }
+            }
+
+            Column(modifier = Modifier.weight(1f).padding(end = 10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (titlePending) {
+                        var dots by remember(session.id) { mutableStateOf(0) }
+                        LaunchedEffect(session.id) {
+                            while (true) {
+                                delay(400)
+                                dots = (dots + 1) % 4
+                            }
+                        }
+                        Text(
+                            "Generating title" + ".".repeat(dots),
+                            color = NewTheme.TextMuted,
+                            fontSize = 16.sp,
+                            fontStyle = FontStyle.Italic,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                    } else {
+                        Text(
+                            session.title,
+                            color = NewTheme.TextPrimary,
+                            fontSize = 16.sp,
+                            fontWeight = if (showsUnreadDot(session)) FontWeight.Bold else FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                    }
+                    if (hasAutomation) {
+                        Icon(
+                            TablerIcons.Outline.Calendar,
+                            contentDescription = "Scheduled automation",
+                            tint = NewTheme.Accent,
+                            modifier = Modifier.padding(start = 6.dp).size(13.dp),
+                        )
+                    }
+                    if (hasWebhook) {
+                        Icon(
+                            TablerIcons.Outline.Bolt,
+                            contentDescription = "Active webhook",
+                            tint = NewTheme.Accent,
+                            modifier = Modifier.padding(start = 5.dp).size(13.dp),
+                        )
+                    }
+                    if (isDraft) {
+                        Icon(
+                            TablerIcons.Outline.Pencil,
+                            contentDescription = "Unsent draft",
+                            tint = NewTheme.TextMuted,
+                            modifier = Modifier.padding(start = 6.dp).size(13.dp),
+                        )
+                    }
+                }
+                when (session.launch_state) {
+                    "provisioning" -> {
+                        SubLine(if (session.launch_kind == "box") "Creating box…" else "Creating worktree…", NewTheme.Accent)
+                    }
+
+                    "failed" -> {
+                        SubLine(if (session.launch_kind == "box") "Box failed" else "Worktree failed", NewTheme.Danger)
+                    }
+
+                    else -> {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            if (!hostLabel.isNullOrBlank()) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                ) {
+                                    Icon(
+                                        ServerIconVector,
+                                        contentDescription = hostLabel,
+                                        tint = NewTheme.TextSecondary,
+                                        modifier = Modifier.size(12.dp),
+                                    )
+                                    Text(
+                                        hostLabel,
+                                        color = NewTheme.TextSecondary,
+                                        fontSize = 12.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                            if (boxName != null) {
+                                if (projectName.isNotBlank()) {
+                                    SubLine(projectName, NewTheme.TextMuted)
+                                }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Icon(
+                                        BoxIconVector,
+                                        contentDescription = "Box",
+                                        tint = NewTheme.TextMuted,
+                                        modifier = Modifier.size(12.dp),
+                                    )
+                                    SubLine(boxName, NewTheme.TextMuted)
+                                }
+                            } else {
+                                val meta = listOfNotNull(projectName.ifBlank { null }, branch).joinToString(" · ")
+                                if (meta.isNotBlank()) {
+                                    SubLine(meta, NewTheme.TextMuted)
+                                }
+                            }
                         }
                     }
-                    Text(
-                        "Generating title" + ".".repeat(dots),
-                        color = NewTheme.TextMuted,
-                        fontSize = 16.sp,
-                        fontStyle = FontStyle.Italic,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                } else {
-                    Text(
-                        session.title,
-                        color = NewTheme.TextPrimary,
-                        fontSize = 16.sp,
-                        fontWeight = if (showsUnreadDot(session)) FontWeight.Bold else FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                }
-                if (hasAutomation) {
-                    Icon(
-                        TablerIcons.Outline.Calendar,
-                        contentDescription = "Scheduled automation",
-                        tint = NewTheme.Accent,
-                        modifier = Modifier.padding(start = 6.dp).size(13.dp),
-                    )
-                }
-                if (hasWebhook) {
-                    Icon(
-                        TablerIcons.Outline.Bolt,
-                        contentDescription = "Active webhook",
-                        tint = NewTheme.Accent,
-                        modifier = Modifier.padding(start = 5.dp).size(13.dp),
-                    )
-                }
-                if (isDraft) {
-                    Icon(
-                        TablerIcons.Outline.Pencil,
-                        contentDescription = "Unsent draft",
-                        tint = NewTheme.TextMuted,
-                        modifier = Modifier.padding(start = 6.dp).size(13.dp),
-                    )
                 }
             }
-            when (session.launch_state) {
-                "provisioning" -> SubLine(if (session.launch_kind == "box") "Creating box…" else "Creating worktree…", NewTheme.Accent)
-                "failed" -> SubLine(if (session.launch_kind == "box") "Box failed" else "Worktree failed", NewTheme.Danger)
-                else ->
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        if (!hostLabel.isNullOrBlank()) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(3.dp),
-                            ) {
-                                Icon(
-                                    ServerIconVector,
-                                    contentDescription = hostLabel,
-                                    tint = NewTheme.TextSecondary,
-                                    modifier = Modifier.size(12.dp),
-                                )
-                                Text(
-                                    hostLabel,
-                                    color = NewTheme.TextSecondary,
-                                    fontSize = 12.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                        if (boxName != null) {
-                            if (projectName.isNotBlank()) {
-                                SubLine(projectName, NewTheme.TextMuted)
-                            }
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Icon(
-                                    BoxIconVector,
-                                    contentDescription = "Box",
-                                    tint = NewTheme.TextMuted,
-                                    modifier = Modifier.size(12.dp),
-                                )
-                                SubLine(boxName, NewTheme.TextMuted)
-                            }
-                        } else {
-                            val meta = listOfNotNull(projectName.ifBlank { null }, branch).joinToString(" · ")
-                            if (meta.isNotBlank()) {
-                                SubLine(meta, NewTheme.TextMuted)
-                            }
-                        }
-                    }
-            }
-        }
 
-        val ts = if (session.updated_at > 0) session.updated_at else session.created_at
-        Text(shortRelative(ts), color = NewTheme.TextMuted, fontSize = 12.sp)
-    }
+            val ts = if (session.updated_at > 0) session.updated_at else session.created_at
+            Text(shortRelative(ts), color = NewTheme.TextMuted, fontSize = 12.sp)
+        }
     }
 }
 

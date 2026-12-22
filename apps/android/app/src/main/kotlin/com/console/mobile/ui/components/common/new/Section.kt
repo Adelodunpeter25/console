@@ -82,8 +82,7 @@ fun SectionCard(
 }
 
 /** Rounded press highlight for a row: clips before the ripple so its corners are not boxy. Pair with 6dp less horizontal content padding. */
-fun Modifier.roundedClickable(onClick: () -> Unit): Modifier =
-    padding(horizontal = 6.dp).clip(RoundedCornerShape(16.dp)).clickable(onClick = onClick)
+fun Modifier.roundedClickable(onClick: () -> Unit): Modifier = padding(horizontal = 6.dp).clip(RoundedCornerShape(16.dp)).clickable(onClick = onClick)
 
 /** A hairline between rows inside a [Section], inset to line up with the row text. */
 @Composable

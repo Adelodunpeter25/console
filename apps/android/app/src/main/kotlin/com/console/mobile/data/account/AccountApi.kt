@@ -42,10 +42,21 @@ class AccountApi(
         }
     }
 
-    fun signUp(email: String, password: String, displayName: String): AccountProfile =
+    fun signUp(
+        email: String,
+        password: String,
+        displayName: String,
+    ): AccountProfile =
         call(
-            "POST", "/v1/auth/signup", AccountEnvelope.serializer(),
-            body = buildJsonObject { put("email", email); put("password", password); put("display_name", displayName) }.toString(),
+            "POST",
+            "/v1/auth/signup",
+            AccountEnvelope.serializer(),
+            body =
+                buildJsonObject {
+                    put("email", email)
+                    put("password", password)
+                    put("display_name", displayName)
+                }.toString(),
         )!!.account
 
     fun signIn(
@@ -55,27 +66,37 @@ class AccountApi(
         platform: String = "",
         deviceId: String = "",
     ): AccountSession {
-        val r = call(
-            "POST", "/v1/auth/login", LoginReply.serializer(),
-            body = buildJsonObject {
-                put("email", email)
-                put("password", password)
-                if (deviceName.isNotBlank()) put("device_name", deviceName)
-                if (platform.isNotBlank()) put("platform", platform)
-                if (deviceId.isNotBlank()) put("device_id", deviceId)
-            }.toString(),
-        )!!
+        val r =
+            call(
+                "POST",
+                "/v1/auth/login",
+                LoginReply.serializer(),
+                body =
+                    buildJsonObject {
+                        put("email", email)
+                        put("password", password)
+                        if (deviceName.isNotBlank()) put("device_name", deviceName)
+                        if (platform.isNotBlank()) put("platform", platform)
+                        if (deviceId.isNotBlank()) put("device_id", deviceId)
+                    }.toString(),
+            )!!
         return AccountSession(token = r.token, deviceId = r.deviceId, expiresAt = r.expiresAt, profile = r.account)
     }
 
-    fun devices(token: String): List<com.console.mobile.data.account.AccountDevice> =
-        call("GET", "/v1/app/devices", DevicesReply.serializer(), token)!!.devices
+    fun devices(token: String): List<com.console.mobile.data.account.AccountDevice> = call("GET", "/v1/app/devices", DevicesReply.serializer(), token)!!.devices
 
-    fun revokeDevice(token: String, deviceId: String) {
+    fun revokeDevice(
+        token: String,
+        deviceId: String,
+    ) {
         call<Unit>("POST", "/v1/app/devices/" + java.net.URLEncoder.encode(deviceId, "UTF-8") + "/revoke", null, token)
     }
 
-    fun renameDevice(token: String, deviceId: String, name: String) {
+    fun renameDevice(
+        token: String,
+        deviceId: String,
+        name: String,
+    ) {
         val id = java.net.URLEncoder.encode(deviceId, "UTF-8")
         call<Unit>("POST", "/v1/app/devices/$id/rename", null, token, buildJsonObject { put("name", name) }.toString())
     }
@@ -93,21 +114,31 @@ class AccountApi(
     fun servers(token: String): List<AccountServer> = call("GET", "/v1/app/servers", ServersReply.serializer(), token)!!.servers
 
     /** Startup only: id and addresses, so tokens can be minted at once. */
-    fun serverAddresses(token: String): List<ServerAddress> =
-        call("GET", "/v1/app/server-addresses", ServerAddressesReply.serializer(), token)!!.servers
+    fun serverAddresses(token: String): List<ServerAddress> = call("GET", "/v1/app/server-addresses", ServerAddressesReply.serializer(), token)!!.servers
 
-    fun renameServer(token: String, serverId: String, name: String) {
+    fun renameServer(
+        token: String,
+        serverId: String,
+        name: String,
+    ) {
         call<Unit>("POST", "/v1/app/servers/$serverId/rename", null, token, buildJsonObject { put("name", name) }.toString())
     }
 
-    fun revokeServer(token: String, serverId: String) {
+    fun revokeServer(
+        token: String,
+        serverId: String,
+    ) {
         call<Unit>("POST", "/v1/app/servers/$serverId/revoke", null, token)
     }
 
-    fun pendingEnrollments(token: String): List<PendingEnrollment> =
-        call("GET", "/v1/app/enrollments", EnrollmentsReply.serializer(), token)!!.enrollments
+    fun pendingEnrollments(token: String): List<PendingEnrollment> = call("GET", "/v1/app/enrollments", EnrollmentsReply.serializer(), token)!!.enrollments
 
-    fun resolveEnrollment(token: String, id: String, approve: Boolean, name: String = "") {
+    fun resolveEnrollment(
+        token: String,
+        id: String,
+        approve: Boolean,
+        name: String = "",
+    ) {
         val body = if (approve && name.isNotBlank()) buildJsonObject { put("name", name) }.toString() else "{}"
         call<Unit>("POST", "/v1/app/enrollments/$id/${if (approve) "approve" else "reject"}", null, token, body)
     }
@@ -115,11 +146,18 @@ class AccountApi(
     fun createEnrollCode(token: String): EnrollCode = call("POST", "/v1/app/enroll-codes", EnrollCode.serializer(), token)!!
 
     /** A 15 minute token a server accepts as this account. */
-    fun serverToken(token: String, serverId: String): Pair<String, Long> {
-        val r = call(
-            "POST", "/v1/app/token", TokenReply.serializer(), token,
-            buildJsonObject { put("server_id", serverId) }.toString(),
-        )!!
+    fun serverToken(
+        token: String,
+        serverId: String,
+    ): Pair<String, Long> {
+        val r =
+            call(
+                "POST",
+                "/v1/app/token",
+                TokenReply.serializer(),
+                token,
+                buildJsonObject { put("server_id", serverId) }.toString(),
+            )!!
         return r.token to r.expiresAt
     }
 

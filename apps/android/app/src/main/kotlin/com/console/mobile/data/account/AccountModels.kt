@@ -85,7 +85,9 @@ class AccountException(
     val isUnauthorized: Boolean get() = status == 401 && code == "unauthorized"
 }
 
-@Serializable internal data class AccountEnvelope(val account: AccountProfile)
+@Serializable internal data class AccountEnvelope(
+    val account: AccountProfile,
+)
 
 @Serializable
 internal data class LoginReply(
@@ -95,13 +97,21 @@ internal data class LoginReply(
     val account: AccountProfile,
 )
 
-@Serializable internal data class ServersReply(val servers: List<AccountServer> = emptyList())
+@Serializable internal data class ServersReply(
+    val servers: List<AccountServer> = emptyList(),
+)
 
-@Serializable data class ServerAddressesReply(val servers: List<ServerAddress> = emptyList())
+@Serializable data class ServerAddressesReply(
+    val servers: List<ServerAddress> = emptyList(),
+)
 
-@Serializable internal data class DevicesReply(val devices: List<AccountDevice> = emptyList())
+@Serializable internal data class DevicesReply(
+    val devices: List<AccountDevice> = emptyList(),
+)
 
-@Serializable internal data class EnrollmentsReply(val enrollments: List<PendingEnrollment> = emptyList())
+@Serializable internal data class EnrollmentsReply(
+    val enrollments: List<PendingEnrollment> = emptyList(),
+)
 
 @Serializable
 internal data class TokenReply(
@@ -110,6 +120,11 @@ internal data class TokenReply(
 )
 
 @Serializable
-internal data class ErrorReply(val error: ErrorBody? = null) {
-    @Serializable data class ErrorBody(val code: String = "", val message: String = "")
+internal data class ErrorReply(
+    val error: ErrorBody? = null,
+) {
+    @Serializable data class ErrorBody(
+        val code: String = "",
+        val message: String = "",
+    )
 }

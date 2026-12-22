@@ -12,8 +12,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -207,14 +207,21 @@ fun ProvidersSettings(onBack: () -> Unit) {
                                         )
                                         Text(
                                             when {
-                                                actuallySignedIn(accounts, loggedIn) ->
+                                                actuallySignedIn(accounts, loggedIn) -> {
                                                     activeAccount?.let { accountDisplayName(it) }
                                                         ?: "Connected"
+                                                }
+
                                                 // Zero-active with stored rows means the
                                                 // provider is disabled (no credential
                                                 // file, no fallback) until one is picked.
-                                                accounts.isNotEmpty() -> "No account selected"
-                                                else -> "Not connected"
+                                                accounts.isNotEmpty() -> {
+                                                    "No account selected"
+                                                }
+
+                                                else -> {
+                                                    "Not connected"
+                                                }
                                             },
                                             color = if (actuallySignedIn(accounts, loggedIn)) NewTheme.Success else NewTheme.TextMuted,
                                             fontSize = 13.sp,
@@ -395,7 +402,7 @@ private fun AccountSheetRow(
         trailing =
             if (busy) {
                 {
-                    LoadingIndicator(modifier = Modifier.size(18.dp),)
+                    LoadingIndicator(modifier = Modifier.size(18.dp))
                 }
             } else if (!isEnv) {
                 {

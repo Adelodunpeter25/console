@@ -102,6 +102,7 @@ fun ComposerAutocompleteHost(
                     }
                 }
             }
+
             is ComposerTrigger.Chat -> {
                 val items = filterChatRefs(data.chatRefSessions, sessionId, t.query)
                 if (items.isNotEmpty()) {
@@ -114,6 +115,7 @@ fun ComposerAutocompleteHost(
                     }
                 }
             }
+
             is ComposerTrigger.Model -> {
                 // Same catalog the model picker uses: live models per provider
                 // when loaded, static catalog entries otherwise.
@@ -139,6 +141,7 @@ fun ComposerAutocompleteHost(
                     }
                 }
             }
+
             is ComposerTrigger.Mention -> {
                 if (data.mentionResults.isNotEmpty()) {
                     ComposerAutocompletePopup(anchor = anchor) {
@@ -150,6 +153,7 @@ fun ComposerAutocompleteHost(
                     }
                 }
             }
+
             null -> {}
         }
     }

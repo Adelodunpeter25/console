@@ -27,10 +27,14 @@ pub async fn server_update(transport: &HttpTransport, apply: bool) -> Result<Ser
         .await
         .context("Could not reach the server.")?;
     if response.status() == reqwest::StatusCode::NOT_FOUND {
-        return Err(anyhow!("Run console upgrade on this server once to update it from here."));
+        return Err(anyhow!(
+            "Run console upgrade on this server once to update it from here."
+        ));
     }
     if !response.status().is_success() {
-        return Err(anyhow::Error::new(crate::http_transport::HttpStatusError(response.status())));
+        return Err(anyhow::Error::new(crate::http_transport::HttpStatusError(
+            response.status(),
+        )));
     }
     transport.decode_json(response).await
 }

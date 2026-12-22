@@ -103,14 +103,25 @@ internal fun console.v1.ToolResult.toUi(): ToolResult =
 
 private fun console.v1.AssistantContentPart.toUi(): MessageContent? =
     when (val part = part) {
-        is console.v1.AssistantContentPart.Part.Text ->
+        is console.v1.AssistantContentPart.Part.Text -> {
             TextPart(text = part.value.text, thoughtSignature = part.value.thought_signature)
-        is console.v1.AssistantContentPart.Part.Thinking ->
+        }
+
+        is console.v1.AssistantContentPart.Part.Thinking -> {
             ThinkingPart(text = part.value.text)
-        is console.v1.AssistantContentPart.Part.ToolCall -> ToolCallPart(call = part.value.toUi())
-        is console.v1.AssistantContentPart.Part.Image ->
+        }
+
+        is console.v1.AssistantContentPart.Part.ToolCall -> {
+            ToolCallPart(call = part.value.toUi())
+        }
+
+        is console.v1.AssistantContentPart.Part.Image -> {
             ImagePart(data = part.value.data_, mimeType = part.value.mime_type)
-        null -> null
+        }
+
+        null -> {
+            null
+        }
     }
 
 internal fun console.v1.AgentAssistantMessage.toUi(): AssistantMessage =
@@ -123,7 +134,7 @@ internal fun console.v1.AgentAssistantMessage.toUi(): AssistantMessage =
 
 fun WireMessage.toUi(): AgentMessage? =
     when (val event = message) {
-        is console.v1.AgentMessage.Message.User ->
+        is console.v1.AgentMessage.Message.User -> {
             UserMessage(
                 id = id,
                 createdAt = created_at,
@@ -135,19 +146,22 @@ fun WireMessage.toUi(): AgentMessage? =
                 source = event.value.source,
                 sourceProvider = event.value.source_provider,
                 displayText = event.value.display_text,
-                mentions = event.value.mentions.map { m ->
-                    ResolvedMention(
-                        start = m.start,
-                        end = m.end,
-                        path = m.path,
-                        label = m.label,
-                        kind = m.kind,
-                        lines = m.lines,
-                        comment = m.comment,
-                    )
-                },
+                mentions =
+                    event.value.mentions.map { m ->
+                        ResolvedMention(
+                            start = m.start,
+                            end = m.end,
+                            path = m.path,
+                            label = m.label,
+                            kind = m.kind,
+                            lines = m.lines,
+                            comment = m.comment,
+                        )
+                    },
             )
-        is console.v1.AgentMessage.Message.Assistant ->
+        }
+
+        is console.v1.AgentMessage.Message.Assistant -> {
             AssistantMessage(
                 id = event.value.id.takeIf { it.isNotEmpty() },
                 createdAt = created_at,
@@ -155,13 +169,19 @@ fun WireMessage.toUi(): AgentMessage? =
                 stopReason = event.value.stop_reason.takeIf { it.isNotEmpty() },
                 tokPerSec = event.value.tok_per_sec,
             )
-        is console.v1.AgentMessage.Message.ToolResult ->
+        }
+
+        is console.v1.AgentMessage.Message.ToolResult -> {
             ToolResultMessage(
                 id = id,
                 createdAt = created_at,
                 results = event.value.results.map { it.toUi() },
             )
-        null -> null
+        }
+
+        null -> {
+            null
+        }
     }
 
 private fun console.v1.RunStatus.toUi(): com.console.mobile.core.chat.RunStatus =
@@ -182,12 +202,16 @@ internal fun console.v1.RunActivity.toUi(wakeLabel: String? = null): com.console
         events =
             events.mapNotNull { ev ->
                 when (val e = ev.event) {
-                    is console.v1.RunActivityEvent.Event.Thinking ->
+                    is console.v1.RunActivityEvent.Event.Thinking -> {
                         com.console.mobile.core.chat.ActivityEvent
                             .Thinking(ev.id, e.value)
-                    is console.v1.RunActivityEvent.Event.Text ->
+                    }
+
+                    is console.v1.RunActivityEvent.Event.Text -> {
                         com.console.mobile.core.chat.ActivityEvent
                             .Text(ev.id, e.value)
+                    }
+
                     is console.v1.RunActivityEvent.Event.ToolCall -> {
                         val call = e.value.call?.toUi() ?: return@mapNotNull null
                         val res =
@@ -199,7 +223,10 @@ internal fun console.v1.RunActivity.toUi(wakeLabel: String? = null): com.console
                         com.console.mobile.core.chat.ActivityEvent
                             .ToolCallEvent(ev.id, call, res)
                     }
-                    null -> null
+
+                    null -> {
+                        null
+                    }
                 }
             },
     )

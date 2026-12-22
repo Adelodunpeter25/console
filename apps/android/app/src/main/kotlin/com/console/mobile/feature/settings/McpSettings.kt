@@ -29,7 +29,6 @@ import com.console.mobile.feature.settings.mcp.McpEditorForm
 import com.console.mobile.feature.settings.mcp.McpOAuthLauncher
 import com.console.mobile.feature.settings.mcp.McpServerCard
 import com.console.mobile.ui.components.common.new.ActionButton
-import com.console.mobile.ui.components.confirmAlert
 import com.console.mobile.ui.components.common.new.ActionButtonKind
 import com.console.mobile.ui.components.common.new.AddButton
 import com.console.mobile.ui.components.common.new.Banner
@@ -42,6 +41,7 @@ import com.console.mobile.ui.components.common.new.ProvideHazeState
 import com.console.mobile.ui.components.common.new.SectionCard
 import com.console.mobile.ui.components.common.new.SectionDivider
 import com.console.mobile.ui.components.common.new.ServerIconVector
+import com.console.mobile.ui.components.confirmAlert
 import com.console.mobile.ui.theme.NewTheme
 import dev.chrisbanes.haze.hazeSource
 import kotlinx.coroutines.launch
@@ -73,7 +73,11 @@ fun McpSettings(onBack: () -> Unit) {
         // away while the browser is open must not close the callback listener.
         AppContainer.actionScope.launch {
             try {
-                val usesOAuth = mcpState.servers.firstOrNull { it.id == id }?.auth?.type == "oauth2"
+                val usesOAuth =
+                    mcpState.servers
+                        .firstOrNull { it.id == id }
+                        ?.auth
+                        ?.type == "oauth2"
                 if (usesOAuth) {
                     McpOAuthLauncher.connectAndAuthorize(context, AppContainer.mcpRepository, owner, id)
                 } else {

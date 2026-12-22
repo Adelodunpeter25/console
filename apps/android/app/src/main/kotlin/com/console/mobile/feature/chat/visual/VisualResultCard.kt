@@ -98,6 +98,7 @@ fun VisualResultCard(
                 }
             }
         }
+
         VisualParse.Unsupported, VisualParse.Invalid -> {
             Surface(
                 modifier = modifier.fillMaxWidth().padding(vertical = 6.dp),
@@ -136,10 +137,11 @@ private fun InlineMediaPreview(
             else -> return
         }
     Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(mediaHeight)
-            .clip(RoundedCornerShape(10.dp)),
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .height(mediaHeight)
+                .clip(RoundedCornerShape(10.dp)),
     ) {
         if (previewKind == FilePreviewKind.PDF) {
             InlinePdfPreview(fileName = fileName, path = localPath)
@@ -194,17 +196,19 @@ private fun TapToPlayMedia(
         return
     }
     Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(if (isVideo) Color.Black else NewTheme.Card)
-            .clickable(enabled = api != null, onClickLabel = "Play ${mediaName(path)}") { playing = true },
+        modifier =
+            Modifier
+                .fillMaxSize()
+                .background(if (isVideo) Color.Black else NewTheme.Card)
+                .clickable(enabled = api != null, onClickLabel = "Play ${mediaName(path)}") { playing = true },
         contentAlignment = Alignment.Center,
     ) {
         Box(
-            modifier = Modifier
-                .size(52.dp)
-                .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.92f)),
+            modifier =
+                Modifier
+                    .size(52.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.92f)),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
@@ -218,6 +222,11 @@ private fun TapToPlayMedia(
 }
 
 private fun mediaName(path: String): String {
-    val trimmed = path.trim().substringBefore('?').substringBefore('#').trimEnd('/', '\\')
+    val trimmed =
+        path
+            .trim()
+            .substringBefore('?')
+            .substringBefore('#')
+            .trimEnd('/', '\\')
     return trimmed.substringAfterLast('/').substringAfterLast('\\').ifBlank { "Media file" }
 }

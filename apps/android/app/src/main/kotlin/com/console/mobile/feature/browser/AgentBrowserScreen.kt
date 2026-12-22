@@ -20,8 +20,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -83,7 +83,10 @@ fun AgentBrowserPlayer(
     modifier: Modifier = Modifier,
     paused: Boolean = false,
 ) {
-    val serverId = com.console.mobile.ui.components.common.new.rememberChatServer().serverId
+    val serverId =
+        com.console.mobile.ui.components.common.new
+            .rememberChatServer()
+            .serverId
     val reportStatus by rememberUpdatedState(onStatus)
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var pageReady by remember { mutableStateOf(false) }
@@ -117,21 +120,30 @@ fun AgentBrowserPlayer(
                 settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
                 setBackgroundColor(NewTheme.Background.toArgb())
                 addJavascriptInterface(BrowserBridge { s -> reportStatus(s) }, "AndroidBridge")
-                webChromeClient = object : WebChromeClient() {
-                    override fun onConsoleMessage(consoleMessage: ConsoleMessage): Boolean {
-                        Log.d("BrowserPlayer", consoleMessage.message() + " -- From line " + consoleMessage.lineNumber())
-                        return true
+                webChromeClient =
+                    object : WebChromeClient() {
+                        override fun onConsoleMessage(consoleMessage: ConsoleMessage): Boolean {
+                            Log.d("BrowserPlayer", consoleMessage.message() + " -- From line " + consoleMessage.lineNumber())
+                            return true
+                        }
                     }
-                }
-                webViewClient = object : WebViewClient() {
-                    override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
-                        if (request.url.toString() != BROWSER_PLAYER_URL) return null
-                        return WebResourceResponse("text/html", "utf-8", view.context.assets.open(BROWSER_PLAYER_ASSET))
+                webViewClient =
+                    object : WebViewClient() {
+                        override fun shouldInterceptRequest(
+                            view: WebView,
+                            request: WebResourceRequest,
+                        ): WebResourceResponse? {
+                            if (request.url.toString() != BROWSER_PLAYER_URL) return null
+                            return WebResourceResponse("text/html", "utf-8", view.context.assets.open(BROWSER_PLAYER_ASSET))
+                        }
+
+                        override fun onPageFinished(
+                            view: WebView,
+                            url: String?,
+                        ) {
+                            if (url == BROWSER_PLAYER_URL) pageReady = true
+                        }
                     }
-                    override fun onPageFinished(view: WebView, url: String?) {
-                        if (url == BROWSER_PLAYER_URL) pageReady = true
-                    }
-                }
                 loadUrl(BROWSER_PLAYER_URL)
                 webViewRef = this
             }
@@ -193,7 +205,9 @@ fun AgentBrowserScreen(
     modifier: Modifier = Modifier,
     onBack: (() -> Unit)? = null,
 ) {
-    val server = com.console.mobile.ui.components.common.new.rememberChatServer()
+    val server =
+        com.console.mobile.ui.components.common.new
+            .rememberChatServer()
     var tabs by remember(sessionId) { mutableStateOf<List<AgentBrowserTab>>(emptyList()) }
     val tabsTick by AppContainer.chatStateHolder.agentBrowserTabsTick.collectAsState()
     LaunchedEffect(sessionId, tabsTick) {

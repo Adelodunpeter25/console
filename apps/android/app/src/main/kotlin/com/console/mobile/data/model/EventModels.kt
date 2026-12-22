@@ -179,19 +179,23 @@ data class AgentSessionEvent(
     val work: BackgroundWork?
         get() =
             when (val el = workElement) {
-                is JsonObject ->
+                is JsonObject -> {
                     try {
                         ConsoleJson.decodeFromJsonElement(BackgroundWork.serializer(), el)
                     } catch (_: Exception) {
                         null
                     }
-                else -> null
+                }
+
+                else -> {
+                    null
+                }
             }
 
     val works: List<BackgroundWork>
         get() =
             when (val el = workElement) {
-                is JsonArray ->
+                is JsonArray -> {
                     try {
                         ConsoleJson.decodeFromJsonElement(
                             ListSerializer(BackgroundWork.serializer()),
@@ -200,8 +204,15 @@ data class AgentSessionEvent(
                     } catch (_: Exception) {
                         emptyList()
                     }
-                is JsonObject -> listOfNotNull(work)
-                else -> emptyList()
+                }
+
+                is JsonObject -> {
+                    listOfNotNull(work)
+                }
+
+                else -> {
+                    emptyList()
+                }
             }
 }
 

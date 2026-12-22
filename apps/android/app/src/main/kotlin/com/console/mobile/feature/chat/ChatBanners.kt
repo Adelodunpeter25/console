@@ -80,12 +80,12 @@ import io.github.lyxnx.compose.ui.tablericons.outline.Calendar
 import io.github.lyxnx.compose.ui.tablericons.outline.Clock
 import io.github.lyxnx.compose.ui.tablericons.outline.Edit
 import io.github.lyxnx.compose.ui.tablericons.outline.GitPullRequest
-import io.github.lyxnx.compose.ui.tablericons.outline.World
 import io.github.lyxnx.compose.ui.tablericons.outline.GridDots
 import io.github.lyxnx.compose.ui.tablericons.outline.PlayerPause
 import io.github.lyxnx.compose.ui.tablericons.outline.PlayerPlay
 import io.github.lyxnx.compose.ui.tablericons.outline.PlayerStop
 import io.github.lyxnx.compose.ui.tablericons.outline.Terminal2
+import io.github.lyxnx.compose.ui.tablericons.outline.World
 import io.github.lyxnx.compose.ui.tablericons.outline.X
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -106,7 +106,7 @@ fun SessionLaunchBanner(
 ) {
     val isBox = kind == "box"
     when (state) {
-        "provisioning" ->
+        "provisioning" -> {
             Row(
                 modifier =
                     Modifier
@@ -125,7 +125,9 @@ fun SessionLaunchBanner(
                     fontSize = 12.sp,
                 )
             }
-        "failed" ->
+        }
+
+        "failed" -> {
             Row(
                 modifier =
                     Modifier
@@ -169,6 +171,7 @@ fun SessionLaunchBanner(
                             .padding(horizontal = 8.dp, vertical = 4.dp),
                 )
             }
+        }
     }
 }
 

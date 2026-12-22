@@ -97,7 +97,6 @@ class AppStateHolder(
         _state.update { it.copy(selectedSessionId = id) }
     }
 
-
     fun openChatSession(sessionId: String) {
         _state.update { cur ->
             cur.copy(

@@ -128,7 +128,12 @@ private fun TuckedHandle(
             contentAlignment = if (onRight) Alignment.CenterEnd else Alignment.CenterStart,
         ) {
             Box(
-                modifier = Modifier.size(width = 24.dp, height = HandleHeight).clip(shape).background(NewTheme.Raised).border(1.dp, NewTheme.TextMuted.copy(alpha = 0.3f), shape),
+                modifier =
+                    Modifier
+                        .size(width = 24.dp, height = HandleHeight)
+                        .clip(shape)
+                        .background(NewTheme.Raised)
+                        .border(1.dp, NewTheme.TextMuted.copy(alpha = 0.3f), shape),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
@@ -161,6 +166,7 @@ private fun FloatingCard(
     val gap = with(density) { EdgeGap.toPx() }
     val freeH = with(density) { (areaHeight - CardHeight).toPx() }
     val fling = with(density) { 900.dp.toPx() }
+
     fun restX(right: Boolean) = if (right) areaW - cardW - gap else gap
 
     // Starts off the edge so it slides in rather than popping over the text.
@@ -246,10 +252,13 @@ private fun FloatingCard(
                                 y.snapTo((y.value + amount.y).coerceIn(0f, freeH.coerceAtLeast(0f)))
                             }
                             // The card moves under the finger, so its own coordinates barely change.
-                            tracker.addPosition(change.uptimeMillis, androidx.compose.ui.geometry.Offset(x.value + change.position.x, y.value + change.position.y))
+                            tracker.addPosition(
+                                change.uptimeMillis,
+                                androidx.compose.ui.geometry
+                                    .Offset(x.value + change.position.x, y.value + change.position.y),
+                            )
                         }
-                    }
-                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClickLabel = "Open the browser full size", onClick = onOpen),
+                    }.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClickLabel = "Open the browser full size", onClick = onOpen),
         )
         if (hasPicture) {
             Column(

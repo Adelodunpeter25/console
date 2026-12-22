@@ -11,6 +11,7 @@ plugins {
 
 val localEnvFile = rootProject.file("../../.env.local")
 val localEnv = if (localEnvFile.exists()) localEnvFile.readLines() else emptyList()
+
 fun localEnvValue(key: String): String =
     (System.getenv(key) ?: localEnv.firstOrNull { it.startsWith("$key=") }?.substringAfter("="))
         .orEmpty()
@@ -18,11 +19,12 @@ fun localEnvValue(key: String): String =
 val sentryDsn = localEnvValue("SENTRY_DSN_ANDROID")
 
 val keystorePropertiesFile = rootProject.file("key.properties")
-val keystoreProperties = Properties().apply {
-    if (keystorePropertiesFile.exists()) {
-        load(FileInputStream(keystorePropertiesFile))
+val keystoreProperties =
+    Properties().apply {
+        if (keystorePropertiesFile.exists()) {
+            load(FileInputStream(keystorePropertiesFile))
+        }
     }
-}
 val hasReleaseSigning =
     keystorePropertiesFile.exists() &&
         listOf("storeFile", "storePassword", "keyAlias", "keyPassword")

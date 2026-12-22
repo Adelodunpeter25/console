@@ -13,8 +13,8 @@ import com.console.mobile.data.model.OAuthCallbackDto
 import com.console.mobile.data.model.OAuthLoginUrlDto
 import com.console.mobile.data.model.PromptUpdate
 import com.console.mobile.data.model.RunPromptDto
-import com.console.mobile.data.model.UploadResult
 import com.console.mobile.data.model.SessionDetailResponse
+import com.console.mobile.data.model.UploadResult
 import com.console.mobile.data.model.WebhookSubscription
 import console.v1.ChatDraft
 import console.v1.ConsoleSettings
@@ -30,7 +30,6 @@ import console.v1.GitCommitsResponse
 import console.v1.GitDiffResponse
 import console.v1.GitStatusSummary
 import console.v1.McpServerStatus
-import kotlinx.serialization.json.JsonElement
 import console.v1.Model
 import console.v1.ModelFavorite
 import console.v1.ProjectInfo
@@ -47,6 +46,7 @@ import console.v1.SessionSnoozeResponse
 import console.v1.SubagentInfo
 import console.v1.UsageReport
 import console.v1.UsageStats
+import kotlinx.serialization.json.JsonElement
 
 fun getRunStreamPath(
     sessionId: String,
@@ -182,7 +182,10 @@ interface ConsoleApi {
     suspend fun unsettleSession(id: String): SessionSettleResponse
 
     /** POST /api/sessions/:id/snooze — park until an epoch-millis deadline; refused while running/queued/settled. */
-    suspend fun snoozeSession(id: String, untilMs: Long): SessionSnoozeResponse
+    suspend fun snoozeSession(
+        id: String,
+        untilMs: Long,
+    ): SessionSnoozeResponse
 
     /** POST /api/sessions/:id/unsnooze — bring a snoozed chat back now. */
     suspend fun unsnoozeSession(id: String): SessionSnoozeResponse

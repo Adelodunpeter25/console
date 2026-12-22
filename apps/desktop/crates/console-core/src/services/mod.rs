@@ -31,7 +31,6 @@ pub mod update;
 pub mod usage;
 
 pub use assist::AssistService;
-pub use server_update::{ServerUpdate, server_update};
 pub use auth::AuthService;
 pub use automation::{AutomationService, WebhookService};
 pub use browser_stream::{BrowserStreamState, BrowserStreamStatus};
@@ -60,6 +59,7 @@ pub use server_auth::{
     DeviceInfo, PairingData, PairingGrantData, PairingGrantRequest, PairingRequest,
     ServerAuthService, ServerDevice, ServerDevicesResponse,
 };
+pub use server_update::{ServerUpdate, server_update};
 pub use session::{AgentBrowserTab, SessionLayout, SessionService};
 pub use settings::{PatchRoleMapping, PatchSettingsBody, SettingsService};
 pub use stt::SttService;

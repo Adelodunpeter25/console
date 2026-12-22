@@ -356,7 +356,12 @@ fn pending_card(theme: &Theme, p: &PendingRow, on_resolve: &OnResolve) -> gpui::
         )
 }
 
-fn server_row(theme: &Theme, index: usize, s: &AccountServerRow, on_open: &OnId) -> impl IntoElement {
+fn server_row(
+    theme: &Theme,
+    index: usize,
+    s: &AccountServerRow,
+    on_open: &OnId,
+) -> impl IntoElement {
     let dot = match s.live {
         ServerLive::Online => theme.success,
         ServerLive::Offline => theme.text_tertiary,
@@ -385,7 +390,13 @@ fn fact(theme: &Theme, index: usize, label: &'static str, value: String) -> gpui
         .justify_between()
         .text_size(px(13.0))
         .child(div().text_color(theme.text_secondary).child(label))
-        .child(div().min_w_0().truncate().text_color(theme.text).child(value))
+        .child(
+            div()
+                .min_w_0()
+                .truncate()
+                .text_color(theme.text)
+                .child(value),
+        )
 }
 
 fn server_page(theme: &Theme, d: &ServerDetail, page: &AccountPage) -> gpui::Div {
@@ -433,7 +444,9 @@ fn server_page(theme: &Theme, d: &ServerDetail, page: &AccountPage) -> gpui::Div
             theme,
             2,
             "Build",
-            Some(d.build.clone()).filter(|b| !b.is_empty()).unwrap_or_else(unknown),
+            Some(d.build.clone())
+                .filter(|b| !b.is_empty())
+                .unwrap_or_else(unknown),
         ));
     if s.live == ServerLive::Offline
         && let Some(seen) = &s.last_seen
@@ -448,7 +461,9 @@ fn server_page(theme: &Theme, d: &ServerDetail, page: &AccountPage) -> gpui::Div
         ServerUpdateState::Available(latest) => {
             (Some(format!("Build {latest} is available")), "Update", true)
         }
-        ServerUpdateState::Updating => (Some("Updates when idle".to_string()), "Check again", false),
+        ServerUpdateState::Updating => {
+            (Some("Updates when idle".to_string()), "Check again", false)
+        }
         ServerUpdateState::Disabled => (
             Some("Updates are turned off on this server".to_string()),
             "Check for updates",
@@ -500,12 +515,20 @@ fn server_page(theme: &Theme, d: &ServerDetail, page: &AccountPage) -> gpui::Div
             div()
                 .flex()
                 .gap(px(8.0))
-                .child(button(theme, "server-rename", "Rename", false, move |w, cx| {
-                    rename(rename_id.clone(), w, cx)
-                }))
-                .child(button(theme, "server-remove", "Remove", false, move |w, cx| {
-                    remove(remove_id.clone(), w, cx)
-                })),
+                .child(button(
+                    theme,
+                    "server-rename",
+                    "Rename",
+                    false,
+                    move |w, cx| rename(rename_id.clone(), w, cx),
+                ))
+                .child(button(
+                    theme,
+                    "server-remove",
+                    "Remove",
+                    false,
+                    move |w, cx| remove(remove_id.clone(), w, cx),
+                )),
         )
 }
 
@@ -642,9 +665,7 @@ impl RenderOnce for AccountPage {
             self.servers
                 .iter()
                 .enumerate()
-                .map(|(i, s)| {
-                    server_row(&theme, i, s, &self.on_open).into_any_element()
-                })
+                .map(|(i, s)| server_row(&theme, i, s, &self.on_open).into_any_element())
                 .collect()
         };
         let add = self.on_add_server.clone();
@@ -675,20 +696,9 @@ impl RenderOnce for AccountPage {
                         move |w, cx| revoke_others(w, cx),
                     )
                 }),
-                card(&theme).children(
-                    devices
-                        .iter()
-                        .enumerate()
-                        .map(|(i, d)| {
-                            device_row(
-                                &theme,
-                                i,
-                                d,
-                                &self.on_rename_device,
-                                &self.on_revoke_device,
-                            )
-                        }),
-                ),
+                card(&theme).children(devices.iter().enumerate().map(|(i, d)| {
+                    device_row(&theme, i, d, &self.on_rename_device, &self.on_revoke_device)
+                })),
             )
         });
 
@@ -891,15 +901,14 @@ impl RenderOnce for RenameServerModal {
         } else {
             ("Rename server", "Server name")
         };
-        let content =
-            field(&theme, label, self.input).when_some(self.error, |el, error| {
-                el.child(
-                    div()
-                        .text_size(px(11.5))
-                        .text_color(theme.danger)
-                        .child(error),
-                )
-            });
+        let content = field(&theme, label, self.input).when_some(self.error, |el, error| {
+            el.child(
+                div()
+                    .text_size(px(11.5))
+                    .text_color(theme.danger)
+                    .child(error),
+            )
+        });
         let save = self.on_save.clone();
         let cancel = self.on_close.clone();
         super::Modal {

@@ -64,18 +64,43 @@ fun SettingsScreen(
 
     Column(modifier = Modifier.fillMaxSize().background(NewTheme.Background)) {
         when (val s = section) {
-            null -> SettingsLanding(onBack = onBackToHome, onOpen = { section = it })
-            SettingsSection.Account -> AccountSettings(onBack = { section = null })
-            SettingsSection.Providers ->
+            null -> {
+                SettingsLanding(onBack = onBackToHome, onOpen = { section = it })
+            }
+
+            SettingsSection.Account -> {
+                AccountSettings(onBack = { section = null })
+            }
+
+            SettingsSection.Providers -> {
                 ProvidersSettings(onBack = {
-section = null
+                    section = null
                 })
-            SettingsSection.Models -> ModelsSettings(onBack = { section = null })
-            SettingsSection.Integrations -> IntegrationsSettings(onBack = { section = null })
-            SettingsSection.Projects -> ProjectsSettings(onBack = { section = null }, onAddProject = onAddProject)
-            SettingsSection.Mcp -> McpSettings(onBack = { section = null })
-            SettingsSection.Prompts -> PromptsSettings(onBack = { section = null })
-            SettingsSection.DeletedChats -> DeletedChatsSettings(onBack = { section = null })
+            }
+
+            SettingsSection.Models -> {
+                ModelsSettings(onBack = { section = null })
+            }
+
+            SettingsSection.Integrations -> {
+                IntegrationsSettings(onBack = { section = null })
+            }
+
+            SettingsSection.Projects -> {
+                ProjectsSettings(onBack = { section = null }, onAddProject = onAddProject)
+            }
+
+            SettingsSection.Mcp -> {
+                McpSettings(onBack = { section = null })
+            }
+
+            SettingsSection.Prompts -> {
+                PromptsSettings(onBack = { section = null })
+            }
+
+            SettingsSection.DeletedChats -> {
+                DeletedChatsSettings(onBack = { section = null })
+            }
         }
     }
 }

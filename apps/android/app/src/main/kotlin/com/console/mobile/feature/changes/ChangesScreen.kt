@@ -301,15 +301,20 @@ fun ChangesScreen(onBack: () -> Unit) {
                         )
                     }
                     when {
-                        sessionId == null ->
+                        sessionId == null -> {
                             EmptyView(
                                 title = "No active session",
                                 description = "Open a chat to see its file changes.",
                                 icon = TablerIcons.Outline.GitBranch,
                                 modifier = Modifier.fillMaxSize(),
                             )
-                        loading -> Column(modifier = Modifier.fillMaxSize().padding(top = 12.dp)) { ChangesRowsSkeleton() }
-                        error != null ->
+                        }
+
+                        loading -> {
+                            Column(modifier = Modifier.fillMaxSize().padding(top = 12.dp)) { ChangesRowsSkeleton() }
+                        }
+
+                        error != null -> {
                             EmptyView(
                                 title = "Couldn't load changes",
                                 description = error ?: "Failed to load changes.",
@@ -317,14 +322,18 @@ fun ChangesScreen(onBack: () -> Unit) {
                                 iconTint = NewTheme.Danger,
                                 modifier = Modifier.fillMaxSize(),
                             )
-                        rows.isEmpty() ->
+                        }
+
+                        rows.isEmpty() -> {
                             EmptyView(
                                 title = if (viewingCommit) "Nothing changed in this commit" else "No file changes yet",
                                 description = if (viewingCommit) "Pick another commit, or switch to the working tree." else "Files the working tree touches will show up here.",
                                 icon = TablerIcons.Outline.GitBranch,
                                 modifier = Modifier.fillMaxSize(),
                             )
-                        else ->
+                        }
+
+                        else -> {
                             LazyColumn(
                                 state = listState,
                                 modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
@@ -355,6 +364,7 @@ fun ChangesScreen(onBack: () -> Unit) {
                                     }
                                 }
                             }
+                        }
                     }
                 }
             }

@@ -8,8 +8,7 @@ import com.console.mobile.SharedNative
  * tunnel cannot be made the address is returned as is, so the request fails
  * with a connection error instead of reaching the wrong server.
  */
-fun reachableUrl(serverUrl: String): String =
-    resolveReachableUrl(serverUrl, onFailure = null)
+fun reachableUrl(serverUrl: String): String = resolveReachableUrl(serverUrl, onFailure = null)
 
 /**
  * As [reachableUrl], but calls [onFailure] with the node ID when an iroh

@@ -23,7 +23,7 @@ fun MessageBubbleItem(
     sending: Boolean = false,
 ) {
     when (item) {
-        is UserMessage ->
+        is UserMessage -> {
             UserBubble(
                 sessionId = sessionId,
                 content = item.content,
@@ -38,7 +38,10 @@ fun MessageBubbleItem(
                 sourceProvider = item.sourceProvider,
                 sending = sending,
             )
+        }
+
         is ToolResultMessage -> {}
+
         is AssistantMessage -> {
             val hasToolCalls = item.content.any { it is ToolCallPart }
             if (hasToolCalls) return
