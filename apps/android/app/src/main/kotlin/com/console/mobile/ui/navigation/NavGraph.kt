@@ -481,6 +481,28 @@ fun AppNavGraph() {
                                     AppContainer.appStateHolder.openChatSession(sessionId)
                                     navController.navigate(RouteChat) { launchSingleTop = true }
                                 },
+                                onOpenFiles = {
+                                    navController.navigate(RoutePullRequestFiles(route.serverId, route.owner, route.repo, route.number)) {
+                                        launchSingleTop = true
+                                    }
+                                },
+                                onOpenWeb = { url -> navController.navigate(RouteWebPage(url)) { launchSingleTop = true } },
+                            )
+                        }
+                        composable<RoutePullRequestFiles> { entry ->
+                            val route = entry.toRoute<RoutePullRequestFiles>()
+                            com.console.mobile.feature.pullrequests.PullRequestFilesScreen(
+                                serverId = route.serverId,
+                                owner = route.owner,
+                                repo = route.repo,
+                                number = route.number,
+                                onBack = { navController.popBackStack() },
+                            )
+                        }
+                        composable<RouteWebPage> { entry ->
+                            com.console.mobile.feature.browser.WebPageScreen(
+                                url = entry.toRoute<RouteWebPage>().url,
+                                onBack = { navController.popBackStack() },
                             )
                         }
                         composable<RouteUsage> {

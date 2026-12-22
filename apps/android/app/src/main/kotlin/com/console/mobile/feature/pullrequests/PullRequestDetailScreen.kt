@@ -1,6 +1,5 @@
 package com.console.mobile.feature.pullrequests
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -10,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -30,14 +30,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.console.mobile.AppContainer
 import com.console.mobile.SharedNative
-import com.console.mobile.core.util.openInBrowser
 import com.console.mobile.feature.chat.DiffView
 import com.console.mobile.feature.chat.markdown.CustomMarkdown
 import com.console.mobile.ui.components.common.new.ActionButton
@@ -56,7 +58,6 @@ import console.v1.PullRequestFile
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.ChevronDown
 import io.github.lyxnx.compose.ui.tablericons.outline.ChevronRight
-import io.github.lyxnx.compose.ui.tablericons.outline.ChevronUp
 import io.github.lyxnx.compose.ui.tablericons.outline.CircleCheck
 import io.github.lyxnx.compose.ui.tablericons.outline.CircleX
 import io.github.lyxnx.compose.ui.tablericons.outline.Clock
@@ -68,12 +69,6 @@ import io.github.lyxnx.compose.ui.tablericons.outline.Terminal2
 import io.github.lyxnx.compose.ui.tablericons.outline.UserCheck
 import kotlinx.coroutines.launch
 
-private enum class DetailPage {
-    Overview,
-    Activity,
-    Files,
-}
-
 @Composable
 fun PullRequestDetailScreen(
     serverId: String,
@@ -82,18 +77,18 @@ fun PullRequestDetailScreen(
     number: Int,
     onBack: () -> Unit,
     onOpenSession: (String) -> Unit = {},
+    onOpenFiles: () -> Unit = {},
+    onOpenWeb: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val repository = AppContainer.pullRequestRepository
-    val context = LocalContext.current
     var detail by remember { mutableStateOf<PullRequestDetail?>(repository.cachedDetail(serverId, owner, repo, number)) }
     var error by remember { mutableStateOf<String?>(null) }
     var reload by remember { mutableStateOf(0) }
-    var page by remember { mutableStateOf(DetailPage.Overview) }
     var mergeSheet by remember { mutableStateOf(false) }
-    var confirmMethod by remember { mutableStateOf<String?>(null) }
-    var chosenMethod by remember { mutableStateOf<String?>(null) }
     var checksSheet by remember { mutableStateOf(false) }
+    var reviewsSheet by remember { mutableStateOf(false) }
+    var commentsSheet by remember { mutableStateOf(false) }
     var sessionsSheet by remember { mutableStateOf(false) }
     var merged by remember { mutableStateOf<String?>(null) }
     var mergeError by remember { mutableStateOf<String?>(null) }
@@ -109,15 +104,14 @@ fun PullRequestDetailScreen(
     }
 
     val summary = detail?.summary
-    BackHandler(enabled = page != DetailPage.Overview) { page = DetailPage.Overview }
     Column(modifier = modifier.fillMaxSize().background(NewTheme.Background)) {
         PageHeader(
             title = "#$number",
             subtitle = "$owner/$repo",
-            onBack = { if (page == DetailPage.Overview) onBack() else page = DetailPage.Overview },
+            onBack = onBack,
             actions = {
                 summary?.url?.takeIf { it.isNotBlank() }?.let {
-                    HeaderIconButton(TablerIcons.Outline.ExternalLink, "Open on GitHub", { openInBrowser(context, it) })
+                    HeaderIconButton(TablerIcons.Outline.ExternalLink, "Open on GitHub", { onOpenWeb(it) })
                 }
             },
         )
@@ -125,29 +119,18 @@ fun PullRequestDetailScreen(
         when {
             d != null && summary != null -> {
                 Box(Modifier.weight(1f)) {
-                    when (page) {
-                        DetailPage.Overview -> {
-                            OverviewPage(
-                                d = d,
-                                merged = merged,
-                                onChecks = { checksSheet = true },
-                                onActivity = { page = DetailPage.Activity },
-                                onFiles = { page = DetailPage.Files },
-                                onSessions = {
-                                    val only = d.linked_sessions.singleOrNull()
-                                    if (only != null) onOpenSession(only.id) else sessionsSheet = true
-                                },
-                            )
-                        }
-
-                        DetailPage.Activity -> {
-                            TimelineTab(d)
-                        }
-
-                        DetailPage.Files -> {
-                            CodeTab(serverId, owner, repo, number)
-                        }
-                    }
+                    OverviewPage(
+                        d = d,
+                        merged = merged,
+                        onChecks = { checksSheet = true },
+                        onReviews = { reviewsSheet = true },
+                        onComments = { commentsSheet = true },
+                        onFiles = onOpenFiles,
+                        onSessions = {
+                            val only = d.linked_sessions.singleOrNull()
+                            if (only != null) onOpenSession(only.id) else sessionsSheet = true
+                        },
+                    )
                 }
                 if (summary.state == "open" && merged == null) {
                     MergeBar(
@@ -155,9 +138,7 @@ fun PullRequestDetailScreen(
                         merging = merging,
                         markingReady = markingReady,
                         error = mergeError,
-                        method = chosenMethod ?: d.allowed_merge_methods.firstOrNull(),
-                        onMerge = { confirmMethod = it },
-                        onPickMethod = { mergeSheet = true },
+                        onMerge = { mergeSheet = true },
                         onMarkReady = {
                             markingReady = true
                             mergeError = null
@@ -191,41 +172,38 @@ fun PullRequestDetailScreen(
 
     val d = detail ?: return
     if (mergeSheet) {
-        BaseSheet(onDismiss = { mergeSheet = false }, title = "Merge method") {
+        BaseSheet(onDismiss = { mergeSheet = false }, title = "Merge pull request") {
             d.allowed_merge_methods.forEach { method ->
                 OptionRow(
                     title = mergeLabel(method),
                     subtitle = mergeHint(method),
-                    selected = method == (chosenMethod ?: d.allowed_merge_methods.firstOrNull()),
                     onClick = {
-                        chosenMethod = method
+                        if (merging) return@OptionRow
+                        merging = true
+                        mergeError = null
                         mergeSheet = false
+                        AppContainer.actionScope.launch {
+                            repository
+                                .merge(serverId, owner, repo, number, method, d.head_ref_oid)
+                                .onSuccess {
+                                    merged = it.method
+                                    reload++
+                                }.onFailure { mergeError = it.message ?: "Merge failed" }
+                            merging = false
+                        }
                     },
                 )
             }
         }
     }
-    confirmMethod?.let { method ->
-        BaseSheet(onDismiss = { confirmMethod = null }, title = "Merge pull request?") {
-            OptionRow(
-                title = mergeLabel(method),
-                subtitle = "Merge #$number into ${d.summary?.base_ref_name.orEmpty()}",
-                onClick = {
-                    if (merging) return@OptionRow
-                    merging = true
-                    mergeError = null
-                    confirmMethod = null
-                    AppContainer.actionScope.launch {
-                        repository
-                            .merge(serverId, owner, repo, number, method, d.head_ref_oid)
-                            .onSuccess {
-                                merged = it.method
-                                reload++
-                            }.onFailure { mergeError = it.message ?: "Merge failed" }
-                        merging = false
-                    }
-                },
-            )
+    if (reviewsSheet) {
+        BaseSheet(onDismiss = { reviewsSheet = false }, title = "Reviews", scrollable = false) {
+            ActivityList(d, reviewsOnly = true)
+        }
+    }
+    if (commentsSheet) {
+        BaseSheet(onDismiss = { commentsSheet = false }, title = "Activity", scrollable = false) {
+            ActivityList(d)
         }
     }
     if (checksSheet) {
@@ -276,27 +254,15 @@ private fun MergeBar(
     merging: Boolean,
     markingReady: Boolean,
     error: String?,
-    method: String?,
-    onMerge: (String) -> Unit,
-    onPickMethod: () -> Unit,
+    onMerge: () -> Unit,
     onMarkReady: () -> Unit,
 ) {
-    val draft = d.merge_state == "draft"
-    val ready = d.merge_state == "ready" && method != null
-    val (note, tint) =
-        when {
-            draft -> "This pull request is a draft" to NewTheme.TextMuted
-            ready -> "Ready to merge" to NewTheme.Success
-            d.merge_state == "checking" -> "Checking mergeability…" to NewTheme.TextMuted
-            else -> d.merge_blocker.ifBlank { "Cannot merge yet" } to NewTheme.Warning
-        }
     Column(
         Modifier.fillMaxWidth().background(NewTheme.Background).padding(horizontal = 16.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         error?.let { Text(it, color = NewTheme.Danger, fontSize = 13.sp) }
-        Text(note, color = tint, fontSize = 13.sp)
-        if (draft) {
+        if (d.merge_state == "draft") {
             ActionButton(
                 text = if (markingReady) "Marking ready…" else "Ready for review",
                 onClick = onMarkReady,
@@ -304,20 +270,15 @@ private fun MergeBar(
                 kind = ActionButtonKind.Primary,
                 modifier = Modifier.fillMaxWidth(),
             )
-            return@Column
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        } else {
             ActionButton(
-                text = if (merging) "Merging…" else mergeLabel(method.orEmpty()),
-                onClick = { method?.let(onMerge) },
+                text = if (merging) "Merging…" else "Merge pull request",
+                onClick = onMerge,
                 loading = merging,
-                enabled = ready,
+                enabled = d.merge_state == "ready" && d.allowed_merge_methods.isNotEmpty(),
                 kind = ActionButtonKind.Primary,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.fillMaxWidth(),
             )
-            if (d.allowed_merge_methods.size > 1) {
-                HeaderIconButton(TablerIcons.Outline.ChevronUp, "Choose merge method", onPickMethod, enabled = ready && !merging)
-            }
         }
     }
 }
@@ -327,7 +288,8 @@ private fun OverviewPage(
     d: PullRequestDetail,
     merged: String?,
     onChecks: () -> Unit,
-    onActivity: () -> Unit,
+    onReviews: () -> Unit,
+    onComments: () -> Unit,
     onFiles: () -> Unit,
     onSessions: () -> Unit,
 ) {
@@ -399,14 +361,19 @@ private fun OverviewPage(
                     tint = review?.let { reviewTint(it.state) } ?: NewTheme.TextSecondary,
                     title = review?.let { "${reviewLabel(it.state)} by ${it.author}" } ?: "No approval yet",
                     subtitle = review?.let { prTimeAgo(it.submitted_at) } ?: "Reviews: ${d.reviews.size}",
-                    onClick = onActivity,
+                    onClick = onReviews,
                 )
                 RowDivider()
                 OverviewRow(
                     icon = TablerIcons.Outline.FileDiff,
                     tint = NewTheme.TextSecondary,
                     title = if (s.changed_files == 1) "1 file changed" else "${s.changed_files} files changed",
-                    subtitle = "+${s.additions ?: 0}  −${s.deletions ?: 0}",
+                    subtitle =
+                        buildAnnotatedString {
+                            withStyle(SpanStyle(color = NewTheme.Success)) { append("+${s.additions ?: 0}") }
+                            append("  ")
+                            withStyle(SpanStyle(color = NewTheme.Danger)) { append("−${s.deletions ?: 0}") }
+                        },
                     onClick = onFiles,
                 )
                 RowDivider()
@@ -416,7 +383,7 @@ private fun OverviewPage(
                     tint = NewTheme.TextSecondary,
                     title = if (comments == "1") "1 comment" else "$comments comments",
                     subtitle = d.comments.lastOrNull()?.let { "${it.author} · ${prTimeAgo(it.created_at)}" } ?: "No comments yet",
-                    onClick = onActivity,
+                    onClick = onComments,
                 )
                 if (d.linked_sessions.isNotEmpty()) {
                     RowDivider()
@@ -448,7 +415,7 @@ private fun OverviewRow(
     icon: ImageVector,
     tint: Color,
     title: String,
-    subtitle: String,
+    subtitle: CharSequence,
     onClick: () -> Unit,
 ) {
     Row(
@@ -459,7 +426,13 @@ private fun OverviewRow(
         Icon(icon, null, tint = tint, modifier = Modifier.size(20.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(title, color = NewTheme.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(subtitle, color = NewTheme.TextMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                subtitle as? AnnotatedString ?: AnnotatedString(subtitle.toString()),
+                color = NewTheme.TextMuted,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
         Icon(TablerIcons.Outline.ChevronRight, null, tint = NewTheme.TextMuted, modifier = Modifier.size(16.dp))
     }
@@ -495,22 +468,25 @@ private fun reviewTint(state: String) =
     }
 
 @Composable
-private fun TimelineTab(d: PullRequestDetail) {
+private fun ActivityList(
+    d: PullRequestDetail,
+    reviewsOnly: Boolean = false,
+) {
     val entries =
-        remember(d) {
+        remember(d, reviewsOnly) {
             (
                 d.reviews
                     .filter { it.body.isNotBlank() || it.state != "COMMENTED" }
                     .map { Triple(it.author, "${reviewLabel(it.state)}", it.body to it.submitted_at) } +
-                    d.comments.map { Triple(it.author, "commented", it.body to it.created_at) }
+                    (if (reviewsOnly) emptyList() else d.comments).map { Triple(it.author, "commented", it.body to it.created_at) }
             ).sortedBy { it.third.second }
         }
     if (entries.isEmpty()) {
-        EmptyView("No activity yet", description = "Reviews and comments show up here.", icon = TablerIcons.Outline.GitPullRequest)
+        EmptyView(if (reviewsOnly) "No reviews yet" else "No activity yet", description = "Reviews and comments show up here.", icon = TablerIcons.Outline.GitPullRequest)
         return
     }
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxWidth().heightIn(max = 520.dp),
         contentPadding =
             androidx.compose.foundation.layout
                 .PaddingValues(16.dp),
@@ -538,6 +514,20 @@ private fun TimelineTab(d: PullRequestDetail) {
 
 /** How many rows from the end of the files list the next page is requested. */
 private const val FILES_PREFETCH_ROWS = 10
+
+@Composable
+fun PullRequestFilesScreen(
+    serverId: String,
+    owner: String,
+    repo: String,
+    number: Int,
+    onBack: () -> Unit,
+) {
+    Column(Modifier.fillMaxSize().background(NewTheme.Background)) {
+        PageHeader(title = "Files changed", subtitle = "$owner/$repo #$number", onBack = onBack)
+        Box(Modifier.weight(1f)) { CodeTab(serverId, owner, repo, number) }
+    }
+}
 
 @Composable
 private fun CodeTab(
