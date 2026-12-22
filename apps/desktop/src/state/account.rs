@@ -52,6 +52,9 @@ pub struct AccountState {
     pub code: Option<EnrollCode>,
     pub add_server: Option<AddServer>,
     pub rename_server: Option<ServerRename>,
+    /// The server whose page is showing.
+    pub open_server: Option<String>,
+    pub updates: HashMap<String, console_ui::settings::ServerUpdateState>,
     pub busy: bool,
     pub loading: bool,
     /// When the server list was last loaded, so opening the page again shows
@@ -848,6 +851,54 @@ impl ConsoleDesktopApp {
             });
             cx.notify();
         });
+    }
+
+    pub fn show_server_page(&mut self, id: Option<String>, cx: &mut Context<Self>) {
+        self.account.update(cx, |state, cx| {
+            // A result from an earlier visit may no longer be true.
+            if let Some(id) = &id {
+                state.updates.remove(id);
+            }
+            state.open_server = id;
+            cx.notify();
+        });
+    }
+
+    /// Ask a server whether it has a newer build, or with `apply` to install it.
+    pub fn update_account_server(&mut self, id: String, apply: bool, cx: &mut Context<Self>) {
+        use console_ui::settings::ServerUpdateState;
+        let Some(client) = console_core::connections::shared().get(&format!("acct-{id}")) else {
+            return;
+        };
+        self.account.update(cx, |state, cx| {
+            state.updates.insert(id.clone(), ServerUpdateState::Busy);
+            cx.notify();
+        });
+        let account = self.account.clone();
+        cx.spawn(async move |_, cx| {
+            let result =
+                console_core::services::server_update(client.transport(), apply).await;
+            let state = match result {
+                Ok(update) => match update.state.as_str() {
+                    "up_to_date" => ServerUpdateState::UpToDate,
+                    "available" => ServerUpdateState::Available(update.latest),
+                    "updating" => ServerUpdateState::Updating,
+                    "disabled" => ServerUpdateState::Disabled,
+                    "failed" => ServerUpdateState::Failed(
+                        "The latest build failed on this server".to_string(),
+                    ),
+                    _ => ServerUpdateState::Failed("Could not check for updates".to_string()),
+                },
+                Err(error) => ServerUpdateState::Failed(error.to_string()),
+            };
+            let _ = cx.update(|cx| {
+                account.update(cx, |account, cx| {
+                    account.updates.insert(id, state);
+                    cx.notify();
+                });
+            });
+        })
+        .detach();
     }
 
     pub fn close_account_dialogs(&mut self, cx: &mut Context<Self>) {

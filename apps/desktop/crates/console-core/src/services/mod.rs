@@ -21,6 +21,7 @@ pub mod provider;
 pub mod pull_request;
 pub mod run;
 pub mod server_auth;
+pub mod server_update;
 pub mod session;
 pub mod settings;
 pub mod stt;
@@ -30,6 +31,7 @@ pub mod update;
 pub mod usage;
 
 pub use assist::AssistService;
+pub use server_update::{ServerUpdate, server_update};
 pub use auth::AuthService;
 pub use automation::{AutomationService, WebhookService};
 pub use browser_stream::{BrowserStreamState, BrowserStreamStatus};

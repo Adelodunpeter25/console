@@ -321,6 +321,13 @@ class OkHttpConsoleApi(
         return features.mapNotNullTo(HashSet()) { (it as? JsonPrimitive)?.contentOrNull }
     }
 
+    override suspend fun serverUpdate(apply: Boolean): ServerUpdate {
+        val raw = if (apply) http.post("/api/update") else http.get("/api/update")
+        val root = ConsoleJson.parseToJsonElement(raw) as? JsonObject
+        fun field(name: String) = (root?.get(name) as? JsonPrimitive)?.contentOrNull.orEmpty()
+        return ServerUpdate(state = field("state"), latest = field("latest"))
+    }
+
     override suspend fun getSessionBootstrap(
         id: String,
         onRaw: (String, ByteArray) -> Unit,

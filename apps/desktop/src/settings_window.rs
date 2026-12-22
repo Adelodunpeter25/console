@@ -39,8 +39,7 @@ pub struct SettingsWindow {
     rename_input: Entity<ComposerInput>,
     server_rename_input: Entity<ComposerInput>,
     add_server_name_input: Entity<ComposerInput>,
-    /// The three-dot menu of each account server, by server id.
-    server_menus: std::collections::HashMap<String, console_ui::ContextMenuHandle>,
+    server_page_open: bool,
     /// One key field per key-taking provider, created lazily: the catalog
     /// arrives from the server, so the set is not known when the window is
     /// built. A field per provider rather than one shared, because a key typed
@@ -115,6 +114,10 @@ impl SettingsWindow {
             let account = account.read(cx);
             this.account_dialog_open =
                 account.add_server.is_some() || account.rename_server.is_some();
+            this.server_page_open = account
+                .open_server
+                .as_ref()
+                .is_some_and(|id| account.servers.iter().any(|s| &s.id == id));
             cx.notify();
         }));
         let auth_subscription = Some(cx.observe(&handles.auth, |this, auth, cx| {
@@ -310,7 +313,7 @@ impl SettingsWindow {
             rename_input,
             server_rename_input,
             add_server_name_input,
-            server_menus: std::collections::HashMap::new(),
+            server_page_open: false,
             api_key_inputs: std::collections::HashMap::new(),
             rename_form_open: false,
             stt_form_open: false,
@@ -400,7 +403,10 @@ impl SettingsWindow {
         // their open flags are mirrored here by the observe callback:
         // reading the app entity here can panic while a listener keyed to
         // the app entity is running.
-        self.rename_form_open || self.stt_form_open || self.account_dialog_open
+        self.rename_form_open
+            || self.stt_form_open
+            || self.account_dialog_open
+            || self.server_page_open
     }
 
     fn save_server_rename(&mut self, cx: &mut Context<Self>) {
@@ -431,6 +437,7 @@ impl SettingsWindow {
                 app_state.close_rename_form(cx);
                 app_state.set_stt_form_open(false, cx);
                 app_state.close_account_dialogs(cx);
+                app_state.show_server_page(None, cx);
             });
         }
         cx.notify();
@@ -789,22 +796,6 @@ impl Render for SettingsWindow {
             Vec::new()
         };
 
-        if active_tab == SettingsTab::Account {
-            let ids: Vec<String> = app_entity
-                .read(cx)
-                .account
-                .read(cx)
-                .servers
-                .iter()
-                .map(|s| s.id.clone())
-                .collect();
-            for id in ids {
-                self.server_menus
-                    .entry(id)
-                    .or_insert_with(|| console_ui::ContextMenuHandle::new(cx));
-            }
-        }
-
         let app = app_entity.read(cx);
         let github = app.github.read(cx);
         let stt = app.stt.read(cx);
@@ -876,6 +867,7 @@ impl Render for SettingsWindow {
                     {
                         app.update(cx, |app_state, cx| {
                             app_state.close_account_dialogs(cx);
+                            app_state.show_server_page(None, cx);
                         });
                     }
                     // The rename dialog belongs to the providers tab the
@@ -1061,25 +1053,54 @@ impl Render for SettingsWindow {
                     .duration_since(std::time::UNIX_EPOCH)
                     .map(|d| d.as_millis() as i64)
                     .unwrap_or_default();
-                let servers = account
-                    .servers
-                    .iter()
-                    .filter_map(|s| {
-                        Some(console_ui::settings::AccountServerRow {
-                            id: s.id.clone(),
-                            name: s.name.clone(),
-                            platform: s.platform.clone(),
-                            live: account.live.get(&s.id).copied().unwrap_or_default(),
-                            last_seen: s.last_heartbeat_at.map(|at| {
-                                format!(
-                                    "Last seen {}",
-                                    console_shared::time::format_time_ago(at, now, "a while ago")
-                                )
-                            }),
-                            menu: self.server_menus.get(&s.id)?.clone(),
-                        })
+                let server_row = |s: &console_core::account::AccountServer| {
+                    console_ui::settings::AccountServerRow {
+                        id: s.id.clone(),
+                        name: s.name.clone(),
+                        platform: s.platform.clone(),
+                        live: account.live.get(&s.id).copied().unwrap_or_default(),
+                        last_seen: s.last_heartbeat_at.map(|at| {
+                            format!(
+                                "Last seen {}",
+                                console_shared::time::format_time_ago(at, now, "a while ago")
+                            )
+                        }),
+                    }
+                };
+                let servers = account.servers.iter().map(server_row).collect();
+                let detail = account
+                    .open_server
+                    .as_ref()
+                    .and_then(|id| account.servers.iter().find(|s| &s.id == id))
+                    .map(|s| console_ui::settings::ServerDetail {
+                        row: server_row(s),
+                        build: s.version.clone(),
+                        update: account.updates.get(&s.id).cloned().unwrap_or_default(),
+                    });
+                let on_open: Rc<dyn Fn(String, &mut Window, &mut App) + 'static> = {
+                    let app_handle = self.app.clone();
+                    Rc::new(move |id, _w, cx| {
+                        if let Some(app) = app_handle.upgrade() {
+                            app.update(cx, |this, cx| this.show_server_page(Some(id), cx));
+                        }
                     })
-                    .collect();
+                };
+                let on_back: Rc<dyn Fn(&mut Window, &mut App) + 'static> = {
+                    let app_handle = self.app.clone();
+                    Rc::new(move |_w, cx| {
+                        if let Some(app) = app_handle.upgrade() {
+                            app.update(cx, |this, cx| this.show_server_page(None, cx));
+                        }
+                    })
+                };
+                let on_update: Rc<dyn Fn(String, bool, &mut Window, &mut App) + 'static> = {
+                    let app_handle = self.app.clone();
+                    Rc::new(move |id, apply, _w, cx| {
+                        if let Some(app) = app_handle.upgrade() {
+                            app.update(cx, |this, cx| this.update_account_server(id, apply, cx));
+                        }
+                    })
+                };
                 let app_handle = self.app.clone();
                 let on_refresh: Rc<dyn Fn(&mut Window, &mut App) + 'static> = {
                     let app_handle = app_handle.clone();
@@ -1187,6 +1208,10 @@ impl Render for SettingsWindow {
                         .unwrap_or_default(),
                     pending: pending_rows(&account.pending),
                     servers,
+                    detail,
+                    on_open,
+                    on_back,
+                    on_update,
                     devices: account
                         .devices
                         .iter()
@@ -1822,6 +1847,16 @@ impl Render for SettingsWindow {
                         if let Some(app) = this.app.upgrade() {
                             app.update(cx, |app_state, cx| {
                                 app_state.close_account_dialogs(cx);
+                            });
+                        }
+                        cx.stop_propagation();
+                        cx.notify();
+                        return;
+                    }
+                    if this.server_page_open {
+                        if let Some(app) = this.app.upgrade() {
+                            app.update(cx, |app_state, cx| {
+                                app_state.show_server_page(None, cx);
                             });
                         }
                         cx.stop_propagation();

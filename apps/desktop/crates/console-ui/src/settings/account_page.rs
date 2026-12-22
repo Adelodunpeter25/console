@@ -5,7 +5,6 @@
 use crate::input::ComposerInput;
 use crate::markdown::render::MONO_FAMILY;
 use crate::primitives::icons::{IconName, app_icon};
-use crate::primitives::menu::{ContextMenuHandle, MenuAlign, MenuItem, dropdown_menu};
 use crate::theme::Theme;
 use gpui::prelude::FluentBuilder;
 use gpui::{
@@ -37,17 +36,41 @@ pub struct AccountServerRow {
     pub live: ServerLive,
     /// Shown for an offline server, e.g. "Last seen 2h ago".
     pub last_seen: Option<String>,
-    pub menu: ContextMenuHandle,
+}
+
+/// Where one server's update check stands.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum ServerUpdateState {
+    #[default]
+    Idle,
+    Busy,
+    UpToDate,
+    Available(String),
+    Updating,
+    Disabled,
+    Failed(String),
+}
+
+/// The page for one server.
+#[derive(Clone)]
+pub struct ServerDetail {
+    pub row: AccountServerRow,
+    pub build: String,
+    pub update: ServerUpdateState,
 }
 
 impl AccountServerRow {
-    fn status(&self) -> String {
-        let platform = match self.platform.as_str() {
+    fn platform_name(&self) -> &str {
+        match self.platform.as_str() {
             "darwin" => "macOS",
             "linux" => "Linux",
             "windows" => "Windows",
             other => other,
-        };
+        }
+    }
+
+    fn status(&self) -> String {
+        let platform = self.platform_name();
         match self.live {
             ServerLive::Checking => "Checking…".to_string(),
             ServerLive::Online if platform.is_empty() => "Online".to_string(),
@@ -89,6 +112,12 @@ pub struct AccountPage {
     pub on_refresh: OnClick,
     pub on_resolve: OnResolve,
     pub on_add_server: OnClick,
+    /// The server whose page is showing, if any.
+    pub detail: Option<ServerDetail>,
+    pub on_open: OnId,
+    pub on_back: OnClick,
+    /// The flag is true to install, false to only check.
+    pub on_update: OnResolve,
     pub on_rename: OnId,
     pub on_remove: OnId,
     pub on_revoke_device: OnId,
@@ -326,31 +355,20 @@ fn pending_card(theme: &Theme, p: &PendingRow, on_resolve: &OnResolve) -> gpui::
         )
 }
 
-fn server_row(
-    theme: &Theme,
-    index: usize,
-    s: &AccountServerRow,
-    on_rename: &OnId,
-    on_remove: &OnId,
-) -> gpui::Div {
+fn server_row(theme: &Theme, index: usize, s: &AccountServerRow, on_open: &OnId) -> impl IntoElement {
     let dot = match s.live {
         ServerLive::Online => theme.success,
         ServerLive::Offline => theme.text_tertiary,
         ServerLive::Checking => theme.text_ghost,
     };
     let hover = theme.overlay;
-    let trigger = div()
-        .id(ElementId::from(format!("server-options-{}", s.id)))
-        .flex_none()
-        .p(px(5.0))
-        .rounded(px(6.0))
-        .cursor_pointer()
-        .hover(move |el| el.bg(hover))
-        .child(app_icon(IconName::Ellipsis, 16.0, theme.text_secondary));
-    let rename = on_rename.clone();
-    let remove = on_remove.clone();
+    let open = on_open.clone();
     let id = s.id.clone();
     row(theme, index)
+        .id(ElementId::from(format!("server-row-{}", s.id)))
+        .cursor_pointer()
+        .hover(move |el| el.bg(hover))
+        .on_click(move |_, window, cx| open(id.clone(), window, cx))
         .child(div().flex_none().size(px(8.0)).rounded_full().bg(dot))
         .child(row_text(
             theme,
@@ -358,25 +376,136 @@ fn server_row(
             s.status(),
             theme.text_secondary,
         ))
-        .child(dropdown_menu(
-            trigger,
-            ElementId::from(format!("server-menu-{}", s.id)),
-            &s.menu,
-            MenuAlign::BelowRight,
-            move |_| {
-                let rename = rename.clone();
-                let remove = remove.clone();
-                let rename_id = id.clone();
-                let remove_id = id.clone();
-                vec![
-                    MenuItem::new("Rename", move |w, cx| rename(rename_id.clone(), w, cx))
-                        .icon(IconName::Pencil.path()),
-                    MenuItem::new("Remove", move |w, cx| remove(remove_id.clone(), w, cx))
-                        .icon(IconName::TrashBinMinimalistic.path())
-                        .destructive(true),
-                ]
-            },
+        .child(app_icon(IconName::ChevronRight, 14.0, theme.text_tertiary))
+}
+
+fn fact(theme: &Theme, index: usize, label: &'static str, value: String) -> gpui::Div {
+    row(theme, index)
+        .justify_between()
+        .text_size(px(13.0))
+        .child(div().text_color(theme.text_secondary).child(label))
+        .child(div().min_w_0().truncate().text_color(theme.text).child(value))
+}
+
+fn server_page(theme: &Theme, d: &ServerDetail, page: &AccountPage) -> gpui::Div {
+    let s = &d.row;
+    let back = page.on_back.clone();
+    let header = div()
+        .flex()
+        .items_center()
+        .gap(px(8.0))
+        .child(
+            div()
+                .id("server-back")
+                .flex_none()
+                .p(px(4.0))
+                .cursor_pointer()
+                .on_click(move |_, window, cx| back(window, cx))
+                .child(app_icon(IconName::ArrowLeft, 16.0, theme.text_secondary)),
+        )
+        .child(
+            div()
+                .min_w_0()
+                .truncate()
+                .text_size(px(16.0))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(theme.text)
+                .child(s.name.clone()),
+        );
+    let status = match s.live {
+        ServerLive::Checking => "Checking…",
+        ServerLive::Online => "Online",
+        ServerLive::Offline => "Offline",
+    };
+    let unknown = || "Unknown".to_string();
+    let mut facts = card(theme)
+        .child(fact(theme, 0, "Status", status.to_string()))
+        .child(fact(
+            theme,
+            1,
+            "Platform",
+            Some(s.platform_name().to_string())
+                .filter(|p| !p.is_empty())
+                .unwrap_or_else(unknown),
         ))
+        .child(fact(
+            theme,
+            2,
+            "Build",
+            Some(d.build.clone()).filter(|b| !b.is_empty()).unwrap_or_else(unknown),
+        ));
+    if s.live == ServerLive::Offline
+        && let Some(seen) = &s.last_seen
+    {
+        facts = facts.child(fact(theme, 3, "Activity", seen.clone()));
+    }
+
+    let (note, label, apply) = match &d.update {
+        ServerUpdateState::Idle => (None, "Check for updates", false),
+        ServerUpdateState::Busy => (None, "Checking…", false),
+        ServerUpdateState::UpToDate => (Some("Up to date".to_string()), "Check for updates", false),
+        ServerUpdateState::Available(latest) => {
+            (Some(format!("Build {latest} is available")), "Update", true)
+        }
+        ServerUpdateState::Updating => (Some("Updates when idle".to_string()), "Check again", false),
+        ServerUpdateState::Disabled => (
+            Some("Updates are turned off on this server".to_string()),
+            "Check for updates",
+            false,
+        ),
+        ServerUpdateState::Failed(message) => (Some(message.clone()), "Check for updates", false),
+    };
+    let enabled = s.live == ServerLive::Online && d.update != ServerUpdateState::Busy;
+    let update = page.on_update.clone();
+    let update_id = s.id.clone();
+    let update_button = if enabled {
+        button(theme, "server-update", label, apply, move |w, cx| {
+            update(update_id.clone(), apply, w, cx)
+        })
+        .into_any_element()
+    } else {
+        div()
+            .opacity(0.5)
+            .child(button(theme, "server-update", label, apply, |_, _| {}))
+            .into_any_element()
+    };
+    let rename = page.on_rename.clone();
+    let rename_id = s.id.clone();
+    let remove = page.on_remove.clone();
+    let remove_id = s.id.clone();
+
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(16.0))
+        .child(header)
+        .child(facts)
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(8.0))
+                .child(update_button)
+                .children(note.map(|text| {
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_size(px(12.5))
+                        .text_color(theme.text_secondary)
+                        .child(text)
+                })),
+        )
+        .child(
+            div()
+                .flex()
+                .gap(px(8.0))
+                .child(button(theme, "server-rename", "Rename", false, move |w, cx| {
+                    rename(rename_id.clone(), w, cx)
+                }))
+                .child(button(theme, "server-remove", "Remove", false, move |w, cx| {
+                    remove(remove_id.clone(), w, cx)
+                })),
+        )
 }
 
 fn device_row(theme: &Theme, index: usize, d: &DeviceRow, on_revoke: &OnId) -> gpui::Div {
@@ -407,6 +536,19 @@ fn device_row(theme: &Theme, index: usize, d: &DeviceRow, on_revoke: &OnId) -> g
 impl RenderOnce for AccountPage {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = Theme::current(cx);
+
+        if let Some(detail) = &self.detail {
+            return server_page(&theme, detail, &self)
+                .when_some(self.error.clone(), |el, error| {
+                    el.child(
+                        div()
+                            .text_size(px(12.5))
+                            .text_color(theme.danger)
+                            .child(error),
+                    )
+                })
+                .into_any_element();
+        }
 
         let refresh = self.on_refresh.clone();
         let sign_out = self.on_sign_out.clone();
@@ -486,7 +628,7 @@ impl RenderOnce for AccountPage {
                 .iter()
                 .enumerate()
                 .map(|(i, s)| {
-                    server_row(&theme, i, s, &self.on_rename, &self.on_remove).into_any_element()
+                    server_row(&theme, i, s, &self.on_open).into_any_element()
                 })
                 .collect()
         };
@@ -548,6 +690,7 @@ impl RenderOnce for AccountPage {
             )
             .child(servers)
             .children(devices_section)
+            .into_any_element()
     }
 }
 

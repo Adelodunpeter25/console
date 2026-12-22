@@ -50,6 +50,9 @@ class AccountSync(
         if (saved != null) environments.updateEnvironment(saved.id, name = name)
     }
 
+    /** The id of the saved connection for [s], if it has one. */
+    fun connectionId(s: AccountServer): String? = savedFor(s)?.id
+
     /** Signs out and forgets the servers that came with the account. */
     suspend fun signOut() {
         accounts.signOut()

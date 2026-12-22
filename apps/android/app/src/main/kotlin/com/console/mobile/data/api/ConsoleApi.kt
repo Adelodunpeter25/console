@@ -56,6 +56,12 @@ fun getRunStreamPath(
     return if (since != null) "$base?since=$since" else base
 }
 
+/** `state` is disabled, unknown, up_to_date, available, updating or failed. */
+data class ServerUpdate(
+    val state: String,
+    val latest: String = "",
+)
+
 interface ConsoleApi {
     suspend fun getSessions(
         cwd: String? = null,
@@ -105,6 +111,9 @@ interface ConsoleApi {
 
     /** What this server can do beyond the base API; empty from a server that does not say. */
     suspend fun getServerFeatures(): Set<String>
+
+    /** This server's build state; [apply] asks it to update. */
+    suspend fun serverUpdate(apply: Boolean): ServerUpdate
 
     /** Bytes for a transcript image whose inline data was replaced by a ref marker. */
     suspend fun getSessionImage(

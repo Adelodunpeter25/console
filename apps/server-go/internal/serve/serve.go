@@ -289,6 +289,13 @@ func Run() error {
 		Account: account, StorageDir: utils.ConsoleStorageDir(),
 	})
 	runs.BrowserManager().Proxy = egressService.ProxyURL
+	// Keeps the server on the latest release, restarting only while idle.
+	// Its routes must exist before the listener starts.
+	updater := commands.StartAutoUpdate(commands.AutoUpdateOptions{
+		Busy:     runs.Busy,
+		Announce: func(commit string) { notifications.Push(run.ServerUpdatingNotification(commit)) },
+	})
+	routes.RegisterUpdateRoutes(app, updater.Status, updater.Update)
 	sessionSvc := services.NewSessionService(manager)
 
 	// Chats settled for 7 days are soft-deleted; deleted chats stay
@@ -363,12 +370,7 @@ func Run() error {
 	stopTunnel := startRemoteAccess(addr, ports)
 	defer stopTunnel()
 
-	// Keeps the server on the latest release, restarting only while idle.
-	stopAutoUpdate := commands.StartAutoUpdate(commands.AutoUpdateOptions{
-		Busy:     runs.Busy,
-		Announce: func(commit string) { notifications.Push(run.ServerUpdatingNotification(commit)) },
-	})
-	defer stopAutoUpdate()
+	defer updater.Stop()
 
 	quit := make(chan os.Signal, 1)
 	sysproc.NotifySignals(quit)
