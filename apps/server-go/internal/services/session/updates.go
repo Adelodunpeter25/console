@@ -107,15 +107,18 @@ func (s *Service) PermanentDelete(sessionID string) (bool, error) {
 			removeDbFile(utils.SessionDBPath(storageDir, project, sessionID))
 			_ = os.RemoveAll(utils.SessionImagesDir(storageDir, project, sessionID))
 			_ = os.RemoveAll(utils.SessionRendersDir(storageDir, project, sessionID))
+			_ = os.RemoveAll(utils.SessionArtifactsDir(storageDir, project, sessionID))
 		} else if found := findSessionDbFile(storageDir, sessionID); found != "" {
 			removeDbFile(found)
 			// The images and renders folders sit beside whichever database was found.
 			prefix := strings.TrimSuffix(found, ".db")
 			_ = os.RemoveAll(prefix + ".images")
 			_ = os.RemoveAll(prefix + ".renders")
+			_ = os.RemoveAll(prefix + ".artifacts")
 		} else {
 			_ = os.RemoveAll(utils.SessionImagesDir(storageDir, "", sessionID))
 			_ = os.RemoveAll(utils.SessionRendersDir(storageDir, "", sessionID))
+			_ = os.RemoveAll(utils.SessionArtifactsDir(storageDir, "", sessionID))
 		}
 		// Cleanup scratch working directory for scratchpad sessions.
 		// Safety: only delete under the scratch root.
@@ -367,6 +370,9 @@ func (s *Service) UpdateCwd(sessionID, cwd string, newProjectID *string, project
 			relocateImagesDir(
 				utils.SessionRendersDir(storageDir, oldProjectID, sessionID),
 				utils.SessionRendersDir(storageDir, target, sessionID))
+			relocateImagesDir(
+				utils.SessionArtifactsDir(storageDir, oldProjectID, sessionID),
+				utils.SessionArtifactsDir(storageDir, target, sessionID))
 		}
 	}
 	s.publishUpdated(sessionID)
