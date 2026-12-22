@@ -115,10 +115,7 @@ impl RenderOnce for SettingsShell {
                     .px(px(12.0))
                     .id("settings-nav")
                     .overflow_y_scroll()
-                    .children(
-                        self.server_selector
-                            .map(|selector| div().px(px(10.0)).child(selector)),
-                    )
+                    .children(self.server_selector)
                     .children(SETTINGS_GROUPS.iter().map(|group| {
                         div()
                             .flex()

@@ -773,7 +773,7 @@ impl Render for SettingsWindow {
                 let selected = app.settings_server_id();
                 let handle = app.settings_server_menu.clone();
                 let entity = self.app.clone();
-                console_ui::server_selector(
+                console_ui::server_header(
                     "settings-server-selector",
                     &theme,
                     rows,

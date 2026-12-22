@@ -4,7 +4,10 @@
 
 use std::rc::Rc;
 
-use gpui::{App, InteractiveElement, IntoElement, ParentElement, Styled, Window, div, px};
+use gpui::{
+    App, Div, FontWeight, InteractiveElement, IntoElement, ParentElement, Stateful,
+    StatefulInteractiveElement, Styled, Window, div, px,
+};
 
 use crate::primitives::icons::{IconName, app_icon};
 use crate::primitives::menu::{ContextMenuHandle, MenuAlign, MenuItem, dropdown_menu};
@@ -48,6 +51,93 @@ pub fn server_selector(
         )
         .child(app_icon(IconName::ChevronDown, 11.0, theme.text_tertiary));
 
+    server_menu(trigger, id, servers, selected, handle, on_select)
+}
+
+/// The settings sidebar's form of the selector: the server's name over its
+/// connection state.
+pub fn server_header(
+    id: &'static str,
+    theme: &Theme,
+    servers: Vec<EnvironmentRow>,
+    selected: Option<String>,
+    handle: ContextMenuHandle,
+    on_select: Rc<dyn Fn(String, &mut Window, &mut App) + 'static>,
+) -> gpui::AnyElement {
+    let server = selected
+        .as_deref()
+        .and_then(|id| servers.iter().find(|s| s.id == id));
+    let label = server
+        .map(|s| s.name.clone())
+        .unwrap_or_else(|| "Choose a server".to_string());
+    let status = server.map(|s| match s.probe_state {
+        ProbeState::Ok => "Online",
+        ProbeState::Reconnecting => "Reconnecting…",
+        ProbeState::NotPaired => "Not paired",
+        ProbeState::Failed => "Unreachable",
+        ProbeState::Unknown | ProbeState::Probing => "Checking…",
+    });
+    let hover = theme.overlay;
+    let trigger = div()
+        .id(id)
+        .w_full()
+        .h(px(48.0))
+        .px(px(10.0))
+        .rounded(px(7.0))
+        .hover(move |s| s.bg(hover))
+        .cursor_pointer()
+        .flex()
+        .items_center()
+        .gap(px(10.0))
+        .child(
+            div()
+                .flex_none()
+                .size(px(28.0))
+                .rounded(px(7.0))
+                .bg(theme.overlay_strong)
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(app_icon(IconName::Server, 14.0, theme.text)),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .truncate()
+                        .text_size(px(13.0))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(theme.text)
+                        .child(label),
+                )
+                .children(status.map(|status| {
+                    div()
+                        .text_size(px(11.0))
+                        .text_color(theme.text_tertiary)
+                        .child(status)
+                })),
+        )
+        .child(app_icon(
+            IconName::ChevronsUpDown,
+            13.0,
+            theme.text_tertiary,
+        ));
+
+    server_menu(trigger, id, servers, selected, handle, on_select)
+}
+
+fn server_menu(
+    trigger: Stateful<Div>,
+    id: &'static str,
+    servers: Vec<EnvironmentRow>,
+    selected: Option<String>,
+    handle: ContextMenuHandle,
+    on_select: Rc<dyn Fn(String, &mut Window, &mut App) + 'static>,
+) -> gpui::AnyElement {
     dropdown_menu(trigger, id, &handle, MenuAlign::BelowLeft, move |_| {
         servers
             .iter()
