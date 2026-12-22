@@ -158,7 +158,7 @@ PY
 curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data @"$WORK/seed2.json" "$API/api/debug/seed/messages" >/dev/null
 check "compact after padding" "$(post "/api/sessions/$SID/compact")" 200; sleep 1
 run_prompt "$SID" "after second compaction"
-echo "$(last_req)" | jq -r '.messages[] | select(.role=="user") | .content | if type=="array" then map(.text? // "") | join("") else . end' | grep -q 'pirate speak' \
+echo "$(last_req)" | jq -r '.messages[] | select(.role=="user") | .content | if type=="array" then map(.text? // "") | join("") else . end' | grep 'pirate speak' >/dev/null \
   && ok "carried-forward section still present after compaction" || bad "carried-forward section lost by compaction"
 # the original update message is gone from history, so the match above must come from the carry block
 sdb "$SID" "select count(*) from messages where skeleton like '%pirate speak%' or text like '%pirate speak%'" | grep -qx 0 && ok "(original update row not stored in history text)" || true
