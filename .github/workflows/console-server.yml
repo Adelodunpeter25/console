@@ -30,6 +30,8 @@ jobs:
   build:
     runs-on: ${{ matrix.runner }}
     strategy:
+      # One platform failing must not cancel the others.
+      fail-fast: false
       matrix:
         include:
           - os-suffix: linux-x64
@@ -225,6 +227,8 @@ jobs:
   # stay parallel; only this job mutates the release.
   publish:
     needs: build
+    # Publish whichever platforms built.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
 
     # Prevent overlapping pushes from modifying the rolling release together.
@@ -239,20 +243,30 @@ jobs:
           path: dist
           merge-multiple: true
 
-      # `console upgrade` compares this against its own build before touching
-      # anything, so running it when nothing changed is a no-op. Without it the
-      # client can only guess, and a blind re-download plus a daemon restart is
-      # a disruptive answer to "am I current?".
-      - name: Stamp the published commit
-        run: echo "${{ github.sha }}" > dist/console-server.commit
-
-      # Lets `console upgrade` and the daemon's auto-update download only the
-      # files that changed (the native libraries rarely do) and verify them.
-      - name: Write checksum manifest
+      # A platform that did not build keeps its old files on the rolling
+      # release. So each platform has its own commit stamp, which `console
+      # upgrade` compares against its own build, and the checksum manifest
+      # keeps the old entries for files not rebuilt. console-server.commit is
+      # what older installs read, and only moves when every platform built.
+      - name: Write commit stamps and checksum manifest
+        env:
+          RELEASE_URL: https://github.com/${{ github.repository }}/releases/download/console-server
         run: |
           cd dist
-          sha256sum console-linux-* console-macos-* console-windows-* libfff_c-* \
-            libcua_driver_sdk-* cua_driver_sdk-* libvoxl-* > console-server.sha256
+          shopt -s nullglob
+          bins=(console-linux-* console-macos-* console-windows-*)
+          if (( ${#bins[@]} == 0 )); then echo "No binaries to publish"; exit 1; fi
+          for bin in "${bins[@]}"; do
+            name="${bin#console-}"
+            echo "${{ github.sha }}" > "console-server-${name%.exe}.commit"
+          done
+          if (( ${#bins[@]} == 6 )); then
+            echo "${{ github.sha }}" > console-server.commit
+          fi
+          files=(console-linux-* console-macos-* console-windows-* libfff_c-* libcua_driver_sdk-* cua_driver_sdk-* libvoxl-*)
+          sha256sum "${files[@]}" > ../built.sha256
+          curl -fsSL --retry 5 --retry-all-errors "$RELEASE_URL/console-server.sha256" -o ../previous.sha256
+          awk '!seen[$2]++' ../built.sha256 ../previous.sha256 > console-server.sha256
 
       # Retried: the upload itself usually succeeds but the action's final
       # release API call occasionally times out (Headers Timeout Error).
@@ -269,7 +283,7 @@ jobs:
             prerelease: false
             make_latest: true
             files: |
-              dist/console-server.commit
+              dist/console-server*.commit
               dist/console-server.sha256
               dist/console-linux-x64
               dist/libfff_c-linux-x64.so
