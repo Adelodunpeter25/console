@@ -11,9 +11,10 @@ Choose markdown whenever the deliverable is prose. Reserve html for when interac
 
 1. Design html artifacts for a **full browser page** — not a chat card. Use the whole viewport, normal document flow, and whatever the page needs.
 2. Call `createArtifact({title, kind, html|markdown})`. It returns a slug and revision; the user gets the artifact in the chat and can open it full-size.
-3. Iterate with `updateArtifact({slug, edits|html|markdown, baseRevision, note})`: small changes are exact `old`→`new` text replacements (each `old` must appear exactly once); big redesigns pass a full replacement matching the artifact's kind. Pass the `baseRevision` you last saw so a stale edit is rejected instead of clobbering newer work.
-4. Call `readArtifact({slug})` when you need the current content or revision history.
-5. Call `preview({html})` (or `preview({path})`) before creating or after a complex html update to inspect a screenshot, measured `contentHeight`, and any console errors. You can also pass `click` or `type` to verify interactive controls work.
+3. **Link the artifact in your reply text** so the user can open it: `[Title](<path>)` using the exact path the tool returned. Markdown artifacts have no chat card, so this link is the only way the user reaches them.
+4. Iterate with `updateArtifact({slug, edits|html|markdown, baseRevision, note})`: small changes are exact `old`→`new` text replacements (each `old` must appear exactly once); big redesigns pass a full replacement matching the artifact's kind. Pass the `baseRevision` you last saw so a stale edit is rejected instead of clobbering newer work.
+5. Call `readArtifact({slug})` when you need the current content or revision history.
+6. Call `preview({html})` (or `preview({path})`) before creating or after a complex html update to inspect a screenshot, measured `contentHeight`, and any console errors. You can also pass `click` or `type` to verify interactive controls work.
 
 ## Rules
 
