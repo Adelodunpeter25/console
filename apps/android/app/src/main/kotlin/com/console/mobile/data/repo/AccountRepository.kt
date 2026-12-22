@@ -105,7 +105,7 @@ class AccountRepository(
         withContext(Dispatchers.IO) { signInBlocking(email, password).profile }
 
     private fun signInBlocking(email: String, password: String): AccountSession {
-        val s = api.signIn(email, password, deviceName(), "android")
+        val s = api.signIn(email, password, deviceName(), "android", store.deviceId())
         store.save(s)
         // Known before anyone sees the sign-in, so what it sets off can mint tokens.
         runCatching { rememberServers(api.serverAddresses(s.token)) }
@@ -190,6 +190,11 @@ class AccountRepository(
 
     suspend fun revokeDevice(id: String) =
         withContext(Dispatchers.IO) { withToken { api.revokeDevice(it, id) } }
+
+    suspend fun renameDevice(
+        id: String,
+        name: String,
+    ) = withContext(Dispatchers.IO) { withToken { api.renameDevice(it, id, name) } }
 
     suspend fun revokeOtherDevices() =
         withContext(Dispatchers.IO) { withToken { api.revokeOtherDevices(it) } }

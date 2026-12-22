@@ -278,7 +278,7 @@ impl SettingsWindow {
         let server_rename_input = cx.new(|cx| {
             ComposerInput::new(window, cx)
                 .search_field()
-                .placeholder("Server name")
+                .placeholder("Name")
         });
         subscriptions.push(cx.subscribe(
             &server_rename_input,
@@ -584,6 +584,7 @@ impl SettingsWindow {
             let input = self.server_rename_input.clone();
             return Some(
                 console_ui::settings::RenameServerModal {
+                    device: rename.device,
                     input: input.clone(),
                     busy: rename.busy,
                     error: rename.error.clone(),
@@ -1169,7 +1170,29 @@ impl Render for SettingsWindow {
                             .map(|s| s.name.clone())
                             .unwrap_or_default();
                         input.update(cx, |input, cx| input.set_content(name, cx));
-                        app.update(cx, |this, cx| this.open_server_rename(id, cx));
+                        app.update(cx, |this, cx| this.open_server_rename(id, false, cx));
+                        let focus = input.read(cx).focus();
+                        window.on_next_frame(move |window, cx| window.focus(&focus, cx));
+                    })
+                };
+                let on_rename_device: Rc<dyn Fn(String, &mut Window, &mut App) + 'static> = {
+                    let app_handle = app_handle.clone();
+                    let input = self.server_rename_input.clone();
+                    Rc::new(move |id, window, cx| {
+                        let Some(app) = app_handle.upgrade() else {
+                            return;
+                        };
+                        let name = app
+                            .read(cx)
+                            .account
+                            .read(cx)
+                            .devices
+                            .iter()
+                            .find(|d| d.id == id)
+                            .map(|d| d.name.clone())
+                            .unwrap_or_default();
+                        input.update(cx, |input, cx| input.set_content(name, cx));
+                        app.update(cx, |this, cx| this.open_server_rename(id, true, cx));
                         let focus = input.read(cx).focus();
                         window.on_next_frame(move |window, cx| window.focus(&focus, cx));
                     })
@@ -1237,6 +1260,7 @@ impl Render for SettingsWindow {
                     on_add_server,
                     on_rename,
                     on_remove,
+                    on_rename_device,
                     on_revoke_device: {
                         let app_handle = self.app.clone();
                         Rc::new(move |id: String, window, cx| {

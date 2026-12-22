@@ -72,6 +72,15 @@ if (process.argv[3] === "account") {
 	const mine = devs.find((d) => d.id === d1.json.device_id);
 	eq("device named at sign-in", mine && mine.name === "Smoke Phone" && mine.platform === "android", true);
 	eq("current device flagged", mine && mine.current === true, true);
+	const renameUrl = `/v1/app/devices/${encodeURIComponent(d1.json.device_id)}/rename`;
+	eq("rename device", (await call(renameUrl, "POST", { name: "Peter's phone" }, d1.json.token)).status, 200);
+	eq("empty device name refused", (await call(renameUrl, "POST", { name: " " }, d1.json.token)).status, 400);
+	const again = await call("/v1/auth/login", "POST", { email, password: "hunter2hunter2", device_name: "Smoke Phone", platform: "android", device_id: d1.json.device_id });
+	eq("re-login keeps device id", again.json.device_id, d1.json.device_id);
+	const kept = (await call("/v1/app/devices", "GET", undefined, again.json.token)).json.devices.filter((d) => d.id === d1.json.device_id);
+	eq("one entry, name kept", kept.length === 1 && kept[0].name === "Peter's phone", true);
+	eq("old sign-in of that device ended", (await call("/v1/me", "GET", undefined, d1.json.token)).status, 401);
+	d1.json.token = again.json.token;
 	const d2 = await call("/v1/auth/login", "POST", { email, password: "hunter2hunter2", device_name: "Smoke Desktop", platform: "desktop" });
 	eq("second device login", d2.status, 200);
 	eq("revoke other devices", (await call("/v1/app/devices/revoke-others", "POST", {}, d1.json.token)).status, 200);

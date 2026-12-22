@@ -53,6 +53,7 @@ class AccountApi(
         password: String,
         deviceName: String = "",
         platform: String = "",
+        deviceId: String = "",
     ): AccountSession {
         val r = call(
             "POST", "/v1/auth/login", LoginReply.serializer(),
@@ -61,6 +62,7 @@ class AccountApi(
                 put("password", password)
                 if (deviceName.isNotBlank()) put("device_name", deviceName)
                 if (platform.isNotBlank()) put("platform", platform)
+                if (deviceId.isNotBlank()) put("device_id", deviceId)
             }.toString(),
         )!!
         return AccountSession(token = r.token, deviceId = r.deviceId, expiresAt = r.expiresAt, profile = r.account)
@@ -71,6 +73,11 @@ class AccountApi(
 
     fun revokeDevice(token: String, deviceId: String) {
         call<Unit>("POST", "/v1/app/devices/" + java.net.URLEncoder.encode(deviceId, "UTF-8") + "/revoke", null, token)
+    }
+
+    fun renameDevice(token: String, deviceId: String, name: String) {
+        val id = java.net.URLEncoder.encode(deviceId, "UTF-8")
+        call<Unit>("POST", "/v1/app/devices/$id/rename", null, token, buildJsonObject { put("name", name) }.toString())
     }
 
     fun revokeOtherDevices(token: String) {

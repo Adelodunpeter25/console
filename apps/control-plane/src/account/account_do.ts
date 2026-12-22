@@ -109,22 +109,25 @@ export class Account extends DurableObject {
 	}
 
 	/** Returns a session token ("<accountId>.<secret>") or null on a wrong password. */
-	async login(password: string, userAgent: string, deviceName = "", devicePlatform = ""): Promise<{ token: string; expires_at: number; account: Profile; device_id: string } | null> {
+	async login(password: string, userAgent: string, deviceName = "", devicePlatform = "", knownDeviceId = ""): Promise<{ token: string; expires_at: number; account: Profile; device_id: string } | null> {
 		const row = this.ctx.storage.sql.exec<{ id: string; password_hash: string }>("SELECT id, password_hash FROM accounts LIMIT 1").toArray()[0];
 		if (!row || !(await verifyPassword(password, row.password_hash))) return null;
 		const secret = randomToken();
 		const now = Date.now();
 		const expires = now + SESSION_TTL_MS;
 		const sid = crypto.randomUUID();
-		const deviceId = crypto.randomUUID();
+		// The app sends back the id it was last given, so a re-login keeps the entry and its name.
+		const deviceId = /^[A-Za-z0-9-]{8,64}$/.test(knownDeviceId) ? knownDeviceId : crypto.randomUUID();
 		const cleanName = deviceName.trim().slice(0, 80) || "This device";
 		const cleanPlatform = devicePlatform.trim().slice(0, 40);
+		this.ctx.storage.sql.exec("UPDATE auth_sessions SET revoked_at = ? WHERE device_id = ? AND revoked_at IS NULL", now, deviceId);
 		this.ctx.storage.sql.exec(
 			"INSERT INTO auth_sessions (id, secret_hash, user_agent, created_at, expires_at, device_id, last_used_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
 			sid, await sha256Hex(secret), userAgent.slice(0, 200), now, expires, deviceId, now,
 		);
 		this.ctx.storage.sql.exec(
-			"INSERT INTO devices (id, name, platform, created_at, last_used_at) VALUES (?, ?, ?, ?, ?)",
+			`INSERT INTO devices (id, name, platform, created_at, last_used_at) VALUES (?, ?, ?, ?, ?)
+			 ON CONFLICT(id) DO UPDATE SET platform = excluded.platform, last_used_at = excluded.last_used_at, revoked_at = NULL`,
 			deviceId, cleanName, cleanPlatform, now, now,
 		);
 		return { token: `${row.id}.${sid}.${secret}`, expires_at: expires, account: this.profile()!, device_id: deviceId };
@@ -184,6 +187,10 @@ export class Account extends DurableObject {
 		if (bySession.rowsWritten === 0) return false;
 		this.ctx.storage.sql.exec("UPDATE devices SET revoked_at = ? WHERE id = ?", now, deviceId);
 		return true;
+	}
+
+	renameDevice(deviceId: string, name: string): boolean {
+		return this.ctx.storage.sql.exec("UPDATE devices SET name = ? WHERE id = ?", name, deviceId).rowsWritten > 0;
 	}
 
 	/** Signs out every device except the caller's own session. */

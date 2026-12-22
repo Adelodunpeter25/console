@@ -46,6 +46,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.focus.FocusRequester
 import com.console.mobile.AppContainer
 import com.console.mobile.core.util.formatTimeAgo
 import com.console.mobile.data.account.AccountDevice
@@ -55,6 +56,8 @@ import com.console.mobile.data.account.PendingEnrollment
 import com.console.mobile.ui.components.ConfirmButton
 import com.console.mobile.ui.components.common.new.ActionButton
 import com.console.mobile.ui.components.common.new.ActionButtonKind
+import com.console.mobile.ui.components.common.new.BaseSheet
+import com.console.mobile.ui.components.common.new.TextInput
 import com.console.mobile.ui.components.common.new.InlineEmptyState
 import com.console.mobile.ui.components.common.new.InlineTextInput
 import com.console.mobile.ui.components.common.new.PageBottomPadding
@@ -93,6 +96,7 @@ fun AccountSettings(onBack: () -> Unit) {
     var devices by remember { mutableStateOf<List<AccountDevice>>(emptyList()) }
     var online by remember { mutableStateOf<Online>(emptyMap()) }
     var adding by remember { mutableStateOf(false) }
+    var renaming by remember { mutableStateOf<AccountDevice?>(null) }
     var refreshing by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var detail by remember { mutableStateOf<String?>(null) }
@@ -174,6 +178,29 @@ fun AccountSettings(onBack: () -> Unit) {
         )
     }
 
+    renaming?.let { device ->
+        var value by remember(device.id) { mutableStateOf(device.name) }
+        val focusRequester = remember { FocusRequester() }
+        LaunchedEffect(Unit) { focusRequester.requestFocus() }
+        BaseSheet(onDismiss = { renaming = null }, title = "Rename device") {
+            TextInput("Name", value, { value = it }, "Device name", focusRequester = focusRequester)
+            ActionButton(
+                text = "Save",
+                onClick = {
+                    val name = value.trim()
+                    renaming = null
+                    AppContainer.actionScope.launch {
+                        runCatching { repo.renameDevice(device.id, name) }.onFailure { error = it.message }
+                        refresh(force = true)
+                    }
+                },
+                kind = ActionButtonKind.Primary,
+                enabled = value.isNotBlank(),
+                modifier = Modifier.fillMaxWidth().padding(top = 24.dp),
+            )
+        }
+    }
+
     ProvideHazeState { hazeState ->
         Box(modifier = Modifier.fillMaxSize().background(NewTheme.Background)) {
             PullToRefreshBox(isRefreshing = refreshing, onRefresh = { refresh(force = true) }, modifier = Modifier.fillMaxSize()) {
@@ -236,6 +263,7 @@ fun AccountSettings(onBack: () -> Unit) {
                                 if (i > 0) SectionDivider()
                                 DeviceRow(
                                     device = d,
+                                    onRename = { renaming = d },
                                     onSignOut = {
                                         confirmAlert(
                                             "Sign out ${d.name}?",
@@ -334,6 +362,7 @@ private fun RowText(
 @Composable
 private fun DeviceRow(
     device: AccountDevice,
+    onRename: () -> Unit,
     onSignOut: () -> Unit,
 ) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -349,6 +378,7 @@ private fun DeviceRow(
             lineColor = if (device.current) NewTheme.Success else NewTheme.TextSecondary,
             modifier = Modifier.weight(1f).padding(start = 12.dp),
         )
+        QuietButton("Rename", onClick = onRename)
         if (!device.current) QuietButton("Sign out", onClick = onSignOut)
     }
 }

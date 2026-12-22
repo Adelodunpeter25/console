@@ -69,7 +69,7 @@ async function login(request: Request): Promise<Response> {
 	const b = await readJson(request);
 	if (!(await directory().hit(`login:${clientIp(request)}`, 20, 10 * MINUTE))) return limited("sign-in attempts");
 	const id = await directory().lookupEmail(normEmail(str(b.email)));
-	const session = id ? await account(id).login(str(b.password), request.headers.get("user-agent") ?? "", str(b.device_name), str(b.platform)) : null;
+	const session = id ? await account(id).login(str(b.password), request.headers.get("user-agent") ?? "", str(b.device_name), str(b.platform), str(b.device_id)) : null;
 	if (!session) return fail(401, "invalid_credentials", "Email or password is incorrect.");
 	return ok(session);
 }
@@ -151,8 +151,14 @@ async function appRoutes(request: Request, pathname: string): Promise<Response> 
 
 	if (pathname === "/v1/app/devices" && method === "GET") return ok({ devices: await acct.listDevices(a.sessionId) });
 
-	const device = /^\/v1\/app\/devices\/([^/]+)\/(revoke)$/.exec(pathname);
+	const device = /^\/v1\/app\/devices\/([^/]+)\/(rename|revoke)$/.exec(pathname);
 	if (device && method === "POST") {
+		if (device[2] === "rename") {
+			const name = str((await readJson(request)).name).trim();
+			if (!name || name.length > 80) return fail(400, "invalid_name", "Enter a name (up to 80 characters).");
+			const renamed = await acct.renameDevice(decodeURIComponent(device[1]!), name);
+			return renamed ? ok({ ok: true }) : fail(404, "not_found", "No such device.");
+		}
 		const gone = await acct.revokeDevice(decodeURIComponent(device[1]!));
 		return gone ? ok({ ok: true }) : fail(404, "not_found", "No such device.");
 	}

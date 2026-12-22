@@ -120,6 +120,7 @@ pub struct AccountPage {
     pub on_update: OnResolve,
     pub on_rename: OnId,
     pub on_remove: OnId,
+    pub on_rename_device: OnId,
     pub on_revoke_device: OnId,
     pub on_revoke_others: OnClick,
     pub on_sign_out: OnClick,
@@ -508,7 +509,13 @@ fn server_page(theme: &Theme, d: &ServerDetail, page: &AccountPage) -> gpui::Div
         )
 }
 
-fn device_row(theme: &Theme, index: usize, d: &DeviceRow, on_revoke: &OnId) -> gpui::Div {
+fn device_row(
+    theme: &Theme,
+    index: usize,
+    d: &DeviceRow,
+    on_rename: &OnId,
+    on_revoke: &OnId,
+) -> gpui::Div {
     let icon = match d.platform.as_str() {
         "android" | "ios" => IconName::Smartphone,
         _ => IconName::Laptop,
@@ -520,9 +527,17 @@ fn device_row(theme: &Theme, index: usize, d: &DeviceRow, on_revoke: &OnId) -> g
     };
     let revoke = on_revoke.clone();
     let id = d.id.clone();
+    let rename = on_rename.clone();
+    let rename_id = d.id.clone();
     row(theme, index)
         .child(app_icon(icon, 18.0, theme.text_secondary))
         .child(row_text(theme, d.name.clone(), line, line_color))
+        .child(quiet_button(
+            theme,
+            ElementId::from(format!("rename-device-{}", d.id)),
+            "Rename",
+            move |w, cx| rename(rename_id.clone(), w, cx),
+        ))
         .when(!d.current, |el| {
             el.child(quiet_button(
                 theme,
@@ -664,7 +679,15 @@ impl RenderOnce for AccountPage {
                     devices
                         .iter()
                         .enumerate()
-                        .map(|(i, d)| device_row(&theme, i, d, &self.on_revoke_device)),
+                        .map(|(i, d)| {
+                            device_row(
+                                &theme,
+                                i,
+                                d,
+                                &self.on_rename_device,
+                                &self.on_revoke_device,
+                            )
+                        }),
                 ),
             )
         });
@@ -852,6 +875,7 @@ impl RenderOnce for AddServerModal {
 
 #[derive(IntoElement)]
 pub struct RenameServerModal {
+    pub device: bool,
     pub input: Entity<ComposerInput>,
     pub busy: bool,
     pub error: Option<String>,
@@ -862,8 +886,13 @@ pub struct RenameServerModal {
 impl RenderOnce for RenameServerModal {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = Theme::current(cx);
+        let (title, label) = if self.device {
+            ("Rename device", "Device name")
+        } else {
+            ("Rename server", "Server name")
+        };
         let content =
-            field(&theme, "Server name", self.input).when_some(self.error, |el, error| {
+            field(&theme, label, self.input).when_some(self.error, |el, error| {
                 el.child(
                     div()
                         .text_size(px(11.5))
@@ -874,7 +903,7 @@ impl RenderOnce for RenameServerModal {
         let save = self.on_save.clone();
         let cancel = self.on_close.clone();
         super::Modal {
-            title: "Rename server".to_string(),
+            title: title.to_string(),
             width: 360.0,
             content: content.into_any_element(),
             footer: div()

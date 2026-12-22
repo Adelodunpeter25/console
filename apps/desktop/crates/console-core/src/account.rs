@@ -265,6 +265,7 @@ impl AccountApi {
         password: &str,
         device_name: &str,
         platform: &str,
+        device_id: &str,
     ) -> Result<AccountSession> {
         #[derive(Deserialize)]
         struct Reply {
@@ -280,6 +281,9 @@ impl AccountApi {
         }
         if !platform.trim().is_empty() {
             body["platform"] = json!(platform);
+        }
+        if !device_id.is_empty() {
+            body["device_id"] = json!(device_id);
         }
         let reply: Reply = self
             .call(reqwest::Method::POST, "/v1/auth/login", None, Some(body))
@@ -323,6 +327,18 @@ impl AccountApi {
                 &format!("/v1/app/devices/{device_id}/revoke"),
                 Some(token),
                 Some(json!({})),
+            )
+            .await?;
+        Ok(())
+    }
+
+    pub async fn rename_device(&self, token: &str, device_id: &str, name: &str) -> Result<()> {
+        let _: Value = self
+            .call(
+                reqwest::Method::POST,
+                &format!("/v1/app/devices/{device_id}/rename"),
+                Some(token),
+                Some(json!({ "name": name })),
             )
             .await?;
         Ok(())
@@ -510,6 +526,20 @@ pub fn load_session(directory: &Path) -> Option<AccountSession> {
     (!session.token.is_empty()).then_some(session)
 }
 
+fn device_file(directory: &Path) -> PathBuf {
+    directory.join("account-device")
+}
+
+/// The id the account knows this install by. It outlives the sign-in.
+pub fn load_device_id(directory: &Path) -> String {
+    fs::read_to_string(device_file(directory))
+        .map(|id| id.trim().to_string())
+        .ok()
+        .filter(|id| !id.is_empty())
+        .or_else(|| load_session(directory).map(|session| session.device_id))
+        .unwrap_or_default()
+}
+
 /// Save the sign-in. Written 0600 and replaced atomically: it holds a
 /// credential.
 pub fn save_session(directory: &Path, session: &AccountSession) -> std::io::Result<()> {
@@ -529,5 +559,9 @@ pub fn save_session(directory: &Path, session: &AccountSession) -> std::io::Resu
 }
 
 pub fn clear_session(directory: &Path) {
+    let device_id = load_device_id(directory);
+    if !device_id.is_empty() {
+        let _ = fs::write(device_file(directory), device_id);
+    }
     let _ = fs::remove_file(session_file(directory));
 }

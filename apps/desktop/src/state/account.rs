@@ -34,6 +34,8 @@ pub struct AddServer {
 /// The open Rename server dialog.
 pub struct ServerRename {
     pub id: String,
+    /// A signed-in device rather than a server.
+    pub device: bool,
     pub busy: bool,
     pub error: Option<String>,
 }
@@ -394,8 +396,16 @@ impl ConsoleDesktopApp {
                 if creating {
                     api.sign_up(&email, &password, &name).await?;
                 }
-                api.sign_in(&email, &password, &device_display_name(), "desktop")
-                    .await
+                let device_id =
+                    account::load_device_id(&crate::persistence::store::storage_directory());
+                api.sign_in(
+                    &email,
+                    &password,
+                    &device_display_name(),
+                    "desktop",
+                    &device_id,
+                )
+                .await
             }
             .await;
             let _ = cx.update(|cx| {
@@ -842,10 +852,11 @@ impl ConsoleDesktopApp {
         }
     }
 
-    pub fn open_server_rename(&mut self, id: String, cx: &mut Context<Self>) {
+    pub fn open_server_rename(&mut self, id: String, device: bool, cx: &mut Context<Self>) {
         self.account.update(cx, |state, cx| {
             state.rename_server = Some(ServerRename {
                 id,
+                device,
                 busy: false,
                 error: None,
             });
@@ -911,18 +922,18 @@ impl ConsoleDesktopApp {
         });
     }
 
-    /// Rename the server the Rename dialog is open on, for every device on the
+    /// Rename the server or device the Rename dialog is open on, for the whole
     /// account. The dialog stays open with the reason when that fails.
     pub fn rename_account_server(&mut self, name: String, cx: &mut Context<Self>) {
         let state = self.account.read(cx);
         let Some(session) = state.session.clone() else {
             return;
         };
-        let Some(id) = state
+        let Some((id, device)) = state
             .rename_server
             .as_ref()
             .filter(|rename| !rename.busy)
-            .map(|rename| rename.id.clone())
+            .map(|rename| (rename.id.clone(), rename.device))
         else {
             return;
         };
@@ -934,12 +945,19 @@ impl ConsoleDesktopApp {
             cx.notify();
         });
         cx.spawn(async move |entity, cx| {
-            let result = AccountApi::default()
-                .rename_server(&session.token, &id, &name)
-                .await;
+            let api = AccountApi::default();
+            let result = if device {
+                api.rename_device(&session.token, &id, &name).await
+            } else {
+                api.rename_server(&session.token, &id, &name).await
+            };
             let _ = cx.update(|cx| {
                 if let Some(app) = entity.upgrade() {
                     app.update(cx, |this, cx| match result {
+                        Ok(()) if device => {
+                            this.close_account_dialogs(cx);
+                            this.refresh_account_forced(cx);
+                        }
                         Ok(()) => this.apply_server_rename(id, name, cx),
                         Err(error) if account::is_unauthorized(&error) => {
                             this.account_failed(error, cx)
