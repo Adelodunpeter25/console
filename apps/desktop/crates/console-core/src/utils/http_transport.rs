@@ -2,8 +2,45 @@ use anyhow::{Context, Result};
 use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, HeaderMap, HeaderValue};
 use serde::de::DeserializeOwned;
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
+use std::time::Duration;
 use tokio::sync::RwLock;
+
+/// How long to wait for a server to accept a connection.
+pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(8);
+
+/// How long an ordinary request may go without a single byte arriving. Counts
+/// silence, not total time, so a slow download that keeps moving is never cut.
+const READ_TIMEOUT: Duration = Duration::from_secs(60);
+
+fn client_builder() -> reqwest::ClientBuilder {
+    // The HTTP/2 pings matter as much as the timeouts: one dead connection
+    // would otherwise keep swallowing every request multiplexed onto it.
+    reqwest::Client::builder()
+        .connect_timeout(CONNECT_TIMEOUT)
+        .tcp_keepalive(Duration::from_secs(30))
+        .http2_keep_alive_interval(Duration::from_secs(20))
+        .http2_keep_alive_timeout(Duration::from_secs(20))
+}
+
+/// The process-wide client for ordinary requests.
+pub fn shared_http_client() -> reqwest::Client {
+    static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+    CLIENT
+        .get_or_init(|| {
+            client_builder()
+                .read_timeout(READ_TIMEOUT)
+                .build()
+                .unwrap_or_default()
+        })
+        .clone()
+}
+
+/// The process-wide client for requests that may stay silent for minutes.
+fn shared_slow_client() -> &'static reqwest::Client {
+    static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+    CLIENT.get_or_init(|| client_builder().build().unwrap_or_default())
+}
 
 fn shared_tunnels() -> &'static tokio::sync::RwLock<HashMap<String, Arc<console_iroh::Tunnel>>> {
     static TUNNELS: std::sync::OnceLock<
@@ -51,11 +88,7 @@ impl HttpTransport {
     }
 
     pub fn new_with_auth(base_url: Option<String>, auth_token: Option<String>) -> Self {
-        Self::with_http(
-            base_url,
-            auth_token,
-            reqwest::Client::builder().build().unwrap_or_default(),
-        )
+        Self::with_http(base_url, auth_token, shared_http_client())
     }
 
     /// Like [`Self::new_with_auth`], but sends through an existing HTTP client so
@@ -161,8 +194,16 @@ impl HttpTransport {
         format!("{}{}", base.trim_end_matches('/'), path)
     }
 
+    /// For ordinary requests: fails after a minute without any bytes.
     pub fn client(&self) -> &reqwest::Client {
         &self.http
+    }
+
+    /// For requests that are silent for a good reason: the server works for
+    /// minutes before it answers, or the body takes minutes to upload (the
+    /// read timeout runs during the upload too).
+    pub fn slow_client(&self) -> &reqwest::Client {
+        shared_slow_client()
     }
 
     /// Decode a response without doing serde work on the UI executor.
@@ -206,6 +247,33 @@ impl std::fmt::Display for HttpStatusError {
 }
 
 impl std::error::Error for HttpStatusError {}
+
+/// The HTTP status a failed request was answered with, when it was answered.
+pub fn http_status(error: &anyhow::Error) -> Option<u16> {
+    error
+        .chain()
+        .find_map(|cause| cause.downcast_ref::<HttpStatusError>())
+        .map(|status| status.0.as_u16())
+}
+
+/// True when no connection was made, so the server cannot have seen the
+/// request and sending it again is always safe.
+pub fn never_sent(error: &anyhow::Error) -> bool {
+    error
+        .chain()
+        .filter_map(|cause| cause.downcast_ref::<reqwest::Error>())
+        .any(|error| error.is_connect())
+}
+
+/// True when the network, not the server, ended the exchange: the request may
+/// or may not have been acted on.
+pub fn reply_was_lost(error: &anyhow::Error) -> bool {
+    match http_status(error) {
+        // A proxy in front of the server answered for it.
+        Some(status) => matches!(status, 502..=504),
+        None => error.chain().any(|cause| cause.is::<reqwest::Error>()),
+    }
+}
 
 /// Decode already-buffered JSON off the polling thread.
 ///
@@ -262,8 +330,9 @@ pub async fn probe_backend(
         format!("http://{trimmed}")
     };
 
-    let client = reqwest::Client::builder().build()?;
-    let mut request = client.get(format!("{base}/api/projects")).timeout(timeout);
+    let mut request = shared_http_client()
+        .get(format!("{base}/api/projects"))
+        .timeout(timeout);
     if let Some(token) = token.filter(|t| !t.is_empty()) {
         request = request.bearer_auth(token);
     }

@@ -104,10 +104,18 @@ object ChatImageLoader {
         forceRefresh: Boolean = false,
     ): ByteArray? =
         cached(sessionRefKey(ref), forceRefresh) {
-            val api =
-                AppContainer.chatServerRouter.awaitApiFor(sessionId)
-                    ?: throw ApiException("No server is saved for this chat yet.")
-            api.getSessionImage(sessionId, ref)
+            val serverId = AppContainer.chatServerRouter.awaitServerId(sessionId)
+            val saved = if (serverId != null && !forceRefresh) AppContainer.sessionImageCache.read(serverId, ref) else null
+            if (saved != null) {
+                saved
+            } else {
+                val api =
+                    AppContainer.chatServerRouter.awaitApiFor(sessionId)
+                        ?: throw ApiException("No server is saved for this chat yet.")
+                val bytes = api.getSessionImage(sessionId, ref)
+                if (serverId != null) AppContainer.sessionImageCache.write(serverId, ref, bytes)
+                bytes
+            }
         }
 
     suspend fun loadInline(data: String): ByteArray? =

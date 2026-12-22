@@ -34,7 +34,7 @@ fun finalizeSessionRun(
             )
     }
     return commitStreamingBuffer(
-        session.copy(running = false, activeToolCalls = emptyList(), turns = turns),
+        session.copy(running = false, reconnecting = false, activeToolCalls = emptyList(), turns = turns),
     )
 }
 
@@ -58,6 +58,7 @@ fun abortSessionRun(
     return commitStreamingBuffer(
         session.copy(
             running = false,
+            reconnecting = false,
             pendingQuestions = emptyList(),
             activeToolCalls = emptyList(),
             turns = turns,

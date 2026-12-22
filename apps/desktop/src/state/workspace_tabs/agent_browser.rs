@@ -3,7 +3,7 @@
 
 use console_core::WorkspaceTabConfig;
 use console_ui::workspace::ops as workspace_ops;
-use gpui::{AppContext, Context, Focusable as _, Window};
+use gpui::{AppContext, Context};
 
 use crate::state::app::ConsoleDesktopApp;
 
@@ -38,8 +38,6 @@ impl ConsoleDesktopApp {
         &mut self,
         session_id: &str,
         server_id: Option<&str>,
-        tab_id: Option<&str>,
-        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> gpui::Entity<console_ui::AgentBrowserViewer> {
         let server = server_id
@@ -48,85 +46,102 @@ impl ConsoleDesktopApp {
             .or_else(|| self.env_id_for_session(session_id))
             .unwrap_or_default();
         let key = format!("agentBrowser:{server}:{session_id}");
-        if let Some(view) = self.agent_browser_views.get(&key) {
-            let tabs = self
-                .agent_browser_tabs
-                .get(session_id)
-                .cloned()
-                .unwrap_or_default();
-            view.update(cx, |view, cx| {
-                view.set_client(self.client_for_server(&server));
-                view.set_tab(tab_id.map(str::to_owned));
-                view.set_tabs(tabs, cx);
-            });
-            return view.clone();
-        }
         let client = self.client_for_server(&server);
-        let view = cx.new(|cx| {
-            console_ui::AgentBrowserViewer::new(
-                client,
-                session_id.to_string(),
-                tab_id.map(str::to_owned),
-                window,
-                cx,
-            )
+        let view = match self.agent_browser_views.get(&key) {
+            Some(view) => view.clone(),
+            None => {
+                let client = client.clone();
+                let view = cx.new(|cx| {
+                    console_ui::AgentBrowserViewer::new(client, session_id.to_string(), cx)
+                });
+                self.agent_browser_views.insert(key, view.clone());
+                view
+            }
+        };
+        let tabs = self
+            .agent_browser_tabs
+            .get(session_id)
+            .cloned()
+            .unwrap_or_default();
+        view.update(cx, |view, cx| {
+            view.set_client(client, cx);
+            view.set_tabs(tabs, cx);
         });
-        {
-            let tabs = self
-                .agent_browser_tabs
-                .get(session_id)
-                .cloned()
-                .unwrap_or_default();
-            view.update(cx, |view, cx| view.set_tabs(tabs, cx));
-        }
-        self.agent_browser_views.insert(key.clone(), view.clone());
         view
     }
 
-    /// Show each agent-browser surface only while its tab is the active tab
-    /// of a visible pane and settings are closed.
-    pub(crate) fn sync_agent_browser_webview(&self, cx: &mut Context<Self>) {
-        let visible_ids: std::collections::HashSet<String> =
-            if self.settings_open || self.pull_requests_open {
-                std::collections::HashSet::new()
-            } else {
-                self.visible_leaves()
-                    .iter()
-                    .filter_map(|leaf| {
-                        let active_id = leaf.active_tab_id.as_deref()?;
-                        leaf.tabs.iter().find(|t| t.id() == active_id)
-                    })
-                    .map(|tab| tab.id())
-                    .collect()
-            };
-        for (key, view) in &self.agent_browser_views {
-            let on_screen = visible_ids.contains(key);
-            view.update(cx, |view, cx| view.sync_native_state(on_screen, cx));
+    /// The floating browser card for a chat, when it should be on screen. It
+    /// appears by itself once the agent browses during a run; tabs left over
+    /// from an earlier run only show the pill.
+    pub(crate) fn agent_browser_preview(
+        &mut self,
+        session_id: &str,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::Entity<console_ui::AgentBrowserPreview>> {
+        let tabs = self
+            .agent_browser_tabs
+            .get(session_id)
+            .filter(|tabs| !tabs.is_empty())?
+            .clone();
+        let working = self.is_session_running(session_id);
+        if working && !self.agent_browser_previews.contains_key(session_id) {
+            self.show_agent_browser_preview(session_id, cx);
+        }
+        let preview = self.agent_browser_previews.get(session_id)?.clone();
+        if preview.read(cx).mode() == console_ui::PreviewMode::Closed
+            || self.agent_browser_tab_visible(session_id)
+        {
+            return None;
+        }
+        preview.update(cx, |preview, cx| preview.set_context(&tabs, working, cx));
+        Some(preview)
+    }
+
+    fn show_agent_browser_preview(&mut self, session_id: &str, cx: &mut Context<Self>) {
+        if let Some(preview) = self.agent_browser_previews.get(session_id) {
+            preview.update(cx, |preview, cx| {
+                preview.set_mode(console_ui::PreviewMode::Open, cx)
+            });
+            return;
+        }
+        let client =
+            self.client_for_server(&self.env_id_for_session(session_id).unwrap_or_default());
+        let id = session_id.to_string();
+        let preview = cx.new(|cx| console_ui::AgentBrowserPreview::new(client, id.clone(), cx));
+        cx.subscribe(&preview, move |this, _, event, cx| match event {
+            console_ui::AgentBrowserPreviewEvent::OpenFull => this.open_agent_browser_tab(&id, cx),
+        })
+        .detach();
+        self.agent_browser_previews
+            .insert(session_id.to_string(), preview);
+    }
+
+    /// The Watch Browser pill: brings a hidden card back, and opens the full
+    /// tab once the card is already there.
+    pub(crate) fn watch_agent_browser(&mut self, session_id: &str, cx: &mut Context<Self>) {
+        let open = self
+            .agent_browser_previews
+            .get(session_id)
+            .is_some_and(|preview| preview.read(cx).mode() == console_ui::PreviewMode::Open);
+        if open || self.agent_browser_tab_visible(session_id) {
+            self.open_agent_browser_tab(session_id, cx);
+        } else {
+            self.show_agent_browser_preview(session_id, cx);
+            cx.notify();
         }
     }
 
-    /// Close the surface behind a closed Watch-live tab and refocus the
-    /// composer if the dropped view held it.
-    pub(crate) fn close_agent_browser_view(&mut self, key: &str, cx: &mut Context<Self>) {
-        if let Some(view) = self.agent_browser_views.remove(key) {
-            view.update(cx, |view, cx| view.close(cx));
-            let entity = cx.entity().downgrade();
-            cx.defer(move |cx| {
-                if let Some(window) = cx.active_window() {
-                    let _ = window.update(cx, |_, window, cx| {
-                        if view.focus_handle(cx).is_focused(window)
-                            && let Some(app) = entity.upgrade()
-                        {
-                            app.update(cx, |this, cx| this.focus_composer(window, cx));
-                        }
-                    });
-                }
-            });
-        }
+    fn agent_browser_tab_visible(&self, session_id: &str) -> bool {
+        self.visible_leaves().iter().any(|leaf| {
+            leaf.tabs.iter().any(|tab| {
+                leaf.active_tab_id.as_deref() == Some(tab.id().as_str())
+                    && matches!(tab, WorkspaceTabConfig::AgentBrowser { session_id: sid, .. } if sid == session_id)
+            })
+        })
     }
 
     /// Drop surfaces whose tab is gone from every workspace.
-    pub(crate) fn close_unused_agent_browser_views(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn close_unused_agent_browser_views(&mut self) {
         let mut open: std::collections::HashSet<String> = std::collections::HashSet::new();
         let mut roots: Vec<&console_core::WorkspaceNode> = vec![&self.workspace_root];
         roots.extend(self.project_workspace_roots.values());
@@ -139,14 +154,24 @@ impl ConsoleDesktopApp {
                 }
             }
         }
-        let stale: Vec<String> = self
-            .agent_browser_views
-            .keys()
-            .filter(|key| !open.contains(*key))
-            .cloned()
-            .collect();
-        for key in stale {
-            self.close_agent_browser_view(&key, cx);
+        self.agent_browser_views.retain(|key, _| open.contains(key));
+    }
+
+    /// Recheck a chat's agent tabs from render. The push from the server is
+    /// the fast path; this is the floor under a missed one, and must stay
+    /// rate-limited because a live card redraws the chat with every frame.
+    pub(crate) fn refresh_stale_agent_browser_tabs(
+        &mut self,
+        session_id: &str,
+        cx: &mut Context<Self>,
+    ) {
+        const TTL: std::time::Duration = std::time::Duration::from_secs(20);
+        let fresh = self
+            .agent_browser_tabs_fetched_at
+            .get(session_id)
+            .is_some_and(|at| at.elapsed() < TTL);
+        if !fresh {
+            self.refresh_agent_browser_tabs(session_id, cx);
         }
     }
 
@@ -155,6 +180,8 @@ impl ConsoleDesktopApp {
     /// Watch Browser pill follows tab changes without polling.
     pub(crate) fn refresh_agent_browser_tabs(&mut self, session_id: &str, cx: &mut Context<Self>) {
         let session_id = session_id.to_string();
+        self.agent_browser_tabs_fetched_at
+            .insert(session_id.clone(), std::time::Instant::now());
         let client =
             self.client_for_server(&self.env_id_for_session(&session_id).unwrap_or_default());
         let entity = cx.entity().downgrade();
@@ -165,13 +192,8 @@ impl ConsoleDesktopApp {
                     app.update(cx, |this, cx| {
                         if let Some(tabs) = tabs {
                             let changed = this.agent_browser_tabs.get(&session_id) != Some(&tabs);
-                            this.agent_browser_tabs
-                                .insert(session_id.clone(), tabs.clone());
+                            this.agent_browser_tabs.insert(session_id.clone(), tabs);
                             if changed {
-                                for view in this.agent_browser_views.values() {
-                                    let session_tabs = tabs.clone();
-                                    view.update(cx, |view, cx| view.set_tabs(session_tabs, cx));
-                                }
                                 cx.notify();
                             }
                         }

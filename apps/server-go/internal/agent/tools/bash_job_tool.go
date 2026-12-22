@@ -54,7 +54,7 @@ func renderJobOutputBody(jobs *terminal.BashJobManager, jobID, ownerSessionID st
 	// they dropped is saved to a spill file the model can read or grep.
 	if r.StdoutDropped > 0 {
 		if r.StdoutSpill != "" {
-			sections = append(sections, fmt.Sprintf("stdout: %d chars dropped from the buffer so far; everything dropped is saved to %s (read it with read_file or grep)", r.StdoutDropped, r.StdoutSpill))
+			sections = append(sections, fmt.Sprintf("stdout: %d chars dropped from the buffer so far; everything dropped is saved to %s (read it with readFile or grep)", r.StdoutDropped, r.StdoutSpill))
 		} else {
 			sections = append(sections, fmt.Sprintf("stdout: %d chars dropped from the buffer so far", r.StdoutDropped))
 		}

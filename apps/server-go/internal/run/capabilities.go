@@ -81,8 +81,10 @@ func (c *capabilitySnapshot) add(name string) {
 
 // loadContext is what a Load needs to know about the run.
 type loadContext struct {
-	sessionID, projectID, cwd, mode string
-	caps                            *capabilitySnapshot
+	sessionID, projectID, cwd string
+	// mode reports the run's current approval mode, which can rise mid-turn.
+	mode func() string
+	caps *capabilitySnapshot
 	// browserHandler is the run's bridge to the desktop's browser, bound at
 	// the same place as the low-level browser tool. The browser-use kernel
 	// rides it instead of keeping its own connection.
@@ -333,7 +335,7 @@ func (s *Service) readSkillCapabilities(lc *loadContext, registry *tools.Registr
 		out := make([]tools.Capability, 0, len(Capabilities))
 		for _, c := range Capabilities {
 			c := c
-			if !c.allowedIn(lc.mode) {
+			if !c.allowedIn(lc.mode()) {
 				continue
 			}
 			tc := tools.Capability{Name: c.Name, Description: c.Description, Text: c.Text(), Active: lc.caps.has(c.Name)}

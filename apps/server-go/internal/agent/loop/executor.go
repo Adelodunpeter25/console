@@ -117,8 +117,9 @@ func (e *Executor) Execute(ctx context.Context, call tools.ToolCall) (tools.Tool
 	var html *tools.HtmlArtifact
 	var mcpApp *tools.McpAppArtifact
 	var calls []tools.InnerCall
+	var data any
 	if envelope, ok := out.(tools.Envelope); ok {
-		content, isError, visual, html, mcpApp, calls = envelope.Content, envelope.IsError, envelope.Visual, envelope.Html, envelope.McpApp, envelope.Calls
+		content, isError, visual, html, mcpApp, calls, data = envelope.Content, envelope.IsError, envelope.Visual, envelope.Html, envelope.McpApp, envelope.Calls, envelope.Data
 	}
 	result := tools.ToolResult{
 		ToolCallID: call.ID,
@@ -130,6 +131,7 @@ func (e *Executor) Execute(ctx context.Context, call tools.ToolCall) (tools.Tool
 		Html:       html,
 		McpApp:     mcpApp,
 		Calls:      calls,
+		Data:       data,
 	}
 	if e.OnAfterExecute != nil {
 		e.OnAfterExecute(call, result)

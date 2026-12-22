@@ -34,6 +34,21 @@ type bashInput struct {
 	ParentCallID string            `json:"-"`
 }
 
+// bashData is a command's result for code scripts: whole streams, exactly as
+// printed apart from scrubbed secrets and terminal escapes.
+type bashData struct {
+	ExitCode  int    `json:"exitCode"`
+	Stdout    string `json:"stdout"`
+	Stderr    string `json:"stderr"`
+	Truncated bool   `json:"truncated"`
+	SpillPath string `json:"spillPath,omitempty"`
+	// Backgrounded means the command outlived its wait and is still running as
+	// JobID, so there is no result yet.
+	Backgrounded bool   `json:"backgrounded,omitempty"`
+	JobID        string `json:"jobId,omitempty"`
+	WaitedMs     int    `json:"waitedMs,omitempty"`
+}
+
 func truncateOutput(output string, maxBytes int, label string) string {
 	if len(output) <= maxBytes {
 		return output
@@ -193,8 +208,9 @@ func NewSandboxedBashToolWithCwd(mode SandboxMode, jobs *terminal.BashJobManager
 					if snap.WorkID != "" {
 						workLine = fmt.Sprintf("\nBackground work: %s", snap.WorkID)
 					}
-					return textResult(backgroundStartedText(snap.JobID, workLine, 0,
-						fmt.Sprintf("The command was still running after %dms, so it was moved to the background instead of being killed.\n", timeoutMs))), nil
+					text := backgroundStartedText(snap.JobID, workLine, 0,
+						fmt.Sprintf("The command was still running after %dms, so it was moved to the background instead of being killed.\n", timeoutMs))
+					return Envelope{Content: textResult(text), Data: bashData{Backgrounded: true, JobID: snap.JobID, WaitedMs: timeoutMs}}, nil
 				}
 				res = runRes
 			} else {
@@ -233,16 +249,33 @@ func NewSandboxedBashToolWithCwd(mode SandboxMode, jobs *terminal.BashJobManager
 			if strings.TrimSpace(stderr) != "" {
 				sections = append(sections, "", "stderr:", stderr)
 			}
-			result := strings.Join(sections, "\n")
+			if res.StdoutTruncated || res.StderrTruncated {
+				note := "Note: the output was too large to keep whole, so part of it is missing here."
+				if saved := strings.TrimSpace(res.StdoutSpill + " " + res.StderrSpill); saved != "" {
+					note += " The missing start is saved to " + saved
+				}
+				sections = append(sections, "", note)
+			}
+			hint := ""
 			if mode == SandboxReadOnly && res.ExitCode != 0 && looksLikeBlockedWrite(res.Stderr) && SandboxAvailable() {
-				result += sandboxHint
+				hint += sandboxHint
 			}
 			if res.ExitCode != 0 && looksLikeBlockedWrite(res.Stderr) {
 				if root, ok := box.RootFor(cwd); ok {
-					result += boxWriteHint(root)
+					hint += boxWriteHint(root)
 				}
 			}
-			return Envelope{Content: textResult(result), IsError: res.ExitCode != 0}, nil
+			return Envelope{
+				Content: textResult(strings.Join(sections, "\n") + hint),
+				IsError: res.ExitCode != 0,
+				Data: bashData{
+					ExitCode:  res.ExitCode,
+					Stdout:    cleanCommandOutput(github.RedactSecrets(res.Stdout)),
+					Stderr:    cleanCommandOutput(github.RedactSecrets(res.Stderr)) + hint,
+					Truncated: res.StdoutTruncated || res.StderrTruncated,
+					SpillPath: res.StdoutSpill,
+				},
+			}, nil
 		})
 }
 
@@ -302,6 +335,8 @@ func runForeground(ctx context.Context, jobs *terminal.BashJobManager, in bashIn
 	}
 	return out.Snapshot, false, terminal.SpawnCaptureResult{
 		Stdout: out.Stdout, Stderr: out.Stderr, ExitCode: code, Killed: aborted, Aborted: aborted,
+		StdoutTruncated: out.StdoutTruncated, StderrTruncated: out.StderrTruncated,
+		StdoutSpill: out.StdoutSpill, StderrSpill: out.StderrSpill,
 	}, nil
 }
 

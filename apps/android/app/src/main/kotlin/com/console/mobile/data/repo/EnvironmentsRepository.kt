@@ -33,8 +33,10 @@ class EnvironmentsRepository(
     private val mcpState: McpStateHolder,
     private val integrationsState: IntegrationsStateHolder,
     private val terminalState: TerminalStateHolder,
-    /** The saved servers changed (added, removed or re-addressed): load what the new set needs. */
-    private val onServersChanged: () -> Unit = {},
+    /** The saved servers changed: load what the named ones need (none after a removal). */
+    private val onServersChanged: (List<String>) -> Unit = {},
+    /** The same server is reached at another address now: drop only what is bound to the old one. */
+    private val onServerMoved: (String) -> Unit = {},
     /** A server was removed or re-addressed: drop what is bound to it (tunnels, runs). */
     private val onServerGone: (String) -> Unit = {},
     /** Chats whose server went away, so their runs and local state can be dropped. */
@@ -64,7 +66,7 @@ class EnvironmentsRepository(
         val next = environmentsState.state.value.environments + env
         environmentsState.set(environmentsState.state.value.copy(environments = next))
         preferencesStore.saveEnvironments(next)
-        onServersChanged()
+        onServersChanged(listOf(env.id))
         return env
     }
 
@@ -82,7 +84,7 @@ class EnvironmentsRepository(
             environmentsState.state.value.environments
                 .firstOrNull { it.url.trimEnd('/') == url }
         if (existing != null) {
-            onServersChanged()
+            onServersChanged(listOf(existing.id))
             return existing
         }
         return addEnvironment(name, url)
@@ -125,21 +127,26 @@ class EnvironmentsRepository(
         environmentsState.set(current.copy(environments = nextEnvs, probes = current.probes - id))
         preferencesStore.saveEnvironments(nextEnvs)
         onServerGone(id)
-        onServersChanged()
+        onServersChanged(emptyList())
     }
 
     fun updateEnvironment(
         id: String,
         name: String? = null,
         url: String? = null,
+        /** True when [url] is another way to the same server, so its chats still hold. */
+        sameServer: Boolean = false,
     ) {
         val current = environmentsState.state.value
         val old = current.environments.firstOrNull { it.id == id } ?: return
         val newUrl = url?.trim()?.trimEnd('/') ?: old.url
         val newName = name?.trim() ?: old.name
         val urlChanged = newUrl != old.url
+        if (!urlChanged && newName == old.name) return
 
-        if (urlChanged) {
+        if (urlChanged && sameServer) {
+            onServerMoved(id)
+        } else if (urlChanged) {
             // A new address may be a different machine, so what was held for the old one goes.
             forgetChatsOf(id)
             forgetServerData(id)
@@ -153,7 +160,7 @@ class EnvironmentsRepository(
             }
         environmentsState.set(current.copy(environments = updated))
         preferencesStore.saveEnvironments(updated)
-        if (urlChanged) onServersChanged()
+        if (urlChanged) onServersChanged(listOf(id))
     }
 
     fun deactivate() {
@@ -169,7 +176,7 @@ class EnvironmentsRepository(
         projectState.clear()
         preferencesStore.saveEnvironments(emptyList())
         environmentsState.set(EnvironmentsState(environments = emptyList()))
-        onServersChanged()
+        onServersChanged(emptyList())
     }
 
     /** Drop everything held for one server: its providers, auth, files, usage, MCP and integrations. */

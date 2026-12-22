@@ -22,6 +22,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 
 private const val NO_SERVER = "No server is saved"
 
@@ -95,6 +96,8 @@ data class FilePreviewSelection(
 data class FilePreviewState(
     val content: String? = null,
     val bytes: ByteArray? = null,
+    /** A PDF, kept on disk because it can be far larger than an image. Deleted with the preview. */
+    val file: File? = null,
     val mediaUrl: String? = null,
     val loading: Boolean = false,
     val error: String? = null,
@@ -134,6 +137,7 @@ class FilePreviewStateHolder internal constructor(
         openedFromLink: Boolean = false,
     ) {
         cancelLoad()
+        dropFile()
         _selection = FilePreviewSelection(path, size, previewKind, line, openedFromLink)
         val kind = filePreviewKind(path.substringAfterLast('/'), previewKind)
         _state = FilePreviewState(htmlAsEditor = forceEditor)
@@ -160,12 +164,19 @@ class FilePreviewStateHolder internal constructor(
 
     fun clearSelection() {
         cancelLoad()
+        dropFile()
         _selection = null
         _state = FilePreviewState()
     }
 
     fun dispose() {
         cancelLoad()
+        dropFile()
+    }
+
+    /** An open renderer keeps reading a deleted file, so this never cuts a preview short. */
+    private fun dropFile() {
+        _state.file?.delete()
     }
 
     fun cancelLoad() {
@@ -183,7 +194,21 @@ class FilePreviewStateHolder internal constructor(
                 _state = _state.copy(loading = true, error = null)
                 try {
                     when (kind) {
-                        FilePreviewKind.IMAGE, FilePreviewKind.PDF -> {
+                        FilePreviewKind.PDF -> {
+                            val dir = File(AppContainer.appContext.cacheDir, "file_previews")
+                            val target = File(dir, "preview-${System.nanoTime()}.pdf")
+                            try {
+                                withContext(Dispatchers.IO) {
+                                    dir.mkdirs()
+                                    AppContainer.fsRepository.readFileRawTo(context.serverId ?: error(NO_SERVER), path, target)
+                                }
+                            } catch (e: Exception) {
+                                target.delete()
+                                throw e
+                            }
+                            if (_selection?.path == path) _state = _state.copy(file = target) else target.delete()
+                        }
+                        FilePreviewKind.IMAGE -> {
                             val bytes =
                                 withContext(Dispatchers.IO) {
                                     AppContainer.fsRepository.readFileRaw(context.serverId ?: error(NO_SERVER), path)

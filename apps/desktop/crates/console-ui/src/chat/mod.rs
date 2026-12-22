@@ -9,6 +9,7 @@ pub mod mcp_app;
 pub mod message_bubble;
 pub mod row;
 pub mod scroll_controls;
+pub mod shrink;
 pub mod thinking_block;
 pub mod toolcalls;
 pub mod transcript_view;

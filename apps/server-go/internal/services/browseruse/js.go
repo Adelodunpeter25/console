@@ -73,6 +73,9 @@ type tabRow struct {
 	URL    string `json:"url"`
 	Title  string `json:"title"`
 	Active bool   `json:"active"`
+	// Opener is the tab whose page opened this one.
+	Opener string `json:"opener"`
+	Status int    `json:"status"`
 }
 
 // JSRuntime is one session's kernel. Exported so tests can drive it without a
@@ -94,6 +97,12 @@ type JSRuntime struct {
 	// re-runs the find, so it survives re-renders but not navigation.
 	handles    map[string]handleRec
 	nextHandle int
+	// notes collects what the actions of this evaluation reported unasked.
+	notes []string
+	// popups are the page-opened tabs already reported; newTabs those the
+	// current action has not returned yet.
+	popups  map[string]bool
+	newTabs []string
 	// traceOptIn records the caller's {trace:true} request for this evaluation.
 	traceOptIn bool
 }
@@ -139,6 +148,9 @@ type browserMethodDef struct {
 	description string
 	args        map[string]browserArgSpec
 	handler     func(*JSRuntime, context.Context, map[string]any) (any, error)
+	// sample is the example's argument object, for methods whose required
+	// arguments alone do not make a valid call.
+	sample string
 }
 
 func arg(typeName, doc string) browserArgSpec {
@@ -187,6 +199,9 @@ func (d browserMethodDef) requiredArgs() []string {
 }
 
 func (d browserMethodDef) example() string {
+	if d.sample != "" {
+		return "browser." + d.name + "(" + d.sample + ")"
+	}
 	var b strings.Builder
 	b.WriteString("browser.")
 	b.WriteString(d.name)
@@ -223,9 +238,10 @@ func (d browserMethodDef) example() string {
 func browserCatalog() []browserMethodDef {
 	return []browserMethodDef{
 		{
-			name: "open", description: "Open a fresh tab, make it the target, and return its id, url, title and redirect status.",
+			name: "open", description: "Open a fresh tab, make it the target, and return its id, url, title, HTTP status and whether it redirected. Check status: a 404 page still opens.",
 			args:    map[string]browserArgSpec{"url": arg("string", "page URL|required")},
 			handler: (*JSRuntime).open,
+			sample:  `{url: "https://example.com"}`,
 		},
 		{
 			name: "page", description: "Attach to an existing tab without owning it, or return the active tab when tabId is omitted.",
@@ -237,12 +253,13 @@ func browserCatalog() []browserMethodDef {
 			handler: (*JSRuntime).tabs,
 		},
 		{
-			name: "goto", description: "Navigate the active tab, or open a new owned tab when none exists.",
+			name: "goto", description: "Navigate the active tab, or open a new owned tab when none exists. Returns the HTTP status like open.",
 			args: map[string]browserArgSpec{
 				"url":   arg("string", "page URL|required"),
 				"tabId": arg("string", "target tab id"),
 			},
 			handler: (*JSRuntime).gotoTab,
+			sample:  `{url: "https://example.com"}`,
 		},
 		{
 			name: "snapshot", description: "Read the accessibility tree as compact text with refs like e12 for precise clicks; scope it to keep the result small.",
@@ -267,33 +284,38 @@ func browserCatalog() []browserMethodDef {
 				"tabId":    arg("string", "target tab id"),
 			},
 			handler: (*JSRuntime).query,
+			sample:  `{selector: ".result"}`,
 		},
 		{
 			name: "click", description: "Click one element. Use a fresh snapshot ref or a handle; a click on a page that may change state needs fresh verification before retrying.",
 			args: map[string]browserArgSpec{
-				"ref":      arg("string", "ref from the latest browser.snapshot"),
-				"selector": arg("string", "CSS selector, first visible match"),
-				"text":     arg("string", "exact visible text, falling back to substring"),
-				"role":     arg("string", "ARIA role such as button, link or textbox"),
-				"name":     arg("string", "accessible name to go with role"),
-				"handle":   arg("string", "handle from browser.find"),
-				"tabId":    arg("string", "target tab id"),
+				"ref":          arg("string", "ref from the latest browser.snapshot"),
+				"selector":     arg("string", "CSS selector, first visible match"),
+				"text":         arg("string", "exact visible text, falling back to substring"),
+				"acceptDialog": arg("boolean", "answer OK to the one confirm or prompt this click opens; default is Cancel"),
+				"role":         arg("string", "ARIA role such as button, link or textbox"),
+				"name":         arg("string", "accessible name to go with role"),
+				"handle":       arg("string", "handle from browser.find"),
+				"tabId":        arg("string", "target tab id"),
 			},
 			handler: (*JSRuntime).click,
+			sample:  `{role: "button", name: "Log in"}`,
 		},
 		{
 			name: "type", description: "Clear and fill a text field; submit: true presses Enter.",
 			args: map[string]browserArgSpec{
-				"text":     arg("string", "text to type|required"),
-				"ref":      arg("string", "ref from the latest browser.snapshot"),
-				"selector": arg("string", "CSS selector"),
-				"role":     arg("string", "ARIA role such as textbox"),
-				"name":     arg("string", "accessible name to go with role"),
-				"handle":   arg("string", "handle from browser.find"),
-				"submit":   arg("boolean", "press Enter after filling"),
-				"tabId":    arg("string", "target tab id"),
+				"text":         arg("string", "text to type|required"),
+				"ref":          arg("string", "ref from the latest browser.snapshot"),
+				"selector":     arg("string", "CSS selector"),
+				"role":         arg("string", "ARIA role such as textbox"),
+				"name":         arg("string", "accessible name to go with role"),
+				"handle":       arg("string", "handle from browser.find"),
+				"submit":       arg("boolean", "press Enter after filling"),
+				"acceptDialog": arg("boolean", "answer OK to the one confirm or prompt this submit opens; default is Cancel"),
+				"tabId":        arg("string", "target tab id"),
 			},
 			handler: (*JSRuntime).typeText,
+			sample:  `{role: "textbox", name: "Search", text: "pixel", submit: true}`,
 		},
 		{
 			name: "waitFor", description: "Wait until a CSS selector, visible text or URL substring appears; returns {ok, url, title}.",
@@ -305,6 +327,7 @@ func browserCatalog() []browserMethodDef {
 				"tabId":     arg("string", "target tab id"),
 			},
 			handler: (*JSRuntime).waitFor,
+			sample:  `{selector: ".result", timeoutMs: 10000}`,
 		},
 		{
 			name: "extract", description: "Pull named fields out of a list in one call; without items the scope itself is one row. Missing fields are null.",
@@ -318,6 +341,7 @@ func browserCatalog() []browserMethodDef {
 				"tabId":      arg("string", "target tab id"),
 			},
 			handler: (*JSRuntime).extract,
+			sample:  `{items: ".result", fields: {title: "h2", href: {selector: "a", attribute: "href"}}}`,
 		},
 		{
 			name: "scroll", description: "Scroll the page and return the new position and whether it is at an end.",
@@ -327,6 +351,7 @@ func browserCatalog() []browserMethodDef {
 				"tabId":     arg("string", "target tab id"),
 			},
 			handler: (*JSRuntime).scroll,
+			sample:  `{direction: "down"}`,
 		},
 		{
 			name: "evaluate", description: "Run JavaScript in the page and return its result as text (capped). Escape hatch for reading page state when the other methods cannot express it; prefer them when they can.",
@@ -335,6 +360,7 @@ func browserCatalog() []browserMethodDef {
 				"tabId":  arg("string", "target tab id"),
 			},
 			handler: (*JSRuntime).evaluate,
+			sample:  `{script: "document.title"}`,
 		},
 		{
 			name: "screenshot", description: "Capture the target tab as a PNG; make it the final expression so the image is attached.",
@@ -352,6 +378,7 @@ func browserCatalog() []browserMethodDef {
 				"tabId":        arg("string", "target tab id"),
 			},
 			handler: (*JSRuntime).paginate,
+			sample:  `{itemSelector: ".result", next: {text: "Next"}, extract: {title: "h2"}, maxPages: 3}`,
 		},
 		{
 			name: "find", description: "Resolve one element now into a reusable handle that survives re-renders but not navigation.",
@@ -363,11 +390,13 @@ func browserCatalog() []browserMethodDef {
 				"tabId":    arg("string", "target tab id"),
 			},
 			handler: (*JSRuntime).find,
+			sample:  `{role: "button", name: "Save"}`,
 		},
 		{
 			name: "close", description: "Close one kernel-owned tab; refuses tabs the kernel did not open.",
 			args:    map[string]browserArgSpec{"tabId": arg("string", "owned tab id|required")},
 			handler: (*JSRuntime).close,
+			sample:  `{tabId: "tab-1"}`,
 		},
 		{
 			name: "closeAll", description: "Close every kernel-owned tab in this session.",
@@ -386,6 +415,7 @@ func browserCatalog() []browserMethodDef {
 				"name": arg("string", "method name, e.g. click or browser.click|required"),
 			},
 			handler: (*JSRuntime).describe,
+			sample:  `{name: "click"}`,
 		},
 	}
 }
@@ -558,15 +588,21 @@ func (r *JSRuntime) Eval(ctx context.Context, code string, timeout time.Duration
 	r.mu.Lock()
 	r.actions = 0
 	r.trace = nil
+	r.notes = nil
 	r.traceOptIn = false
 	r.mu.Unlock()
 	out, err := r.kernel.Eval(ctx, code, timeout)
 	if err != nil {
 		var kernelErr *jskernel.Error
 		if errors.As(err, &kernelErr) {
-			return nil, &jskernel.Error{Msg: kernelErr.Msg + "\n" + r.traceText()}
+			return nil, &jskernel.Error{Msg: strings.TrimRight(kernelErr.Report()+"\n"+r.traceText()+"\n"+r.notesText(), "\n")}
 		}
 		return nil, err
+	}
+	if notes := r.notesText(); notes != "" {
+		if parts, ok := out.([]map[string]any); ok {
+			out = append(parts, map[string]any{"type": "text", "text": notes})
+		}
 	}
 	// Traces are opt-in ({trace:true} on any browser call). A successful run
 	// stays quiet; failures still carry the trace so an uncaught browser error
@@ -576,6 +612,13 @@ func (r *JSRuntime) Eval(ctx context.Context, code string, timeout time.Duration
 	r.mu.Unlock()
 	if showTrace {
 		if trace := r.traceText(); trace != "" {
+			if value, ok := out.(jskernel.RawValue); ok {
+				raw, err := json.Marshal(value.Value)
+				if err != nil {
+					return nil, jskernel.Errorf("browser result could not be serialized: %v", err)
+				}
+				out = []map[string]any{{"type": "text", "text": string(raw)}}
+			}
 			if parts, ok := out.([]map[string]any); ok {
 				out = append(parts, map[string]any{"type": "text", "text": trace})
 			}
@@ -596,6 +639,15 @@ func (r *JSRuntime) traceText() string {
 		return ""
 	}
 	return "Trace: " + string(raw)
+}
+
+func (r *JSRuntime) notesText() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if len(r.notes) == 0 {
+		return ""
+	}
+	return "Note: " + strings.Join(r.notes, "\nNote: ")
 }
 
 // setHandler rebinds the desktop bridge. Called when a later run fetches an
@@ -635,6 +687,7 @@ func (r *JSRuntime) callAction(ctx context.Context, req tools.BrowserActionReque
 	}
 	r.mu.Lock()
 	r.trace = append(r.trace, entry)
+	r.notes = append(r.notes, res.Notes...)
 	if len(r.trace) > maxTraceEntries {
 		r.trace = r.trace[len(r.trace)-maxTraceEntries:]
 	}
@@ -654,7 +707,7 @@ func traceTarget(req tools.BrowserActionRequest) string {
 	switch req.Action {
 	case "navigate":
 		return req.URL
-	case "click", "type", "snapshot", "get_content", "query", "wait_for":
+	case "click", "type", "snapshot", "get_content", "query", "wait_for", "locate":
 		if req.Ref != "" {
 			return req.Ref
 		}
@@ -679,7 +732,55 @@ func (r *JSRuntime) tabsJSON(ctx context.Context) ([]tabRow, error) {
 	if err := json.Unmarshal([]byte(res.Result), &rows); err != nil {
 		return nil, jskernel.Errorf("browser could not read the tab list: %v", err)
 	}
+	r.trackTabs(rows)
 	return rows, nil
+}
+
+// trackTabs keeps ownership in step with tabs that pages open and close. A tab
+// opened by an owned tab is owned too, so cleanup closes it; the ownership cap
+// is for browser.open and does not apply.
+func (r *JSRuntime) trackTabs(rows []tabRow) {
+	open := make(map[string]bool, len(rows))
+	for _, row := range rows {
+		open[row.ID] = true
+		if row.Opener == "" {
+			continue
+		}
+		r.mu.Lock()
+		seen := r.popups[row.ID]
+		if !seen {
+			if r.popups == nil {
+				r.popups = map[string]bool{}
+			}
+			r.popups[row.ID] = true
+			r.newTabs = append(r.newTabs, row.ID)
+		}
+		r.mu.Unlock()
+		if !seen && r.manager.isOwned(r.session, row.Opener) {
+			r.manager.adoptTab(r.session, row.ID)
+		}
+	}
+	for _, id := range r.manager.ownedTabs(r.session) {
+		if !open[id] {
+			r.manager.forgetTab(r.session, id)
+		}
+	}
+}
+
+func (r *JSRuntime) takeNewTabs() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := r.newTabs
+	r.newTabs = nil
+	return out
+}
+
+// withStatus adds the page's HTTP status when there is one.
+func withStatus(out map[string]any, status int) map[string]any {
+	if status != 0 {
+		out["status"] = status
+	}
+	return out
 }
 
 // resolveTarget returns the row for the tab an action should hit: the
@@ -786,13 +887,13 @@ func (r *JSRuntime) open(ctx context.Context, args map[string]any) (any, error) 
 	if liveURL == "" {
 		liveURL = url
 	}
-	return map[string]any{
+	return withStatus(map[string]any{
 		"tabId":        tabID,
 		"url":          liveURL,
 		"title":        title,
 		"requestedUrl": url,
 		"redirected":   liveURL != url,
-	}, nil
+	}, res.Status), nil
 }
 
 func (r *JSRuntime) page(ctx context.Context, args map[string]any) (any, error) {
@@ -849,13 +950,13 @@ func (r *JSRuntime) gotoTab(ctx context.Context, args map[string]any) (any, erro
 	if liveURL == "" {
 		liveURL = url
 	}
-	return map[string]any{
+	return withStatus(map[string]any{
 		"tabId":        row.ID,
 		"url":          liveURL,
 		"title":        title,
 		"requestedUrl": url,
 		"redirected":   liveURL != url,
-	}, nil
+	}, res.Status), nil
 }
 
 func (r *JSRuntime) snapshot(ctx context.Context, args map[string]any) (any, error) {
@@ -1097,7 +1198,9 @@ func (r *JSRuntime) act(ctx context.Context, action string, args map[string]any)
 	req := tools.BrowserActionRequest{
 		Action: action, TabID: row.ID, Ref: ref, Selector: selector,
 		Text: argStringOr(args, "text", ""), Submit: argBoolOr(args, "submit", false),
+		AcceptDialog: argBoolOr(args, "acceptDialog", false),
 	}
+	r.takeNewTabs()
 	if _, err := r.callAction(ctx, req); err != nil {
 		return nil, err
 	}
@@ -1111,7 +1214,11 @@ func (r *JSRuntime) act(ctx context.Context, action string, args map[string]any)
 			}
 		}
 	}
-	return map[string]any{"tabId": row.ID, "url": row.URL, "title": row.Title}, nil
+	out := withStatus(map[string]any{"tabId": row.ID, "url": row.URL, "title": row.Title}, row.Status)
+	if opened := r.takeNewTabs(); len(opened) > 0 {
+		out["newTabs"] = opened
+	}
+	return out, nil
 }
 
 func (r *JSRuntime) waitFor(ctx context.Context, args map[string]any) (any, error) {
@@ -1360,15 +1467,16 @@ func (r *JSRuntime) paginate(ctx context.Context, args map[string]any) (any, err
 	}
 
 	var (
-		all       []any
+		all       = []any{}
 		seen      = map[string]bool{}
 		warnings  []string
 		pages     int
 		truncated bool
+		partial   bool
 		totalSize int
 	)
 	for page := 1; page <= maxPages && !truncated; page++ {
-		specArgs := map[string]any{"fields": fields, "limit": int64(paginatePerPageLimit)}
+		specArgs := map[string]any{"items": itemSelector, "fields": fields, "limit": int64(paginatePerPageLimit)}
 		if scope != "" {
 			specArgs["scope"] = scope
 		}
@@ -1395,6 +1503,13 @@ func (r *JSRuntime) paginate(ctx context.Context, args map[string]any) (any, err
 			break
 		}
 		items, _ := result["items"].([]any)
+		if page == 1 && len(items) == 0 {
+			return nil, jskernel.Errorf("browser.paginate: no visible match for {itemSelector} %s", itemSelector)
+		}
+		if cut, _ := result["truncated"].(bool); cut || len(items) >= paginatePerPageLimit {
+			partial = true
+			warnings = append(warnings, fmt.Sprintf("page %d may have more rows than the %d returned", page, len(items)))
+		}
 		fresh := 0
 		for _, item := range items {
 			key := dedupeKey(item)
@@ -1420,6 +1535,10 @@ func (r *JSRuntime) paginate(ctx context.Context, args map[string]any) (any, err
 			break
 		}
 		if page == maxPages {
+			if r.hasNextPage(ctx, row.ID, next) {
+				truncated = true
+				warnings = append(warnings, fmt.Sprintf("stopped at maxPages (%d); more pages may follow", maxPages))
+			}
 			break
 		}
 		if fresh == 0 {
@@ -1439,11 +1558,26 @@ func (r *JSRuntime) paginate(ctx context.Context, args map[string]any) (any, err
 			break
 		}
 	}
-	out := map[string]any{"items": all, "pages": pages, "truncated": truncated}
+	out := map[string]any{"items": all, "pages": pages, "truncated": truncated || partial}
 	if len(warnings) > 0 {
 		out["warnings"] = warnings
 	}
 	return out, nil
+}
+
+// hasNextPage reports whether the next control is still usable. Only a clear
+// "not there" or "disabled" counts as the end; any other failure leaves the
+// question open, and claiming the list is complete would hide missing rows.
+func (r *JSRuntime) hasNextPage(ctx context.Context, tabID string, next map[string]any) bool {
+	selector, err := findLocator(next)
+	if err != nil {
+		return true
+	}
+	disabled, err := r.locate(ctx, tabID, selector)
+	if err != nil {
+		return !strings.Contains(err.Error(), "No visible match")
+	}
+	return !disabled
 }
 
 // dedupeKey prefers an href field (the same product on two pages is one
@@ -1474,6 +1608,9 @@ func (r *JSRuntime) find(ctx context.Context, args map[string]any) (any, error) 
 	if err != nil {
 		return nil, err
 	}
+	if _, err := r.locate(ctx, row.ID, selector); err != nil {
+		return nil, err
+	}
 	target := describeLocator(args, selector)
 
 	r.mu.Lock()
@@ -1489,6 +1626,22 @@ func (r *JSRuntime) find(ctx context.Context, args map[string]any) (any, error) 
 	r.handles[id] = handleRec{selector: selector, tabID: row.ID, url: row.URL, target: target}
 	r.mu.Unlock()
 	return map[string]any{"handle": id, "tabId": row.ID, "url": row.URL, "target": target}, nil
+}
+
+// locate checks that a locator matches a visible element, without acting on
+// it, and reports whether that element is disabled.
+func (r *JSRuntime) locate(ctx context.Context, tabID, selector string) (disabled bool, err error) {
+	res, err := r.callAction(ctx, tools.BrowserActionRequest{Action: "locate", TabID: tabID, Selector: selector})
+	if err != nil {
+		return false, err
+	}
+	var found struct {
+		Disabled bool `json:"disabled"`
+	}
+	if err := json.Unmarshal([]byte(res.Result), &found); err != nil {
+		return false, jskernel.Errorf("browser could not read the located element: %v", err)
+	}
+	return found.Disabled, nil
 }
 
 // findLocator encodes a browser.find target: one of {text}, {selector} or

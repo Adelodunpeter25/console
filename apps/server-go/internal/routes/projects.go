@@ -29,7 +29,7 @@ func projectToProto(p types.ProjectInfo) *consolev1.ProjectInfo {
 	return &consolev1.ProjectInfo{
 		Id: p.ID, Name: p.Name, Path: p.Path,
 		CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt,
-		ProjectKey: p.ProjectKey,
+		ProjectKey: p.ProjectKey, Branch: p.Branch,
 	}
 }
 

@@ -23,7 +23,15 @@ class ProviderRepository(
     private val providerState: ProviderStateHolder,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
 ) {
-    fun loadProviders(serverId: String) {
+    /**
+     * The provider catalog. Each provider's live model list is a request of its
+     * own and is loaded where it is shown ([loadModels]); [withModels] refreshes
+     * them all, for a picker that lists every provider.
+     */
+    fun loadProviders(
+        serverId: String,
+        withModels: Boolean = false,
+    ) {
         val api = servers.api(serverId) ?: return
         scope.launch {
             providerState.setLoadingProviders(serverId, true)
@@ -31,13 +39,17 @@ class ProviderRepository(
             try {
                 val list = withContext(Dispatchers.IO) { api.getProviders() }
                 providerState.setProviders(serverId, list)
-                // Pre-warm live models for all providers so favorites are ready immediately
+                if (!withModels) return@launch
                 list.forEach { entry ->
+                    if (entry.name !in providerState.stateOf(serverId).modelsByProvider) {
+                        providerState.setLoadingModel(serverId, entry.name, true)
+                    }
                     launch(Dispatchers.IO) {
                         try {
                             val models = api.getProviderModels(entry.name)
                             providerState.setModels(serverId, entry.name, models)
                         } catch (_: Exception) {
+                            providerState.setLoadingModel(serverId, entry.name, false)
                         }
                     }
                 }
@@ -224,12 +236,26 @@ class ProviderRepository(
             withTimeoutOrNull(CATALOG_WAIT_MS) {
                 providerState.flowFor(serverId).first { it.providers.isNotEmpty() }
             } ?: return provider to modelId
+        val listed = providerWith(state, modelId)
         val on =
-            state.providers.firstOrNull { p ->
-                (state.modelsByProvider[p.name] ?: p.models).any { it.id == modelId }
+            if (listed != null || serverId == null) {
+                listed
+            } else {
+                // The catalog can lack a model only the provider's live list has.
+                val asked = state.providers.filter { provider.isNullOrBlank() || it.name == provider }
+                asked.forEach { loadModels(serverId, it.name) }
+                val now = providerState.stateOf(serverId)
+                // A list that would not load proves nothing about the pick.
+                if (asked.any { it.name !in now.modelsByProvider }) return provider to modelId
+                providerWith(now, modelId)
             } ?: return null to null
         return (on.name.takeIf { provider.isNullOrBlank() || it == provider } ?: provider) to modelId
     }
+
+    private fun providerWith(
+        state: com.console.mobile.data.store.ProviderState,
+        modelId: String,
+    ) = state.providers.firstOrNull { p -> (state.modelsByProvider[p.name] ?: p.models).any { it.id == modelId } }
 
     private companion object {
         const val CATALOG_WAIT_MS = 15_000L

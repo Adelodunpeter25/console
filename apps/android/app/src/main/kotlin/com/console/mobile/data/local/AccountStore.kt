@@ -5,6 +5,8 @@ import android.content.SharedPreferences
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import com.console.mobile.data.account.AccountSession
+import com.console.mobile.data.account.ServerAddress
+import com.console.mobile.data.account.ServerAddressesReply
 import com.console.mobile.data.api.ConsoleJson
 
 /** The Console account sign-in, encrypted at rest and never logged. */
@@ -49,14 +51,26 @@ class AccountStore(
         loaded = true
     }
 
+    /** The account's servers as last fetched, so a launch can mint tokens without asking first. */
+    fun serverAddresses(): List<ServerAddress> =
+        prefs
+            .getString(KEY_ADDRESSES, null)
+            ?.let { runCatching { ConsoleJson.decodeFromString(ServerAddressesReply.serializer(), it).servers }.getOrNull() }
+            .orEmpty()
+
+    fun saveServerAddresses(servers: List<ServerAddress>) {
+        prefs.edit().putString(KEY_ADDRESSES, ConsoleJson.encodeToString(ServerAddressesReply.serializer(), ServerAddressesReply(servers))).apply()
+    }
+
     @Synchronized
     fun clear() {
-        prefs.edit().remove(KEY).apply()
+        prefs.edit().remove(KEY).remove(KEY_ADDRESSES).apply()
         cached = null
         loaded = true
     }
 
     private companion object {
         const val KEY = "session"
+        const val KEY_ADDRESSES = "server_addresses"
     }
 }

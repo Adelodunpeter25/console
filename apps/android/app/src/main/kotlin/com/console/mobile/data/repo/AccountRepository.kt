@@ -21,10 +21,17 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.ConcurrentHashMap
 
-private class CachedToken(val token: String, val expiresAt: Long)
+private class CachedToken(
+    val token: String,
+    val expiresAt: Long,
+    val mintedAt: Long,
+)
 
-/** How long the first session load waits for the account server list. */
-val STARTUP_WAIT_MS = 15_000L
+/** Mint the next token this long before the current one ends, so no request meets an expired one. */
+private const val TOKEN_REFRESH_EARLY_MS = 120_000L
+
+/** A phone clock that runs ahead makes every token look spent; reuse a fresh one anyway. */
+private const val TOKEN_MIN_REUSE_MS = 60_000L
 
 /**
  * The Console account on this device: sign-in, the server list, and the
@@ -36,6 +43,8 @@ class AccountRepository(
     private val store: AccountStore,
     private val probeClient: OkHttpClient,
     private val tokenStore: com.console.mobile.data.local.TokenStore? = null,
+    /** The sign-in ended (here, or revoked elsewhere): drop what was kept on the phone under it. */
+    private val onSignedOut: () -> Unit = {},
 ) {
     private val _session = MutableStateFlow(store.session())
     val session: StateFlow<AccountSession?> = _session
@@ -45,10 +54,17 @@ class AccountRepository(
 
     // Startup-only view: just ids and addresses, fetched by the minimal
     // endpoint so the first loads can mint tokens without the full list.
-    private val _startupServers = MutableStateFlow<List<ServerAddress>>(emptyList())
+    // The last launch's answer stands in until this one's arrives.
+    private val _startupServers = MutableStateFlow(if (store.session() != null) store.serverAddresses() else emptyList())
     val startupServers: StateFlow<List<ServerAddress>> = _startupServers
 
     private val tokens = ConcurrentHashMap<String, CachedToken>()
+
+    /** One lock per server, so requests that all need a token share one mint. */
+    private val mintLocks = ConcurrentHashMap<String, Any>()
+
+    /** When each server's last mint failed, so requests queued behind it share that answer too. */
+    private val mintFailedAt = ConcurrentHashMap<String, Long>()
 
     // Completed once the account's servers are known, so the first session
     // load can wait for them instead of racing ahead with no token. A fetch
@@ -56,7 +72,28 @@ class AccountRepository(
     // waits forever; the Account page can retry later.
     private val serversReady = CompletableDeferred<Unit>()
 
+    init {
+        // Not signed in, or the servers are remembered: nothing to wait for.
+        if (_session.value == null || _startupServers.value.isNotEmpty()) serversReady.complete(Unit)
+    }
+
     val profile: AccountProfile? get() = _session.value?.profile
+
+    /**
+     * Debug harness only: a stand-in account, so a test install opens straight
+     * into the app. The caller must point the control plane somewhere
+     * unreachable: a real one would reject the token and sign the device out.
+     */
+    fun useHarnessSession() {
+        val s =
+            AccountSession(
+                token = "harness-account-token",
+                expiresAt = System.currentTimeMillis() + 365L * 24 * 60 * 60 * 1000,
+                profile = AccountProfile("harness-user", "harness@example.com", "Harness"),
+            )
+        store.save(s)
+        _session.value = s
+    }
 
     suspend fun signUp(email: String, password: String, displayName: String): AccountProfile =
         withContext(Dispatchers.IO) {
@@ -70,6 +107,8 @@ class AccountRepository(
     private fun signInBlocking(email: String, password: String): AccountSession {
         val s = api.signIn(email, password, deviceName(), "android")
         store.save(s)
+        // Known before anyone sees the sign-in, so what it sets off can mint tokens.
+        runCatching { rememberServers(api.serverAddresses(s.token)) }
         _session.value = s
         return s
     }
@@ -89,6 +128,7 @@ class AccountRepository(
         _servers.value = emptyList()
         _startupServers.value = emptyList()
         if (!serversReady.isCompleted) serversReady.complete(Unit)
+        onSignedOut()
     }
 
     /** Runs [block] with the session token; a rejected session signs the device out. */
@@ -103,7 +143,18 @@ class AccountRepository(
     }
 
     suspend fun refreshServers(): List<AccountServer> =
-        withContext(Dispatchers.IO) { withToken { api.servers(it) }.also { _servers.value = it } }
+        withContext(Dispatchers.IO) {
+            withToken { api.servers(it) }.also { list ->
+                _servers.value = list
+                val addresses = list.map { ServerAddress(id = it.id, baseUrl = it.baseUrl, irohUrl = it.irohUrl, relayUrl = it.relayUrl) }
+                rememberServers(addresses)
+            }
+        }
+
+    private fun rememberServers(servers: List<ServerAddress>) {
+        _startupServers.value = servers
+        store.saveServerAddresses(servers)
+    }
 
     /**
      * The minimal startup fetch: id and addresses only. Completes the
@@ -116,7 +167,8 @@ class AccountRepository(
             return
         }
         try {
-            _startupServers.value = withContext(Dispatchers.IO) { withToken { api.serverAddresses(it) } }
+            val servers = withContext(Dispatchers.IO) { withToken { api.serverAddresses(it) } }
+            withContext(Dispatchers.IO) { rememberServers(servers) }
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
         } finally {
@@ -133,14 +185,6 @@ class AccountRepository(
     /** The same gate as a [kotlinx.coroutines.Deferred], for callers that
      *  collect rather than suspend (the event bus at startup). */
     fun serversReadyDeferred(): CompletableDeferred<Unit> = serversReady
-
-    /**
-     * True when a persisted, unexpired token already covers [url], so the
-     * first session load needs no control-plane round trip and must not wait
-     * on the startup gate. Mirrors the check in [tokenForUrl].
-     */
-    fun hasPersistedToken(url: String): Boolean =
-        tokenStore?.validTokenFor(url, System.currentTimeMillis() + 60_000) != null
 
     suspend fun devices(): List<AccountDevice> = withContext(Dispatchers.IO) { withToken { api.devices(it) } }
 
@@ -197,43 +241,57 @@ class AccountRepository(
     }
 
     /**
-     * Loads the server list from the control plane. Called at startup (see
-     * AppContainer), so a warm start can mint tokens without waiting for the
-     * Account page. Nothing is shown by this; failures leave the empty list,
-     * and the next Account page visit retries.
+     * The token a request to [url] should carry: its pairing credential, else a
+     * short-lived account token. Null when the app has neither. Can block on
+     * the control plane, so call it off the main thread; on the main thread it
+     * only answers with a token already in hand.
      */
-    suspend fun primeServers() {
-        if (_session.value == null) {
-            if (!serversReady.isCompleted) serversReady.complete(Unit)
-            return
-        }
-        if (_startupServers.value.isNotEmpty()) {
-            if (!serversReady.isCompleted) serversReady.complete(Unit)
-            return
-        }
-        primeStartupServers()
+    fun requestTokenFor(url: String): String? {
+        val stored = tokenStore?.authFor(url)
+        // A pairing credential has a device id and never expires locally.
+        if (stored != null && stored.deviceId.isNotEmpty()) return stored.token
+        val now = System.currentTimeMillis()
+        if (stored != null && stored.expiresAt - now > TOKEN_REFRESH_EARLY_MS) return stored.token
+        val usable = stored?.takeIf { it.expiresAt > now }?.token
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) return usable
+        return accountToken(url) ?: usable
     }
 
-    /**
-     * A token for the account server at [url], or null when [url] is not one of
-     * them. Blocking: it is called from a request thread. A token is reused
-     * until a minute before it expires.
-     */
-    fun tokenForUrl(url: String): String? {
-        val now = System.currentTimeMillis()
-        // A persisted token from a recent run lets a warm start skip the
-        // control plane entirely; it is only trusted while unexpired.
-        tokenStore?.validTokenFor(url, now + 60_000)?.let { return it }
+    private fun accountToken(url: String): String? {
         // The startup view is enough here: minting needs only the id. The
         // full list stays for the Account page.
         val id = serverForUrl(url)?.id ?: startupServerForUrl(url)?.id ?: return null
-        tokens[id]?.takeIf { it.expiresAt - now > 60_000 }?.let { return it.token }
-        val minted = runCatching {
-            withToken { api.serverToken(it, id) }.also { (t, exp) -> tokens[id] = CachedToken(t, exp) }
-        }.getOrNull() ?: return null
-        tokenStore?.saveAccountToken(url, minted.first, minted.second)
-        return minted.first
+        val askedAt = android.os.SystemClock.elapsedRealtime()
+        synchronized(mintLocks.getOrPut(id) { Any() }) {
+            val now = System.currentTimeMillis()
+            tokens[id]
+                ?.takeIf { it.expiresAt - now > TOKEN_REFRESH_EARLY_MS || now - it.mintedAt in 0..TOKEN_MIN_REUSE_MS }
+                ?.let { return it.token }
+            // Each try can take a whole timeout; one after another they would hold requests for minutes.
+            if ((mintFailedAt[id] ?: -1L) >= askedAt) return null
+            val minted = runCatching { withToken { api.serverToken(it, id) } }.getOrNull()
+            if (minted == null) {
+                mintFailedAt[id] = android.os.SystemClock.elapsedRealtime()
+                return null
+            }
+            val (token, expiresAt) = minted
+            tokens[id] = CachedToken(token, expiresAt, System.currentTimeMillis())
+            tokenStore?.saveAccountToken(url, token, expiresAt)
+            return token
+        }
     }
+
+    /**
+     * The id servers know this sign-in by. It rides in every account token, and
+     * comes back as the origin of the changes this phone made.
+     */
+    fun accountDeviceId(): String? =
+        _session.value
+            ?.token
+            ?.split('.')
+            ?.getOrNull(1)
+            ?.takeIf { it.isNotEmpty() }
+            ?.let { "acct:$it" }
 
     /**
      * The address to use for [server]: iroh when it answers, otherwise the relay.
@@ -251,7 +309,7 @@ class AccountRepository(
     private fun healthy(address: String): Boolean =
         runCatching {
             val base = resolveReachableUrl(address, onFailure = null).trimEnd('/')
-            val call = probeClient.newBuilder().callTimeout(4, java.util.concurrent.TimeUnit.SECONDS).build()
+            val call = probeClient.newBuilder().callTimeout(10, java.util.concurrent.TimeUnit.SECONDS).build()
             call.newCall(Request.Builder().url("$base/health").build()).execute().use { it.isSuccessful }
         }.getOrDefault(false)
 }

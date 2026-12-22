@@ -194,10 +194,11 @@ func ConvertMessages(messages []any, retention loop.CacheRetention) []ClaudeMess
 		case loop.AssistantMessage:
 			var texts, toolUses []map[string]any
 			for _, part := range msg.Content {
-				if text, thinking := partText(part); text != "" {
-					// Prior thinking replays unsigned, which the signing
-					// endpoint rejects — demote to text instead of dropping.
-					_ = thinking
+				// Prior thinking is not replayed: without its signature it could
+				// only go back as reply text the model never wrote.
+				if text, thinking := partText(part); thinking {
+					continue
+				} else if text != "" {
 					texts = append(texts, map[string]any{"type": "text", "text": text})
 				} else if id, name, args, ok := partToolCall(part); ok {
 					toolUses = append(toolUses, map[string]any{

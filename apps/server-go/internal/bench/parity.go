@@ -87,7 +87,7 @@ func (g *parityGate) Methods() []string {
 // managers are nil-safe here: a gate refusal is observable before a capability
 // tries to reach a browser or desktop.
 func loadParityTools(registry *tools.Registry, state *parityState, sessionID, projectID, cwd string) error {
-	mode := string(permissions.FullAccess)
+	mode := func() string { return string(permissions.FullAccess) }
 	if _, err := browseruse.NewLoader(browseruse.NewManager(), sessionID, nil).Load(registry); err != nil {
 		return fmt.Errorf("browser-use: %w", err)
 	}

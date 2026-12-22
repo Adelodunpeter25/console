@@ -55,6 +55,15 @@ scripts/harness start --port 3200 --mobile --no-desktop --mobile-route usage --m
 
 Prerequisites: `adb` on PATH, an authorized device or emulator (`adb devices`), and `apps/android/key.properties` if the debug build requires the shared signing key. Verify with `logcat -s ConsoleHarness` for `Paired harness mobile with ...`, or call the server's `/api/auth/devices` with a server token. `stop` force-stops the mobile package when `adb` was used.
 
+To relaunch an app against a harness that is already running, signed in and paired:
+
+```sh
+scripts/harness app mobile --mobile-route 'chat:<session-id>'
+scripts/harness app desktop --desktop-route 'chat:<session-id>'
+```
+
+Neither needs an account: both get a stand-in one unless `--control-plane` is given.
+
 ## Desktop launch options
 
 The desktop gets the same kind of launch controls as mobile. All are optional and apply to `start` only:

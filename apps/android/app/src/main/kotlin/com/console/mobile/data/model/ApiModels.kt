@@ -100,6 +100,8 @@ data class RunPromptDto(
     val thinkingLevel: String? = null,
     val attachments: List<ImageAttachment> = emptyList(),
     val contextFiles: List<String> = emptyList(),
+    /** The same on every resend of one prompt, so a server that already has it does not run it twice. */
+    val clientMessageId: String? = null,
 )
 
 /**

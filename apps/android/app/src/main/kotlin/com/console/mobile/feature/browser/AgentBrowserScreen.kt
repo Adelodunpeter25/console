@@ -27,11 +27,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,12 +41,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.compose.LifecycleStartEffect
 import com.console.mobile.AppContainer
 import com.console.mobile.data.model.AgentBrowserTab
 import com.console.mobile.ui.components.common.new.PageHeader
 import com.console.mobile.ui.theme.NewTheme
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.World
+import kotlinx.coroutines.isActive
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -72,13 +74,91 @@ private class BrowserBridge(
     }
 }
 
+/** The tab to show: the user's pick while it exists, else the agent's current tab, else the first. */
+fun shownBrowserTab(
+    tabs: List<AgentBrowserTab>,
+    pickedTabId: String?,
+): AgentBrowserTab? = tabs.firstOrNull { it.id == pickedTabId } ?: tabs.firstOrNull { it.active } ?: tabs.firstOrNull()
+
 /**
- * The live agent-browser player plus its tab switcher. Shared by the
- * full-screen route and the chat's bottom sheet: both feed it the chat's
- * current tabs, and it shows the user's pick while that tab exists, else
- * the server's active tab, else the first (empty state when none are open).
+ * One tab's live picture, view-only. It streams only while composed and the
+ * app is on screen: the socket lives in the WebView, which would otherwise
+ * keep receiving frames in the background.
  */
 @SuppressLint("SetJavaScriptEnabled")
+@Composable
+fun AgentBrowserPlayer(
+    sessionId: String,
+    tabId: String,
+    onStatus: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val serverId = com.console.mobile.ui.components.common.new.rememberChatServer().serverId
+    val reportStatus by rememberUpdatedState(onStatus)
+    var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    var pageReady by remember { mutableStateOf(false) }
+    var streamUrl by remember(serverId, sessionId, tabId) { mutableStateOf("") }
+    LaunchedEffect(serverId, sessionId, tabId) {
+        if (serverId == null) return@LaunchedEffect
+        runCatching { AppContainer.deviceRepository.getAgentBrowserStreamUrl(serverId, sessionId, tabId) }
+            .onSuccess { streamUrl = it }
+            .onFailure { if (isActive) reportStatus("error") }
+    }
+
+    LifecycleStartEffect(streamUrl, webViewRef, pageReady) {
+        val wv = webViewRef
+        if (wv != null && pageReady && streamUrl.isNotBlank()) {
+            val config = buildJsonObject { put("streamUrl", streamUrl) }.toString()
+            val escaped = config.replace("\\", "\\\\").replace("'", "\\'")
+            wv.evaluateJavascript("window.__consoleBrowser && window.__consoleBrowser.start('$escaped')", null)
+        }
+        onStopOrDispose {
+            if (webViewRef === wv) wv?.evaluateJavascript("window.__consoleBrowser && window.__consoleBrowser.stop()", null)
+        }
+    }
+
+    AndroidView(
+        factory = { ctx ->
+            WebView(ctx).apply {
+                settings.javaScriptEnabled = true
+                settings.domStorageEnabled = true
+                settings.mediaPlaybackRequiresUserGesture = false
+                settings.cacheMode = WebSettings.LOAD_NO_CACHE
+                settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+                setBackgroundColor(NewTheme.Background.value.toInt())
+                addJavascriptInterface(BrowserBridge { s -> reportStatus(s) }, "AndroidBridge")
+                webChromeClient = object : WebChromeClient() {
+                    override fun onConsoleMessage(consoleMessage: ConsoleMessage): Boolean {
+                        Log.d("BrowserPlayer", consoleMessage.message() + " -- From line " + consoleMessage.lineNumber())
+                        return true
+                    }
+                }
+                webViewClient = object : WebViewClient() {
+                    override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+                        if (request.url.toString() != BROWSER_PLAYER_URL) return null
+                        return WebResourceResponse("text/html", "utf-8", view.context.assets.open(BROWSER_PLAYER_ASSET))
+                    }
+                    override fun onPageFinished(view: WebView, url: String?) {
+                        if (url == BROWSER_PLAYER_URL) pageReady = true
+                    }
+                }
+                loadUrl(BROWSER_PLAYER_URL)
+                webViewRef = this
+            }
+        },
+        onRelease = { wv ->
+            webViewRef = null
+            pageReady = false
+            wv.destroy()
+        },
+        modifier = modifier,
+    )
+}
+
+/**
+ * The live player plus its tab switcher. Shared by the full-screen route and
+ * the chat's bottom sheet: both feed it the chat's current tabs.
+ */
 @Composable
 fun AgentBrowserContent(
     sessionId: String,
@@ -87,29 +167,8 @@ fun AgentBrowserContent(
     onPickTab: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val server = com.console.mobile.ui.components.common.new.rememberChatServer()
-    val serverId = server.serverId
     var streamStatus by remember { mutableStateOf("idle") }
-    var webViewRef by remember { mutableStateOf<WebView?>(null) }
-    var pageReady by remember { mutableStateOf(false) }
-
-    val shownTabId = remember(tabs, pickedTabId) {
-        (if (pickedTabId != null && tabs.any { it.id == pickedTabId }) pickedTabId else null)
-            ?: tabs.firstOrNull { it.active }?.id
-            ?: tabs.firstOrNull()?.id
-    }
-
-    val streamUrl = remember(serverId, sessionId, shownTabId) {
-        if (serverId == null || shownTabId == null) "" else AppContainer.deviceRepository.getAgentBrowserStreamUrl(serverId, sessionId, shownTabId)
-    }
-
-    LaunchedEffect(streamUrl, webViewRef, pageReady) {
-        val wv = webViewRef ?: return@LaunchedEffect
-        if (!pageReady || streamUrl.isBlank()) return@LaunchedEffect
-        val config = buildJsonObject { put("streamUrl", streamUrl) }.toString()
-        val escaped = config.replace("\\", "\\\\").replace("'", "\\'")
-        wv.evaluateJavascript("window.__consoleBrowser && window.__consoleBrowser.start('$escaped')", null)
-    }
+    val shownTabId = shownBrowserTab(tabs, pickedTabId)?.id
 
     Column(modifier = modifier.fillMaxSize().background(NewTheme.Background)) {
         if (tabs.isNotEmpty()) {
@@ -156,43 +215,9 @@ fun AgentBrowserContent(
                     Text("No browser tab is open in this chat yet.", color = NewTheme.TextSecondary, fontSize = 13.sp)
                 }
             } else {
-                AndroidView(
-                    factory = { ctx ->
-                        WebView(ctx).apply {
-                            settings.javaScriptEnabled = true
-                            settings.domStorageEnabled = true
-                            settings.mediaPlaybackRequiresUserGesture = false
-                            settings.cacheMode = WebSettings.LOAD_NO_CACHE
-                            settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
-                            setBackgroundColor(NewTheme.Background.value.toInt())
-                            addJavascriptInterface(BrowserBridge { s -> streamStatus = s }, "AndroidBridge")
-                            webChromeClient = object : WebChromeClient() {
-                                override fun onConsoleMessage(consoleMessage: ConsoleMessage): Boolean {
-                                    Log.d("BrowserPlayer", consoleMessage.message() + " -- From line " + consoleMessage.lineNumber())
-                                    return true
-                                }
-                            }
-                            webViewClient = object : WebViewClient() {
-                                override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
-                                    if (request.url.toString() != BROWSER_PLAYER_URL) return null
-                                    return WebResourceResponse("text/html", "utf-8", view.context.assets.open(BROWSER_PLAYER_ASSET))
-                                }
-                                override fun onPageFinished(view: WebView, url: String?) {
-                                    if (url == BROWSER_PLAYER_URL) pageReady = true
-                                }
-                            }
-                            loadUrl(BROWSER_PLAYER_URL)
-                            webViewRef = this
-                        }
-                    },
-                    onRelease = { wv ->
-                        wv.destroy()
-                        if (webViewRef === wv) webViewRef = null
-                        pageReady = false
-                        streamStatus = "idle"
-                    },
-                    modifier = Modifier.fillMaxSize(),
-                )
+                if (shownTabId != null) {
+                    AgentBrowserPlayer(sessionId, shownTabId, onStatus = { streamStatus = it }, modifier = Modifier.fillMaxSize())
+                }
                 if (streamStatus != "streaming") {
                     val msg =
                         when (streamStatus) {
@@ -204,9 +229,6 @@ fun AgentBrowserContent(
                 }
             }
         }
-    }
-    DisposableEffect(Unit) {
-        onDispose { webViewRef?.evaluateJavascript("window.__consoleBrowser && window.__consoleBrowser.stop()", null) }
     }
 }
 

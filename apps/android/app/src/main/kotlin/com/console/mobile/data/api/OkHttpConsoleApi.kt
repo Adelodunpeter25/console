@@ -93,6 +93,9 @@ import kotlinx.serialization.json.putJsonObject
 import okio.ByteString.Companion.toByteString
 import java.net.URLEncoder
 
+/** Tries at launching one chat before its prompt goes back to the composer. */
+private const val LAUNCH_ATTEMPTS = 4
+
 class OkHttpConsoleApi(
     private val http: HttpTransport,
 ) : ConsoleApi {
@@ -192,12 +195,21 @@ class OkHttpConsoleApi(
         cwd: String?,
         projectId: String?,
         query: String?,
+        onRaw: (String) -> Unit,
     ): SessionListWithCursor {
         val params = mutableMapOf<String, String?>()
         if (cwd != null) params["cwd"] = cwd
         if (projectId != null) params["projectId"] = projectId
         if (!query.isNullOrBlank()) params["query"] = query
-        val raw = http.get("/api/sessions", params)
+        val raw = http.getLarge("/api/sessions", params)
+        val list = decodeSessionListWithCursor(raw)
+        onRaw(raw)
+        return list
+    }
+
+    override fun decodeSessionList(raw: String): List<console.v1.SessionListItem> = decodeSessionListWithCursor(raw).sessions
+
+    private fun decodeSessionListWithCursor(raw: String): SessionListWithCursor {
         val root =
             try {
                 ConsoleJson.parseToJsonElement(raw) as? JsonObject
@@ -303,8 +315,26 @@ class OkHttpConsoleApi(
         )
     }
 
-    override suspend fun getSessionBootstrap(id: String): SessionBootstrapResponse {
+    override suspend fun getServerFeatures(): Set<String> {
+        val root = ConsoleJson.parseToJsonElement(http.get("/api/version")) as? JsonObject ?: return emptySet()
+        val features = (root["features"] ?: (root["data"] as? JsonObject)?.get("features")) as? JsonArray ?: return emptySet()
+        return features.mapNotNullTo(HashSet()) { (it as? JsonPrimitive)?.contentOrNull }
+    }
+
+    override suspend fun getSessionBootstrap(
+        id: String,
+        onRaw: (String, ByteArray) -> Unit,
+    ): SessionBootstrapResponse {
         val (contentType, bytes) = http.getRaw("/api/sessions/${enc(id)}/bootstrap", "application/x-protobuf")
+        val decoded = decodeSessionBootstrap(contentType, bytes)
+        onRaw(contentType, bytes)
+        return decoded
+    }
+
+    override fun decodeSessionBootstrap(
+        contentType: String,
+        bytes: ByteArray,
+    ): SessionBootstrapResponse {
         if (contentType.startsWith("application/x-protobuf")) {
             val wire =
                 console.v1.SessionBootstrapResponse.ADAPTER
@@ -393,28 +423,36 @@ class OkHttpConsoleApi(
                             ConsoleJson.encodeToJsonElement(
                                 com.console.mobile.data.model.RunPromptDto
                                     .serializer(),
-                                prompt,
+                                prompt.copy(clientMessageId = id),
                             ),
                     ),
             )
-        val raw =
-            try {
-                http.post("/api/sessions/with-prompt", body.toString())
-            } catch (e: ApiException) {
-                if (e.code == "404" || e.code == "405") return null
-                throw e
-            } catch (e: java.io.IOException) {
-                // The reply was lost, not necessarily the request. Reporting a
-                // failure for a chat that did start would have it sent twice.
-                return try {
-                    getSessionHeader(id)
-                } catch (_: Exception) {
+        var attempt = 0
+        while (true) {
+            val raw =
+                try {
+                    http.postLarge("/api/sessions/with-prompt", body.toString())
+                } catch (e: ApiException) {
+                    if (e.code == "404" || e.code == "405") return null
                     throw e
+                } catch (e: java.io.IOException) {
+                    // The reply was lost, not necessarily the request. Sent again under
+                    // the same id, it cannot start a second chat.
+                    try {
+                        return getSessionHeader(id)
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                    }
+                    attempt += 1
+                    if (attempt >= LAUNCH_ATTEMPTS) throw e
+                    com.console.mobile.core.net.NetworkMonitor.waitForRetry(1_000L shl attempt)
+                    continue
                 }
-            }
-        val element = http.unwrap(raw, JsonElement.serializer(), "start chat")
-        return sessionAdapter.fromJson(element.toString())
-            ?: throw ApiException("Failed to start chat")
+            val element = http.unwrap(raw, JsonElement.serializer(), "start chat")
+            return sessionAdapter.fromJson(element.toString())
+                ?: throw ApiException("Failed to start chat")
+        }
     }
 
     override suspend fun launchWorktreeSession(payload: com.console.mobile.data.model.LaunchWorktreeDto): SessionHeader {
@@ -530,9 +568,12 @@ class OkHttpConsoleApi(
             ?: throw ApiException("Failed to unsnooze session")
     }
 
-    override suspend fun markSessionRead(id: String) {
+    override suspend fun markSessionRead(id: String): SessionHeader? {
         val raw = http.post("/api/sessions/${enc(id)}/read")
         ensureOk(raw, "mark session read")
+        return runCatching { http.unwrapOrRawAdapter(raw, sessionAdapter, "mark session read") }
+            .getOrNull()
+            ?.takeIf { it.id == id }
     }
 
     override suspend fun markSessionUnread(id: String) {
@@ -753,8 +794,14 @@ class OkHttpConsoleApi(
         ensureOk(raw, "answer question")
     }
 
-    override suspend fun getProjects(): List<ProjectInfo> {
-        val raw = http.get("/api/projects")
+    override suspend fun getProjects(onRaw: (String) -> Unit): List<ProjectInfo> {
+        val raw = http.getLarge("/api/projects")
+        val projects = decodeProjects(raw)
+        onRaw(raw)
+        return projects
+    }
+
+    override fun decodeProjects(raw: String): List<ProjectInfo> {
         // Envelope-or-raw stays kotlinx; only the payload items are Wire types.
         val element = http.unwrapOrRaw(raw, JsonElement.serializer(), "list projects")
         val array = element as? JsonArray ?: throw ApiException("Failed to list projects")
@@ -848,7 +895,7 @@ class OkHttpConsoleApi(
     }
 
     override suspend fun readFile(path: String): FsFileContent {
-        val raw = http.get("/api/fs/file", mapOf("path" to path))
+        val raw = http.getLarge("/api/fs/file", mapOf("path" to path))
         val data = http.unwrapOrRaw(raw, JsonObject.serializer(), "read file")
         return fsFileContentAdapter.fromJson(data.toString())
             ?: throw ApiException("Failed to read file")
@@ -856,7 +903,15 @@ class OkHttpConsoleApi(
 
     override suspend fun readFileRaw(path: String): ByteArray = withContext(Dispatchers.IO) { http.getBytes("/api/fs/file/raw", mapOf("path" to path)) }
 
-    override suspend fun downloadFile(path: String): ByteArray = withContext(Dispatchers.IO) { http.getBytes("/api/fs/file/download", mapOf("path" to path)) }
+    override suspend fun downloadFile(
+        path: String,
+        target: java.io.File,
+    ) = http.getToFile("/api/fs/file/download", mapOf("path" to path), target)
+
+    override suspend fun readFileRawTo(
+        path: String,
+        target: java.io.File,
+    ) = http.getToFile("/api/fs/file/raw", mapOf("path" to path), target)
 
     override fun fsMediaUrl(path: String): String = http.mediaUrl(path)
 

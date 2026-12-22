@@ -3,7 +3,6 @@ use crate::persistence::store::{
     PersistedEnvironment, PersistedEnvironmentsState, save_environments,
 };
 use console_ui::settings::{EnvironmentRow, ProbeState};
-use futures::future::Either;
 use gpui::Context;
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
@@ -169,12 +168,18 @@ impl ConsoleDesktopApp {
             .map(|e| (e.id.clone(), e.url.clone()))
             .collect();
         cx.spawn(async move |entity, cx| {
-            for (id, url) in registrations {
-                client_for_env(&id, &url).await;
-            }
+            futures::future::join_all(
+                registrations
+                    .iter()
+                    .map(|(id, url)| client_for_env(id, url)),
+            )
+            .await;
             let _ = cx.update(|cx| {
                 if let Some(app) = entity.upgrade() {
                     app.update(cx, |this, cx| {
+                        // Restored chats asked before their server had a
+                        // client; their owners are known from the last run.
+                        this.resume_pending_chat_loads(cx);
                         this.refresh_server_bound_clients(cx);
                         this.restart_active_server_work(cx);
                         this.sync_browser_cookies_to_server(cx);
@@ -184,11 +189,12 @@ impl ConsoleDesktopApp {
         })
         .detach();
 
-        // Auto probe configured environments and load their session lists
-        let env_ids: Vec<String> = self.environments.iter().map(|e| e.id.clone()).collect();
-        for id in env_ids {
-            self.probe_environment(id, cx);
+        // The lists double as the check that each server answers, so nothing
+        // else is asked just to find that out.
+        for env in &self.environments {
+            self.env_probes.insert(env.id.clone(), ProbeState::Probing);
         }
+        self.paint_saved_lists(cx);
         self.load_all_environment_sessions(cx);
     }
 
@@ -351,6 +357,11 @@ impl ConsoleDesktopApp {
                 // settings data read from the old one are dropped, and its
                 // client is rebuilt before anything asks it for more.
                 self.sessions_by_env.remove(&env_id);
+                self.bus_header_servers.remove(&env_id);
+                // An account server is the same one at any of its addresses.
+                if !env_id.starts_with("acct-") {
+                    crate::persistence::cache::remove_server(&env_id);
+                }
                 if let Some(removed) = self.projects_by_env.remove(&env_id) {
                     let gone: std::collections::HashSet<String> =
                         removed.iter().map(|p| p.id.clone()).collect();
@@ -376,8 +387,7 @@ impl ConsoleDesktopApp {
                                 if was_selected {
                                     this.refresh_server_bound_clients(cx);
                                     this.restart_active_server_work(cx);
-                                    this.refresh_auth_status(cx);
-                                    this.refresh_stt_status(cx);
+                                    this.refresh_draft_session_ids(cx);
                                     this.fetch_usage(cx);
                                     this.load_providers(cx);
                                     this.sync_browser_cookies_to_server(cx);
@@ -421,6 +431,8 @@ impl ConsoleDesktopApp {
         self.environments.retain(|e| e.id != env_id);
         self.env_probes.remove(&env_id);
         console_core::connections::shared().remove(&env_id);
+        crate::persistence::cache::remove_server(&env_id);
+        self.bus_header_servers.remove(&env_id);
         self.sessions_by_env.remove(&env_id);
         if let Some(removed) = self.projects_by_env.remove(&env_id) {
             let gone: std::collections::HashSet<String> =
@@ -472,7 +484,6 @@ impl ConsoleDesktopApp {
     /// Run after the active client changes, and once at startup when it is set.
     pub(crate) fn restart_active_server_work(&mut self, cx: &mut Context<Self>) {
         self.sync_bus_streams(cx);
-        self.refresh_draft_session_ids(cx);
         self.refresh_auth_status(cx);
         self.refresh_stt_status(cx);
     }
@@ -558,32 +569,13 @@ impl ConsoleDesktopApp {
         cx.spawn(async move |entity, cx| {
             let client = client_for_env(&env_id, &url).await;
             let connections = console_core::connections::shared();
-            // The pool only bounds connecting; a server that accepts and then
-            // stalls would otherwise leave this request pending forever.
-            let fetch = Box::pin(async {
-                futures::join!(
-                    client.sessions.list_with_cursor(None, None, None),
-                    client.projects.list()
-                )
-            });
-            let timeout = Box::pin(cx.background_executor().timer(Duration::from_secs(10)));
-            let fetched = match futures::future::select(fetch, timeout).await {
-                Either::Left((fetched, _)) => Some(fetched),
-                Either::Right(_) => None,
-            };
-            let Some((sessions_res, projects_res)) = fetched else {
-                log::warn!("Timed out loading sessions from environment {env_id}");
-                let _ = cx.update(|cx| {
-                    if let Some(app) = entity.upgrade() {
-                        app.update(cx, |this, cx| {
-                            this.sync_probe_state(&env_id);
-                            this.finish_session_reload(&env_id, cx);
-                            cx.notify();
-                        });
-                    }
-                });
-                return;
-            };
+            // A server that accepts and then goes silent fails these on its
+            // own; a long list that keeps arriving is left to finish.
+            let (sessions_res, projects_res) = futures::join!(
+                client.sessions.list_with_cursor(None, None, None),
+                client.projects.list()
+            );
+            let failed = sessions_res.is_err();
             match &sessions_res {
                 Ok(_) => connections.mark_online(&env_id),
                 Err(err) => {
@@ -612,6 +604,7 @@ impl ConsoleDesktopApp {
                         {
                             this.projects_by_env
                                 .insert(env_id.clone(), std::rc::Rc::from(projects));
+                            this.schedule_list_save(&env_id, cx);
                             changed = true;
                         }
                         if let Ok((sessions, seq)) = sessions_res {
@@ -630,6 +623,10 @@ impl ConsoleDesktopApp {
                             // Always applied: it also reads the open chat when
                             // the window has just come back to the front.
                             this.set_session_list(&env_id, sessions, cx);
+                            if this.boot_server_id.as_deref() == Some(env_id.as_str()) {
+                                this.boot_server_id = None;
+                                this.adopt_boot_project(cx);
+                            }
                             if !same {
                                 changed = true;
                                 // Both sweeps read every server's lists, so they
@@ -656,6 +653,30 @@ impl ConsoleDesktopApp {
                             cx.notify();
                         }
                         this.finish_session_reload(&env_id, cx);
+                        if failed {
+                            this.retry_session_reload(env_id, cx);
+                        }
+                    });
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Ask for a list that failed to load once more in a while: the regular
+    /// refresh is minutes away.
+    fn retry_session_reload(&mut self, env_id: String, cx: &mut Context<Self>) {
+        const RETRY_DELAY: Duration = Duration::from_secs(20);
+        if !self.session_reload_retry.insert(env_id.clone()) {
+            return;
+        }
+        cx.spawn(async move |entity, cx| {
+            cx.background_executor().timer(RETRY_DELAY).await;
+            cx.update(|cx| {
+                if let Some(app) = entity.upgrade() {
+                    app.update(cx, |this, cx| {
+                        this.session_reload_retry.remove(&env_id);
+                        this.load_environment_sessions(env_id, cx);
                     });
                 }
             });
@@ -676,9 +697,14 @@ impl ConsoleDesktopApp {
     pub(crate) fn forget_session_caches(&mut self, env_id: &str, session_id: &str) {
         self.session_layouts_cache
             .remove(&(env_id.to_string(), session_id.to_string()));
+        crate::persistence::cache::remove_chat(env_id, session_id);
+        self.unsent_prompts.remove(session_id);
         self.pending_chat_loads
             .retain(|(_, pending)| pending != session_id);
         self.chat_load_retried.remove(session_id);
+        self.agent_browser_tabs.remove(session_id);
+        self.agent_browser_tabs_fetched_at.remove(session_id);
+        self.agent_browser_previews.remove(session_id);
         console_ui::chat::clear_session_image_client(session_id);
         console_ui::chat::clear_session_html_client(session_id);
         if self.session_env_hint.remove(session_id).is_some() {

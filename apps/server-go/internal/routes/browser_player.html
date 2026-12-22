@@ -26,8 +26,10 @@
   let reportedStatus = null;
   let waitingForFrame = false;
   let objectUrl = null;
-  let lastFrameAt = 0;
-  let frameTimer = null;
+  const STALL_MS = 10000;
+  let lastMessageAt = 0;
+  let sawPing = false;
+  let stallTimer = null;
   let streamW = 1280, streamH = 800;
 
   function postStatus(s) {
@@ -60,6 +62,13 @@
     img.style.height = (streamH * scale / dpr) + 'px';
   }
   window.addEventListener('resize', resizeImg);
+  // The frame's own size wins: the page area is shorter than the window the
+  // server announces, and trusting that would stretch the picture.
+  img.addEventListener('load', function () {
+    if (img.naturalWidth === streamW && img.naturalHeight === streamH) return;
+    streamW = img.naturalWidth; streamH = img.naturalHeight;
+    resizeImg();
+  });
 
   function showFrame(data) {
     const blob = new Blob([data], { type: 'image/jpeg' });
@@ -68,23 +77,38 @@
     objectUrl = url;
     img.src = url;
     if (prev) URL.revokeObjectURL(prev);
-    lastFrameAt = Date.now();
     if (waitingForFrame) {
       waitingForFrame = false;
       setStatus(null, 'streaming');
     }
   }
 
+  function dropSocket() {
+    if (!ws) return;
+    const old = ws;
+    ws = null;
+    old.onopen = old.onmessage = old.onerror = old.onclose = null;
+    try { old.close(); } catch(e) {}
+  }
+
+  function reconnect(msg) {
+    dropSocket();
+    if (!currentUrl) return;
+    setStatus(msg, 'disconnected');
+    if (retry) clearTimeout(retry);
+    retry = setTimeout(function () {
+      retry = null;
+      if (currentUrl) connect(currentUrl);
+    }, 1000);
+  }
+
   function stop() {
     if (retry) { clearTimeout(retry); retry = null; }
-    if (frameTimer) { clearInterval(frameTimer); frameTimer = null; }
+    if (stallTimer) { clearInterval(stallTimer); stallTimer = null; }
     currentUrl = null;
     reportedStatus = null;
     waitingForFrame = false;
-    if (ws) {
-      try { ws.onclose = null; ws.close(); } catch(e) {}
-      ws = null;
-    }
+    dropSocket();
     if (objectUrl) {
       try { URL.revokeObjectURL(objectUrl); } catch(e) {}
       objectUrl = null;
@@ -96,18 +120,23 @@
   function connect(url) {
     setStatus('Connecting to browser…', 'connecting');
     waitingForFrame = true;
+    sawPing = false;
+    lastMessageAt = Date.now();
     ws = new WebSocket(url);
     ws.binaryType = 'arraybuffer';
     ws.onopen = function () {
       setStatus('Waiting for browser…', 'connecting');
     };
     ws.onmessage = function (ev) {
+      lastMessageAt = Date.now();
       if (ev.data instanceof ArrayBuffer) {
         showFrame(ev.data);
       } else if (typeof ev.data === 'string') {
         try {
           const msg = JSON.parse(ev.data);
-          if (msg.type === 'size' && msg.width > 0 && msg.height > 0) {
+          if (msg.type === 'ping') {
+            sawPing = true;
+          } else if (msg.type === 'size' && msg.width > 0 && msg.height > 0) {
             streamW = msg.width; streamH = msg.height;
             resizeImg();
           }
@@ -118,19 +147,17 @@
       setStatus('Browser stream error', 'error');
     };
     ws.onclose = function () {
-      ws = null;
-      if (!currentUrl) return;
-      setStatus('Browser stream disconnected. Retrying…', 'disconnected');
-      retry = setTimeout(function () { if (currentUrl) connect(currentUrl); }, 1000);
+      reconnect('Browser stream disconnected. Retrying…');
     };
   }
 
   function scheduleStallCheck() {
-    if (frameTimer) return;
-    frameTimer = setInterval(function () {
-      if (currentUrl && lastFrameAt && Date.now() - lastFrameAt > 4000) {
-        setStatus('Browser stream stalled. Retrying…', 'disconnected');
-        if (ws) { try { ws.close(); } catch(e) {} }
+    if (stallTimer) return;
+    stallTimer = setInterval(function () {
+      // Servers without heartbeats go silent on a still page, so silence only
+      // means a dead connection once a ping has been seen.
+      if (ws && sawPing && Date.now() - lastMessageAt > STALL_MS) {
+        reconnect('Browser stream stalled. Retrying…');
       }
     }, 1000);
   }

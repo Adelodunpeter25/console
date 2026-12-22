@@ -5,9 +5,7 @@ use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 
 use console_core::{MediaKind, VisualArtifact, VisualBlock, VisualParse, parse_visual};
-use gpui::{
-    AnyElement, App, IntoElement, ParentElement, RenderOnce, Styled, Window, div, px,
-};
+use gpui::{AnyElement, App, IntoElement, ParentElement, RenderOnce, Styled, Window, div, px};
 #[cfg(target_os = "macos")]
 use gpui::{DispatchPhase, ElementId, HitboxBehavior, MouseDownEvent, canvas};
 #[cfg(target_os = "macos")]
@@ -216,28 +214,32 @@ fn inline_player(
                 .w_full()
                 .flex()
                 .justify_center()
-                .child(player.child(
-                    canvas(
-                        move |bounds, window, _| {
-                            let visible = window.content_mask().bounds;
-                            host.sync_bounds_clipped(bounds, visible, window.scale_factor());
-                            window.insert_hitbox(bounds, HitboxBehavior::Normal);
-                        },
-                        move |bounds, _, window, _| {
-                            let paint_host = paint_host.clone();
-                            window.on_mouse_event(move |event: &MouseDownEvent, phase, _, _| {
-                                if phase == DispatchPhase::Capture
-                                    && !bounds.contains(&event.position)
-                                    && paint_host.native_focus_within()
-                                {
-                                    paint_host.focus_parent();
-                                }
-                            });
-                        },
-                    )
-                    .absolute()
-                    .size_full(),
-                ))
+                .child(
+                    player.child(
+                        canvas(
+                            move |bounds, window, _| {
+                                let visible = window.content_mask().bounds;
+                                host.sync_bounds_clipped(bounds, visible, window.scale_factor());
+                                window.insert_hitbox(bounds, HitboxBehavior::Normal);
+                            },
+                            move |bounds, _, window, _| {
+                                let paint_host = paint_host.clone();
+                                window.on_mouse_event(
+                                    move |event: &MouseDownEvent, phase, _, _| {
+                                        if phase == DispatchPhase::Capture
+                                            && !bounds.contains(&event.position)
+                                            && paint_host.native_focus_within()
+                                        {
+                                            paint_host.focus_parent();
+                                        }
+                                    },
+                                );
+                            },
+                        )
+                        .absolute()
+                        .size_full(),
+                    ),
+                )
                 .into_any_element();
         }
         return div()
@@ -345,7 +347,9 @@ impl RenderOnce for VisualCard {
                             }
                             col = col.child(image);
                         }
-                        VisualBlock::Media { kind, path, pages, .. } => {
+                        VisualBlock::Media {
+                            kind, path, pages, ..
+                        } => {
                             let key = card_key(self.session_id.as_deref(), &self.row, index);
                             if openable_path(&path) {
                                 let media_path = file_links::resolve_file_link(&path, None, None);
@@ -360,9 +364,16 @@ impl RenderOnce for VisualCard {
                                     cx,
                                 ));
                             } else {
-                                col = col.child(div().w_full().h(px(96.0)).rounded(px(8.0)).bg(theme.inset).child(
-                                    "Media preview is available for workspace files only.",
-                                ));
+                                col = col.child(
+                                    div()
+                                        .w_full()
+                                        .h(px(96.0))
+                                        .rounded(px(8.0))
+                                        .bg(theme.inset)
+                                        .child(
+                                            "Media preview is available for workspace files only.",
+                                        ),
+                                );
                             }
                         }
                     }

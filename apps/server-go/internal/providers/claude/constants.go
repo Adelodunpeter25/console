@@ -32,7 +32,7 @@ const RefreshSkewMs = 5 * 60_000
 // defaultCodeVersion is the pinned fallback Claude Code CLI version on the
 // Anthropic wire, used until (if ever) a server rejection names a newer
 // required one — see AdoptRequiredClaudeCodeVersion.
-const defaultCodeVersion = "2.1.353"
+const defaultCodeVersion = "2.1.354"
 
 // SDKVersion is the @anthropic-ai/sdk version bundled by Claude Code.
 const SDKVersion = "0.112.1"
@@ -121,15 +121,41 @@ var OAuthBetas = []string{
 	"claude-code-20250219",
 	"oauth-2025-04-20",
 	"interleaved-thinking-2025-05-14",
+	"thinking-display-titles-2026-12-01",
 }
 
 // MaxOutputTokens is the per-request output ceiling, mirroring Claude
 // Code's own CLI (CLAUDE_CODE_MAX_OUTPUT_TOKENS).
 const MaxOutputTokens = 64_000
 
-// ThinkingBudgetTokens is the always-on extended-thinking budget (medium).
-// Must stay below MaxOutputTokens.
+// ThinkingBudgetTokens is the thinking budget (medium) for models that predate
+// adaptive thinking. Must stay below MaxOutputTokens.
 const ThinkingBudgetTokens = 8192
+
+// The minor version is capped at two digits so a date suffix
+// (claude-sonnet-4-20250514) is not read as one.
+var modelVersionPattern = regexp.MustCompile(`^claude-(?:[a-z]+-)?(\d+)(?:-(\d{1,2}))?(?:-|$)`)
+
+// thinkingConfig picks the thinking shape a model accepts: models before 4.6
+// only take a fixed budget, and newer ones reject it.
+func thinkingConfig(modelID string) map[string]any {
+	if match := modelVersionPattern.FindStringSubmatch(modelID); match != nil {
+		major, _ := strconv.Atoi(match[1])
+		minor, _ := strconv.Atoi(match[2])
+		if major < 4 || (major == 4 && minor < 6) {
+			return map[string]any{"type": "enabled", "budget_tokens": ThinkingBudgetTokens}
+		}
+	}
+	// Newer models hide thinking unless asked; titles stream while they
+	// think, which their summaries do not.
+	return map[string]any{"type": "adaptive", "display": "titles"}
+}
+
+// supportsEffort reports whether a model accepts output_config.effort. Of the
+// pre-4.6 models only Opus 4.5 does; the rest reject the request.
+func supportsEffort(modelID string) bool {
+	return thinkingConfig(modelID)["type"] == "adaptive" || strings.HasPrefix(modelID, "claude-opus-4-5")
+}
 
 // ClaudeThinkingLevels lists the supported thinking levels: Claude
 // supports 5 levels (low..max) — no "none" or "minimal".

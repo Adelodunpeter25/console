@@ -87,7 +87,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.io.FileOutputStream
 
 private const val NO_SERVER = "No server is saved"
 private const val PDF_PREVIEW_MAX_BYTES = 200L * 1024 * 1024
@@ -152,10 +151,10 @@ internal fun FilePreviewBody(
                 }
             }
             kind == FilePreviewKind.PDF -> {
-                val pdfBytes = state.bytes
+                val pdfFile = state.file
                 when {
-                    state.loading && pdfBytes == null -> LoadingState("Loading PDF…", Modifier.fillMaxSize())
-                    state.error != null && pdfBytes == null ->
+                    state.loading && pdfFile == null -> LoadingState("Loading PDF…", Modifier.fillMaxSize())
+                    state.error != null && pdfFile == null ->
                         EmptyView(
                             title = "Failed to load PDF",
                             description = state.error,
@@ -163,12 +162,12 @@ internal fun FilePreviewBody(
                             iconTint = NewTheme.Danger,
                             modifier = Modifier.fillMaxSize(),
                         )
-                    pdfBytes != null -> {
+                    pdfFile != null -> {
                         PdfPreview(
-                            bytes = pdfBytes,
+                            file = pdfFile,
                             fileName = fileName,
                             modifier = Modifier.fillMaxSize().padding(top = topPadding),
-                            onOpenExternal = { openBytesExternally(scope, context, fileName, pdfBytes) },
+                            onOpenExternal = { openCopyExternally(scope, context, fileName, pdfFile) },
                         )
                     }
                     else -> LoadingState("Loading PDF…", Modifier.fillMaxSize())
@@ -415,15 +414,16 @@ internal fun MediaPreview(
     }
 }
 
-/** Renders PDF pages with the framework PdfRenderer over bytes from the raw endpoint. */
+/** Renders PDF pages with the framework PdfRenderer over a copy from the raw endpoint. */
 @Composable
 internal fun PdfPreview(
-    bytes: ByteArray,
+    file: File,
     fileName: String,
     modifier: Modifier = Modifier,
     onOpenExternal: () -> Unit = {},
 ) {
-    if (bytes.size > PDF_PREVIEW_MAX_BYTES) {
+    val tooLarge = remember(file) { file.length() > PDF_PREVIEW_MAX_BYTES }
+    if (tooLarge) {
         Column(
             modifier = modifier.padding(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -440,25 +440,17 @@ internal fun PdfPreview(
         }
         return
     }
-    val context = LocalContext.current
-    var loadError by remember(bytes) { mutableStateOf<String?>(null) }
-    val renderer by produceState<PdfRenderer?>(initialValue = null, bytes) {
+    var loadError by remember(file) { mutableStateOf<String?>(null) }
+    val renderer by produceState<PdfRenderer?>(initialValue = null, file) {
         value =
             withContext(Dispatchers.IO) {
                 runCatching {
-                    val dir = File(context.cacheDir, "file_previews").apply { mkdirs() }
-                    val file = File(dir, "preview-${System.nanoTime()}.pdf")
+                    val pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
                     try {
-                        FileOutputStream(file).use { it.write(bytes) }
-                        val pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
-                        try {
-                            PdfRenderer(pfd)
-                        } catch (e: Exception) {
-                            pfd.close()
-                            throw e
-                        }
-                    } finally {
-                        file.delete()
+                        PdfRenderer(pfd)
+                    } catch (e: Exception) {
+                        pfd.close()
+                        throw e
                     }
                 }.onFailure { loadError = it.message ?: "Couldn't render this PDF." }.getOrNull()
             }
@@ -528,18 +520,19 @@ internal fun PdfPreview(
     }
 }
 
-/** Copies bytes into the shared cache so FileProvider can hand them to another app. */
-private fun writeExternalCopy(
+/** Where FileProvider can hand a file to another app from. */
+private fun externalCopyFile(
     context: Context,
     fileName: String,
-    bytes: ByteArray,
-): Uri {
+): File {
     val dir = File(context.cacheDir, "file_previews").apply { mkdirs() }
-    val safeName = fileName.replace(Regex("[^A-Za-z0-9._-]"), "_")
-    val file = File(dir, safeName)
-    FileOutputStream(file).use { it.write(bytes) }
-    return FileProvider.getUriForFile(context, "${context.packageName}.updates", file)
+    return File(dir, fileName.replace(Regex("[^A-Za-z0-9._-]"), "_"))
 }
+
+private fun externalUri(
+    context: Context,
+    file: File,
+): Uri = FileProvider.getUriForFile(context, "${context.packageName}.updates", file)
 
 private fun openExternal(
     context: Context,
@@ -555,14 +548,21 @@ private fun openExternal(
     runCatching { context.startActivity(Intent.createChooser(intent, "Open $fileName")) }
 }
 
-private fun openBytesExternally(
+private fun openCopyExternally(
     scope: CoroutineScope,
     context: Context,
     fileName: String,
-    bytes: ByteArray,
+    source: File,
 ) {
     scope.launch {
-        val uri = withContext(Dispatchers.IO) { writeExternalCopy(context, fileName, bytes) }
+        val uri =
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    val copy = externalCopyFile(context, fileName)
+                    source.copyTo(copy, overwrite = true)
+                    externalUri(context, copy)
+                }.getOrNull()
+            } ?: return@launch
         openExternal(context, fileName, uri)
     }
 }
@@ -581,8 +581,10 @@ private fun openFetchedFileExternally(
         val uri =
             withContext(Dispatchers.IO) {
                 runCatching {
-                    AppContainer.fsRepository.readFileRaw(serverId ?: error(NO_SERVER), path)
-                }.mapCatching { writeExternalCopy(context, fileName, it) }
+                    val copy = externalCopyFile(context, fileName)
+                    AppContainer.fsRepository.readFileRawTo(serverId ?: error(NO_SERVER), path, copy)
+                    externalUri(context, copy)
+                }
                     .getOrElse { Uri.parse((api ?: error(NO_SERVER)).fsMediaUrl(path)) }
             }
         openExternal(context, fileName, uri)

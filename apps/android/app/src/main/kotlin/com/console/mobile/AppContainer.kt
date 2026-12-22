@@ -52,10 +52,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.coroutines.withContext
 import okhttp3.ConnectionPool
 import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
@@ -103,6 +102,13 @@ object AppContainer {
     val accountSync by lazy {
         com.console.mobile.data.repo.AccountSync(accountRepository, environmentsRepository, environmentsStateHolder)
     }
+
+    /** Saved lists, chats and unsynced drafts, shown before the network answers. */
+    lateinit var savedCopies: com.console.mobile.data.local.SavedCopies
+        private set
+
+    lateinit var sessionImageCache: com.console.mobile.data.local.SessionImageCache
+        private set
 
     lateinit var tokenStore: TokenStore
         private set
@@ -183,14 +189,20 @@ object AppContainer {
         return sessionRepository.startNewChat(server, proj?.id, proj?.path)
     }
 
-    /** What a server's chats and pages read at once: providers, usage, auth and speech-to-text status. */
+    /**
+     * What a server's chats and pages read at once: providers, usage, auth and speech-to-text status.
+     * Waits until requests can carry a token; without one they would all be refused and sent again.
+     */
     fun loadServerSettings(serverId: String) {
-        providerRepository.loadProviders(serverId)
-        providerRepository.loadApprovalModes(serverId)
-        usageRepository.loadAllUsage(serverId)
-        promptsRepository.loadPrompts(serverId)
-        authRepository.loadStatus(serverId)
-        backgroundScope.launch { authRepository.loadSttStatus(serverId) }
+        actionScope.launch {
+            accountRepository.awaitServersReady()
+            providerRepository.loadProviders(serverId)
+            providerRepository.loadApprovalModes(serverId)
+            usageRepository.loadAllUsage(serverId)
+            promptsRepository.loadPrompts(serverId)
+            authRepository.loadStatus(serverId)
+            backgroundScope.launch { authRepository.loadSttStatus(serverId) }
+        }
     }
 
     /** Which server the Settings pages are showing (a picker's choice, nothing more). */
@@ -328,6 +340,9 @@ object AppContainer {
     fun initialize(context: Context) {
         val app = context.applicationContext
         appContext = app
+        com.console.mobile.core.net.NetworkMonitor.start(app)
+        savedCopies = com.console.mobile.data.local.SavedCopies(app)
+        sessionImageCache = com.console.mobile.data.local.SessionImageCache(app)
 
         // One budget for every server's long-lived SSE streams (notifications,
         // automations, webhooks) plus the run POST itself. OkHttp's default
@@ -347,14 +362,23 @@ object AppContainer {
                 // default 5 idle connections churn when a run fans out requests.
                 .connectionPool(ConnectionPool(16, 5, TimeUnit.MINUTES))
                 .dispatcher(httpDispatcher)
-                .connectTimeout(10, TimeUnit.SECONDS)
-                .readTimeout(20, TimeUnit.SECONDS)
-                .writeTimeout(20, TimeUnit.SECONDS)
-                .callTimeout(30, TimeUnit.SECONDS)
+                .connectTimeout(15, TimeUnit.SECONDS)
+                .readTimeout(30, TimeUnit.SECONDS)
+                .writeTimeout(30, TimeUnit.SECONDS)
+                // Small calls only: anything whose size depends on the content
+                // goes through transferClient.
+                .callTimeout(45, TimeUnit.SECONDS)
                 // A fresh connection to a stale iroh loopback port fails on
                 // first use; let OkHttp retry it instead of surfacing the
                 // full connect timeout. Requests already sent are not retried.
                 .retryOnConnectionFailure(true)
+                .build()
+
+        // Fails when bytes stop moving, never because a slow connection needs longer.
+        val transferClient =
+            httpCallClient
+                .newBuilder()
+                .callTimeout(0, TimeUnit.SECONDS)
                 .build()
 
         httpClient =
@@ -374,6 +398,10 @@ object AppContainer {
                 store = com.console.mobile.data.local.AccountStore(app),
                 probeClient = httpCallClient,
                 tokenStore = tokenStore,
+                onSignedOut = {
+                    savedCopies.clear()
+                    backgroundScope.launch { sessionImageCache.clear() }
+                },
             )
         settingsSelection =
             com.console.mobile.data.store.SettingsSelectionHolder(
@@ -430,7 +458,8 @@ object AppContainer {
         serverConnections =
             ServerConnections(
                 callClient = httpCallClient,
-                tokenFor = { url -> tokenStore.requestTokenFor(url) ?: accountRepository.tokenForUrl(url) },
+                transferClient = transferClient,
+                tokenFor = { url -> accountRepository.requestTokenFor(url) },
             )
         chatServerRouter =
             ChatServerRouter(
@@ -509,6 +538,7 @@ object AppContainer {
                 providerRepo = providerRepository,
                 preferencesStore = preferencesStore,
                 newChatPicks = newChatDraftStore,
+                savedCopies = savedCopies,
             )
         sessionRepository =
             SessionRepository(
@@ -524,15 +554,15 @@ object AppContainer {
                 environmentsState = environmentsStateHolder,
                 connections = serverConnections,
                 eventBusCursors = eventBusCursors,
-                onSessionGone = { chatRepository.discard(it) },
-                hasPersistedToken = { url -> accountRepository.hasPersistedToken(url) },
-                beforeFirstLoad = {
-                    // The bare server list only makes tokens mintable, which
-                    // also covers the event-bus stream's first connect.
-                    // Bound the wait so an unreachable control plane cannot
-                    // hold the session list hostage.
-                    withTimeoutOrNull(15_000) { accountRepository.awaitServersReady() }
+                onSessionGone = {
+                    chatRepository.discard(it)
+                    savedCopies.forgetChat(it)
                 },
+                // The bare server list only makes tokens mintable. The wait is
+                // bounded, so an unreachable control plane cannot hold the
+                // session list hostage.
+                awaitTokens = { accountRepository.awaitServersReady() },
+                savedCopies = savedCopies,
             )
         authRepository =
             AuthRepository(
@@ -578,13 +608,20 @@ object AppContainer {
                     terminalRepository.closeServer(id)
                     scriptsRepository.clear(id)
                     promptsStateHolder.remove(id)
+                    savedCopies.forgetServer(id)
+                    backgroundScope.launch { sessionImageCache.forgetServer(id) }
                 },
-                onServersChanged = {
-                    sessionRepository.loadAllServers()
+                // Tunnels run through the old address; everything else still holds.
+                onServerMoved = { id -> portsRepository.stop(id) },
+                onServersChanged = { ids ->
+                    serverConnections.sync(environmentsStateHolder.state.value.environments)
                     // Each saved server's catalog, usage, auth and speech-to-text
                     // status load under its own id, so a chat or page on any of
                     // them has its own server's data ready.
-                    for (id in settingsServers.ids()) loadServerSettings(id)
+                    for (id in ids) {
+                        sessionRepository.loadServer(id)
+                        loadServerSettings(id)
+                    }
                 },
             )
 
@@ -601,11 +638,28 @@ object AppContainer {
             )
         }
 
-        for (id in settingsServers.ids()) loadServerSettings(id)
+        sessionRepository.showSavedLists()
+        for (id in settingsServers.ids()) {
+            // The chat list is what the launch waits for, so it gets the connection first.
+            actionScope.launch {
+                sessionRepository.loadServer(id)?.join()
+                loadServerSettings(id)
+            }
+        }
 
-        // A warm start learns the account's servers in the background. The
-        // first session load (above) waits for this, so its requests carry
-        // tokens; later loads never wait.
+        // Signing in is what lets servers that were already saved answer.
+        actionScope.launch {
+            accountRepository.session.drop(1).collect { session ->
+                if (session == null) return@collect
+                for (id in settingsServers.ids()) {
+                    sessionRepository.loadServer(id, changed = true)
+                    loadServerSettings(id)
+                }
+            }
+        }
+
+        // A warm start learns the account's servers in the background. Requests
+        // wait for this only when no earlier launch has left them on the phone.
         backgroundScope.launch {
             // Minimal startup fetch first, so the first session load and the
             // event stream can mint tokens. The full sync follows for the
@@ -638,7 +692,9 @@ object AppContainer {
                     notificationCoordinator = notificationCoordinator,
                     appStateHolder = appStateHolder,
                     router = chatServerRouter,
-                    deviceIdFor = { url -> tokenStore.authFor(url)?.deviceId },
+                    // Paired servers know this phone by its device id, account
+                    // servers by the sign-in.
+                    deviceIdFor = { url -> tokenStore.authFor(url)?.deviceId?.takeIf { it.isNotEmpty() } ?: accountRepository.accountDeviceId() },
                     httpClient = httpClient,
                 ).apply {
                     // First connect waits for the account server list too, for

@@ -74,6 +74,9 @@ type Prompt struct {
 	// SourceProvider is the sending session's provider for inter-session
 	// prompts; rides along with Source, display only.
 	SourceProvider string
+	// ClientMessageID is the sending client's id for this prompt, the same on
+	// every resend, so a retry after a lost response never runs it twice.
+	ClientMessageID string
 	// woken lists the work that triggered a synthetic turn (wire event only).
 	woken []background.Work
 }
@@ -92,6 +95,7 @@ type Service struct {
 	active     map[string]*activeRun
 	settled    map[string]*Hub
 	pending    map[string]Prompt
+	sends      map[string]*clientSend
 	sessions   *services.SessionService
 	decisions  *Decisions
 	notify     *notification.Service
@@ -155,7 +159,7 @@ type Service struct {
 }
 
 func NewService(sessions *services.SessionService) *Service {
-	s := &Service{active: map[string]*activeRun{}, settled: map[string]*Hub{}, pending: map[string]Prompt{}, sessions: sessions, decisions: newDecisions(), Lookup: providers.Lookup, snapshots: newWriteSnapshots(), cuaManager: cua.NewManager(), consoleManager: console.NewManager(), githubManager: github.NewManager(), simManager: simuse.NewManager(), browserManager: browser.NewManager(), previewBrowserManager: browser.NewManagerWithDir(""), browseruseManager: browseruse.NewManager(), background: background.NewManager()}
+	s := &Service{active: map[string]*activeRun{}, settled: map[string]*Hub{}, pending: map[string]Prompt{}, sends: map[string]*clientSend{}, sessions: sessions, decisions: newDecisions(), Lookup: providers.Lookup, snapshots: newWriteSnapshots(), cuaManager: cua.NewManager(), consoleManager: console.NewManager(), githubManager: github.NewManager(), simManager: simuse.NewManager(), browserManager: browser.NewManager(), previewBrowserManager: browser.NewManagerWithDir(""), browseruseManager: browseruse.NewManager(), background: background.NewManager()}
 	// The MCP manager is attached later (SetMCP, from the routes wiring),
 	// so hand the codemode manager a supplier: REPL runtimes built before
 	// then must still resolve it per call.
@@ -286,6 +290,7 @@ func (s *Service) SetConsoleServices(projects *projectssvc.ProjectService) {
 	if manager != nil {
 		manager.SetSessions(sessions, projects, s.IsActive, s.abortAndClear, s.startConsoleSession, s.promptSessionWithSource, console.QueueControl{Get: s.consoleQueued, Clear: s.ClearQueuedPrompt})
 		manager.SetBoxProvision(s.StartBoxProvision)
+		manager.SetSettled(s.NotifySessionSettled)
 		manager.SetBackgroundWork(s.BackgroundWorkManager)
 		manager.SetAutomations(s.automationStore())
 		manager.SetWebhooks(s.webhookStore())

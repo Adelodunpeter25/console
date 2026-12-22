@@ -7,6 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"github.com/MoeForge/moego/json"
+	"log/slog"
+	"runtime/debug"
+	"slices"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -15,6 +19,7 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/tools"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/jskernel"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/mcp"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/utils"
 )
 
 // Caller executes tool calls and exposes the tool registry.
@@ -30,6 +35,8 @@ type CallTrace struct {
 	Duration time.Duration
 	IsError  bool
 	ErrMsg   string
+	// media is what the tool returned for the model to see.
+	media []map[string]any
 }
 
 // Runtime is one persistent JavaScript REPL session for codemode.
@@ -43,6 +50,10 @@ type Runtime struct {
 	visual *tools.VisualArtifact
 	html   *tools.HtmlArtifact
 	mcpApp *tools.McpAppArtifact
+	media  []map[string]any
+	evals  int
+	// notice is prepended to the next result.
+	notice string
 }
 
 // Options configures optional capabilities installed in the REPL.
@@ -53,6 +64,8 @@ type Options struct {
 	MCP func() *mcp.Manager
 	// Mode supplies the run's current approval mode for MCP tier checks.
 	Mode func() permissions.Mode
+	// SessionID names the folder oversized results are saved in.
+	SessionID string
 }
 
 // NewRuntime builds and initializes a persistent codemode interpreter.
@@ -62,14 +75,27 @@ func NewRuntime(caller Caller, opts Options) (*Runtime, error) {
 		opts:   opts,
 		store:  make(map[string]any),
 	}
+	kernel, err := r.newKernel()
+	if err != nil {
+		return nil, err
+	}
+	r.kernel = kernel
+	return r, nil
+}
 
-	methods := (&mcpBridge{manager: opts.MCP, mode: r.mcpMode, onApp: r.setMcpApp}).methods()
+// newKernel builds an interpreter whose methods are bound to r. Reset must go
+// through it too: a kernel bound to any other Runtime would never see r's
+// later SetCaller calls and would keep running with a past turn's permissions.
+func (r *Runtime) newKernel() (*jskernel.Runtime, error) {
+	methods := (&mcpBridge{manager: r.opts.MCP, mode: r.mcpMode, onApp: r.setMcpApp}).methods()
 	methods = append(methods, []jskernel.Method{
 		{Name: "call",
 			Call: func(ctx context.Context, args map[string]any) (*jskernel.Result, error) {
 				return r.dispatchCall(ctx, args)
 			},
 		},
+		{Name: "callAll", Call: r.callAll},
+		{Name: "evalID", Call: r.evalNumber},
 		{
 			Name: "searchTools",
 			Call: func(ctx context.Context, args map[string]any) (*jskernel.Result, error) {
@@ -91,7 +117,7 @@ func NewRuntime(caller Caller, opts Options) (*Runtime, error) {
 		{
 			Name: "describe",
 			Call: func(ctx context.Context, args map[string]any) (*jskernel.Result, error) {
-				return describeHandler(args, r.registeredTools())
+				return r.describe(ctx, args)
 			},
 		},
 		{
@@ -112,19 +138,21 @@ func NewRuntime(caller Caller, opts Options) (*Runtime, error) {
 		Root:         "__harness",
 		PlainResults: true,
 		Timeout:      15 * time.Minute,
+		RawStrings:   true,
+		MaxImages:    maxResultImages,
+		Spill: func(text string) (string, error) {
+			return utils.SpillFile(utils.SpillDir(r.opts.SessionID), "code", ".result.log", text)
+		},
 	}
 
 	kernel, err := jskernel.New(kernelOpts, methods)
 	if err != nil {
 		return nil, err
 	}
-	r.kernel = kernel
-
-	if err := r.kernel.RunInitScript(bootstrapScript); err != nil {
+	if err := kernel.RunInitScript(bootstrapScript); err != nil {
 		return nil, fmt.Errorf("codemode bootstrap failed: %w", err)
 	}
-
-	return r, nil
+	return kernel, nil
 }
 
 // setMcpApp keeps the latest MCP App marker of this eval, the same way a
@@ -159,18 +187,29 @@ func (r *Runtime) SetCaller(caller Caller) {
 	r.caller = caller
 }
 
+// WarnIfNew tells the model on its next call that earlier variables are gone.
+// The caller uses it when the conversation holds earlier scripts: their REPL
+// was then dropped by a server restart or to make room for other sessions.
+func (r *Runtime) WarnIfNew() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.evals == 0 {
+		r.notice = "[The REPL was restarted since your last script: variables and store() values from earlier calls are gone.]"
+	}
+}
+
 // Reset clears session-scoped store variables and rebuilds the kernel.
 func (r *Runtime) Reset() error {
+	kernel, err := r.newKernel()
+	if err != nil {
+		return err
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.store = make(map[string]any)
 	r.traces = nil
-
-	fresh, err := NewRuntime(r.caller, r.opts)
-	if err != nil {
-		return err
-	}
-	r.kernel = fresh.kernel
+	r.notice = ""
+	r.kernel = kernel
 	return nil
 }
 
@@ -181,9 +220,14 @@ func (r *Runtime) Eval(ctx context.Context, code string, timeout time.Duration) 
 	r.visual = nil
 	r.html = nil
 	r.mcpApp = nil
+	r.media = nil
+	r.evals++
+	kernel := r.kernel
+	notice := r.notice
+	r.notice = ""
 	r.mu.Unlock()
 
-	res, evalErr := r.kernel.Eval(ctx, code, timeout)
+	res, evalErr := kernel.Eval(ctx, code, timeout)
 
 	r.mu.Lock()
 	traces := make([]CallTrace, len(r.traces))
@@ -191,21 +235,32 @@ func (r *Runtime) Eval(ctx context.Context, code string, timeout time.Duration) 
 	capturedVisual := r.visual
 	capturedHtml := r.html
 	capturedMcpApp := r.mcpApp
+	media := r.media
 	r.mu.Unlock()
 
-	traceText := formatTraces(traces)
+	traceText := formatTraces(traces, evalErr != nil)
 
 	if evalErr != nil {
 		msg := evalErr.Error()
+		var kernelErr *jskernel.Error
+		if errors.As(evalErr, &kernelErr) {
+			msg = kernelErr.Report()
+		}
+		if notice != "" {
+			msg = notice + "\n\n" + msg
+		}
 		if traceText != "" {
 			msg += "\n\n" + traceText
 		}
 		return tools.Envelope{Content: msg, IsError: true, Calls: innerCalls(traces)}, nil
 	}
 
-	content := contentParts(res)
+	content := attachMedia(contentParts(res), media)
 	if traceText != "" {
 		content = append(content, map[string]any{"type": "text", "text": traceText})
+	}
+	if notice != "" {
+		content = append([]map[string]any{{"type": "text", "text": notice}}, content...)
 	}
 	if len(content) == 0 {
 		content = append(content, map[string]any{"type": "text", "text": "Done (no output)"})
@@ -241,16 +296,94 @@ func mergeVisualArtifacts(existing, next *tools.VisualArtifact) *tools.VisualArt
 	return &tools.VisualArtifact{Version: 1, Spec: merged}
 }
 
+// evalNumber identifies the running evaluation to the bootstrap script, which
+// drops calls that an interrupted one left queued.
+func (r *Runtime) evalNumber(context.Context, map[string]any) (*jskernel.Result, error) {
+	r.mu.Lock()
+	raw, _ := json.Marshal(r.evals)
+	r.mu.Unlock()
+	return &jskernel.Result{StructuredContent: raw}, nil
+}
+
 func (r *Runtime) recordTrace(trace CallTrace) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.traces = append(r.traces, trace)
+	r.media = append(r.media, trace.media...)
 }
 
 func (r *Runtime) dispatchCall(ctx context.Context, args map[string]any) (*jskernel.Result, error) {
+	result, trace, err := r.runCall(ctx, args)
+	if trace != nil {
+		r.recordTrace(*trace)
+	}
+	return result, err
+}
+
+const (
+	// maxParallelCalls bounds the calls of one batch that run at once.
+	maxParallelCalls = 8
+	// maxParallelCommands is lower because every running command takes one of
+	// the job manager's few slots, which all sessions share.
+	maxParallelCommands = 4
+)
+
+// callAll runs a batch of calls side by side and returns one {value} or
+// {error} per call, in the order given. The interpreter waits in here, so no
+// goroutine ever touches it.
+func (r *Runtime) callAll(ctx context.Context, args map[string]any) (*jskernel.Result, error) {
+	calls, _ := args["calls"].([]any)
+	outcomes := make([]map[string]any, len(calls))
+	traces := make([]*CallTrace, len(calls))
+	slots := make(chan struct{}, maxParallelCalls)
+	commands := make(chan struct{}, maxParallelCommands)
+	var wg sync.WaitGroup
+	for i, item := range calls {
+		call, _ := item.(map[string]any)
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			// A panic outside the interpreter's goroutine would take the whole
+			// server down.
+			defer func() {
+				if p := recover(); p != nil {
+					slog.Error("tool panicked in a parallel call", "panic", p, "stack", string(debug.Stack()))
+					outcomes[i] = map[string]any{"error": fmt.Sprintf("tool crashed: %v", p)}
+				}
+			}()
+			if call["tool"] == "bash" {
+				commands <- struct{}{}
+				defer func() { <-commands }()
+			}
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			result, trace, err := r.runCall(ctx, call)
+			traces[i] = trace
+			if err != nil {
+				outcomes[i] = map[string]any{"error": err.Error()}
+				return
+			}
+			outcomes[i] = map[string]any{"value": result.StructuredContent}
+		}()
+	}
+	wg.Wait()
+	for _, trace := range traces {
+		if trace != nil {
+			r.recordTrace(*trace)
+		}
+	}
+	raw, err := json.Marshal(outcomes)
+	if err != nil {
+		return nil, fmt.Errorf("marshal parallel results: %w", err)
+	}
+	return &jskernel.Result{StructuredContent: raw}, nil
+}
+
+// runCall executes one tool call. trace is nil when nothing was executed.
+func (r *Runtime) runCall(ctx context.Context, args map[string]any) (result *jskernel.Result, trace *CallTrace, err error) {
 	toolName, _ := args["tool"].(string)
 	if toolName == "" {
-		return nil, errors.New("tool name is required")
+		return nil, nil, errors.New("tool name is required")
 	}
 
 	switch toolName {
@@ -284,12 +417,32 @@ func (r *Runtime) dispatchCall(ctx context.Context, args map[string]any) (*jsker
 	r.mu.Unlock()
 
 	if caller == nil {
-		return nil, errors.New("tool caller not available")
+		return nil, nil, errors.New("tool caller not available")
 	}
 
 	rawArgs, err := json.Marshal(input)
 	if err != nil {
-		return nil, fmt.Errorf("marshal tool input: %w", err)
+		return nil, nil, fmt.Errorf("marshal tool input: %w", err)
+	}
+
+	// A name that is not in this run's registry cannot be reached by any
+	// spelling, so answer with the tool that was probably meant.
+	if registry := caller.Registry(); registry != nil {
+		if _, err := registry.Get(toolName); err != nil {
+			err = toolNameError(toolName, registry.Names())
+			return nil, &CallTrace{Tool: toolName, Summary: summary, IsError: true, ErrMsg: err.Error()}, err
+		}
+	}
+
+	// A method call on a nested kernel wants the value the method returned.
+	if method, _ := args["method"].(string); method != "" {
+		ctx = jskernel.WithRawValue(ctx)
+	}
+
+	switch toolName {
+	case "ask", "askMany", "requestFullAccess":
+		// The user may take minutes to answer; the script should not pay.
+		defer jskernel.PauseTimeout(ctx)()
 	}
 
 	id := generateCallID()
@@ -301,26 +454,14 @@ func (r *Runtime) dispatchCall(ctx context.Context, args map[string]any) (*jsker
 	})
 	dur := time.Since(start)
 
-	// A tool that is not in this run's registry cannot be reached by any name,
-	// so answer with the call that can work instead of the executor's bare
-	// rejection. Capability tools are the common case: the model tries
-	// computer(...) because the /computer-use skill talks about "the computer
-	// tool", and the only valid spelling is tools.computer(...).
 	if execErr != nil {
-		if _, getErr := caller.Registry().Get(toolName); getErr != nil {
-			execErr = toolNameError(toolName, caller.Registry().Names())
-		}
-	}
-
-	if execErr != nil {
-		r.recordTrace(CallTrace{
+		return nil, &CallTrace{
 			Tool:     toolName,
 			Summary:  summary,
 			Duration: dur,
 			IsError:  true,
 			ErrMsg:   execErr.Error(),
-		})
-		return nil, execErr
+		}, execErr
 	}
 
 	r.mu.Lock()
@@ -335,53 +476,77 @@ func (r *Runtime) dispatchCall(ctx context.Context, args map[string]any) (*jsker
 	}
 	r.mu.Unlock()
 
-	if res.IsError {
+	// A script that asked for data gets the typed result even when the tool
+	// reports failure, so a non-zero exit code is a value it can inspect.
+	wantsData, _ := args["data"].(bool)
+	useData := wantsData && res.Data != nil
+
+	if res.IsError && !useData {
 		errMsg := formatContentString(res.Content)
-		r.recordTrace(CallTrace{
+		return nil, &CallTrace{
 			Tool:     toolName,
 			Summary:  summary,
 			Duration: dur,
 			IsError:  true,
 			ErrMsg:   errMsg,
-		})
-		return nil, errors.New(errMsg)
+		}, errors.New(errMsg)
 	}
 
-	r.recordTrace(CallTrace{
-		Tool:     toolName,
-		Summary:  summary,
-		Duration: dur,
-		IsError:  false,
-	})
+	trace = &CallTrace{Tool: toolName, Summary: summary, Duration: dur, IsError: res.IsError}
+	if res.IsError {
+		trace.ErrMsg = formatContentString(res.Content)
+	}
 
 	var unwrapped any
-	if raw, _ := input["raw"].(bool); raw && toolName == "readFile" {
+	if useData {
+		unwrapped = res.Data
+	} else if value, ok := res.Content.(jskernel.RawValue); ok {
+		unwrapped = value.Value
+	} else if raw, _ := input["raw"].(bool); raw && toolName == "readFile" {
 		// A raw read must come back byte-for-byte; auto-parsing JSON text
 		// would reformat package.json and friends.
 		unwrapped = formatContentString(res.Content)
 	} else {
-		unwrapped = unwrapContent(res.Content)
+		content, media := splitMedia(res.Content)
+		trace.media = media
+		unwrapped = unwrapContent(content)
 	}
 	raw, marshalErr := json.Marshal(unwrapped)
 	if marshalErr != nil {
-		return nil, fmt.Errorf("marshal tool output: %w", marshalErr)
+		return nil, trace, fmt.Errorf("marshal tool output: %w", marshalErr)
 	}
 
-	return &jskernel.Result{StructuredContent: raw}, nil
+	return &jskernel.Result{StructuredContent: raw}, trace, nil
 }
 
-// toolNameError explains an unreachable tool name and names the one that does
-// work. Not a builtin and not registered means the name cannot resolve under
-// any spelling, so guessing again is the only failure mode worth preventing.
+// toolNameError explains an unreachable tool name and names the one that was
+// probably meant.
 func toolNameError(name string, available []string) error {
+	if name == "computer" {
+		return errors.New("computer use is off in this chat. Read its skill with readSkill(\"computer-use\") to switch it on, then call cua.<method>() or tools.computer({code})")
+	}
+	if near := nearestName(name, available); near != "" {
+		return fmt.Errorf("%q is not a tool in this run; did you mean tools.%s(...)? describe(%q) shows its arguments", name, near, "tools."+near)
+	}
+	return fmt.Errorf("%q is not a tool in this run. listTools() shows every one, reached as tools.<name>(...)", name)
+}
+
+// nearestName finds the name a misspelled or partial one was meant to be.
+func nearestName(name string, available []string) string {
+	// Short names are within a typo of almost anything.
+	if len(name) > 3 {
+		if near := jskernel.ClosestName(name, available); near != "" {
+			return near
+		}
+	}
 	want := strings.ToLower(name)
 	for _, candidate := range available {
 		got := strings.ToLower(candidate)
 		if strings.Contains(got, want) || strings.Contains(want, got) {
-			return fmt.Errorf("%q is not a builtin and not a tool in this run. Harness tools are reached as tools.%s(...) — call tools.%s({...}), or describeTool(%q) for its schema", name, candidate, candidate, candidate)
+			return candidate
 		}
 	}
-	return fmt.Errorf("%q is not a builtin and not a tool in this run. listTools() shows every harness tool; those are reached as tools.<name>(...)", name)
+	return ""
 }
 
 // registeredTools snapshots the run's live registry for discovery answers.
@@ -397,7 +562,11 @@ func (r *Runtime) registeredTools() []registeredTool {
 	list := caller.Registry().Tools()
 	out := make([]registeredTool, 0, len(list))
 	for _, t := range list {
-		out = append(out, registeredTool{Name: t.Name(), Description: t.Description()})
+		entry := registeredTool{Name: t.Name(), Description: t.Description()}
+		if md, ok := t.(tools.MethodDescriptor); ok {
+			entry.Methods = md.Methods()
+		}
+		out = append(out, entry)
 	}
 	return out
 }
@@ -425,6 +594,37 @@ func (r *Runtime) searchTools(ctx context.Context, args map[string]any) (*jskern
 
 	raw, _ := json.Marshal(matches)
 	return &jskernel.Result{StructuredContent: raw}, nil
+}
+
+// describe implements describe(name) for every name a script can call: a
+// builtin or its alias, a tool, or one method of a tool.
+func (r *Runtime) describe(ctx context.Context, args map[string]any) (*jskernel.Result, error) {
+	name, _ := args["name"].(string)
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return nil, fmt.Errorf("describe needs a name, e.g. describe(\"edit\"); call help() to list names")
+	}
+	if d, ok := findBuiltin(name); ok {
+		return marshalDocs(builtinEntry(d))
+	}
+	registered := r.registeredTools()
+	names := make([]string, 0, len(registered))
+	bare := strings.TrimPrefix(name, "tools.")
+	for _, t := range registered {
+		names = append(names, t.Name)
+		if t.Name == bare {
+			return r.describeTool(ctx, map[string]any{"name": bare})
+		}
+		for _, signature := range t.Methods {
+			if methodName(signature) == name {
+				return marshalDocs(methodEntry(t.Name, signature))
+			}
+		}
+	}
+	if near := nearestName(bare, names); near != "" {
+		return nil, fmt.Errorf("unknown name %q; did you mean tools.%s? help({query: %q}) searches everything", name, near, bare)
+	}
+	return nil, fmt.Errorf("unknown name %q; call help({query: %q}) to find it", name, bare)
 }
 
 func (r *Runtime) describeTool(ctx context.Context, args map[string]any) (*jskernel.Result, error) {
@@ -536,6 +736,88 @@ func formatContentString(content any) string {
 	return fmt.Sprint(content)
 }
 
+const (
+	// maxResultImages caps the images one script result carries; a video sample
+	// or a PDF is many images.
+	maxResultImages = 16
+	// maxUnreturnedImages caps the images attached although the script did not
+	// return them: enough to see what it looked at last, without paying for
+	// every picture a loop opened.
+	maxUnreturnedImages = 2
+	// maxResultFiles caps attached PDFs, audio and video, which can be tens of
+	// megabytes each.
+	maxResultFiles = 4
+)
+
+// splitMedia picks out the media a tool returned, so attachMedia can hand it to
+// the model whatever the script does with the result. In what the script gets,
+// a native file is replaced by a note: a script cannot use its bytes, which
+// would only fill the heap.
+func splitMedia(content any) (forScript any, media []map[string]any) {
+	var items []any
+	switch parts := content.(type) {
+	case []map[string]any:
+		for _, part := range parts {
+			items = append(items, part)
+		}
+	case []any:
+		items = parts
+	default:
+		return content, nil
+	}
+	out := make([]any, 0, len(items))
+	files := 0
+	for _, item := range items {
+		part, _ := item.(map[string]any)
+		switch part["type"] {
+		case "image":
+			media = append(media, part)
+		case "file":
+			media = append(media, part)
+			files++
+			item = map[string]any{"type": "text", "text": fmt.Sprintf("[%v %v is attached to this result for you to read]", part["mimeType"], part["name"])}
+		}
+		out = append(out, item)
+	}
+	if files == 0 {
+		return content, media
+	}
+	return out, media
+}
+
+// attachMedia adds the files tools returned and the newest images the script
+// did not return itself.
+func attachMedia(content, media []map[string]any) []map[string]any {
+	seen := map[any]bool{}
+	for _, part := range content {
+		if part["type"] == "image" {
+			seen[part["data"]] = true
+		}
+	}
+	images, files := 0, 0
+	var added []map[string]any
+	for i := len(media) - 1; i >= 0; i-- {
+		part := media[i]
+		if seen[part["data"]] {
+			continue
+		}
+		if part["type"] == "image" {
+			if images++; images > maxUnreturnedImages {
+				continue
+			}
+		} else if files++; files > maxResultFiles {
+			continue
+		}
+		seen[part["data"]] = true
+		added = append(added, part)
+	}
+	slices.Reverse(added)
+	if omitted := files - maxResultFiles; omitted > 0 {
+		content = append(content, map[string]any{"type": "text", "text": fmt.Sprintf("[%d earlier file(s) not attached; view at most %d per call]", omitted, maxResultFiles)})
+	}
+	return append(content, added...)
+}
+
 // contentParts keeps jskernel's text and image parts intact. Flattening them
 // to a string would lose screenshots returned by nested tools such as
 // computer use, and would leave the provider with base64 text instead of an
@@ -576,22 +858,57 @@ func innerCalls(traces []CallTrace) []tools.InnerCall {
 	return out
 }
 
-func formatTraces(traces []CallTrace) string {
+const (
+	// maxTraceLines caps the calls listed one by one under a result.
+	maxTraceLines = 10
+	// slowCall is the duration worth pointing out on its own line.
+	slowCall = time.Second
+)
+
+// formatTraces summarizes a script's tool calls for the model: one line of
+// counts, then only the calls that failed or were slow. A failed script lists
+// its last calls instead, since they show how far it got. Clients get the full
+// list through Envelope.Calls.
+func formatTraces(traces []CallTrace, failed bool) string {
 	if len(traces) == 0 {
 		return ""
 	}
-	lines := make([]string, 0, len(traces)+2)
-	lines = append(lines, fmt.Sprintf("--- Calls (%d) ---", len(traces)))
+	var total time.Duration
+	var order []string
+	counts := map[string]int{}
+	var listed []CallTrace
 	for _, tr := range traces {
-		durStr := fmt.Sprintf("%dms", tr.Duration.Milliseconds())
+		total += tr.Duration
+		if counts[tr.Tool] == 0 {
+			order = append(order, tr.Tool)
+		}
+		counts[tr.Tool]++
+		if failed || tr.IsError || tr.Duration >= slowCall {
+			listed = append(listed, tr)
+		}
+	}
+	sort.SliceStable(order, func(i, j int) bool { return counts[order[i]] > counts[order[j]] })
+	for i, name := range order {
+		order[i] = fmt.Sprintf("%d %s", counts[name], name)
+	}
+	noun := "calls"
+	if len(traces) == 1 {
+		noun = "call"
+	}
+	lines := []string{fmt.Sprintf("--- %d %s: %s, %dms ---", len(traces), noun, strings.Join(order, ", "), total.Milliseconds())}
+	if hidden := len(listed) - maxTraceLines; hidden > 0 {
+		lines = append(lines, fmt.Sprintf("(%d earlier not listed)", hidden))
+		listed = listed[hidden:]
+	}
+	for _, tr := range listed {
 		if tr.IsError {
-			errPreview := tr.ErrMsg
+			errPreview := strings.Join(strings.Fields(tr.ErrMsg), " ")
 			if len(errPreview) > 60 {
-				errPreview = errPreview[:57] + "..."
+				errPreview = strings.ToValidUTF8(errPreview[:57], "") + "..."
 			}
-			lines = append(lines, fmt.Sprintf("✗ %s (%s) — %s", tr.Summary, durStr, errPreview))
+			lines = append(lines, fmt.Sprintf("✗ %s (%dms) — %s", tr.Summary, tr.Duration.Milliseconds(), errPreview))
 		} else {
-			lines = append(lines, fmt.Sprintf("✓ %s (%s)", tr.Summary, durStr))
+			lines = append(lines, fmt.Sprintf("✓ %s (%dms)", tr.Summary, tr.Duration.Milliseconds()))
 		}
 	}
 	return strings.Join(lines, "\n")

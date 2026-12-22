@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -322,11 +323,34 @@ func (m *BashJobManager) Promote(jobID, ownerSessionID, parentRunID, parentCallI
 
 // BashJobResult is the full buffered output of a settled job.
 type BashJobResult struct {
-	Snapshot      BashJobSnapshot
-	Stdout        string
-	Stderr        string
-	StdoutDropped int
-	StderrDropped int
+	Snapshot BashJobSnapshot
+	Stdout   string
+	Stderr   string
+	// Truncated reports a stream too large to return whole: only its end is
+	// here, and what came before it is in the spill file.
+	StdoutTruncated, StderrTruncated bool
+	StdoutSpill, StderrSpill         string
+}
+
+// maxCollectBytes caps one stream of a collected result, matching the cap on
+// commands run without a job.
+const maxCollectBytes = bashCaptureDefaultMaxBytes
+
+// restoreDropped puts back the start of a stream that the ring buffer moved to
+// its spill file. truncated is true when that is not possible.
+func restoreDropped(kept string, dropped int, spill string) (output string, truncated bool, path string) {
+	if dropped == 0 {
+		return kept, false, ""
+	}
+	if spill == "" || dropped+len(kept) > maxCollectBytes {
+		return kept, true, spill
+	}
+	head, err := os.ReadFile(spill)
+	if err != nil || len(head) != dropped {
+		return kept, true, spill
+	}
+	_ = os.Remove(spill)
+	return string(head) + kept, false, ""
 }
 
 // Collect returns a settled job's buffered output and removes the job. It is
@@ -337,10 +361,9 @@ func (m *BashJobManager) Collect(jobID, ownerSessionID string) (BashJobResult, e
 		return BashJobResult{}, err
 	}
 	rec.mu.Lock()
-	res := BashJobResult{
-		Snapshot: rec.snapshotLocked(), Stdout: rec.stdout.String(), Stderr: rec.stderr.String(),
-		StdoutDropped: rec.stdoutDropped, StderrDropped: rec.stderrDropped,
-	}
+	res := BashJobResult{Snapshot: rec.snapshotLocked()}
+	res.Stdout, res.StdoutTruncated, res.StdoutSpill = restoreDropped(rec.stdout.String(), rec.stdoutDropped, rec.stdoutSpill)
+	res.Stderr, res.StderrTruncated, res.StderrSpill = restoreDropped(rec.stderr.String(), rec.stderrDropped, rec.stderrSpill)
 	rec.mu.Unlock()
 	m.delete(jobID)
 	return res, nil

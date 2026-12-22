@@ -27,13 +27,17 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.console.mobile.AppContainer
 import com.console.mobile.core.chat.ChatSessionState
 import com.console.mobile.core.chat.PromptChip
 import com.console.mobile.core.chat.createChatSessionState
 import com.console.mobile.core.chat.projectForSession
 import com.console.mobile.core.chat.runningBackgroundShells
+import com.console.mobile.core.net.NetworkMonitor
 import com.console.mobile.core.util.fileChangeTotals
 import com.console.mobile.data.model.SessionStatus
 import com.console.mobile.data.repo.PullRequestRepository
@@ -42,7 +46,11 @@ import com.console.mobile.data.store.collectFor
 import com.console.mobile.feature.files.FilePreviewSheet
 import com.console.mobile.feature.scripts.ScriptsSheet
 import com.console.mobile.feature.subagents.SubagentDetailsSheet
+import com.console.mobile.feature.browser.AgentBrowserCard
 import com.console.mobile.feature.browser.AgentBrowserSheet
+import com.console.mobile.feature.browser.BrowserCardMode
+import com.console.mobile.feature.browser.BrowserCards
+import com.console.mobile.feature.browser.shownBrowserTab
 import com.console.mobile.ui.components.common.new.ActionButton
 import com.console.mobile.ui.components.common.new.ChatLoadingSkeleton
 import com.console.mobile.ui.components.common.new.EmptyView
@@ -195,6 +203,13 @@ fun ChatScreen(
         }.getOrNull()
         if (tabs != null) agentBrowserTabs = tabs
     }
+    // The card appears by itself once the agent browses during a run. Tabs left
+    // over from an earlier run only show the pill.
+    LaunchedEffect(sessionId, agentBrowserTabs.isNotEmpty(), chat.running) {
+        if (agentBrowserTabs.isNotEmpty() && chat.running && sessionId !in BrowserCards.modes) {
+            BrowserCards.modes[sessionId] = BrowserCardMode.Open
+        }
+    }
     // Leaving the chat pushes the draft right away instead of waiting out the debounce.
     DisposableEffect(sessionId) {
         onDispose { AppContainer.chatRepository.flushDraft(sessionId) }
@@ -220,6 +235,9 @@ fun ChatScreen(
         } else if (wasRunning) {
             wasRunning = false
             delay(600)
+            // The run's stream carries neither of these.
+            AppContainer.sessionRepository.loadSessionChanges(sessionId)
+            AppContainer.chatRepository.loadBackgroundWork(sessionId)
             AppContainer.sessionRepository.markSessionRead(sessionId, force = true)
             val serverId = AppContainer.chatServerRouter.serverOrDefault(sessionId)
             if (serverId != null) {
@@ -230,8 +248,9 @@ fun ChatScreen(
 
     // Load detail + hydrate subagents/changes on entry; attach to server run if working.
     LaunchedEffect(sessionId, loadAttempt) {
+        // Loaded at launch and kept current by the event stream; only a miss is made up for.
         AppContainer.chatServerRouter.serverOrDefault(sessionId)?.let {
-            AppContainer.promptsRepository.loadPrompts(it)
+            if (AppContainer.promptsStateHolder.stateOf(it).prompts.isEmpty()) AppContainer.promptsRepository.loadPrompts(it)
         }
         loadingMessages = true
         loadFailed = false
@@ -240,6 +259,8 @@ fun ChatScreen(
             loadingMessages = false
             return@LaunchedEffect
         }
+        // The copy from last time shows at once; what follows replaces it.
+        if (AppContainer.sessionRepository.showSavedChat(sessionId)) sessionDetailLoaded = true
         val header =
             coroutineScope {
                 // Subagents are not in the bootstrap response, so they stay a separate call.
@@ -268,13 +289,10 @@ fun ChatScreen(
                 AppContainer.chatRepository.attachServerRun(sessionId)
             }
         }
-    }
-
-    // Refresh file changes and background work when an active run settles.
-    LaunchedEffect(chat.running) {
-        if (!chat.running && !isNewChat) {
-            AppContainer.sessionRepository.loadSessionChanges(sessionId)
-            AppContainer.chatRepository.loadBackgroundWork(sessionId)
+        // A saved copy leaves no "Retry" on screen, so keep trying behind it.
+        if (header == null && AppContainer.chatStateHolder.get(sessionId).turns.isNotEmpty()) {
+            NetworkMonitor.waitForRetry((5_000L shl loadAttempt.coerceAtMost(3)).coerceAtMost(30_000L))
+            loadAttempt++
         }
     }
 
@@ -311,12 +329,15 @@ fun ChatScreen(
     val hasLiveShells = liveShells.isNotEmpty()
 
     // A detached shell outlives its run, so no SSE stream is attached while it
-    // keeps running. Poll only while shells are live to keep the chip honest.
-    LaunchedEffect(sessionId, hasLiveShells) {
+    // keeps running. Poll only while shells are live and the app is on screen.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(sessionId, hasLiveShells, lifecycleOwner) {
         if (!hasLiveShells || isNewChat) return@LaunchedEffect
-        while (isActive) {
-            delay(5_000)
-            AppContainer.chatRepository.loadBackgroundWork(sessionId)
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (isActive) {
+                delay(5_000)
+                AppContainer.chatRepository.loadBackgroundWork(sessionId)
+            }
         }
     }
 
@@ -516,6 +537,8 @@ fun ChatScreen(
                                 sessionChanges = sessionChanges,
                                 running = chat.running,
                                 awaitingAnswer = chat.pendingQuestions.isNotEmpty(),
+                                sendingMessageId = chat.sendingMessageId,
+                                reconnecting = chat.reconnecting,
                                 isStreaming = isStreaming,
                                 streamingText = chat.streamingText,
                                 streamingThinking = chat.streamingThinking,
@@ -574,6 +597,20 @@ fun ChatScreen(
                     modifier = Modifier.align(Alignment.TopCenter),
                 )
 
+                val cardTab = shownBrowserTab(agentBrowserTabs, agentBrowserPickedTabId)
+                val cardMode = BrowserCards.modes[sessionId]
+                // The sheet shows the same stream, so the card steps aside for it.
+                if (cardTab != null && cardMode != null && cardMode != BrowserCardMode.Closed && !agentBrowserSheet) {
+                    AgentBrowserCard(
+                        sessionId = sessionId,
+                        tab = cardTab,
+                        working = chat.running,
+                        topInset = PageHeaderHeight + 8.dp,
+                        bottomInset = bottomChromeHeight + 8.dp,
+                        onOpen = { agentBrowserSheet = true },
+                    )
+                }
+
                 Box(
                     modifier =
                         Modifier
@@ -613,7 +650,15 @@ fun ChatScreen(
                             changes = changeTotals,
                             pullRequests = linkedPullRequests,
                             hasAgentBrowser = agentBrowserTabs.isNotEmpty(),
-                            onWatchLive = { agentBrowserSheet = true },
+                            // The pill brings a hidden card back, and opens the full view
+                            // once the card is already there.
+                            onWatchLive = {
+                                if (BrowserCards.modes[sessionId] == BrowserCardMode.Open) {
+                                    agentBrowserSheet = true
+                                } else {
+                                    BrowserCards.modes[sessionId] = BrowserCardMode.Open
+                                }
+                            },
                             onOpenPullRequest = { pr ->
                                 onOpenPullRequest(AppContainer.chatServerRouter.serverOrDefault(sessionId).orEmpty(), pr.repo_owner, pr.repo_name, pr.number)
                             },

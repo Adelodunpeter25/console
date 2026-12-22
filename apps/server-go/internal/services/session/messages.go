@@ -42,7 +42,7 @@ func (s *Service) AppendMessages(sessionID string, messages []types.AgentMessage
 	}
 	inserted := 0
 	userInserted := 0
-	var addedMessages []storedMessage
+	var addedMessages []string
 	for _, msg := range messages {
 		id := msg.ID
 		if id == "" {
@@ -59,7 +59,7 @@ func (s *Service) AppendMessages(sessionID string, messages []types.AgentMessage
 			if msg.Role == "user" {
 				userInserted++
 			}
-			addedMessages = append(addedMessages, storedMessage{id: id, data: msg.Data})
+			addedMessages = append(addedMessages, id)
 		}
 	}
 	if err := tx.Commit(); err != nil {
@@ -70,7 +70,7 @@ func (s *Service) AppendMessages(sessionID string, messages []types.AgentMessage
 	s.recordMessages(sessionID, now, inserted, userInserted > 0)
 	s.publishUpdated(sessionID)
 	for _, added := range addedMessages {
-		s.publishMessage(sessionID, added.id, added.data)
+		s.publishMessage(sessionID, added)
 	}
 	return nil
 }

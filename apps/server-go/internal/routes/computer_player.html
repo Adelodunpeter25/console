@@ -465,8 +465,11 @@
     const loc = window.location;
     const proto = loc.protocol === 'https:' ? 'wss:' : 'ws:';
     const params = new URLSearchParams(loc.search);
-    const token = params.get('token') ? '?token=' + encodeURIComponent(params.get('token')) : '';
-    start({ streamUrl: proto + '//' + loc.host + '/api/computer/ws' + token });
+    const query = new URLSearchParams();
+    if (params.get('token')) query.set('token', params.get('token'));
+    if (params.get('saver') === '1') query.set('saver', '1');
+    const suffix = query.toString() ? '?' + query.toString() : '';
+    start({ streamUrl: proto + '//' + loc.host + '/api/computer/ws' + suffix });
   }
 })();
 </script>

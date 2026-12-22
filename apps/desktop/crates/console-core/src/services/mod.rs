@@ -1,6 +1,7 @@
 pub mod assist;
 pub mod auth;
 pub mod automation;
+pub mod browser_stream;
 pub mod chrome;
 pub mod device;
 pub mod drafts;
@@ -31,6 +32,7 @@ pub mod usage;
 pub use assist::AssistService;
 pub use auth::AuthService;
 pub use automation::{AutomationService, WebhookService};
+pub use browser_stream::{BrowserStreamState, BrowserStreamStatus};
 pub use chrome::{ChromeImportData, ChromeService};
 pub use device::DeviceService;
 pub use drafts::DraftService;

@@ -179,7 +179,8 @@ impl ConsoleDesktopApp {
         .detach();
     }
 
-    /// Poll while detached shells are running in the session to keep the pill honest.
+    /// The server announces every status change on its event stream; this slow
+    /// check only covers an announcement lost to a dropped connection.
     pub(crate) fn poll_background_shells(&mut self, session_id: String, cx: &mut Context<Self>) {
         let Some(token) = begin_shell_poll(&session_id) else {
             return;
@@ -188,7 +189,7 @@ impl ConsoleDesktopApp {
         cx.spawn(async move |entity, cx| {
             loop {
                 cx.background_executor()
-                    .timer(std::time::Duration::from_secs(3))
+                    .timer(std::time::Duration::from_secs(60))
                     .await;
                 let Ok(list) = client.runs.list_background_work(&session_id).await else {
                     let keep_polling = cx.update(|_cx| {

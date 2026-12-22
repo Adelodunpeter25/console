@@ -31,6 +31,12 @@ private const val JOB_UNREACHABLE_MS = 10 * 60_000L
 
 class HttpTransport(
     private val callClient: OkHttpClient,
+    /**
+     * For bodies whose size depends on the content (files, uploads, chat pages,
+     * lists): it gives up when bytes stop moving, never because a slow
+     * connection needs longer than the cap small calls get.
+     */
+    private val transferClient: OkHttpClient = callClient,
     private val json: Json = ConsoleJson,
     private val baseUrl: () -> String,
     private val authToken: () -> String?,
@@ -112,19 +118,41 @@ class HttpTransport(
         params: Map<String, String?> = emptyMap(),
     ): ByteArray =
         withContext(Dispatchers.IO) {
-            callClient.newCall(requestBuilder(url(path, params)).get().build()).execute().use { res ->
-                if (!res.isSuccessful) {
-                    val raw =
-                        try {
-                            res.body?.string().orEmpty()
-                        } catch (_: Exception) {
-                            ""
-                        }
-                    throw ApiException(extractError(raw) ?: "Request failed with status ${res.code}", code = res.code.toString())
-                }
+            transferClient.newCall(requestBuilder(url(path, params)).get().build()).execute().use { res ->
+                requireSuccess(res)
                 res.body?.bytes() ?: ByteArray(0)
             }
         }
+
+    /** GET straight into [target], so a large file is never held in memory. */
+    suspend fun getToFile(
+        path: String,
+        params: Map<String, String?>,
+        target: java.io.File,
+    ) {
+        withContext(Dispatchers.IO) {
+            try {
+                transferClient.newCall(requestBuilder(url(path, params)).get().build()).execute().use { res ->
+                    requireSuccess(res)
+                    target.outputStream().use { out -> res.body?.byteStream()?.use { it.copyTo(out) } }
+                }
+            } catch (e: Exception) {
+                target.delete()
+                throw e
+            }
+        }
+    }
+
+    private fun requireSuccess(res: okhttp3.Response) {
+        if (res.isSuccessful) return
+        val raw =
+            try {
+                res.body?.string().orEmpty()
+            } catch (_: Exception) {
+                ""
+            }
+        throw ApiException(extractError(raw) ?: "Request failed with status ${res.code}", code = res.code.toString())
+    }
 
     private fun extractError(raw: String): String? {
         if (raw.isBlank()) return null
@@ -142,6 +170,12 @@ class HttpTransport(
         params: Map<String, String?> = emptyMap(),
     ): String = execute(requestBuilder(url(path, params)).get().build())
 
+    /** [get] for a reply that can be large, like a whole list. */
+    suspend fun getLarge(
+        path: String,
+        params: Map<String, String?> = emptyMap(),
+    ): String = execute(requestBuilder(url(path, params)).get().build(), transferClient)
+
     /** GET with an explicit Accept header, returning (content type, raw body). */
     suspend fun getRaw(
         path: String,
@@ -150,7 +184,7 @@ class HttpTransport(
     ): Pair<String, ByteArray> =
         withContext(Dispatchers.IO) {
             val request = requestBuilder(url(path, params)).get().header("Accept", accept).build()
-            callClient.newCall(request).execute().use { res ->
+            transferClient.newCall(request).execute().use { res ->
                 val bytes = res.body?.bytes() ?: ByteArray(0)
                 if (!res.isSuccessful) {
                     val raw = bytes.toString(Charsets.UTF_8)
@@ -159,6 +193,12 @@ class HttpTransport(
                 (res.header("Content-Type") ?: "") to bytes
             }
         }
+
+    /** [post] for a body that can be large, like a prompt with inline images. */
+    suspend fun postLarge(
+        path: String,
+        bodyJson: String,
+    ): String = execute(requestBuilder(url(path)).post(bodyJson.toRequestBody(jsonMedia)).build(), transferClient)
 
     suspend fun post(
         path: String,
@@ -309,7 +349,7 @@ class HttpTransport(
                 .setType(okhttp3.MultipartBody.FORM)
                 .addPart(raw)
                 .build()
-        return execute(requestBuilder(url(path)).post(body).build())
+        return execute(requestBuilder(url(path)).post(body).build(), transferClient)
     }
 
     /**
@@ -336,7 +376,7 @@ class HttpTransport(
                     .header("X-Upload-Total", total.toString())
                     .post(bytes.toRequestBody("application/octet-stream".toMediaType(), offset, end - offset))
             uploadId?.let { builder.header("X-Upload-Id", it) }
-            last = execute(builder.build())
+            last = execute(builder.build(), transferClient)
             offset = end
             onProgress?.invoke((offset.toLong() * 100 / total).toInt())
             if (offset < total) {

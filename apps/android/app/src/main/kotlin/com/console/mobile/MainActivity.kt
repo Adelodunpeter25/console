@@ -35,6 +35,7 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_HARNESS_HOST = "com.console.mobile.HARNESS_HOST"
         const val EXTRA_HARNESS_GRANT = "com.console.mobile.HARNESS_GRANT"
         const val EXTRA_HARNESS_CONTROL_PLANE = "com.console.mobile.HARNESS_CONTROL_PLANE"
+        const val EXTRA_HARNESS_ACCOUNT = "com.console.mobile.HARNESS_ACCOUNT"
         private const val TAG = "ConsoleHarness"
     }
 
@@ -100,6 +101,11 @@ class MainActivity : ComponentActivity() {
         intent?.removeExtra(EXTRA_HARNESS_GRANT)
         intent?.removeExtra(EXTRA_HARNESS_CONTROL_PLANE)
         if (controlPlane.isNotEmpty()) HarnessControlPlane.url = controlPlane
+        if (intent?.getBooleanExtra(EXTRA_HARNESS_ACCOUNT, false) == true) {
+            intent.removeExtra(EXTRA_HARNESS_ACCOUNT)
+            HarnessControlPlane.url = "http://127.0.0.1:1"
+            AppContainer.accountRepository.useHarnessSession()
+        }
         if (host.isEmpty() || grant.isEmpty()) return
         // The shared native library is not shipped for every emulator ABI,
         // and it is only a URL parser here. Accept the two forms the harness

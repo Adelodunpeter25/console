@@ -3,6 +3,7 @@ package browser
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/tools"
 	"github.com/MoeForge/moego/json"
@@ -68,29 +69,37 @@ func (m *Manager) abAvailable() bool { return AgentBrowserPath() != "" }
 func abSession(e *tabEntry) string { return "console-" + e.id }
 
 // abRun runs one agent-browser command against a tab in --cdp mode with a
-// bounded timeout, returning combined output. A non-zero exit or timeout
-// is an error the caller turns into a fallback.
+// bounded timeout. It returns the command's result alone; warnings go to
+// stderr and would otherwise end up inside page text. A failure returns both,
+// since that is where the reason is.
 func (m *Manager) abRun(ctx context.Context, e *tabEntry, args ...string) (string, error) {
+	out, warnings, err := m.abExec(ctx, e, args...)
+	if err != nil {
+		return warnings + out, err
+	}
+	return out, nil
+}
+
+func (m *Manager) abExec(ctx context.Context, e *tabEntry, args ...string) (stdout, stderr string, err error) {
 	bin := AgentBrowserPath()
 	if bin == "" {
-		return "", fmt.Errorf("agent-browser not installed")
+		return "", "", fmt.Errorf("agent-browser not installed")
 	}
 	if e.cdpPort <= 0 {
-		return "", fmt.Errorf("tab has no CDP port")
+		return "", "", fmt.Errorf("tab has no CDP port")
 	}
 	full := append([]string{"--cdp", fmt.Sprint(e.cdpPort), "--session", abSession(e)}, args...)
 	runCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(runCtx, bin, full...)
 	cmd.Env = append(os.Environ(), "AGENT_BROWSER_PIN_TAB=1", "AGENT_BROWSER_NO_VERSION_CHECK=1")
-	var out bytes.Buffer
+	var out, warnings bytes.Buffer
 	cmd.Stdout = &out
-	cmd.Stderr = &out
-	err := cmd.Run()
-	if err != nil {
-		return out.String(), fmt.Errorf("agent-browser %s: %w", strings.Join(args, " "), err)
+	cmd.Stderr = &warnings
+	if err := cmd.Run(); err != nil {
+		return out.String(), warnings.String(), fmt.Errorf("agent-browser %s: %w", strings.Join(args, " "), err)
 	}
-	return out.String(), nil
+	return out.String(), warnings.String(), nil
 }
 
 // abEnsureBound attaches this tab's agent-browser session to the tab's own
@@ -142,11 +151,15 @@ func (m *Manager) abMeta(ctx context.Context, e *tabEntry) (string, string) {
 }
 
 // abSnapshot returns agent-browser's accessibility snapshot text.
-func (m *Manager) abSnapshot(ctx context.Context, e *tabEntry) (string, error) {
+func (m *Manager) abSnapshot(ctx context.Context, e *tabEntry, selector string) (string, error) {
 	if err := m.abEnsureBound(ctx, e); err != nil {
 		return "", err
 	}
-	return m.abRun(ctx, e, "snapshot", "-i")
+	args := []string{"snapshot", "-i"}
+	if selector != "" {
+		args = append(args, "--selector", selector)
+	}
+	return m.abRun(ctx, e, args...)
 }
 
 // abEval runs JavaScript and returns the stringified result via the driver
@@ -180,14 +193,21 @@ func (m *Manager) abNavigate(ctx context.Context, e *tabEntry, url string) error
 	if err := m.abEnsureBound(ctx, e); err != nil {
 		return err
 	}
-	_, err := m.abRun(ctx, e, "open", url)
-	return err
+	if out, err := m.abRun(ctx, e, "open", url); err != nil {
+		return fmt.Errorf("%w: %s", err, strings.TrimSpace(out))
+	}
+	return nil
 }
 
 // abInteract performs click/type against a ref or selector.
 func (m *Manager) abInteract(ctx context.Context, e *tabEntry, action, ref, selector, text string, submit bool) (string, error) {
 	if err := m.abEnsureBound(ctx, e); err != nil {
-		return "", err
+		return "", fmt.Errorf("%w: %v", errAbNotActed, err)
+	}
+	// agent-browser does not understand the kernel's role= locators and can
+	// report success after typing somewhere else; the driver resolves them.
+	if ref == "" && (strings.HasPrefix(selector, "role=") || (action == "type" && strings.HasPrefix(selector, "text="))) {
+		return "", fmt.Errorf("%w: unsupported locator", errAbNotActed)
 	}
 	target := ref
 	if target != "" && !strings.HasPrefix(target, "@") {
@@ -207,59 +227,104 @@ func (m *Manager) abInteract(ctx context.Context, e *tabEntry, action, ref, sele
 			out, err = m.abRun(ctx, e, "find", "text", strings.TrimPrefix(selector, "text="), "click")
 			break
 		}
-		if strings.HasPrefix(selector, "role=") && ref == "" {
-			role := strings.TrimPrefix(selector, "role=")
-			name := ""
-			if i := strings.Index(role, ",name="); i >= 0 {
-				raw := role[i+len(",name="):]
-				role = role[:i]
-				_ = json.Unmarshal([]byte(raw), &name)
-			}
-			args := []string{"find", "role", role, "click"}
-			if name != "" {
-				args = append(args, "--name", name)
-			}
-			out, err = m.abRun(ctx, e, args...)
-			break
-		}
 		out, err = m.abRun(ctx, e, "click", target)
 	case "type":
 		if ref != "" || selector != "" {
-			out, err = m.abRun(ctx, e, "type", target, text)
+			var warnings string
+			out, warnings, err = m.abExec(ctx, e, "fill", target, text)
+			out = warnings + out
 		} else {
 			out, err = m.abRun(ctx, e, "keyboard", "type", text)
 		}
 		if err == nil && submit {
-			_, err = m.abRun(ctx, e, "press", "Enter")
+			if pressOut, pressErr := m.abRun(ctx, e, "press", "Enter"); pressErr != nil {
+				return "", fmt.Errorf("typed the text but could not press Enter: %s: %w", strings.TrimSpace(pressOut), pressErr)
+			}
 		}
 	default:
 		return "", fmt.Errorf("unsupported interaction %q", action)
 	}
 	if err != nil {
-		return "", err
+		return "", abActionError(out, err)
 	}
 	return out, nil
 }
 
+// errAbNotActed marks a failure that happened before agent-browser touched the
+// page, so running the action on the other backend cannot repeat it.
+var errAbNotActed = errors.New("agent-browser did not act")
+
+const mayHaveActed = " (the action may already have taken effect; check the page before retrying)"
+
+var abNotActedMessages = []string{
+	"Element not found", "No element found", "Unknown ref", "is not visible", "is disabled",
+	"read_only", "not_editable", "outside the viewport",
+}
+
+// abActionError turns a failed click/type into its message, marked with
+// errAbNotActed when agent-browser says the page was not touched.
+func abActionError(out string, err error) error {
+	if i := strings.Index(out, "✗"); i >= 0 {
+		out = out[i+len("✗"):]
+	}
+	line, _, _ := strings.Cut(strings.TrimSpace(out), "\n")
+	for _, msg := range abNotActedMessages {
+		if strings.Contains(line, msg) {
+			return fmt.Errorf("%w: %s", errAbNotActed, line)
+		}
+	}
+	if line == "" {
+		return err
+	}
+	return errors.New(line)
+}
+
+func (e *tabEntry) setDriverRefs(v bool) {
+	e.abMu.Lock()
+	defer e.abMu.Unlock()
+	e.driverRefs = v
+}
+
+func (e *tabEntry) hasDriverRefs() bool {
+	e.abMu.Lock()
+	defer e.abMu.Unlock()
+	return e.driverRefs
+}
+
 // abHandleInteraction serves snapshot/click/type via agent-browser. ok=false
-// means the caller should fall back to the built-in driver.
+// means the caller should run the built-in driver; for click and type that is
+// only when agent-browser certainly did nothing.
 func (m *Manager) abHandleInteraction(ctx context.Context, e *tabEntry, req tools.BrowserActionRequest) (tools.BrowserActionResult, bool) {
+	ref := strings.TrimSpace(req.Ref)
+	if req.Action != "snapshot" && ref != "" && e.hasDriverRefs() {
+		return tools.BrowserActionResult{}, false
+	}
 	url, title := m.abMeta(ctx, e)
 	header := formatTabHeader(e.id, title, url)
 	switch req.Action {
 	case "snapshot":
-		out, err := m.abSnapshot(ctx, e)
+		out, err := m.abSnapshot(ctx, e, strings.TrimSpace(req.Selector))
 		if err != nil {
 			return tools.BrowserActionResult{}, false
 		}
+		e.setDriverRefs(false)
 		return tools.BrowserActionResult{Result: header + "\n\n" + out}, true
 	case "click", "type":
-		out, err := m.abInteract(ctx, e, req.Action, strings.TrimSpace(req.Ref), strings.TrimSpace(req.Selector), req.Text, req.Submit)
-		if err != nil {
-			return tools.BrowserActionResult{}, false
+		out, err := m.abInteract(ctx, e, req.Action, ref, strings.TrimSpace(req.Selector), req.Text, req.Submit)
+		if errors.Is(err, errAbNotActed) {
+			if ref == "" {
+				return tools.BrowserActionResult{}, false
+			}
+			return tools.BrowserActionResult{Error: fmt.Sprintf("[tab %s] %v. Take a new snapshot and use a fresh ref.", e.id, err)}, true
 		}
-		_ = out
-		return tools.BrowserActionResult{Result: header + "\n\n" + out + "\n(Take a new snapshot if the page changed.)"}, true
+		if err != nil {
+			return tools.BrowserActionResult{Error: fmt.Sprintf("[tab %s] %v%s", e.id, err, mayHaveActed)}, true
+		}
+		res := tools.BrowserActionResult{Result: header + "\n\n" + out + "\n(Take a new snapshot if the page changed.)"}
+		if strings.Contains(out, "effect_not_observed") {
+			res.Notes = append(res.Notes, "The field did not change after typing; it may be read-only. Check its value before continuing.")
+		}
+		return res, true
 	default:
 		return tools.BrowserActionResult{}, false
 	}

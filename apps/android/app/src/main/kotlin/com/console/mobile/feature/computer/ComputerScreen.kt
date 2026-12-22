@@ -39,6 +39,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.console.mobile.AppContainer
 import com.console.mobile.ui.components.common.new.PageHeader
 import com.console.mobile.ui.theme.NewTheme
+import kotlinx.coroutines.isActive
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -78,10 +79,13 @@ fun ComputerScreen(
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var pageReady by remember { mutableStateOf(false) }
 
-    val streamUrl =
-        remember(serverId) {
-            if (serverId == null) "" else AppContainer.deviceRepository.getComputerStreamUrl(serverId)
-        }
+    var streamUrl by remember(serverId) { mutableStateOf("") }
+    LaunchedEffect(serverId) {
+        if (serverId == null) return@LaunchedEffect
+        runCatching { AppContainer.deviceRepository.getComputerStreamUrl(serverId) }
+            .onSuccess { streamUrl = it }
+            .onFailure { if (isActive) streamStatus = "error" }
+    }
 
     LaunchedEffect(streamUrl, webViewRef, pageReady) {
         val wv = webViewRef ?: return@LaunchedEffect

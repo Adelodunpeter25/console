@@ -82,6 +82,8 @@ func consoleCatalog() []methodDef {
 			"include_deleted": boolean(false, "read a soft-deleted session"),
 		}, handler: (*Runtime).sessionsRead},
 		{name: "session.delete", description: "Soft-delete a session; it must not be running.", requiresFullAccess: true, args: map[string]ArgSpec{"session_id": str(true, "session id")}, handler: (*Runtime).sessionsDelete},
+		{name: "session.settle", description: "Settle a finished chat: moves it to the Settled section, unpins and unsnoozes it, and closes its browser tabs. Chats left settled for 7 days are soft-deleted. It must not be running or have a queued prompt.", requiresFullAccess: true, args: map[string]ArgSpec{"session_id": str(true, "session id")}, handler: (*Runtime).sessionsSettle},
+		{name: "session.unsettle", description: "Move a settled chat back to active.", requiresFullAccess: true, args: map[string]ArgSpec{"session_id": str(true, "session id")}, handler: (*Runtime).sessionsUnsettle},
 		{name: "session.search", description: "Find messages containing every word of a query across sessions.", args: map[string]ArgSpec{
 			"query":           str(true, "words to search for, case-insensitive"),
 			"session_id":      str(false, "search one session"),

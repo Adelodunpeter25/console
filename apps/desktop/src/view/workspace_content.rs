@@ -170,18 +170,11 @@ impl ConsoleDesktopApp {
         if let Some(console_core::WorkspaceTabConfig::AgentBrowser {
             session_id,
             server_id,
-            tab_id,
             ..
         }) = active_tab
         {
-            let view = self.agent_browser_view(
-                session_id,
-                server_id.as_deref(),
-                tab_id.as_deref(),
-                window,
-                cx,
-            );
-            view.update(cx, |view, cx| view.sync_native_state(true, cx));
+            self.refresh_stale_agent_browser_tabs(session_id, cx);
+            let view = self.agent_browser_view(session_id, server_id.as_deref(), cx);
             return div().size_full().child(view).into_any_element();
         }
 
@@ -1349,7 +1342,7 @@ impl ConsoleDesktopApp {
         // path, this is the floor under a missed event.
         if let Some(session_id) = snapshot.session_id.as_deref() {
             self.refresh_stale_session_pull_requests(session_id, cx);
-            self.refresh_agent_browser_tabs(session_id, cx);
+            self.refresh_stale_agent_browser_tabs(session_id, cx);
         }
 
         let pane_session_id = snapshot.session_id.clone();
@@ -1572,18 +1565,20 @@ impl ConsoleDesktopApp {
             if tabs.is_empty() {
                 return None;
             }
-            self.refresh_agent_browser_tabs(session_id, cx);
             let entity = entity.clone();
             let session_id = session_id.clone();
             Some(Rc::new(move |_window: &mut Window, cx: &mut App| {
                 if let Some(app) = entity.upgrade() {
                     app.update(cx, |this, cx| {
-                        this.open_agent_browser_tab(&session_id, cx);
+                        this.watch_agent_browser(&session_id, cx);
                     });
                 }
             })
                 as Rc<dyn Fn(&mut Window, &mut App) + 'static>)
         });
+        let browser_preview = pane_session_id
+            .as_deref()
+            .and_then(|session_id| self.agent_browser_preview(session_id, cx));
         let pills_key = format!("composer-pills-{pane_id}");
         let composer_pills_row = composer_pills(
             &pills_key,
@@ -1623,6 +1618,10 @@ impl ConsoleDesktopApp {
                     // once during app initialization, not mutated from this
                     // render path.
                     .child(pane_transcript)
+                    // Before the pills, so their popovers open over it.
+                    .when_some(browser_preview, |el, preview| {
+                        el.child(gpui::deferred(preview))
+                    })
                     // Status pills float over the transcript's bottom edge rather
                     // than occupying a band of their own; the transcript keeps a
                     // matching bottom inset so the last row can scroll clear.

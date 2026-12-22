@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/MoeForge/moego/json"
@@ -212,7 +213,10 @@ func (m *Manager) abExtract(ctx context.Context, e *tabEntry, specText string) (
 		deadline := time.Now().Add(time.Duration(waitMs) * time.Millisecond)
 		for time.Now().Before(deadline) {
 			sig, err := m.abEval(ctx, e, abExtractSigJS(string(lit)))
-			if err == nil && sig != prev {
+			// A page still loading reports no rows or a missing scope; taking
+			// that as the new page would extract it half-built.
+			pending := strings.HasPrefix(sig, "0:") || strings.HasPrefix(sig, "__")
+			if err == nil && !pending && sig != prev {
 				break
 			}
 			select {
@@ -261,6 +265,7 @@ func (m *Manager) setAbLastSig(e *tabEntry, sig string) {
 
 func abExtractSigJS(specLit string) string {
 	return fmt.Sprintf(`(() => {
+		if (document.readyState === 'loading') return '__loading__';
 		const spec = JSON.parse(%s);
 		const norm = (v) => (v || '').replace(/\s+/g, ' ').trim();
 		const vis = (el) => {

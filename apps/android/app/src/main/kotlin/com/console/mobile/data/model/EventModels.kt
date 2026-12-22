@@ -133,6 +133,10 @@ data class AgentSessionEvent(
     // decoded with Moshi in ChatEvents.
     val context: JsonElement? = null,
     val result: JsonElement? = null,
+    // toolExecutionResult: where the whole body is, and its size in bytes. A
+    // large body arrives as a preview only; both are absent from an older server.
+    val resultMessageId: String? = null,
+    val resultSize: Long? = null,
     val results: List<JsonElement>? = null,
     // backgroundWorkContinue label ("Bash tool completed, continuing agent").
     val message: String? = null,

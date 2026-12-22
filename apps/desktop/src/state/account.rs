@@ -149,6 +149,24 @@ fn now_ms() -> i64 {
         .unwrap_or_default()
 }
 
+type MintLock = tokio::sync::Mutex<Option<std::time::Instant>>;
+
+/// Held while a server's token is being minted, so the many requests of a
+/// start or a reconnect share one mint instead of each asking for its own.
+/// Holds when the last mint failed, so those waiting on it do not each sit
+/// through a timeout of their own.
+fn mint_lock(server_id: &str) -> std::sync::Arc<MintLock> {
+    type Locks = std::sync::Mutex<HashMap<String, std::sync::Arc<MintLock>>>;
+    static LOCKS: std::sync::OnceLock<Locks> = std::sync::OnceLock::new();
+    LOCKS
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .entry(server_id.to_string())
+        .or_default()
+        .clone()
+}
+
 /// The token for an account server, fetched when missing or about to end.
 /// Account tokens end after 15 minutes, so this runs before every start of a
 /// request, and the connection is rebuilt only when the token changed.
@@ -163,6 +181,9 @@ pub async fn fresh_server_token_for_url(
     server_id: &str,
     url: Option<&str>,
 ) -> Option<String> {
+    let lock = mint_lock(server_id);
+    let asked_at = std::time::Instant::now();
+    let mut failed_at = lock.lock().await;
     if let Some((token, ends)) = token_cache().lock().ok()?.get(server_id).cloned()
         && ends - now_ms() > TOKEN_MARGIN_MS
     {
@@ -179,10 +200,16 @@ pub async fn fresh_server_token_for_url(
             return Some(token);
         }
     }
-    let (token, ends) = AccountApi::default()
+    if failed_at.is_some_and(|at| at >= asked_at) {
+        return None;
+    }
+    let minted = AccountApi::default()
         .server_token(&session.token, server_id)
-        .await
-        .ok()?;
+        .await;
+    let Ok((token, ends)) = minted else {
+        *failed_at = Some(std::time::Instant::now());
+        return None;
+    };
     token_cache()
         .lock()
         .ok()?
@@ -434,9 +461,11 @@ impl ConsoleDesktopApp {
         });
         cx.spawn(async move |entity, cx| {
             let api = AccountApi::default();
-            let servers = api.servers(&session.token).await;
-            let devices_now = api.devices(&session.token).await;
-            let pending = api.pending(&session.token).await;
+            let (servers, devices_now, pending) = futures::join!(
+                api.servers(&session.token),
+                api.devices(&session.token),
+                api.pending(&session.token)
+            );
             let _ = cx.update(|cx| {
                 let Some(app) = entity.upgrade() else { return };
                 app.update(cx, |this, cx| match servers {
@@ -578,8 +607,7 @@ impl ConsoleDesktopApp {
                             url: server.base_url.clone(),
                         });
                     self.save_persisted_environments();
-                    self.probe_environment(env_id.clone(), cx);
-                    self.load_all_environment_sessions(cx);
+                    self.load_environment_sessions(env_id.clone(), cx);
                     self.sync_bus_streams(cx);
                     crate::window::broadcast_settings_refresh(cx);
                 }

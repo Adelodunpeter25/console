@@ -70,6 +70,9 @@ type ToolResult struct {
 	Html       *HtmlArtifact   `json:"html,omitempty"`
 	McpApp     *McpAppArtifact `json:"mcpApp,omitempty"`
 	Calls      []InnerCall     `json:"calls,omitempty"`
+	// Data is the typed form of Content for code scripts. It is never sent to
+	// a provider, a client or the transcript.
+	Data any `json:"-"`
 }
 
 // UnwrapJSONString turns a JSON-encoded string back into its text. Scripts
@@ -167,6 +170,9 @@ type Envelope struct {
 	McpApp *McpAppArtifact
 	// Calls lists the tool calls a code script made.
 	Calls []InnerCall
+	// Data is the typed form of Content for code scripts, so they do not have
+	// to parse text written for a model.
+	Data any
 }
 
 // Tool is the agent-callable unit. Schema() is derived from the input

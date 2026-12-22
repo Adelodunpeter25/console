@@ -61,7 +61,7 @@ impl IntegrationService {
             .await;
         let resp = self
             .transport
-            .client()
+            .slow_client()
             .post(&url)
             .headers(self.transport.build_headers().await)
             .send()
@@ -90,7 +90,7 @@ impl IntegrationService {
             .await;
         let resp = self
             .transport
-            .client()
+            .slow_client()
             .post(&url)
             .headers(self.transport.build_headers().await)
             .send()

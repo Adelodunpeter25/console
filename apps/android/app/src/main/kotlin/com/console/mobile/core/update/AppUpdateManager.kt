@@ -87,9 +87,7 @@ object AppUpdateManager {
                     _prompt.value = UpdatePrompt.Available(manifest)
                 } else {
                     // A leftover download is this version or older; installPendingUpdate would offer it again.
-                    withContext(Dispatchers.IO) {
-                        File(File(AppContainer.appContext.cacheDir, "updates"), "app-release.apk").delete()
-                    }
+                    withContext(Dispatchers.IO) { AppUpdater.deleteDownloads() }
                 }
             } catch (_: Exception) {
             }

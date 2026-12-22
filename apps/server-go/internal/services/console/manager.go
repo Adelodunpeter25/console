@@ -29,6 +29,7 @@ type Manager struct {
 	webhooks       *webhooks.Service
 	webhookBaseURL func() string
 	active         func(string) bool
+	settled        func(string)
 	start          StartFunc
 	boxProvision   func(sessionID, source string, prompt services.LaunchPrompt)
 	abort          func(string) bool
@@ -139,6 +140,19 @@ func (m *Manager) boxProvisionFn() func(sessionID, source string, prompt service
 	return m.boxProvision
 }
 
+// SetSettled attaches the cleanup that follows console.session.settle.
+func (m *Manager) SetSettled(fn func(string)) {
+	m.mu.Lock()
+	m.settled = fn
+	m.mu.Unlock()
+}
+
+func (m *Manager) settledFn() func(string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.settled
+}
+
 // SetBackgroundWork attaches the background-work manager used by
 // console.sessions.wait(). It takes a getter because the run service can swap
 // its manager.
@@ -167,6 +181,7 @@ func (m *Manager) sessionRuntime(sessionID, projectID, cwd string) (*Runtime, er
 		runtime.sessionID = sessionID
 		runtime.boxProvision = m.boxProvisionFn()
 		runtime.work = m.backgroundWork()
+		runtime.settled = m.settledFn()
 		runtime.automations = m.automationStore()
 		runtime.webhooks = m.webhookStore()
 		runtime.webhookBaseURL = m.webhookBaseURLFn()
