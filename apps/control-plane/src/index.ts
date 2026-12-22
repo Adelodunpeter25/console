@@ -1,4 +1,4 @@
-import { handleAccount } from "./account/routes.ts";
+import { handleAccount } from "./account/routes/index.ts";
 import { handleRelay } from "./relay/routes.ts";
 
 export { Account } from "./account/account_do.ts";
@@ -17,7 +17,7 @@ export default {
 			return (await handleAccount(request)) ?? (await handleRelay(request));
 		} catch (e) {
 			console.error("unhandled", e);
-			return Response.json({ error: { code: "internal", message: String(e) } }, { status: 500 });
+			return Response.json({ error: { code: "internal", message: "Something went wrong." } }, { status: 500 });
 		}
 	},
 } satisfies ExportedHandler;

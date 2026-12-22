@@ -14,10 +14,10 @@ export async function readJson(request: Request): Promise<Record<string, unknown
 
 export const str = (v: unknown) => (typeof v === "string" ? v : "");
 
-export async function sha256Hex(s: string): Promise<string> {
-	const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
-	return Array.from(new Uint8Array(d), (b) => b.toString(16).padStart(2, "0")).join("");
+/** The trimmed name in ${field}, or undefined when it is empty or too long. */
+export async function readName(request: Request, field = "name"): Promise<string | undefined> {
+	const name = str((await readJson(request))[field]).trim();
+	return name && name.length <= 80 ? name : undefined;
 }
 
-export const randomToken = (bytes = 32) =>
-	Array.from(crypto.getRandomValues(new Uint8Array(bytes)), (b) => b.toString(16).padStart(2, "0")).join("");
+export const bearer = (request: Request) => /^Bearer\s+(\S+)$/i.exec(request.headers.get("authorization") ?? "")?.[1] ?? "";

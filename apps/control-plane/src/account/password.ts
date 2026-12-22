@@ -1,8 +1,9 @@
-// Workers caps PBKDF2 at 100000 iterations.
-var ITERATIONS = 100_000;
+import { hex } from "../crypto.ts";
 
-var hex = (b: ArrayBuffer | Uint8Array) => Array.from(new Uint8Array(b), (x) => x.toString(16).padStart(2, "0")).join("");
-var unhex = (s: string) => Uint8Array.from(s.match(/../g) ?? [], (h) => parseInt(h, 16));
+// Workers caps PBKDF2 at 100000 iterations.
+const ITERATIONS = 100_000;
+
+const unhex = (s: string) => Uint8Array.from(s.match(/../g) ?? [], (h) => parseInt(h, 16));
 
 async function derive(password: string, salt: Uint8Array, iterations: number): Promise<string> {
 	const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
