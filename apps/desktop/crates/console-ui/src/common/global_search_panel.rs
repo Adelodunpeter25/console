@@ -71,7 +71,7 @@ fn group_matches(matches: Vec<GrepMatch>) -> Vec<FileGroup> {
         groups.push(FileGroup {
             icon_key,
             rel_path: m.rel_path.clone(),
-            file_name: base_name(&m.rel_path).to_string(),
+            file_name: base_name(&m.rel_path),
             matches: vec![m],
         });
     }

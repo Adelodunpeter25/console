@@ -1,0 +1,161 @@
+package com.console.mobile.feature.settings
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.console.mobile.AppContainer
+import com.console.mobile.data.account.AccountServer
+import com.console.mobile.data.api.ConsoleApi
+import com.console.mobile.data.api.EgressStatus
+import com.console.mobile.ui.components.common.new.ActionButton
+import com.console.mobile.ui.components.common.new.BaseSheet
+import com.console.mobile.ui.components.common.new.Section
+import com.console.mobile.ui.components.common.new.SectionCard
+import com.console.mobile.ui.components.common.new.SectionDivider
+import com.console.mobile.ui.theme.NewTheme
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+
+/** A server's internet sharing and the route its agent browser takes. */
+@Composable
+fun ServerInternet(
+    server: AccountServer,
+    online: Boolean?,
+) {
+    val scope = rememberCoroutineScope()
+    var status by remember(server.id) { mutableStateOf<EgressStatus?>(null) }
+    var busy by remember(server.id) { mutableStateOf(false) }
+    var error by remember(server.id) { mutableStateOf<String?>(null) }
+    var test by remember(server.id) { mutableStateOf<String?>(null) }
+    var choosing by remember(server.id) { mutableStateOf(false) }
+
+    fun call(block: suspend (ConsoleApi) -> Unit) {
+        val api = AppContainer.accountSync.connectionId(server)?.let(AppContainer.settingsServers::api) ?: return
+        busy = true
+        error = null
+        scope.launch {
+            try {
+                block(api)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                test = null
+                error = e.message ?: "Could not reach the server."
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    LaunchedEffect(server.id, online) {
+        if (online == true) call { status = it.egressStatus() }
+    }
+
+    Section("Internet") {
+        SectionCard {
+            val current = status
+            if (online != true || current == null) {
+                Text(
+                    when {
+                        online == false -> "Bring ${server.name} online to change these."
+                        error != null -> "These settings could not be loaded."
+                        else -> "Loading…"
+                    },
+                    color = NewTheme.TextSecondary,
+                    fontSize = 14.sp,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
+                )
+                return@SectionCard
+            }
+            InternetRow("Share internet", "Let your other servers browse through ${server.name}") {
+                Switch(
+                    checked = current.share,
+                    onCheckedChange = { on ->
+                        test = null
+                        call { status = it.updateEgress(share = on) }
+                    },
+                    enabled = !busy,
+                )
+            }
+            SectionDivider()
+            InternetRow("Agent browses through", "The browser the agent uses on ${server.name}") {
+                val chosen = current.peers.firstOrNull { it.id == current.via }
+                ActionButton(
+                    chosen?.name ?: if (current.via.isEmpty()) "Direct" else "Removed server",
+                    { choosing = true },
+                    surface = NewTheme.Raised,
+                    enabled = !busy,
+                )
+            }
+            SectionDivider()
+            InternetRow("Check the connection", test ?: "See which address websites see") {
+                ActionButton(
+                    "Test",
+                    {
+                        test = "Testing…"
+                        call { test = "Websites see ${it.testEgress()}" }
+                    },
+                    surface = NewTheme.Raised,
+                    enabled = !busy,
+                )
+            }
+        }
+    }
+    error?.let { Text(it, color = NewTheme.Danger, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp, start = 4.dp)) }
+
+    val current = status
+    if (choosing && current != null) {
+        BaseSheet(onDismiss = { choosing = false }, title = "Agent browses through") {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                fun choose(id: String) {
+                    choosing = false
+                    test = null
+                    call { status = it.updateEgress(via = id) }
+                }
+                ActionButton("Direct", { choose("") }, modifier = Modifier.fillMaxWidth())
+                current.peers.forEach { peer ->
+                    ActionButton(
+                        if (peer.share) peer.name else "${peer.name} (not sharing)",
+                        { choose(peer.id) },
+                        enabled = peer.share,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun InternetRow(
+    title: String,
+    line: String,
+    control: @Composable () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, color = NewTheme.TextPrimary, fontSize = 14.sp)
+            Text(line, color = NewTheme.TextSecondary, fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp))
+        }
+        control()
+    }
+}

@@ -179,7 +179,9 @@ pub fn render_session_card_content(
     project_name: &str,
     environment_name: Option<&str>,
     branch: Option<&str>,
+    checkout_icon: IconName,
     is_worktree: bool,
+    checkout_label: &'static str,
     status_label: &str,
     status_color: Hsla,
     status_mark: CardStatusMark,
@@ -339,7 +341,7 @@ pub fn render_session_card_content(
                             .w(px(60.0))
                             .flex_none()
                             .text_color(theme.text_tertiary)
-                            .child("Branch"),
+                            .child(checkout_label),
                     )
                     .child(
                         div()
@@ -349,7 +351,7 @@ pub fn render_session_card_content(
                             .items_center()
                             .gap_x(px(5.0))
                             .text_color(theme.text_secondary)
-                            .child(app_icon(IconName::GitBranch, 13.0, theme.text_tertiary))
+                            .child(app_icon(checkout_icon, 13.0, theme.text_tertiary))
                             .child(div().flex_1().min_w_0().truncate().child(if is_worktree {
                                 format!("{b} (worktree)")
                             } else {

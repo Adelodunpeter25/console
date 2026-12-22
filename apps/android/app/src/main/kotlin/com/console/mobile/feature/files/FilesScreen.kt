@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -35,13 +37,12 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.console.mobile.AppContainer
 import com.console.mobile.SharedNative.GitBadgeInfo
 import com.console.mobile.core.util.SEARCH_DEBOUNCE_MS
-import com.console.mobile.core.util.saveToDownloads
-import com.console.mobile.ui.components.ConfirmButton
-import com.console.mobile.ui.components.confirmAlert
 import com.console.mobile.core.util.closestMatch
+import com.console.mobile.core.util.downloadToDevice
 import com.console.mobile.core.util.isBareFileName
 import com.console.mobile.core.util.openInBrowser
 import com.console.mobile.core.util.parseLineSuffix
@@ -49,6 +50,7 @@ import com.console.mobile.core.util.stripLineSuffix
 import com.console.mobile.data.model.FilePreviewKind
 import com.console.mobile.data.model.filePreviewKind
 import com.console.mobile.feature.chat.html.HtmlPreviewWebView
+import com.console.mobile.ui.components.ConfirmButton
 import com.console.mobile.ui.components.common.new.EmptyView
 import com.console.mobile.ui.components.common.new.ExpandingSearchHeader
 import com.console.mobile.ui.components.common.new.HeaderIconButton
@@ -59,6 +61,7 @@ import com.console.mobile.ui.components.common.new.PageBottomPadding
 import com.console.mobile.ui.components.common.new.PageHeader
 import com.console.mobile.ui.components.common.new.PageHeaderHeight
 import com.console.mobile.ui.components.common.new.ProvideHazeState
+import com.console.mobile.ui.components.confirmAlert
 import com.console.mobile.ui.theme.NewTheme
 import console.v1.FsTreeEntry
 import dev.chrisbanes.haze.hazeSource
@@ -67,8 +70,8 @@ import io.github.lyxnx.compose.ui.tablericons.outline.AlertTriangle
 import io.github.lyxnx.compose.ui.tablericons.outline.Code
 import io.github.lyxnx.compose.ui.tablericons.outline.DotsVertical
 import io.github.lyxnx.compose.ui.tablericons.outline.FolderOpen
-import io.github.lyxnx.compose.ui.tablericons.outline.Globe
 import io.github.lyxnx.compose.ui.tablericons.outline.Search
+import io.github.lyxnx.compose.ui.tablericons.outline.World
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -89,15 +92,19 @@ fun FilesScreen(onBack: () -> Unit) {
     val serverId = context.serverId
     val projectRoot = context.projectRoot
     val androidContext = LocalContext.current
+    val appState by AppContainer.appStateHolder.state.collectAsStateWithLifecycle()
 
     var searchQuery by remember { mutableStateOf("") }
     var searchOpen by remember { mutableStateOf(false) }
     var debounced by remember { mutableStateOf("") }
     var searchResults by remember { mutableStateOf<List<FsTreeEntry>?>(null) }
     val resultsListState = rememberLazyListState()
+    val treeListState = rememberLazyListState()
+    var revealedPath by remember { mutableStateOf<String?>(null) }
     var searching by remember { mutableStateOf(false) }
     var entries by remember { mutableStateOf<List<FsTreeEntry>>(emptyList()) }
     var entriesLoading by remember { mutableStateOf(false) }
+    var loadedRoot by remember { mutableStateOf<String?>(null) }
     var entriesError by remember { mutableStateOf<String?>(null) }
     var expanded by remember { mutableStateOf(setOf<String>()) }
     var childrenByPath by remember { mutableStateOf<Map<String, List<FsTreeEntry>>>(emptyMap()) }
@@ -124,6 +131,7 @@ fun FilesScreen(onBack: () -> Unit) {
         try {
             val res = withContext(Dispatchers.IO) { AppContainer.fsRepository.browseDirectory(serverId, projectRoot, true) }
             entries = res.entries
+            loadedRoot = projectRoot
         } catch (e: Exception) {
             entriesError = e.message ?: "Failed to load directory."
         } finally {
@@ -158,7 +166,13 @@ fun FilesScreen(onBack: () -> Unit) {
                         res
                             .map {
                                 FsTreeEntry(
-                                    name = it.relative_path.substringAfterLast('/').ifBlank { it.absolute_path.split("/").lastOrNull().orEmpty() },
+                                    name =
+                                        it.relative_path.substringAfterLast('/').ifBlank {
+                                            it.absolute_path
+                                                .split("/")
+                                                .lastOrNull()
+                                                .orEmpty()
+                                        },
                                     path = it.absolute_path,
                                     is_dir = it.is_dir,
                                     icon_key = it.icon_key,
@@ -223,6 +237,7 @@ fun FilesScreen(onBack: () -> Unit) {
                         Dispatchers.IO,
                     ) { AppContainer.fsRepository.browseDirectory(serverId ?: error("No server is saved"), projectRoot, true) }
                 entries = res.entries
+                loadedRoot = projectRoot
                 entriesError = null
             } catch (e: Exception) {
                 entriesError = e.message
@@ -247,12 +262,14 @@ fun FilesScreen(onBack: () -> Unit) {
 
     fun downloadFile(entry: FsTreeEntry) {
         val server = serverId ?: return
-        scope.launch {
+        AppContainer.actionScope.launch {
             try {
-                val bytes = withContext(Dispatchers.IO) {
-                    AppContainer.fsRepository.downloadFile(server, entry.path)
-                }
-                val saved = withContext(Dispatchers.IO) { saveToDownloads(androidContext, entry.name, bytes) }
+                val saved =
+                    withContext(Dispatchers.IO) {
+                        downloadToDevice(androidContext, entry.name) {
+                            AppContainer.fsRepository.downloadFile(server, entry.path, it)
+                        }
+                    }
                 confirmAlert("Downloaded ${saved.displayName}", "Saved to Downloads.")
             } catch (e: Exception) {
                 confirmAlert("Couldn't download ${entry.name}", e.message ?: "Try again.")
@@ -271,34 +288,36 @@ fun FilesScreen(onBack: () -> Unit) {
         confirmAlert(
             title = "Delete",
             message = message,
-            buttons = listOf(
-                ConfirmButton("Cancel", cancel = true),
-                ConfirmButton("Delete", destructive = true, onPress = {
-                    scope.launch {
-                        try {
-                            withContext(Dispatchers.IO) {
-                                if (entry.is_dir) {
-                                    AppContainer.fsRepository.deleteDirectory(server, entry.path)
-                                } else {
-                                    AppContainer.fsRepository.deleteFile(server, entry.path)
+            buttons =
+                listOf(
+                    ConfirmButton("Cancel", cancel = true),
+                    ConfirmButton("Delete", destructive = true, onPress = {
+                        AppContainer.actionScope.launch {
+                            try {
+                                withContext(Dispatchers.IO) {
+                                    if (entry.is_dir) {
+                                        AppContainer.fsRepository.deleteDirectory(server, entry.path)
+                                    } else {
+                                        AppContainer.fsRepository.deleteFile(server, entry.path)
+                                    }
                                 }
+                                refreshTree()
+                            } catch (e: Exception) {
+                                confirmAlert("Couldn't delete ${entry.name}", e.message ?: "Try again.")
                             }
-                            refreshTree()
-                        } catch (e: Exception) {
-                            confirmAlert("Couldn't delete ${entry.name}", e.message ?: "Try again.")
                         }
-                    }
-                }),
-            ),
+                    }),
+                ),
         )
     }
 
-    val rowActions = FileTreeRowActions(
-        onDownload = ::downloadFile,
-        onDelete = ::deleteEntry,
-        onOpenHtmlBrowser = { e -> selectFile(e.path, e.size) },
-        onOpenHtmlEditor = { e -> selectFile(e.path, e.size, forceEditor = true) },
-    )
+    val rowActions =
+        FileTreeRowActions(
+            onDownload = ::downloadFile,
+            onDelete = ::deleteEntry,
+            onOpenHtmlBrowser = { e -> selectFile(e.path, e.size) },
+            onOpenHtmlEditor = { e -> selectFile(e.path, e.size, forceEditor = true) },
+        )
 
     // A link in chat asked for this file: open it once the project is known.
     val pendingFile = context.pendingFilePath
@@ -329,6 +348,60 @@ fun FilesScreen(onBack: () -> Unit) {
         }
     }
 
+    // "Reveal in file tree" from a transcript link: switch to Files (already
+    // done by the app state), expand the ancestors, and select the row.
+    val pendingReveal = appState.pendingRevealPath
+    LaunchedEffect(pendingReveal, projectRoot) {
+        if (pendingReveal == null || projectRoot == null) return@LaunchedEffect
+        AppContainer.appStateHolder.consumePendingReveal()
+        val cwd = context.sessionCwd
+        var target = context.resolve(pendingReveal)
+        if (isBareFileName(pendingReveal)) {
+            val name = stripLineSuffix(pendingReveal.trim())
+            val found =
+                runCatching {
+                    AppContainer.fsRepository.searchFiles(serverId ?: error("No server is saved"), projectRoot, name, 20, false)
+                }.getOrDefault(emptyList())
+                    .filter { !it.is_dir && it.absolute_path.substringAfterLast('/').equals(name, ignoreCase = true) }
+                    .map { it.absolute_path }
+            if (target !in found) closestMatch(cwd ?: projectRoot, found)?.let { target = it }
+        }
+        // Expand every ancestor of the target so the row is visible.
+        val ancestors = mutableSetOf<String>()
+        var parent = java.io.File(target).parent
+        while (parent != null && parent.startsWith(projectRoot)) {
+            ancestors += parent
+            parent = java.io.File(parent).parent
+        }
+        expanded = expanded + ancestors
+        revealedPath = target
+        // Load each expanded folder so the tree can show the path.
+        ancestors.forEach { dir ->
+            if (!childrenByPath.containsKey(dir) && !loadingDirs.contains(dir)) {
+                loadingDirs = loadingDirs + dir
+                scope.launch {
+                    try {
+                        val kids = withContext(Dispatchers.IO) { (context.api ?: error("No server is saved")).getFsEntries(dir, 1, true) }
+                        childrenByPath = childrenByPath + (dir to kids)
+                    } catch (_: Exception) {
+                    } finally {
+                        loadingDirs = loadingDirs - dir
+                    }
+                }
+            }
+        }
+    }
+
+    // Bring the revealed row into view once all of its ancestors have loaded.
+    LaunchedEffect(revealedPath, entries, expanded, childrenByPath) {
+        val path = revealedPath ?: return@LaunchedEffect
+        val rows = flattenTree(entries, expanded, childrenByPath, loadingDirs)
+        val index = rows.indexOfFirst { it.entry?.path == path }
+        if (index >= 0) {
+            treeListState.animateScrollToItem(index, -80)
+            revealedPath = null
+        }
+    }
     val sel = selectedPath
     if (sel != null && selected != null) {
         val fileName = sel.substringAfterLast('/')
@@ -371,6 +444,7 @@ fun FilesScreen(onBack: () -> Unit) {
                 PageHeader(
                     title = fileName,
                     subtitle = subtitle,
+                    groupActions = false,
                     blurred = true,
                     backgroundColor = NewTheme.Black,
                     onBack = { preview.clearSelection() },
@@ -379,19 +453,12 @@ fun FilesScreen(onBack: () -> Unit) {
                         if (kind == FilePreviewKind.HTML) {
                             {
                                 Box {
-                                    IconButton(onClick = { htmlMenuOpen = true }) {
-                                        Icon(
-                                            TablerIcons.Outline.DotsVertical,
-                                            contentDescription = "HTML options",
-                                            tint = NewTheme.TextPrimary,
-                                            modifier = Modifier.size(20.dp),
-                                        )
-                                    }
+                                    HeaderIconButton(TablerIcons.Outline.DotsVertical, "HTML options", onClick = { htmlMenuOpen = true })
                                     OverflowMenu(expanded = htmlMenuOpen, onDismissRequest = { htmlMenuOpen = false }) {
                                         if (preview.state.htmlAsEditor) {
                                             OverflowMenuItem(
                                                 label = "Open in browser",
-                                                icon = TablerIcons.Outline.Globe,
+                                                icon = TablerIcons.Outline.World,
                                                 onClick = {
                                                     htmlMenuOpen = false
                                                     preview.setHtmlAsEditor(false)
@@ -444,15 +511,17 @@ fun FilesScreen(onBack: () -> Unit) {
 
     ProvideHazeState { hazeState ->
         val pullState = rememberPullToRefreshState()
+        val loaded = loadedRoot == projectRoot
+        val refreshing = entriesLoading && (entries.isNotEmpty() || loaded)
         Box(modifier = Modifier.fillMaxSize().background(NewTheme.Black)) {
             PullToRefreshBox(
-                isRefreshing = entriesLoading && entries.isNotEmpty(),
+                isRefreshing = refreshing,
                 onRefresh = { refreshTree() },
                 state = pullState,
                 indicator = {
                     PullToRefreshDefaults.Indicator(
                         state = pullState,
-                        isRefreshing = entriesLoading && entries.isNotEmpty(),
+                        isRefreshing = refreshing,
                         modifier = Modifier.align(Alignment.TopCenter).padding(top = PageHeaderHeight),
                     )
                 },
@@ -466,15 +535,20 @@ fun FilesScreen(onBack: () -> Unit) {
                         .collect { scrolling -> if (scrolling) keyboard?.hide() }
                 }
                 when {
-                    projectRoot == null ->
+                    projectRoot == null -> {
                         EmptyView(
                             title = "No project selected",
                             description = "Add a project folder in Settings → Projects.",
                             icon = TablerIcons.Outline.FolderOpen,
                             modifier = Modifier.fillMaxSize().padding(top = PageHeaderHeight),
                         )
-                    entriesLoading && entries.isEmpty() -> LoadingState(modifier = Modifier.fillMaxSize().padding(top = PageHeaderHeight))
-                    entriesError != null && entries.isEmpty() ->
+                    }
+
+                    entriesLoading && entries.isEmpty() && !loaded -> {
+                        LoadingState(modifier = Modifier.fillMaxSize().padding(top = PageHeaderHeight))
+                    }
+
+                    entriesError != null && entries.isEmpty() -> {
                         EmptyView(
                             title = "Couldn't load directory",
                             description = entriesError,
@@ -482,6 +556,8 @@ fun FilesScreen(onBack: () -> Unit) {
                             iconTint = NewTheme.Danger,
                             modifier = Modifier.fillMaxSize().padding(top = PageHeaderHeight),
                         )
+                    }
+
                     searchResults != null -> {
                         val results = searchResults ?: emptyList()
                         if (searching && results.isEmpty()) {
@@ -515,8 +591,22 @@ fun FilesScreen(onBack: () -> Unit) {
                             }
                         }
                     }
-                    else ->
+
+                    entries.isEmpty() && loaded -> {
+                        // Pull-to-refresh only sees drags from a scrollable child.
+                        Box(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                            EmptyView(
+                                title = "No files yet",
+                                description = "This project folder is empty.",
+                                icon = TablerIcons.Outline.FolderOpen,
+                                modifier = Modifier.padding(top = PageHeaderHeight),
+                            )
+                        }
+                    }
+
+                    else -> {
                         LazyColumn(
+                            state = treeListState,
                             contentPadding = PaddingValues(top = PageHeaderHeight, bottom = PageBottomPadding),
                             modifier = Modifier.fillMaxSize(),
                         ) {
@@ -533,6 +623,7 @@ fun FilesScreen(onBack: () -> Unit) {
                                 )
                             }
                         }
+                    }
                 }
             }
             ExpandingSearchHeader(
@@ -550,6 +641,7 @@ fun FilesScreen(onBack: () -> Unit) {
                 PageHeader(
                     title = "Files",
                     subtitle = context.project?.name,
+                    groupActions = false,
                     blurred = true,
                     backgroundColor = NewTheme.Black,
                     onBack = onBack,
@@ -578,7 +670,7 @@ private fun HtmlOpenChoiceDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 OverflowMenuItem(label = "Open in editor", icon = TablerIcons.Outline.Code, onClick = onEditor)
-                OverflowMenuItem(label = "Open in browser", icon = TablerIcons.Outline.Globe, onClick = onBrowser)
+                OverflowMenuItem(label = "Open in browser", icon = TablerIcons.Outline.World, onClick = onBrowser)
             }
         },
         confirmButton = {
@@ -588,8 +680,7 @@ private fun HtmlOpenChoiceDialog(
 }
 
 /** Folder containing a search result, shown muted after its name; null at the project root. */
-internal fun searchSubtitle(relativePath: String): String? =
-    relativePath.substringBeforeLast('/', missingDelimiterValue = "").takeIf { it.isNotEmpty() }
+internal fun searchSubtitle(relativePath: String): String? = relativePath.substringBeforeLast('/', missingDelimiterValue = "").takeIf { it.isNotEmpty() }
 
 /** What system back does from a file preview. */
 enum class PreviewBack { ToPreviousScreen, ToFileTree }

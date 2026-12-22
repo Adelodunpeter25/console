@@ -344,6 +344,46 @@ func (r *Runtime) PrMerge(ctx context.Context, args map[string]any) (*jskernel.R
 	return marshalProtoResult(resp)
 }
 
+func (r *Runtime) PrLink(ctx context.Context, args map[string]any) (*jskernel.Result, error) {
+	pulls, err := r.prService()
+	if err != nil {
+		return nil, err
+	}
+	owner, repo, err := r.prRepo(args)
+	if err != nil {
+		return nil, err
+	}
+	number, err := prNumberArg(args)
+	if err != nil {
+		return nil, err
+	}
+	out, err := pulls.LinkWithHook(ctx, r.sessionID, owner, repo, number)
+	if err != nil {
+		return nil, err
+	}
+	return marshalResult(out)
+}
+
+func (r *Runtime) PrUnlink(_ context.Context, args map[string]any) (*jskernel.Result, error) {
+	pulls, err := r.prService()
+	if err != nil {
+		return nil, err
+	}
+	owner, repo, err := r.prRepo(args)
+	if err != nil {
+		return nil, err
+	}
+	number, err := prNumberArg(args)
+	if err != nil {
+		return nil, err
+	}
+	removed, err := pulls.UnlinkPR(r.sessionID, owner, repo, number)
+	if err != nil {
+		return nil, err
+	}
+	return marshalResult(map[string]any{"repo_owner": owner, "repo_name": repo, "number": number, "unlinked": removed})
+}
+
 func (r *Runtime) PrClose(ctx context.Context, args map[string]any) (*jskernel.Result, error) {
 	return r.prStateUpdate(ctx, args, func(req *consolev1.UpdatePullRequestRequest) { req.State = "closed" })
 }

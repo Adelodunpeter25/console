@@ -13,7 +13,9 @@ pub use path::{
     ParentDirDisplay, format_folder_display_name, join_path_lexical, parent_dir, short_parent_dir,
     short_parent_dir_with,
 };
-pub use session_groups::{ProjectSectionKey, group_indices_by_project, partition_settled};
+pub use session_groups::{
+    ProjectSectionKey, group_indices_by_project, partition_settled, partition_snoozed,
+};
 pub use throughput::format_tokens_per_second;
 pub use time::{
     format_commit_time_ago, format_commit_timestamp, format_message_time, format_time_ago,

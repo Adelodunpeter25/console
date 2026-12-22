@@ -453,7 +453,7 @@ impl ConsoleDesktopApp {
             &self.workspace_root,
             self.active_pane_id.as_ref(),
         );
-        let key = (env_id.clone(), session_id.clone());
+        let key = (env_id, session_id);
         if self.session_layouts_restoring.borrow().contains(&key) {
             return;
         }
@@ -626,7 +626,7 @@ impl ConsoleDesktopApp {
         let Some(url) = self.env_url(&env_id) else {
             return;
         };
-        let key = (env_id.clone(), session_id.to_string());
+        let key = (env_id, session_id.to_string());
         if let Some(cached) = self.session_layouts_cache.get(&key).cloned() {
             self.apply_persisted_session_layout(session_id, cached, false, cx);
         }

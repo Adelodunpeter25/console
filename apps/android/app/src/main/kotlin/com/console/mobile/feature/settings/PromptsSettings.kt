@@ -1,6 +1,7 @@
 package com.console.mobile.feature.settings
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -12,15 +13,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,9 +47,11 @@ import com.console.mobile.ui.components.common.new.ProvideHazeState
 import com.console.mobile.ui.components.common.new.SectionCard
 import com.console.mobile.ui.components.common.new.SectionDivider
 import com.console.mobile.ui.components.common.new.TextInput
+import com.console.mobile.ui.components.common.new.TonalIconButton
 import com.console.mobile.ui.theme.NewTheme
 import dev.chrisbanes.haze.hazeSource
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
+import io.github.lyxnx.compose.ui.tablericons.outline.Check
 import io.github.lyxnx.compose.ui.tablericons.outline.Pencil
 import io.github.lyxnx.compose.ui.tablericons.outline.Trash
 import kotlinx.coroutines.launch
@@ -172,8 +174,12 @@ private fun PromptRow(
     onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    Row(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
             Text(prompt.name, color = NewTheme.TextPrimary, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
                 scopeLabel,
@@ -182,8 +188,18 @@ private fun PromptRow(
                 modifier = Modifier.padding(top = 2.dp),
             )
         }
-        Switch(checked = prompt.enabled, onCheckedChange = onEnabled, enabled = !busy)
-        IconButton(onClick = onEdit, enabled = !busy) {
+        Switch(
+            checked = prompt.enabled,
+            onCheckedChange = onEnabled,
+            enabled = !busy,
+            thumbContent =
+                if (prompt.enabled) {
+                    { Icon(TablerIcons.Outline.Check, contentDescription = null, modifier = Modifier.size(SwitchDefaults.IconSize)) }
+                } else {
+                    null
+                },
+        )
+        TonalIconButton(onClick = onEdit, enabled = !busy) {
             Icon(
                 TablerIcons.Outline.Pencil,
                 contentDescription = "Edit prompt",
@@ -191,7 +207,7 @@ private fun PromptRow(
                 modifier = Modifier.size(20.dp),
             )
         }
-        IconButton(onClick = onDelete, enabled = !busy) {
+        TonalIconButton(onClick = onDelete, enabled = !busy) {
             Icon(TablerIcons.Outline.Trash, contentDescription = "Delete prompt", tint = NewTheme.Danger, modifier = Modifier.size(20.dp))
         }
     }
@@ -211,7 +227,6 @@ private fun PromptEditorForm(
     var projectSheetOpen by remember(prompt?.id) { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var formError by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
     val projects by AppContainer.projectStateHolder.state.collectAsStateWithLifecycle()
     val options = serverId?.let { projects.projectsOf(it) }.orEmpty()
 
@@ -228,7 +243,7 @@ private fun PromptEditorForm(
         val selectedProject = if (isGlobal) null else projectId.ifBlank { options.firstOrNull()?.id.orEmpty() }
         saving = true
         formError = null
-        scope.launch {
+        AppContainer.actionScope.launch {
             val ok =
                 AppContainer.promptsRepository.savePrompt(
                     serverId = owner,
@@ -257,7 +272,7 @@ private fun PromptEditorForm(
         if (!isGlobal) {
             val effectiveProjectId = projectId.ifBlank { options.firstOrNull()?.id.orEmpty() }
             val selectedProject = options.firstOrNull { it.id == effectiveProjectId }
-            SectionCard {
+            SectionCard(modifier = Modifier.padding(top = 16.dp)) {
                 OptionRow(
                     title =
                         selectedProject?.name?.ifBlank { selectedProject.path }
@@ -290,7 +305,6 @@ private fun PromptEditorForm(
         BaseSheet(
             onDismiss = { projectSheetOpen = false },
             title = "Choose project",
-            skipPartiallyExpanded = true,
         ) {
             SectionCard {
                 if (options.isEmpty()) {

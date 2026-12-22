@@ -18,9 +18,10 @@ data class AppState(
     val previousTab: MobileTab? = null,
     val selectedProjectId: String? = null,
     val selectedSessionId: String? = null,
-    val pendingServersSection: Boolean = false,
     /** A file a link asked to open; the Files screen consumes it. */
     val pendingFilePath: String? = null,
+    /** A file to reveal (select + expand ancestors) in the tree, not open. */
+    val pendingRevealPath: String? = null,
     /** When true, open an HTML file directly in the code editor instead of prompting. */
     val pendingFileForceEditor: Boolean = false,
     val sheetFile: SheetFile? = null,
@@ -57,6 +58,21 @@ class AppStateHolder(
         }
     }
 
+    /** Jump to the Files tab and reveal [path] in the tree (expand ancestors, select it). */
+    fun revealFile(path: String) {
+        _state.update { cur ->
+            cur.copy(
+                previousTab = if (cur.activeTab != MobileTab.Files) cur.activeTab else cur.previousTab,
+                activeTab = MobileTab.Files,
+                pendingRevealPath = path,
+            )
+        }
+    }
+
+    fun consumePendingReveal() {
+        _state.update { it.copy(pendingRevealPath = null) }
+    }
+
     fun consumePendingFile() {
         _state.update { it.copy(pendingFilePath = null, pendingFileForceEditor = false) }
     }
@@ -79,10 +95,6 @@ class AppStateHolder(
 
     fun setSelectedSessionId(id: String?) {
         _state.update { it.copy(selectedSessionId = id) }
-    }
-
-    fun setPendingServersSection(pending: Boolean) {
-        _state.update { it.copy(pendingServersSection = pending) }
     }
 
     fun openChatSession(sessionId: String) {

@@ -83,8 +83,8 @@ pub fn settle_tooltip_label(settled: bool) -> String {
 }
 
 /// The row's second line: the server the chat lives on, always shown in full,
-/// followed by the worktree branch, which is the part that truncates.
-fn server_line(host: Option<&str>, branch: Option<&str>, theme: Theme) -> gpui::Div {
+/// followed by the checkout (worktree branch or box name), which truncates.
+fn server_line(host: Option<&str>, checkout: Option<(&str, IconName)>, theme: Theme) -> gpui::Div {
     div()
         .ml(px(STATUS_SLOT + ROW_GAP))
         .min_w_0()
@@ -106,14 +106,14 @@ fn server_line(host: Option<&str>, branch: Option<&str>, theme: Theme) -> gpui::
                     .child(host.to_string()),
             )
         })
-        .when_some(branch, |line, branch| {
+        .when_some(checkout, |line, (label, icon)| {
             line.when(host.is_some(), |line| {
                 line.child(div().flex_none().child("·"))
             })
             .child(
                 div()
                     .flex_none()
-                    .child(app_icon(IconName::GitBranch, 11.0, theme.text_ghost)),
+                    .child(app_icon(icon, 11.0, theme.text_ghost)),
             )
             .child(
                 div()
@@ -122,7 +122,7 @@ fn server_line(host: Option<&str>, branch: Option<&str>, theme: Theme) -> gpui::
                     .overflow_hidden()
                     .whitespace_nowrap()
                     .text_ellipsis()
-                    .child(branch.to_string()),
+                    .child(label.to_string()),
             )
         })
 }
@@ -147,6 +147,9 @@ pub struct SidebarSessionItem {
     on_toggle_pin: Rc<dyn Fn(&mut Window, &mut App) + 'static>,
     on_settle: Rc<dyn Fn(&mut Window, &mut App) + 'static>,
     on_unsettle: Rc<dyn Fn(&mut Window, &mut App) + 'static>,
+    on_snooze: Rc<dyn Fn(i64, &mut Window, &mut App) + 'static>,
+    on_unsnooze: Rc<dyn Fn(&mut Window, &mut App) + 'static>,
+    on_snooze_custom: Rc<dyn Fn(&mut Window, &mut App) + 'static>,
     on_toggle_read: Rc<dyn Fn(&mut Window, &mut App) + 'static>,
     on_delete: Rc<dyn Fn(&mut Window, &mut App) + 'static>,
 }
@@ -169,6 +172,9 @@ impl SidebarSessionItem {
         on_toggle_pin: impl Fn(&mut Window, &mut App) + 'static,
         on_settle: impl Fn(&mut Window, &mut App) + 'static,
         on_unsettle: impl Fn(&mut Window, &mut App) + 'static,
+        on_snooze: impl Fn(i64, &mut Window, &mut App) + 'static,
+        on_unsnooze: impl Fn(&mut Window, &mut App) + 'static,
+        on_snooze_custom: impl Fn(&mut Window, &mut App) + 'static,
         on_toggle_read: impl Fn(&mut Window, &mut App) + 'static,
         on_delete: impl Fn(&mut Window, &mut App) + 'static,
     ) -> Self {
@@ -191,6 +197,9 @@ impl SidebarSessionItem {
             on_toggle_pin: Rc::new(on_toggle_pin),
             on_settle: Rc::new(on_settle),
             on_unsettle: Rc::new(on_unsettle),
+            on_snooze: Rc::new(on_snooze),
+            on_unsnooze: Rc::new(on_unsnooze),
+            on_snooze_custom: Rc::new(on_snooze_custom),
             on_toggle_read: Rc::new(on_toggle_read),
             on_delete: Rc::new(on_delete),
         }
@@ -223,6 +232,7 @@ impl RenderOnce for SidebarSessionItem {
         let on_toggle_read = self.on_toggle_read;
         let pinned = session.pinned_at.is_some();
         let settled = session.settled_at.is_some();
+        let snoozed = console_core::is_snoozed(session);
 
         let loading_state = self.loading_state;
         let is_renaming = self.is_renaming;
@@ -250,15 +260,13 @@ impl RenderOnce for SidebarSessionItem {
         // running accent so activity and new messages read as one warm family;
         // needs attention keeps the badge red to mean "this chat wants you".
         let status_id = || ElementId::Name(format!("status-{}", session.id).into());
-        // A pending question or permission prompt is local state the last
-        // session list may not carry yet, and the server keeps the run active
-        // while it waits. Let the prompt take the row off its spinner at once
-        // instead of waiting for the next list refresh.
-        let row_status = if matches!(loading_state, Some(SidebarLoadingState::Waiting)) {
-            sidebar::RowStatus::NeedsAttention
-        } else {
-            sidebar::RowStatus::from_server(&session.row_status)
-        };
+        // Local run and prompt state outranks the cached server value, which
+        // lags until the next list refresh.
+        let row_status = sidebar::RowStatus::resolve(
+            loading_state,
+            &session.row_status,
+            console_core::is_snoozed(session),
+        );
         let status_indicator = match row_status {
             sidebar::RowStatus::Running => status_slot()
                 .id(status_id())
@@ -279,6 +287,11 @@ impl RenderOnce for SidebarSessionItem {
                 .id(status_id())
                 .tooltip(Tooltip::text("Done"))
                 .child(app_icon(IconName::Done, 19.0, theme.success))
+                .into_any_element(),
+            sidebar::RowStatus::Snoozed => status_slot()
+                .id(status_id())
+                .tooltip(Tooltip::text("Snoozed"))
+                .child(app_icon(IconName::Clock, 15.0, theme.text_tertiary))
                 .into_any_element(),
             sidebar::RowStatus::Quiet => status_slot().into_any_element(),
         };
@@ -340,11 +353,18 @@ impl RenderOnce for SidebarSessionItem {
             .clone();
 
         let host_label = self.host_badge.as_ref().and_then(|m| m.host.as_deref());
-        let worktree_branch = session
+        let checkout = session
             .worktree
             .as_ref()
-            .map(|wt| wt.branch.as_str())
-            .filter(|branch| !branch.is_empty());
+            .filter(|wt| !wt.branch.is_empty())
+            .map(|wt| (wt.branch.as_str(), IconName::GitBranch))
+            .or_else(|| {
+                session
+                    .r#box
+                    .as_ref()
+                    .filter(|b| !b.name.is_empty())
+                    .map(|b| (b.name.as_str(), IconName::Box))
+            });
 
         let mut row = row_container(ElementId::Name(session.id.clone().into()), is_active, theme)
             .relative()
@@ -363,8 +383,8 @@ impl RenderOnce for SidebarSessionItem {
                 cx.new(|_| WorkspaceDragPreview::new(drag.tab.title()))
             })
             .group(group_name)
-            // Settled chats read as archived: slightly dimmed everywhere.
-            .when(settled, |s| s.opacity(0.7))
+            // Settled and snoozed chats read as archived: slightly dimmed.
+            .when(settled || snoozed, |s| s.opacity(0.7))
             .when(!is_renaming, |element| {
                 let session_id = session.id.clone();
                 let hover_mgr = hover_mgr.clone();
@@ -409,8 +429,8 @@ impl RenderOnce for SidebarSessionItem {
                                 ))
                             }),
                     )
-                    .when(host_label.is_some() || worktree_branch.is_some(), |col| {
-                        col.child(server_line(host_label, worktree_branch, theme))
+                    .when(host_label.is_some() || checkout.is_some(), |col| {
+                        col.child(server_line(host_label, checkout, theme))
                     }),
             );
 
@@ -421,13 +441,13 @@ impl RenderOnce for SidebarSessionItem {
             let hover_mgr_card = hover_mgr;
             let model_name: Option<gpui::SharedString> = None;
 
-            let (branch, is_worktree) = if let Some(ref wt) = session.worktree
-                && !wt.branch.is_empty()
-            {
-                (Some(wt.branch.as_str()), true)
-            } else {
-                (None, false)
-            };
+            let branch = checkout.map(|(label, _)| label);
+            let checkout_icon = checkout
+                .as_ref()
+                .map(|(_, icon)| *icon)
+                .unwrap_or(IconName::GitBranch);
+            let is_worktree = checkout.is_some_and(|(_, icon)| icon == IconName::GitBranch);
+            let checkout_label = if is_worktree { "Branch" } else { "Box" };
 
             let (status_label, status_color, status_mark) = match row_status {
                 sidebar::RowStatus::Running => ("Running", theme.accent, CardStatusMark::Spinner),
@@ -440,6 +460,11 @@ impl RenderOnce for SidebarSessionItem {
                     "Unread",
                     theme.accent,
                     CardStatusMark::Icon(IconName::Unread),
+                ),
+                sidebar::RowStatus::Snoozed => (
+                    "Snoozed",
+                    theme.text_tertiary,
+                    CardStatusMark::Icon(IconName::Clock),
                 ),
                 sidebar::RowStatus::Done => {
                     ("Done", theme.success, CardStatusMark::Icon(IconName::Done))
@@ -466,7 +491,9 @@ impl RenderOnce for SidebarSessionItem {
                     &self.project_name,
                     self.host_badge.as_ref().and_then(|m| m.host.as_deref()),
                     branch,
+                    checkout_icon,
                     is_worktree,
+                    checkout_label,
                     status_label,
                     status_color,
                     status_mark,
@@ -512,10 +539,14 @@ impl RenderOnce for SidebarSessionItem {
                 move |window, cx| (on_toggle_pin)(window, cx),
                 move |window, cx| (self.on_settle)(window, cx),
                 move |window, cx| (self.on_unsettle)(window, cx),
+                move |until_ms, window, cx| (self.on_snooze)(until_ms, window, cx),
+                move |window, cx| (self.on_unsnooze)(window, cx),
+                move |window, cx| (self.on_snooze_custom)(window, cx),
                 move |window, cx| (on_delete)(window, cx),
                 toggle_read,
                 pinned,
                 settled,
+                console_core::is_snoozed(session),
             )
         }
     }
@@ -540,6 +571,9 @@ pub fn render_sidebar_session_item(
     on_toggle_pin: &Rc<dyn Fn(String, &mut Window, &mut App) + 'static>,
     on_settle: &Rc<dyn Fn(String, &mut Window, &mut App) + 'static>,
     on_unsettle: &Rc<dyn Fn(String, &mut Window, &mut App) + 'static>,
+    on_snooze: &Rc<dyn Fn(String, i64, &mut Window, &mut App) + 'static>,
+    on_unsnooze: &Rc<dyn Fn(String, &mut Window, &mut App) + 'static>,
+    on_snooze_custom: &Rc<dyn Fn(String, &mut Window, &mut App) + 'static>,
     on_toggle_read: &Rc<dyn Fn(String, &mut Window, &mut App) + 'static>,
     on_delete: &Rc<dyn Fn(String, &mut Window, &mut App) + 'static>,
     renaming_session_id: Option<&str>,
@@ -614,6 +648,21 @@ pub fn render_sidebar_session_item(
             let session_id = session_id.clone();
             let on_unsettle = on_unsettle.clone();
             move |window, cx| (on_unsettle)(session_id.clone(), window, cx)
+        },
+        {
+            let session_id = session_id.clone();
+            let on_snooze = on_snooze.clone();
+            move |until_ms, window, cx| (on_snooze)(session_id.clone(), until_ms, window, cx)
+        },
+        {
+            let session_id = session_id.clone();
+            let on_unsnooze = on_unsnooze.clone();
+            move |window, cx| (on_unsnooze)(session_id.clone(), window, cx)
+        },
+        {
+            let session_id = session_id.clone();
+            let on_snooze_custom = on_snooze_custom.clone();
+            move |window, cx| (on_snooze_custom)(session_id.clone(), window, cx)
         },
         {
             let session_id = session_id.clone();

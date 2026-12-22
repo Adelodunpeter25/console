@@ -16,6 +16,7 @@ data class ProviderState(
     /** Model roles ("vision", "smol") -> "provider/model" reference. */
     val modelRoles: Map<String, String> = emptyMap(),
     val loadingRoles: Boolean = false,
+    val rolesLoaded: Boolean = false,
     val savingRoles: Boolean = false,
     val rolesError: String? = null,
     /** Starred models, keyed `"provider:modelId"` (desktop's key format). */
@@ -83,13 +84,13 @@ class ProviderStateHolder {
         serverId: String,
         v: Map<String, String>,
     ) = patch(serverId) {
-        it.copy(modelRoles = v, loadingRoles = false, rolesError = null)
+        it.copy(modelRoles = v, loadingRoles = false, rolesLoaded = true, rolesError = null)
     }
 
     fun setLoadingRoles(
         serverId: String,
         v: Boolean,
-    ) = patch(serverId) { it.copy(loadingRoles = v) }
+    ) = patch(serverId) { it.copy(loadingRoles = v, rolesLoaded = it.rolesLoaded || !v) }
 
     fun setSavingRoles(
         serverId: String,

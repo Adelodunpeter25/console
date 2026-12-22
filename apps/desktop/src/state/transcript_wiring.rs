@@ -194,10 +194,28 @@ pub(crate) fn wire_open_file_for_pane(
 ) {
     wire_file_status_probe(fs);
     let file_entity = entity.clone();
+    let download_pane = pane_id.clone();
+    let reveal_pane = pane_id.clone();
     transcript.set_on_open_file(move |link, _window, cx| {
         if let Some(app) = file_entity.upgrade() {
             app.update(cx, |this, cx| {
                 this.open_file_link(link, &pane_id, cx);
+            });
+        }
+    });
+    let download_entity = entity.clone();
+    transcript.set_on_download_file(move |link, _window, cx| {
+        if let Some(app) = download_entity.upgrade() {
+            app.update(cx, |this, cx| {
+                this.download_file_link(link, &download_pane, cx);
+            });
+        }
+    });
+    let reveal_entity = entity.clone();
+    transcript.set_on_reveal_file(move |link, _window, cx| {
+        if let Some(app) = reveal_entity.upgrade() {
+            app.update(cx, |this, cx| {
+                this.reveal_file_link(link, &reveal_pane, cx);
             });
         }
     });
@@ -219,6 +237,30 @@ pub(crate) fn wire_open_file_for_active_pane(
                     .clone()
                     .unwrap_or_else(|| "pane-main".to_string());
                 this.open_file_link(link, &pane_id, cx);
+            });
+        }
+    });
+    let download_entity = entity.clone();
+    transcript.set_on_download_file(move |link, _window, cx| {
+        if let Some(app) = download_entity.upgrade() {
+            app.update(cx, |this, cx| {
+                let pane_id = this
+                    .active_pane_id
+                    .clone()
+                    .unwrap_or_else(|| "pane-main".to_string());
+                this.download_file_link(link, &pane_id, cx);
+            });
+        }
+    });
+    let reveal_entity = entity.clone();
+    transcript.set_on_reveal_file(move |link, _window, cx| {
+        if let Some(app) = reveal_entity.upgrade() {
+            app.update(cx, |this, cx| {
+                let pane_id = this
+                    .active_pane_id
+                    .clone()
+                    .unwrap_or_else(|| "pane-main".to_string());
+                this.reveal_file_link(link, &pane_id, cx);
             });
         }
     });

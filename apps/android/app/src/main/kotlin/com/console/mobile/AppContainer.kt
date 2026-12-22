@@ -2,8 +2,8 @@ package com.console.mobile
 
 import android.content.Context
 import com.console.mobile.core.notification.LocalNotificationPresenter
-import com.console.mobile.core.util.LaunchOptions
 import com.console.mobile.core.notification.NotificationCoordinator
+import com.console.mobile.core.util.LaunchOptions
 import com.console.mobile.data.api.HttpTransport
 import com.console.mobile.data.api.OkHttpConsoleApi
 import com.console.mobile.data.api.ServerConnections
@@ -14,6 +14,7 @@ import com.console.mobile.data.repo.AuthRepository
 import com.console.mobile.data.repo.AutomationsRepository
 import com.console.mobile.data.repo.ChatRepository
 import com.console.mobile.data.repo.ChatServerRouter
+import com.console.mobile.data.repo.DictationRepository
 import com.console.mobile.data.repo.EnvironmentsRepository
 import com.console.mobile.data.repo.FsRepository
 import com.console.mobile.data.repo.GitRepository
@@ -27,7 +28,6 @@ import com.console.mobile.data.repo.PullRequestRepository
 import com.console.mobile.data.repo.ScriptsRepository
 import com.console.mobile.data.repo.SessionRepository
 import com.console.mobile.data.repo.SettingsServers
-import com.console.mobile.data.repo.SetupRepository
 import com.console.mobile.data.repo.TerminalRepository
 import com.console.mobile.data.repo.UsageRepository
 import com.console.mobile.data.store.AppStateHolder
@@ -43,7 +43,6 @@ import com.console.mobile.data.store.ProjectStateHolder
 import com.console.mobile.data.store.PromptsStateHolder
 import com.console.mobile.data.store.ProviderStateHolder
 import com.console.mobile.data.store.SessionStateHolder
-import com.console.mobile.data.store.SetupStateHolder
 import com.console.mobile.data.store.TerminalStateHolder
 import com.console.mobile.data.store.UsageStateHolder
 import com.console.mobile.data.stream.ChatStreamClient
@@ -53,6 +52,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.launch
 import okhttp3.ConnectionPool
@@ -97,6 +97,20 @@ object AppContainer {
     lateinit var preferencesStore: PreferencesStore
         private set
 
+    lateinit var accountRepository: com.console.mobile.data.repo.AccountRepository
+        private set
+    val accountSync by lazy {
+        com.console.mobile.data.repo
+            .AccountSync(accountRepository, environmentsRepository, environmentsStateHolder)
+    }
+
+    /** Saved lists, chats and unsynced drafts, shown before the network answers. */
+    lateinit var savedCopies: com.console.mobile.data.local.SavedCopies
+        private set
+
+    lateinit var sessionImageCache: com.console.mobile.data.local.SessionImageCache
+        private set
+
     lateinit var tokenStore: TokenStore
         private set
 
@@ -122,7 +136,8 @@ object AppContainer {
     /** The project of the last chat launched, if that project still exists. */
     fun lastChatProject(): console.v1.ProjectInfo? {
         val id = preferencesStore.lastChatProjectId ?: return null
-        return projectStateHolder.state.value.allProjects.firstOrNull { it.id == id }
+        return projectStateHolder.state.value.allProjects
+            .firstOrNull { it.id == id }
     }
 
     /** Where a new chat's dropdown starts: Home's filter, else the last chat's server, else the first. */
@@ -176,14 +191,20 @@ object AppContainer {
         return sessionRepository.startNewChat(server, proj?.id, proj?.path)
     }
 
-    /** What a server's chats and pages read at once: providers, usage, auth and speech-to-text status. */
+    /**
+     * What a server's chats and pages read at once: providers, usage, auth and speech-to-text status.
+     * Waits until requests can carry a token; without one they would all be refused and sent again.
+     */
     fun loadServerSettings(serverId: String) {
-        providerRepository.loadProviders(serverId)
-        providerRepository.loadApprovalModes(serverId)
-        usageRepository.loadAllUsage(serverId)
-        promptsRepository.loadPrompts(serverId)
-        authRepository.loadStatus(serverId)
-        backgroundScope.launch { authRepository.loadSttStatus(serverId) }
+        actionScope.launch {
+            accountRepository.awaitServersReady()
+            providerRepository.loadProviders(serverId)
+            providerRepository.loadApprovalModes(serverId)
+            usageRepository.loadAllUsage(serverId)
+            promptsRepository.loadPrompts(serverId)
+            authRepository.loadStatus(serverId)
+            backgroundScope.launch { authRepository.loadSttStatus(serverId) }
+        }
     }
 
     /** Which server the Settings pages are showing (a picker's choice, nothing more). */
@@ -213,9 +234,6 @@ object AppContainer {
         private set
 
     lateinit var authStateHolder: AuthStateHolder
-        private set
-
-    lateinit var setupStateHolder: SetupStateHolder
         private set
 
     lateinit var fsStateHolder: FsStateHolder
@@ -285,9 +303,6 @@ object AppContainer {
     /** The coordinator once initialization has reached it. */
     fun eventBus(): com.console.mobile.core.realtime.EventBusCoordinator? = if (::eventBusCoordinator.isInitialized) eventBusCoordinator else null
 
-    lateinit var setupRepository: SetupRepository
-        private set
-
     lateinit var authRepository: AuthRepository
         private set
 
@@ -302,6 +317,9 @@ object AppContainer {
         private set
 
     lateinit var scriptsRepository: ScriptsRepository
+        private set
+
+    lateinit var dictationRepository: DictationRepository
         private set
 
     lateinit var automationsRepository: AutomationsRepository
@@ -323,6 +341,14 @@ object AppContainer {
     fun initialize(context: Context) {
         val app = context.applicationContext
         appContext = app
+        com.console.mobile.core.net.NetworkMonitor
+            .start(app)
+        savedCopies =
+            com.console.mobile.data.local
+                .SavedCopies(app)
+        sessionImageCache =
+            com.console.mobile.data.local
+                .SessionImageCache(app)
 
         // One budget for every server's long-lived SSE streams (notifications,
         // automations, webhooks) plus the run POST itself. OkHttp's default
@@ -342,14 +368,23 @@ object AppContainer {
                 // default 5 idle connections churn when a run fans out requests.
                 .connectionPool(ConnectionPool(16, 5, TimeUnit.MINUTES))
                 .dispatcher(httpDispatcher)
-                .connectTimeout(10, TimeUnit.SECONDS)
-                .readTimeout(20, TimeUnit.SECONDS)
-                .writeTimeout(20, TimeUnit.SECONDS)
-                .callTimeout(30, TimeUnit.SECONDS)
+                .connectTimeout(15, TimeUnit.SECONDS)
+                .readTimeout(30, TimeUnit.SECONDS)
+                .writeTimeout(30, TimeUnit.SECONDS)
+                // Small calls only: anything whose size depends on the content
+                // goes through transferClient.
+                .callTimeout(45, TimeUnit.SECONDS)
                 // A fresh connection to a stale iroh loopback port fails on
                 // first use; let OkHttp retry it instead of surfacing the
                 // full connect timeout. Requests already sent are not retried.
                 .retryOnConnectionFailure(true)
+                .build()
+
+        // Fails when bytes stop moving, never because a slow connection needs longer.
+        val transferClient =
+            httpCallClient
+                .newBuilder()
+                .callTimeout(0, TimeUnit.SECONDS)
                 .build()
 
         httpClient =
@@ -363,6 +398,21 @@ object AppContainer {
 
         preferencesStore = PreferencesStore(app)
         tokenStore = TokenStore(app)
+        accountRepository =
+            com.console.mobile.data.repo.AccountRepository(
+                api =
+                    com.console.mobile.data.account
+                        .AccountApi(httpCallClient),
+                store =
+                    com.console.mobile.data.local
+                        .AccountStore(app),
+                probeClient = httpCallClient,
+                tokenStore = tokenStore,
+                onSignedOut = {
+                    savedCopies.clear()
+                    backgroundScope.launch { sessionImageCache.clear() }
+                },
+            )
         settingsSelection =
             com.console.mobile.data.store.SettingsSelectionHolder(
                 initial = preferencesStore.settingsServerId,
@@ -395,7 +445,6 @@ object AppContainer {
             )
         providerStateHolder = ProviderStateHolder()
         authStateHolder = AuthStateHolder()
-        setupStateHolder = SetupStateHolder()
         fsStateHolder = FsStateHolder()
         usageStateHolder = UsageStateHolder()
         mcpStateHolder = McpStateHolder()
@@ -419,7 +468,8 @@ object AppContainer {
         serverConnections =
             ServerConnections(
                 callClient = httpCallClient,
-                tokenFor = { url -> tokenStore.tokenFor(url) },
+                transferClient = transferClient,
+                tokenFor = { url -> accountRepository.requestTokenFor(url) },
             )
         chatServerRouter =
             ChatServerRouter(
@@ -498,6 +548,7 @@ object AppContainer {
                 providerRepo = providerRepository,
                 preferencesStore = preferencesStore,
                 newChatPicks = newChatDraftStore,
+                savedCopies = savedCopies,
             )
         sessionRepository =
             SessionRepository(
@@ -513,7 +564,15 @@ object AppContainer {
                 environmentsState = environmentsStateHolder,
                 connections = serverConnections,
                 eventBusCursors = eventBusCursors,
-                onSessionGone = { chatRepository.discard(it) },
+                onSessionGone = {
+                    chatRepository.discard(it)
+                    savedCopies.forgetChat(it)
+                },
+                // The bare server list only makes tokens mintable. The wait is
+                // bounded, so an unreachable control plane cannot hold the
+                // session list hostage.
+                awaitTokens = { accountRepository.awaitServersReady() },
+                savedCopies = savedCopies,
             )
         authRepository =
             AuthRepository(
@@ -522,24 +581,14 @@ object AppContainer {
                 authState = authStateHolder,
                 tokenStore = tokenStore,
             )
-        setupRepository =
-            SetupRepository(
-                servers = settingsServers,
-                preferencesStore = preferencesStore,
-                environmentsState = environmentsStateHolder,
-                setupState = setupStateHolder,
-            )
-        // Seed now rather than waiting for NavGraph's LaunchedEffect: the nav
-        // graph picks its start destination from this, so an unseeded holder
-        // would compose Home first and flash before switching to setup.
-        setupRepository.maybeShow(settingsServers.defaultId())
+        dictationRepository = DictationRepository(authRepository, chatRepository, chatStateHolder)
         deviceRepository =
             com.console.mobile.data.repo
                 .DeviceRepository(servers = settingsServers)
         // Ports: the server's forwarded dev ports plus this device's loopback
         // tunnels into them, so the built-in browser can open a dev server that
         // only exists on the backend's own localhost.
-        portsRepository = PortsRepository(servers = settingsServers, httpClient = httpClient)
+        portsRepository = PortsRepository(servers = settingsServers)
         pullRequestRepository = PullRequestRepository(servers = settingsServers)
         // Run scripts: console.toml [scripts] for the chat's project, with live
         // run output over the run's SSE stream.
@@ -563,19 +612,26 @@ object AppContainer {
                 terminalState = terminalStateHolder,
                 onChatsGone = { ids -> ids.forEach { chatRepository.discard(it) } },
                 onServerGone = { id ->
-                    // Tunnels, terminals and script runs are bound to the server they
+                    // Ports, terminals and script runs are bound to the server they
                     // were opened against, so they go with it. Other servers' stay.
-                    backgroundScope.launch { portsRepository.stop(id) }
+                    portsRepository.stop(id)
                     terminalRepository.closeServer(id)
                     scriptsRepository.clear(id)
                     promptsStateHolder.remove(id)
+                    savedCopies.forgetServer(id)
+                    backgroundScope.launch { sessionImageCache.forgetServer(id) }
                 },
-                onServersChanged = {
-                    sessionRepository.loadAllServers()
+                // Tunnels run through the old address; everything else still holds.
+                onServerMoved = { id -> portsRepository.stop(id) },
+                onServersChanged = { ids ->
+                    serverConnections.sync(environmentsStateHolder.state.value.environments)
                     // Each saved server's catalog, usage, auth and speech-to-text
                     // status load under its own id, so a chat or page on any of
                     // them has its own server's data ready.
-                    for (id in settingsServers.ids()) loadServerSettings(id)
+                    for (id in ids) {
+                        sessionRepository.loadServer(id)
+                        loadServerSettings(id)
+                    }
                 },
             )
 
@@ -592,7 +648,35 @@ object AppContainer {
             )
         }
 
-        for (id in settingsServers.ids()) loadServerSettings(id)
+        sessionRepository.showSavedLists()
+        for (id in settingsServers.ids()) {
+            // The chat list is what the launch waits for, so it gets the connection first.
+            actionScope.launch {
+                sessionRepository.loadServer(id)?.join()
+                loadServerSettings(id)
+            }
+        }
+
+        // Signing in is what lets servers that were already saved answer.
+        actionScope.launch {
+            accountRepository.session.drop(1).collect { session ->
+                if (session == null) return@collect
+                for (id in settingsServers.ids()) {
+                    sessionRepository.loadServer(id, changed = true)
+                    loadServerSettings(id)
+                }
+            }
+        }
+
+        // A warm start learns the account's servers in the background. Requests
+        // wait for this only when no earlier launch has left them on the phone.
+        backgroundScope.launch {
+            // Minimal startup fetch first, so the first session load and the
+            // event stream can mint tokens. The full sync follows for the
+            // Account page, environments and address fallback.
+            accountRepository.primeStartupServers()
+            runCatching { accountSync.sync() }
+        }
 
         notificationCoordinator =
             NotificationCoordinator(
@@ -613,12 +697,20 @@ object AppContainer {
                     chatRepository = chatRepository,
                     automationsRepository = automationsRepository,
                     promptsRepository = promptsRepository,
+                    portsRepository = portsRepository,
                     pullRequestRepository = pullRequestRepository,
                     notificationCoordinator = notificationCoordinator,
                     appStateHolder = appStateHolder,
                     router = chatServerRouter,
-                    deviceIdFor = { url -> tokenStore.authFor(url)?.deviceId },
+                    // Paired servers know this phone by its device id, account
+                    // servers by the sign-in.
+                    deviceIdFor = { url -> tokenStore.authFor(url)?.deviceId?.takeIf { it.isNotEmpty() } ?: accountRepository.accountDeviceId() },
                     httpClient = httpClient,
-                ).apply { start() }
+                ).apply {
+                    // First connect waits for the account server list too, for
+                    // the same reason the first session load does.
+                    holdUntilReady(accountRepository.serversReadyDeferred())
+                    start()
+                }
     }
 }

@@ -54,6 +54,9 @@ func (s *Service) linkPR(sessionID string, link prLink, override bool) error {
 	}
 	if changed {
 		events.Publish(events.EntitySessionPullRequests, sessionID, events.OpUpdated, "")
+		if s.OnLinked != nil {
+			go s.OnLinked(owner, repo)
+		}
 	}
 	return nil
 }
@@ -176,7 +179,7 @@ func (s *Service) SessionPullRequests(ctx context.Context, sessionID string) (*c
 		if err != nil || detail.Summary == nil {
 			continue
 		}
-		if detail.Summary.State != "open" && !detail.Summary.IsDraft {
+		if detail.Summary.State != "open" {
 			continue
 		}
 		item.Summary = detail.Summary

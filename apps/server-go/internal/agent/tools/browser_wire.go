@@ -24,6 +24,9 @@ type BrowserActionRequest struct {
 	// already on the URL. The kernel's browser.open uses it so the tab it
 	// opens is unambiguously its own, and reset closes only those.
 	NewTab bool `json:"newTab,omitempty"`
+	// AcceptDialog answers OK to the one confirm or prompt this click/type
+	// opens. Without it they are dismissed.
+	AcceptDialog bool `json:"acceptDialog,omitempty"`
 }
 
 // BrowserActionResult is the outcome of one low-level page action.
@@ -32,6 +35,12 @@ type BrowserActionResult struct {
 	Error  string `json:"error,omitempty"`
 	// ImageBase64 is an optional PNG payload (screenshot action).
 	ImageBase64 string `json:"imageBase64,omitempty"`
+	// Status is the HTTP status of the page a navigate loaded; 0 when the
+	// page did not come over HTTP.
+	Status int `json:"status,omitempty"`
+	// Notes report things the caller did not ask about but must know, such
+	// as a dialog that was answered for it.
+	Notes []string `json:"notes,omitempty"`
 }
 
 // BrowserHandler runs one low-level browser action.

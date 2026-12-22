@@ -17,6 +17,7 @@ import com.console.mobile.core.update.AppUpdateManager
 import com.console.mobile.core.update.UpdatePromptHost
 import com.console.mobile.core.util.LaunchOptions
 import com.console.mobile.core.util.urlHostPort
+import com.console.mobile.data.account.HarnessControlPlane
 import com.console.mobile.data.api.HttpTransport
 import com.console.mobile.data.api.OkHttpConsoleApi
 import com.console.mobile.data.local.StoredServerAuth
@@ -32,6 +33,8 @@ class MainActivity : ComponentActivity() {
     companion object {
         const val EXTRA_HARNESS_HOST = "com.console.mobile.HARNESS_HOST"
         const val EXTRA_HARNESS_GRANT = "com.console.mobile.HARNESS_GRANT"
+        const val EXTRA_HARNESS_CONTROL_PLANE = "com.console.mobile.HARNESS_CONTROL_PLANE"
+        const val EXTRA_HARNESS_ACCOUNT = "com.console.mobile.HARNESS_ACCOUNT"
         private const val TAG = "ConsoleHarness"
     }
 
@@ -88,10 +91,25 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleHarnessPairingIntent(intent: Intent?) {
+        // MainActivity is exported, so any app could otherwise plant a server.
+        if (!BuildConfig.DEBUG) return
         val host = intent?.getStringExtra(EXTRA_HARNESS_HOST)?.trim().orEmpty()
         val grant = intent?.getStringExtra(EXTRA_HARNESS_GRANT)?.trim().orEmpty()
+        val controlPlane =
+            intent
+                ?.getStringExtra(EXTRA_HARNESS_CONTROL_PLANE)
+                ?.trim()
+                ?.trimEnd('/')
+                .orEmpty()
         intent?.removeExtra(EXTRA_HARNESS_HOST)
         intent?.removeExtra(EXTRA_HARNESS_GRANT)
+        intent?.removeExtra(EXTRA_HARNESS_CONTROL_PLANE)
+        if (controlPlane.isNotEmpty()) HarnessControlPlane.url = controlPlane
+        if (intent?.getBooleanExtra(EXTRA_HARNESS_ACCOUNT, false) == true) {
+            intent.removeExtra(EXTRA_HARNESS_ACCOUNT)
+            HarnessControlPlane.url = "http://127.0.0.1:1"
+            AppContainer.accountRepository.useHarnessSession()
+        }
         if (host.isEmpty() || grant.isEmpty()) return
         // The shared native library is not shipped for every emulator ABI,
         // and it is only a URL parser here. Accept the two forms the harness
@@ -148,7 +166,6 @@ class MainActivity : ComponentActivity() {
                     urlHostPort(baseUrl),
                     baseUrl,
                 )
-                AppContainer.preferencesStore.dismissOnboardingForever()
                 Log.i(TAG, "Paired harness mobile with " + baseUrl)
             } catch (err: Exception) {
                 Log.e(TAG, "Harness pairing failed: " + err.message, err)

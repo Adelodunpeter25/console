@@ -16,13 +16,11 @@ use std::rc::Rc;
 
 use gpui::{
     App, Context, FocusHandle, Focusable, HitboxBehavior, InteractiveElement, IntoElement,
-    ParentElement, Render, SharedString, StatefulInteractiveElement, Styled, Window, canvas, div,
-    px,
+    ParentElement, Render, SharedString, Styled, Window, canvas, div, px,
 };
 
 use crate::browser::host::{HostCallbacks, HostContent, SystemWebviewHost as WebviewHost};
-use crate::primitives::tooltip::Tooltip;
-use crate::primitives::{FileTypeIcon, IconName, app_icon, file_type_icon};
+use crate::primitives::{FileTypeIcon, IconName, file_type_icon};
 use crate::theme::Theme;
 use crate::viewer::BlockedFilePanel;
 
@@ -63,24 +61,88 @@ fn html_escape(value: &str) -> String {
 /// The player page embedded in the webview. `media_url` must already be
 /// absolute and carry its `?token=` query — the document has no other way to
 /// authenticate.
-pub fn media_page_html(kind: MediaFileKind, media_url: &str) -> String {
+///
+/// With `click_to_load`, video and audio show only a play button and the
+/// player is created on click, so nothing is fetched from the server until
+/// the user asks for it. Chat cards use this; file tabs load metadata up front.
+pub fn media_page_html(
+    kind: MediaFileKind,
+    media_url: &str,
+    pages: u32,
+    click_to_load: bool,
+) -> String {
     let src = html_escape(media_url);
     let body = match kind {
+        MediaFileKind::Video if click_to_load => click_to_load_player("video", &src),
+        MediaFileKind::Audio if click_to_load => click_to_load_player("audio", &src),
         MediaFileKind::Video => format!(
             r#"<video controls playsinline preload="metadata" src="{src}" style="max-width:100%;max-height:100vh;background:#000"></video>"#
         ),
         MediaFileKind::Audio => format!(
             r#"<audio controls preload="metadata" src="{src}" style="width:min(480px,90vw)"></audio>"#
         ),
-        MediaFileKind::Pdf => format!(
-            r#"<iframe src="{src}" style="position:fixed;inset:0;width:100%;height:100%;border:0;background:#525659"></iframe>"#
-        ),
+        MediaFileKind::Pdf => {
+            let pages = pages.max(1);
+            format!(
+                r##"<a id="pdf-base" href="#" data-url="{src}" hidden></a>
+<div class="pdf-wrap"><img id="pdf-page" alt="PDF page"><div class="pdf-controls"><button id="pdf-prev">Prev</button><span id="pdf-label"></span><button id="pdf-next">Next</button></div></div>
+<script>
+const base = document.getElementById('pdf-base').dataset.url;
+const pages = {pages};
+let page = 1;
+function load() {{
+  document.getElementById('pdf-page').src = base + '&page=' + page + '&dpi=96';
+  document.getElementById('pdf-label').textContent = page + ' / ' + pages;
+  document.getElementById('pdf-prev').disabled = page <= 1;
+  document.getElementById('pdf-next').disabled = page >= pages;
+}}
+document.getElementById('pdf-prev').onclick = function() {{ if (page > 1) {{ page--; load(); }} }};
+document.getElementById('pdf-next').onclick = function() {{ if (page < pages) {{ page++; load(); }} }};
+load();
+</script>"##
+            )
+        }
     };
     format!(
         r#"<!doctype html><html><head><meta charset="utf-8"><style>
-html,body{{margin:0;height:100%;background:#1e1e1e;display:flex;align-items:center;justify-content:center}}
+html,body{{margin:0;height:100%;background:#fff;display:flex;align-items:center;justify-content:center;overflow:hidden}}
 body{{flex-direction:column;gap:24px}}
+.pdf-wrap{{width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;background:#fff}}
+#pdf-page{{max-width:100%;max-height:calc(100% - 48px);background:#fff}}
+.pdf-controls{{display:flex;align-items:center;gap:12px;color:#444;font:13px sans-serif}}
+.pdf-controls button{{padding:4px 12px;border-radius:6px;border:1px solid #ccc;background:#fff;color:#333;cursor:pointer}}
+.pdf-controls button:disabled{{opacity:.4;cursor:default}}
 </style></head><body>{body}</body></html>"#
+    )
+}
+
+/// A play button that swaps itself for a playing `<video>` or `<audio>`.
+/// `src` must already be HTML-escaped.
+fn click_to_load_player(tag: &str, src: &str) -> String {
+    let (slot_style, media_style) = if tag == "video" {
+        (
+            "position:fixed;inset:0;background:#000",
+            "width:100%;height:100%;object-fit:contain;background:#000",
+        )
+    } else {
+        ("", "width:min(480px,90vw)")
+    };
+    format!(
+        r##"<div id="media-slot" data-src="{src}" style="display:flex;align-items:center;justify-content:center;{slot_style}"><button id="media-play" aria-label="Play" style="width:56px;height:56px;border-radius:28px;border:none;background:rgba(255,255,255,.92);box-shadow:0 1px 4px rgba(0,0,0,.3);cursor:pointer;display:flex;align-items:center;justify-content:center"><svg width="22" height="22" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="#111"/></svg></button></div>
+<script>
+document.getElementById('media-play').onclick = function() {{
+  var slot = document.getElementById('media-slot');
+  var el = document.createElement('{tag}');
+  el.controls = true;
+  el.autoplay = true;
+  el.setAttribute('playsinline', '');
+  el.setAttribute('style', '{media_style}');
+  el.src = slot.dataset.src;
+  slot.replaceChildren(el);
+  var playing = el.play();
+  if (playing) playing.catch(function() {{}});
+}};
+</script>"##
     )
 }
 
@@ -150,6 +212,8 @@ impl FileMediaView {
             host.load_url(&data_url_for_html(&media_page_html(
                 self.kind,
                 &self.media_url,
+                1,
+                false,
             )));
         }
         cx.notify();
@@ -180,7 +244,7 @@ impl FileMediaView {
         let content = HostContent {
             user_agent: None,
             initialization_script: None,
-            html: Some(media_page_html(self.kind, &self.media_url)),
+            html: Some(media_page_html(self.kind, &self.media_url, 1, false)),
             allow_navigation: None,
             on_ipc: None,
             on_title: None,
@@ -282,8 +346,6 @@ impl FileMediaView {
             .host_error
             .clone()
             .unwrap_or_else(|| "The media preview could not start.".to_string());
-        // BlockedFilePanel has no secondary action; the "Open externally"
-        // affordance lives in the toolbar row, which renders regardless.
         BlockedFilePanel::new(
             format!("{} preview unavailable", self.kind.label()),
             message,
@@ -368,57 +430,12 @@ impl Render for FileMediaView {
                             .bg(theme.overlay)
                             .text_color(theme.text_secondary)
                             .child(self.kind.label()),
-                    )
-                    .child(self.toolbar_button(
-                        "media-open-external",
-                        IconName::ExternalLink,
-                        true,
-                        "Open in default browser",
-                        theme,
-                        |this, _window, cx| {
-                            let url = this.media_url.clone();
-                            cx.open_url(&url);
-                        },
-                        cx,
-                    )),
+                    ),
             )
             .child(if has_host {
                 self.render_video_area(theme)
             } else {
                 self.render_fallback(theme)
             })
-    }
-}
-
-impl FileMediaView {
-    fn toolbar_button(
-        &self,
-        id: &'static str,
-        icon: IconName,
-        enabled: bool,
-        tooltip: impl Into<SharedString>,
-        theme: Theme,
-        on_click: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
-        cx: &mut Context<Self>,
-    ) -> gpui::Stateful<gpui::Div> {
-        let tooltip_str = tooltip.into();
-        let base = div()
-            .id(id)
-            .size(px(26.0))
-            .rounded(px(6.0))
-            .flex_none()
-            .flex()
-            .items_center()
-            .justify_center()
-            .cursor_pointer();
-        if !enabled {
-            return base.child(app_icon(icon, 13.0, theme.text_ghost));
-        }
-        base.hover(|element| element.bg(theme.overlay))
-            .child(app_icon(icon, 13.0, theme.text_secondary))
-            .tooltip(Tooltip::text(tooltip_str))
-            .on_click(cx.listener(move |this, _, window, cx| {
-                on_click(this, window, cx);
-            }))
     }
 }

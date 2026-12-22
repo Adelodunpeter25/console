@@ -15,6 +15,7 @@ use crate::primitives::file_icon;
 use crate::primitives::file_icons::file_icon_for_name;
 use crate::primitives::file_type_icon_for_key;
 use crate::primitives::icons::{IconName, app_icon};
+use crate::primitives::motion;
 use crate::theme::Theme;
 
 // The badge rules live in console-shared, which the Android client reaches
@@ -75,6 +76,10 @@ pub struct FileTreeView {
     on_download: Option<Rc<dyn Fn(String, &mut Window, &mut App) + 'static>>,
     on_delete: Option<Rc<dyn Fn(String, bool, &mut Window, &mut App) + 'static>>,
     scroll_handle: Option<ScrollHandle>,
+    /** Path to scroll into view when the tree renders (set by Reveal in file tree). */
+    reveal_path: Option<String>,
+    /// The directory listing is in flight; show a spinner, not "No files found".
+    loading: bool,
 }
 
 impl FileTreeView {
@@ -99,6 +104,8 @@ impl FileTreeView {
             on_download: None,
             on_delete: None,
             scroll_handle: None,
+            reveal_path: None,
+            loading: false,
         }
     }
 
@@ -129,6 +136,52 @@ impl FileTreeView {
     pub fn track_scroll(mut self, scroll_handle: ScrollHandle) -> Self {
         self.scroll_handle = Some(scroll_handle);
         self
+    }
+
+    pub fn reveal_path(mut self, path: Option<String>) -> Self {
+        self.reveal_path = path;
+        self
+    }
+
+    pub fn loading(mut self, loading: bool) -> Self {
+        self.loading = loading;
+        self
+    }
+
+    /// Index of [path] among the rows render_node produces, in the same order.
+    fn row_index_for_path(
+        tree: &[FileTreeNode],
+        path: &str,
+        expanded: &HashSet<String>,
+        query: &str,
+    ) -> Option<usize> {
+        fn walk(
+            nodes: &[FileTreeNode],
+            path: &str,
+            expanded: &HashSet<String>,
+            query: &str,
+            index: &mut usize,
+        ) -> bool {
+            let lower = query.to_lowercase();
+            for node in nodes {
+                let shown = query.is_empty() || node.name.to_lowercase().contains(&lower);
+                if shown || node.is_dir {
+                    if node.path == path {
+                        return true;
+                    }
+                    *index += 1;
+                }
+                if node.is_dir
+                    && (expanded.contains(&node.path) || !query.is_empty())
+                    && walk(&node.children, path, expanded, query, index)
+                {
+                    return true;
+                }
+            }
+            false
+        }
+        let mut index = 0;
+        walk(tree, path, expanded, query, &mut index).then_some(index)
     }
 
     fn render_node(
@@ -263,7 +316,7 @@ impl FileTreeView {
             // HTML files get the two open entries plus Download/Delete; other
             // files get Download/Delete; folders only get Delete (recursive).
             let element: gpui::AnyElement = if let Some(on_delete) = on_delete {
-                let p = node_path.clone();
+                let p = node_path;
                 let on_editor = on_select.clone();
                 let on_browser = if is_html {
                     on_open_browser.clone().or_else(|| Some(on_select.clone()))
@@ -275,7 +328,7 @@ impl FileTreeView {
                 let browser_path = p.clone();
                 let editor_path = p.clone();
                 let download_path = p.clone();
-                let delete_path = p.clone();
+                let delete_path = p;
                 let delete_is_dir = is_dir;
                 crate::primitives::file_context_menu(
                     row,
@@ -294,9 +347,9 @@ impl FileTreeView {
                                 as Box<dyn Fn(&mut Window, &mut App) + 'static>
                         }),
                         on_download: match on_download {
-                            Some(handler) => Box::new(move |w, cx| {
-                                handler(download_path.clone(), w, cx)
-                            }),
+                            Some(handler) => {
+                                Box::new(move |w, cx| handler(download_path.clone(), w, cx))
+                            }
                             None => Box::new(|_, _| {}),
                         },
                         on_delete: Box::new(move |w, cx| {
@@ -436,6 +489,19 @@ impl RenderOnce for FileTreeView {
             children.append(&mut els);
         }
 
+        // Reveal: scroll the selected/revealed row into view. The scroll handle
+        // tracks the container's direct children in render order.
+        if let (Some(path), Some(handle)) = (&self.reveal_path, &self.scroll_handle) {
+            if let Some(index) = Self::row_index_for_path(
+                self.tree.as_ref(),
+                path,
+                &self.expanded_folders,
+                &self.search_query,
+            ) {
+                handle.scroll_to_item(index);
+            }
+        }
+
         let mut container = div()
             .id("file-tree-container")
             .flex_1()
@@ -449,27 +515,45 @@ impl RenderOnce for FileTreeView {
             container = container.track_scroll(&scroll_handle);
         }
 
-        container.child(if children.is_empty() {
-            div()
-                .flex_1()
-                .flex()
-                .items_center()
-                .justify_center()
-                .py(px(24.0))
-                .text_size(px(12.0))
-                .text_color(theme.text_tertiary)
-                .child(if self.search_query.is_empty() {
-                    "No files found"
-                } else {
-                    "No matching files"
-                })
-                .into_any_element()
+        if self.loading {
+            container = container.child(
+                div()
+                    .flex_1()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .gap_x(px(8.0))
+                    .py(px(24.0))
+                    .text_size(px(12.0))
+                    .text_color(theme.text_tertiary)
+                    .child(motion::spin(
+                        IconName::LoadingDot,
+                        16.0,
+                        theme.text_tertiary,
+                    ))
+                    .child("Loading files…"),
+            );
+        } else if children.is_empty() {
+            container = container.child(
+                div()
+                    .flex_1()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .py(px(24.0))
+                    .text_size(px(12.0))
+                    .text_color(theme.text_tertiary)
+                    .child(if self.search_query.is_empty() {
+                        "No files found"
+                    } else {
+                        "No matching files"
+                    }),
+            );
         } else {
-            div()
-                .flex()
-                .flex_col()
-                .children(children)
-                .into_any_element()
-        })
+            // Rows are direct children so ScrollHandle::scroll_to_item can
+            // address them by the same index row_index_for_path returns.
+            container = container.children(children);
+        }
+        container
     }
 }

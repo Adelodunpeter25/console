@@ -11,6 +11,7 @@ plugins {
 
 val localEnvFile = rootProject.file("../../.env.local")
 val localEnv = if (localEnvFile.exists()) localEnvFile.readLines() else emptyList()
+
 fun localEnvValue(key: String): String =
     (System.getenv(key) ?: localEnv.firstOrNull { it.startsWith("$key=") }?.substringAfter("="))
         .orEmpty()
@@ -18,11 +19,12 @@ fun localEnvValue(key: String): String =
 val sentryDsn = localEnvValue("SENTRY_DSN_ANDROID")
 
 val keystorePropertiesFile = rootProject.file("key.properties")
-val keystoreProperties = Properties().apply {
-    if (keystorePropertiesFile.exists()) {
-        load(FileInputStream(keystorePropertiesFile))
+val keystoreProperties =
+    Properties().apply {
+        if (keystorePropertiesFile.exists()) {
+            load(FileInputStream(keystorePropertiesFile))
+        }
     }
-}
 val hasReleaseSigning =
     keystorePropertiesFile.exists() &&
         listOf("storeFile", "storePassword", "keyAlias", "keyPassword")
@@ -44,10 +46,6 @@ android {
         buildConfigField("String", "SENTRY_DSN", "\"$sentryDsn\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-
-        ndk {
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
-        }
 
         externalNativeBuild {
             cmake {
@@ -75,7 +73,12 @@ android {
     }
 
     buildTypes {
+        // Filters set in defaultConfig are added to these, so each build type
+        // names its own.
         debug {
+            ndk {
+                abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
+            }
             // Installs side by side with the release app (com.console.mobile).
             applicationIdSuffix = ".dev"
             versionNameSuffix = "-dev"
@@ -88,6 +91,11 @@ android {
             }
         }
         release {
+            // CI builds libconsole_shared for arm64 only, so other ABIs would
+            // only add megabytes to every update.
+            ndk {
+                abiFilters += "arm64-v8a"
+            }
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
@@ -119,7 +127,7 @@ android {
         // Centralized unit tests live in apps/android/tests (single folder).
         // Keep the default src/test as well so IDE wizards still work.
         getByName("test") {
-            java.srcDirs("../tests", "src/test/java", "src/test/kotlin")
+            kotlin.directories.addAll(listOf("../tests", "src/test/java", "src/test/kotlin"))
         }
         // Instrumented tests need a device (Cronet is a native library, so it
         // cannot run on the JVM). Flat folder alongside `tests/`, mirroring
@@ -169,6 +177,7 @@ sentry {
 kotlin {
     compilerOptions {
         jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+        freeCompilerArgs.add("-opt-in=androidx.compose.material3.ExperimentalMaterial3ExpressiveApi")
     }
 }
 
@@ -233,7 +242,7 @@ dependencies {
     implementation("org.jetbrains:markdown:0.7.9")
 
     // Code viewer — sora-editor read-only (Phase 4). Added now so viewer spike can compile.
-    implementation("com.github.Adelodunpeter25:sora-editor:nested-scroll-4")
+    implementation("com.github.Adelodunpeter25:sora-editor:nested-scroll-7")
     // LaTeX typesetting: RaTeX, the same KaTeX-compatible Rust engine the desktop
     // client uses, so formulas look identical on both. Ships the native library
     // (arm64-v8a, armeabi-v7a, x86_64) and the KaTeX fonts.
@@ -272,7 +281,14 @@ val copyComputerPlayer by tasks.registering(Copy::class) {
     rename { "player.html" }
 }
 
+val copyBrowserPlayer by tasks.registering(Copy::class) {
+    from(rootProject.file("../server-go/internal/routes/browser_player.html"))
+    into(layout.buildDirectory.dir("generated/devicePlayer/browser"))
+    rename { "player.html" }
+}
+
 tasks.matching { it.name == "preBuild" }.configureEach {
     dependsOn(copyDevicePlayer)
     dependsOn(copyComputerPlayer)
+    dependsOn(copyBrowserPlayer)
 }

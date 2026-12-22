@@ -22,10 +22,10 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/types"
 )
 
-// inlineResultLimit is the largest tool-result body kept inside a turn.
+// InlineResultLimit is the largest tool-result body kept inside a turn.
 // Bigger bodies are dropped and fetched on expand (see ToolResult), so a
 // first page of a tool-heavy chat stays small.
-const inlineResultLimit = 4096
+const InlineResultLimit = 4096
 
 const defaultWakeLabel = "Background work completed, continuing agent"
 
@@ -59,7 +59,7 @@ func (s *Service) LoadTurns(sessionID string, limit int64, before int64, active 
 		return nil, err
 	}
 	projectID := projectIDFrom(header.ProjectID)
-	bodies := s.materialize(sessionID, projectID, conn, rows)
+	bodies := s.materialize(sessionID, projectID, conn, rows, false)
 	msgs := make([]RowMessage, 0, len(rows))
 	for i, r := range rows {
 		if bodies[i] == "" {
@@ -158,6 +158,20 @@ func readTurnRows(conn *sql.DB, lower, before int64, id string) ([]storedRow, er
 // ErrToolResultNotFound is returned when a message or call id does not exist.
 var ErrToolResultNotFound = errors.New("tool result not found")
 
+// HasMessage reports whether the session holds a stored message with this id.
+func (s *Service) HasMessage(sessionID, messageID string) (bool, error) {
+	header, conn, err := s.openForRead(sessionID, true)
+	if err != nil || header == nil {
+		return false, err
+	}
+	var one int
+	err = conn.QueryRow(`SELECT 1 FROM messages WHERE id = ?`, messageID).Scan(&one)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
 // ToolResult returns the full result of one tool call from the tool-result
 // message that holds it.
 func (s *Service) ToolResult(sessionID, messageID, callID string) (*consolev1.ToolResult, error) {
@@ -181,7 +195,7 @@ func (s *Service) ToolResult(sessionID, messageID, callID string) (*consolev1.To
 			IsError:    &isErr,
 		}, nil
 	}
-	bodies := s.materialize(sessionID, projectIDFrom(header.ProjectID), conn, rows)
+	bodies := s.materialize(sessionID, projectIDFrom(header.ProjectID), conn, rows, true)
 	if bodies[0] == "" {
 		return nil, ErrToolResultNotFound
 	}
@@ -212,7 +226,7 @@ func stripInlineImages(m *consolev1.AgentMessage) {
 		return
 	}
 	for _, a := range u.GetAttachments() {
-		if a.Data == "" {
+		if a.Data == "" || strings.HasPrefix(a.Data, "ref:") {
 			continue
 		}
 		raw, err := base64.StdEncoding.DecodeString(a.Data)
@@ -225,7 +239,7 @@ func stripInlineImages(m *consolev1.AgentMessage) {
 	}
 	for _, ann := range u.GetAnnotations() {
 		s := ann.GetScreenshotBase64()
-		if s == "" {
+		if s == "" || strings.HasPrefix(s, "ref:") {
 			continue
 		}
 		raw, err := base64.StdEncoding.DecodeString(s)
@@ -384,20 +398,36 @@ func textEvent(t *consolev1.TranscriptTurn, thinking bool, text string) *console
 // trimmed too: a transcript page should scale with visible text, not with
 // screenshots or rendered previews captured during a run.
 func summarizeResult(res *consolev1.ToolResult) (*consolev1.ToolResult, uint32) {
+	out, size := summarizeResultBody(res)
+	// A view's input and result can run to hundreds of KB; clients opening
+	// the card send the result's ids and the server reads them from storage.
+	if app := out.GetMcpApp(); app != nil && len(app.GetToolInput())+len(app.GetToolResult()) > InlineResultLimit {
+		if out == res {
+			out = proto.Clone(res).(*consolev1.ToolResult)
+		}
+		out.McpApp = &consolev1.McpAppPart{
+			ServerId: app.GetServerId(), ToolName: app.GetToolName(), ResourceUri: app.GetResourceUri(),
+		}
+	}
+	return out, size
+}
+
+func summarizeResultBody(res *consolev1.ToolResult) (*consolev1.ToolResult, uint32) {
 	size := uint32(len(res.GetContent()))
-	if size > inlineResultLimit {
+	if size > InlineResultLimit {
 		out := &consolev1.ToolResult{
 			ToolCallId: res.GetToolCallId(),
 			ToolName:   res.ToolName,
 			IsError:    res.IsError,
 			Visual:     res.Visual,
 			Html:       res.Html,
+			McpApp:     res.McpApp,
 			Calls:      res.Calls,
 		}
-		if out.Visual != nil && len(out.Visual.Spec) > inlineResultLimit {
+		if out.Visual != nil && len(out.Visual.Spec) > InlineResultLimit {
 			out.Visual = &consolev1.VisualPart{Version: out.Visual.Version}
 		}
-		if out.Html != nil && len(out.Html.Snapshot) > inlineResultLimit {
+		if out.Html != nil && len(out.Html.Snapshot) > InlineResultLimit {
 			out.Html = &consolev1.HtmlPart{
 				Path: out.Html.Path, Title: out.Html.Title, Height: out.Html.Height,
 			}

@@ -56,16 +56,21 @@ fun WorkspaceImage(
     val load by produceState<ImageLoad>(ImageLoad.Loading, absPath, chatId, isDirectModel, ref, attempt) {
         value =
             when {
-                isDirectModel -> ImageLoad.Ready(trimmed)
+                isDirectModel -> {
+                    ImageLoad.Ready(trimmed)
+                }
+
                 ref != null && chatId != null -> {
                     val byRef = ChatImageLoader.loadSessionRef(chatId, ref, forceRefresh = attempt > 0)
                     // The workspace path is the fallback when the ref cannot be served.
                     val bytes = byRef ?: ChatImageLoader.loadWorkspace(chatId, absPath, forceRefresh = attempt > 0)
                     bytes?.let { ImageLoad.Ready(it) } ?: ImageLoad.Failed
                 }
-                else ->
+
+                else -> {
                     ChatImageLoader.loadWorkspace(chatId, absPath, forceRefresh = attempt > 0)?.let { ImageLoad.Ready(it) }
                         ?: ImageLoad.Failed
+                }
             }
     }
     val caption = alt?.takeIf { it.isNotBlank() }.orEmpty()

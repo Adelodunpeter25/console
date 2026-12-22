@@ -1,13 +1,48 @@
 # Generic Wire Providers Architecture & Implementation Guide
 
-> Note: written against the old TypeScript server (`apps/server`, since
-> removed). Re-target file paths and verification commands to
-> `apps/server-go` before implementing.
+## Status (2026-12-21)
+
+Not implemented. Paths below are re-targeted from the removed TypeScript server
+(`apps/server`) to the Go server (`apps/server-go`).
+
+Already in `apps/server-go` (building blocks, all hard-wired to one provider):
+- `internal/providers/opencode/` is a working Chat Completions (and Responses)
+  client, but only for OpenCode Go: `stream.go` (`runChat`: SSE text,
+  `reasoning_content`/`reasoning` → thinking, streamed `tool_calls`
+  accumulator, usage), `tools.go` (`ConvertChatTools`), `messages.go`
+  (`ConvertChatMessages`), `models.go` (`FetchModels(ctx, client, baseURL)`).
+  Base URL, auth headers (`SetConversationHeaders`), model preflight and
+  models.dev metadata are OpenCode-specific.
+- `internal/providers/shared/` has the reusable pieces: `sse.go`
+  (`ParseSSE`), `toolcall.go`, `client.go` (`Transport`), `HTTPError`.
+- `internal/providers/apikeys/apikeys.go`: generic pasted-key store
+  (`<storage>/provider-keys.json`), keyed by catalog provider id. Reads never
+  return the key, not even a masked prefix.
+- `internal/routes/providers.go`: `GET /api/providers`,
+  `GET /api/providers/:id/models`, `GET /api/providers/credentials`,
+  `PUT|DELETE /api/providers/:id/credential`.
+- `internal/providers/registry.go` (`Lookup`) and `internal/providers/catalog.go`
+  (`ListProviders`, `IsCatalogProvider`, `ResolveLiveModel`, `SupportsAPIKey`)
+  are fixed switches over five providers: antigravity, codex, claude, devin,
+  opencode.
+- `internal/providers/claude/` speaks the Anthropic Messages API, but with
+  subscription OAuth, not `x-api-key`.
+- Clients already render a key field for any provider whose `authMethod` is
+  `api-key`: `apps/desktop/crates/console-ui/src/settings/providers_page.rs`,
+  `apps/android/app/src/main/kotlin/com/console/mobile/feature/settings/ProvidersSettings.kt`.
+
+Left to do: all four phases. There is no generic OpenAI-compatible wire, no
+presets (OpenRouter, DeepSeek, Groq, Ollama, LM Studio), no endpoint store, no
+`custom:<id>` provider ids, no `/api/endpoints` routes and no
+Anthropic-compatible (API-key) wire. Groq appears only as a speech-to-text
+backend (`internal/services/stt/`), not as a chat provider.
 
 Unifies third-party and user-defined LLM endpoints into a protocol-driven provider system.
 Following the architecture proven in `oh-my-pi`, services like **OpenRouter, DeepSeek, Groq, Mistral, Together, Ollama, LM Studio, vLLM**, and arbitrary private proxies are **not** snowflake providers. They are declarative configurations running on top of a single **OpenAI-Compatible Wire Engine** (and eventually an Anthropic Messages Wire Engine).
 
-Target layout: `apps/server/providers/src/wire/` and `apps/server/providers/src/custom/`
+Target layout (Go packages): `apps/server-go/internal/providers/wire/openaicompat/`,
+`apps/server-go/internal/providers/wire/anthropiccompat/` and
+`apps/server-go/internal/providers/endpoints/`.
 
 ---
 
@@ -17,7 +52,9 @@ Target layout: `apps/server/providers/src/wire/` and `apps/server/providers/src/
 - A **Wire Protocol** is the transport and serialization dialect:
   - `openai-compatible`: Standard `/v1/chat/completions` + `/v1/models` SSE stream with tool-call streaming and reasoning/thinking support.
   - `anthropic-compatible`: Anthropic Messages API (`/v1/messages` with `x-api-key`).
-- A **Provider Instance** is simply a declarative configuration binding to a wire protocol:
+- A **Provider Instance** is simply a declarative configuration binding to a wire protocol.
+  The sketch below describes the shape; in Go it becomes a struct in
+  `internal/providers/endpoints` (JSON-tagged, stored like `apikeys`):
   ```ts
   interface ProviderEndpointConfig {
     id: string;               // e.g. "openrouter", "deepseek", "ollama", or "custom:<uuid>"
@@ -56,19 +93,28 @@ Both presets and custom endpoints share the exact same runtime pipeline:
 
 ## 2. Technical Invariants & Gotchas
 
-1. **Zod Tool Schema Wrapping**:
-   Tools passed to `streamText` must use the SDK's `tool()` helper with the Zod schema under `inputSchema:`. Never pass raw JSON Schema under `parameters:` (which triggers `asSchema(undefined)` collapsing schemas into empty objects).
+1. **Tool Schema Shape**:
+   Tools go through the existing `opencode.ConvertChatTools` logic (`schemaOrObject`
+   substitutes a minimal object schema for an empty one). Move or share it
+   rather than writing a second converter, so an empty schema never reaches
+   the endpoint.
 2. **Streaming Protocol Parity**:
-   The engine maps:
-   - `text-delta` -> `AgentSessionEvent` with text chunks
-   - `reasoning-delta` / `thinking` -> thinking chunks
-   - `tool-input-start` / `tool-input-delta` -> progressive tool argument accumulation
+   The engine emits the same `loop.Event` kinds as `opencode.runChat`:
+   - `delta.content` -> `loop.EventText`
+   - `delta.reasoning_content` / `delta.reasoning` -> `loop.EventThinking`
+   - `delta.tool_calls` -> accumulated, then `loop.EventToolCall`
+   - final `usage` -> `loop.EventUsage`
 3. **Keyless Local Support**:
    Endpoints running on `localhost` or `127.0.0.1` (Ollama, LM Studio) do not require `Authorization` headers when no key is set.
-4. **Key Masking**:
-   Any stored `apiKey` is masked on client reads (`sk-…<last4>`). Plain keys are only accessible in the server runtime stream factory.
+4. **Key Handling**:
+   Follow the existing `apikeys` rule: reads return whether a key is configured,
+   never the key or a masked prefix. Plain keys are only read inside the
+   provider's request path.
 5. **Universal Discovery**:
-   A single discovery function `fetchModelsForEndpoint(endpoint)` calls `GET {baseUrl}/models` with Bearer auth, normalizes models, and falls back gracefully to manual model definitions when `/models` is disabled or blocked.
+   A single discovery function (generalising `opencode.FetchModels`) calls
+   `GET {baseUrl}/models` with Bearer auth, normalizes models to `types.Model`,
+   and falls back to manually pinned models when `/models` is disabled or
+   blocked.
 
 ---
 
@@ -77,62 +123,76 @@ Both presets and custom endpoints share the exact same runtime pipeline:
 ### Phase 1: Shared OpenAI-Compatible Wire Engine
 **Goal**: A rock-solid, reusable stream engine that powers any OpenAI-compatible endpoint.
 
-- `apps/server/providers/src/wire/openai-compatible/stream-fn.ts`:
-  - `createOpenAICompatibleStreamFn(options: { baseUrl, apiKey?, headers? }): StreamFn`
-  - Built on `@ai-sdk/openai-compatible` and `streamText`.
-  - Emits `text`, `thinking`, and `toolCall` deltas.
-- `apps/server/providers/src/wire/openai-compatible/convert-tools.ts`:
-  - Shared Zod tool schema wrapper.
-- `apps/server/providers/src/wire/openai-compatible/convert-messages.ts`:
-  - Shared message format converter.
-- `apps/server/providers/src/wire/openai-compatible/discovery.ts`:
-  - Generic `fetchOpenAICompatibleModels(baseUrl, apiKey?, headers?)`.
-- **Verification**: `apps/server/tests/wire-openai-compatible.test.ts` (mock server verifying streaming text, tool calling, and thinking chunks).
+- `apps/server-go/internal/providers/wire/openaicompat/stream.go`:
+  - A `Provider{BaseURL, APIKey, Headers, HTTPClient}` implementing `loop.Provider`
+    (`RunTurn`), lifted from `opencode.runChat` without the OpenCode-specific
+    headers and model preflight.
+  - Emits `EventText`, `EventThinking`, `EventToolCall` and `EventUsage`.
+- `.../openaicompat/tools.go` and `.../openaicompat/messages.go`:
+  - Shared tool and message converters, moved from `opencode/tools.go` and
+    `opencode/messages.go` so OpenCode reuses them.
+- `.../openaicompat/models.go`:
+  - Generic `FetchModels(ctx, client, baseURL, apiKey, headers)`.
+- **Verification**: `make check` and `make build-server`, then a manual turn
+  against a local Ollama/LM Studio endpoint (text, tool call, thinking). No new
+  test files (see `AGENTS.md`).
 
 ---
 
 ### Phase 2: Preset Definitions & Endpoint Store
 **Goal**: Store credentials for presets (OpenRouter, DeepSeek, Groq, Ollama) and user custom endpoints.
 
-- `apps/server/providers/src/custom/presets.ts`:
+- `apps/server-go/internal/providers/endpoints/presets.go`:
   - Declarative preset definitions:
     - `openrouter`: `https://openrouter.ai/api/v1`, headers, default model IDs.
     - `deepseek`: `https://api.deepseek.com`, models `deepseek-chat`, `deepseek-reasoner`.
     - `groq`: `https://api.groq.com/openai/v1`, fast inference models.
     - `ollama`: `http://127.0.0.1:11434/v1`, keyless local defaults.
-- `apps/server/providers/src/custom/endpoint-store.ts`:
-  - Persisted under `<storageDir>/endpoints.json` (or `custom-providers.json`).
-  - CRUD operations: `listEndpoints()`, `getEndpoint(id)`, `saveEndpoint(config)`, `deleteEndpoint(id)`.
-  - `maskEndpoint(endpoint)` for API outputs.
-- **Verification**: `apps/server/tests/endpoint-store.test.ts` (CRUD, key masking, persistence across re-instantiations).
+- `apps/server-go/internal/providers/endpoints/store.go`:
+  - Persisted under `utils.ConsoleStorageDir()/endpoints.json`, following
+    `apikeys` (path override env var, 0700 dir, 0600 file).
+  - CRUD: `List()`, `Get(id)`, `Save(cfg)`, `Delete(id)`.
+  - A public view for API output that reports key presence only.
+  - Preset keys can keep using `apikeys` (presets become catalog ids with
+    `AuthMethod: "api-key"`); custom endpoints keep their key in this store.
+- **Verification**: `make check`, `make build-server`; exercise CRUD through the
+  routes and confirm the file survives a restart.
 
 ---
 
 ### Phase 3: Registry Integration & Dynamic Model Injection
 **Goal**: Expose both presets and custom endpoints to the client without modifying front-end chat screens.
 
-- `apps/server/agent/src/commands/provider-registry.ts`:
-  - In `getProvider(id)`:
-    - If `id` matches a preset (e.g. `openrouter`, `deepseek`, `groq`, `ollama`) or starts with `custom:`, resolve endpoint from store/presets and instantiate `createOpenAICompatibleStreamFn(endpoint)`.
-  - In `listProviders()`:
+- `apps/server-go/internal/providers/registry.go` (`Lookup`) and `catalog.go`:
+  - In `Lookup(id)`:
+    - If `id` matches a preset (e.g. `openrouter`, `deepseek`, `groq`, `ollama`) or starts with `custom:`, resolve the endpoint from store/presets and return an `openaicompat.Provider`.
+  - In `ListProviders` / `ListProvidersWithContext`:
     - Append active presets (those with configured keys or keyless local engines) and custom profiles.
     - Expose their models with correct context windows.
-- `apps/server/api/src/routes/endpoints.ts`:
-  - `GET    /api/endpoints` (list all configured presets & custom endpoints, masked)
+  - Extend `IsCatalogProvider`, `SupportsAPIKey`, `ResolveLiveModel` and
+    `FindModel` for the new ids, so run resolution gets real context windows.
+- `apps/server-go/internal/routes/endpoints.go` (registered from `routes.go`):
+  - `GET    /api/endpoints` (list all configured presets & custom endpoints; key presence only)
   - `POST   /api/endpoints` (save/update endpoint configuration)
   - `DELETE /api/endpoints/:id` (delete custom endpoint)
   - `POST   /api/endpoints/:id/probe` (probe connection and fetch models)
-- **Verification**: `apps/server/tests/provider-registry-wire.test.ts` (resolving providers, listing models in API).
+- If the endpoint payloads become proto messages (like `catalog.proto`), add
+  fixtures under `proto/testdata/` and run the three decode suites listed in
+  `AGENTS.md`.
+- **Verification**: `make check`, `make build-server`; `GET /api/providers`
+  lists the new providers with models.
 
 ---
 
 ### Phase 4: Anthropic-Compatible Wire Engine
 **Goal**: Support Anthropic Messages API format for compatible proxies.
 
-- `apps/server/providers/src/wire/anthropic-compatible/stream-fn.ts`:
-  - `createAnthropicCompatibleStreamFn(options: { baseUrl, apiKey })`.
+- `apps/server-go/internal/providers/wire/anthropiccompat/stream.go`:
+  - `Provider{BaseURL, APIKey}` implementing `loop.Provider`; reuse the
+    request/convert code in `internal/providers/claude/` (`convert.go`,
+    `stream.go`) but authenticate with `x-api-key` instead of OAuth.
   - Maps top-level system, `x-api-key`, and tool calls.
-- `apps/server/providers/src/wire/anthropic-compatible/discovery.ts`:
+- `.../anthropiccompat/models.go`:
   - Probes `GET {baseUrl}/v1/models`.
 
 ---
@@ -141,8 +201,9 @@ Both presets and custom endpoints share the exact same runtime pipeline:
 
 | Test Case | Method | Expected Outcome |
 | :--- | :--- | :--- |
-| **OpenAI Wire Unit** | `bun tests/wire-openai-compatible.test.ts` | Streams text, tool calls, and thinking with mocked HTTP |
+| **Build** | `make check` and `make build-server` | Vet and build pass (no new test files, per `AGENTS.md`) |
+| **OpenAI Wire** | Manual turn against a local endpoint | Streams text, tool calls, and thinking |
 | **Local Ollama** | Keyless local test (`http://127.0.0.1:11434/v1`) | Connects and executes without Authorization header |
 | **OpenRouter Preset** | Live or mock with Bearer token | Passes `HTTP-Referer` and executes chat + tools |
 | **Client Model Picker** | `GET /api/providers` | Custom and active preset endpoints appear with models |
-| **Key Masking** | API query verification | Never leaks full API key in logs or JSON responses |
+| **Key Handling** | API query verification | Never returns the key (or any part of it) in logs or JSON responses |

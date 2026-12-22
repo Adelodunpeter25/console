@@ -6,16 +6,23 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -95,9 +102,18 @@ internal fun UsageStatsContent(
     )
     val totals = stats?.totals
     when {
-        error != null && stats == null -> Section("Usage") { Note(error) }
-        stats == null || totals == null -> Section("Usage") { Note(if (loading) "Loading usage..." else "No usage data yet.") }
-        totals.runs == 0 -> Section("Usage") { Note("No runs recorded in this range yet. Usage is counted from new runs.") }
+        error != null && stats == null -> {
+            Section("Usage") { Note(error) }
+        }
+
+        stats == null || totals == null -> {
+            Section("Usage") { Note(if (loading) "Loading usage..." else "No usage data yet.") }
+        }
+
+        totals.runs == 0 -> {
+            Section("Usage") { Note("No runs recorded in this range yet. Usage is counted from new runs.") }
+        }
+
         else -> {
             Section("Overview") {
                 StatRow("Processed tokens", formatTokens(totals.processed), "${totals.turns} turns · ${totals.runs} runs")
@@ -168,20 +184,89 @@ private fun ShareRow(
     }
 }
 
+private fun dayLabel(key: String): String =
+    runCatching {
+        java.time.LocalDate
+            .parse(key)
+            .format(
+                java.time.format.DateTimeFormatter
+                    .ofPattern("MMM d", java.util.Locale.getDefault()),
+            )
+    }.getOrDefault(key)
+
 @Composable
 private fun DailyChart(daily: List<UsageBucket>) {
     val max = daily.maxOfOrNull { (it.totals?.processed ?: 0L) + (it.totals?.output ?: 0L) }?.coerceAtLeast(1L) ?: 1L
+    var selected by remember(daily) { mutableStateOf<Int?>(null) }
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth().height(ChartHeight),
-            horizontalArrangement = Arrangement.spacedBy(3.dp),
-            verticalAlignment = Alignment.Bottom,
-        ) {
-            daily.forEach { b ->
+        val sel = selected?.let { daily.getOrNull(it) }
+        val selTotals = sel?.totals
+        Text(
+            if (sel == null) {
+                "Tap a bar for that day"
+            } else if (selTotals == null || selTotals.runs == 0) {
+                "${dayLabel(sel.key)} · no runs"
+            } else {
+                "${dayLabel(sel.key)} · ${formatTokens(selTotals.processed)} processed · %.1f%% hit rate".format(selTotals.hit_rate)
+            },
+            color = if (sel == null) NewTheme.TextMuted else NewTheme.TextPrimary,
+            fontSize = 13.sp,
+            modifier = Modifier.padding(bottom = 4.dp),
+        )
+        if (selTotals != null && selTotals.runs > 0) {
+            Text(
+                "Cache read ${formatTokens(selTotals.cache_read)} · write ${formatTokens(selTotals.cache_write)} · input ${formatTokens(selTotals.input)} · output ${formatTokens(selTotals.output)}",
+                color = NewTheme.TextMuted,
+                fontSize = 11.sp,
+                modifier = Modifier.padding(bottom = 8.dp),
+            )
+        } else {
+            Box(modifier = Modifier.padding(bottom = 8.dp))
+        }
+        Row(modifier = Modifier.fillMaxWidth().height(ChartHeight), horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.Bottom) {
+            daily.forEachIndexed { i, b ->
                 val t = b.totals ?: UsageTotals()
-                Column(modifier = Modifier.weight(1f).clip(RoundedCornerShape(topStart = 2.dp, topEnd = 2.dp))) {
+                Column(
+                    modifier =
+                        Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(topStart = 2.dp, topEnd = 2.dp))
+                            .background(if (selected == i) Color.White.copy(alpha = 0.1f) else Color.Transparent)
+                            .clickable { selected = if (selected == i) null else i },
+                    verticalArrangement = Arrangement.Bottom,
+                ) {
+                    if (t.runs == 0) Box(modifier = Modifier.fillMaxWidth().height(2.dp).background(Color.White.copy(alpha = 0.18f)))
                     listOf(t.output to OutputColor, t.input to InputColor, t.cache_write to CacheWrite, t.cache_read to CacheRead).forEach { (v, c) ->
                         if (v > 0) Box(modifier = Modifier.fillMaxWidth().height(ChartHeight * (v.toFloat() / max)).background(c))
+                    }
+                }
+            }
+        }
+        // Every bar is dated, quiet days included. A week fits flat labels; anything
+        // denser turns them sideways so each bar still gets its own date. The 90 day
+        // chart is too dense even for that, so it labels every Nth bar.
+        val step = if (daily.size > 31) 6 else 1
+        val sideways = daily.size > 7
+        Row(modifier = Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+            daily.forEachIndexed { i, b ->
+                val show = i % step == 0 || i == daily.lastIndex
+                Box(
+                    modifier = Modifier.weight(1f).height(if (sideways) 38.dp else 14.dp),
+                    contentAlignment = if (sideways) Alignment.TopCenter else Alignment.Center,
+                ) {
+                    if (show) {
+                        Text(
+                            dayLabel(b.key),
+                            color = NewTheme.TextMuted,
+                            fontSize = if (sideways) 9.sp else 10.sp,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier =
+                                Modifier
+                                    .wrapContentWidth(unbounded = true)
+                                    .then(if (sideways) Modifier.padding(top = 14.dp).rotate(-90f) else Modifier),
+                        )
                     }
                 }
             }

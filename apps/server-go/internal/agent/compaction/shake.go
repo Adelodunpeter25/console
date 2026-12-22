@@ -3,6 +3,7 @@
 package compaction
 
 import (
+	"maps"
 	"unicode/utf8"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/loop"
@@ -14,9 +15,9 @@ const EmergencyChars = 2000
 
 const shakenMarker = "\n[…tool output shaken for context space…]"
 
-// ShakeConversation truncates oversized string tool results outside the
-// protected suffix (or everywhere when emergency is set). Error results
-// and short outputs pass through untouched. Messages are never mutated in
+// ShakeConversation truncates oversized tool results outside the
+// protected suffix (or everywhere when emergency is set). Short outputs
+// pass through untouched, and so do error results outside an emergency. Messages are never mutated in
 // place — truncated turns are copied.
 func ShakeConversation(history []any, maxChars, protectedFrom int, emergency bool) []any {
 	out := make([]any, len(history))
@@ -27,7 +28,7 @@ func ShakeConversation(history []any, maxChars, protectedFrom int, emergency boo
 			out[i] = m
 			continue
 		}
-		shaken, truncated := shakeResults(results, maxChars)
+		shaken, truncated := shakeResults(results, maxChars, emergency)
 		if !truncated {
 			out[i] = m
 			continue
@@ -53,7 +54,7 @@ func toolResultsOf(m any) ([]tools.ToolResult, bool) {
 	return nil, false
 }
 
-func shakeResults(results []tools.ToolResult, maxChars int) ([]tools.ToolResult, bool) {
+func shakeResults(results []tools.ToolResult, maxChars int, emergency bool) ([]tools.ToolResult, bool) {
 	out := make([]tools.ToolResult, len(results))
 	truncated := false
 	for i, r := range results {
@@ -64,24 +65,93 @@ func shakeResults(results []tools.ToolResult, maxChars int) ([]tools.ToolResult,
 		if loop.HasImageParts(r.Content) {
 			out[i].Content = loop.StripImagePayloads(r.Content)
 			truncated = true
+		}
+		if r.IsError && !emergency {
 			continue
 		}
-		content, ok := r.Content.(string)
-		if !ok || r.IsError || utf8.RuneCountInString(content) <= maxChars {
-			continue
+		if content, cut := shakeContent(out[i].Content, maxChars); cut {
+			out[i].Content = content
+			truncated = true
 		}
-		truncated = true
-		cut := 0
-		for count := 0; count < maxChars && cut < len(content); count++ {
-			_, size := utf8.DecodeRuneInString(content[cut:])
-			cut += size
-		}
-		out[i].Content = content[:cut] + shakenMarker
 	}
 	if !truncated {
 		return nil, false
 	}
 	return out, true
+}
+
+// shakeContent trims a string result, or the text parts of a list result (what
+// the code tool returns), to maxChars in total.
+func shakeContent(content any, maxChars int) (any, bool) {
+	switch v := content.(type) {
+	case string:
+		return truncateText(v, maxChars)
+	case []map[string]any:
+		return shakeParts(v, maxChars, func(p map[string]any) map[string]any { return p })
+	case []any:
+		return shakeParts(v, maxChars, func(p any) map[string]any {
+			m, _ := p.(map[string]any)
+			return m
+		})
+	}
+	return content, false
+}
+
+// shakeParts splits maxChars over the text parts from last to first, passing on
+// what a part leaves unused: the code tool's short call list comes last and
+// must survive a huge output before it.
+func shakeParts[T any](parts []T, maxChars int, asMap func(T) map[string]any) (any, bool) {
+	total, left := 0, 0
+	for _, p := range parts {
+		if text, ok := partText(asMap(p)); ok {
+			total += utf8.RuneCountInString(text)
+			left++
+		}
+	}
+	if total <= maxChars {
+		return parts, false
+	}
+	out := append([]T(nil), parts...)
+	budget := maxChars
+	for i := len(parts) - 1; i >= 0; i-- {
+		part := asMap(parts[i])
+		text, ok := partText(part)
+		if !ok {
+			continue
+		}
+		limit := budget / left
+		left--
+		short, cut := truncateText(text, limit)
+		if !cut {
+			budget -= utf8.RuneCountInString(text)
+			continue
+		}
+		budget -= limit
+		copied := maps.Clone(part)
+		copied["text"] = short
+		out[i] = any(copied).(T)
+	}
+	return out, true
+}
+
+func partText(part map[string]any) (string, bool) {
+	if part["type"] != "text" {
+		return "", false
+	}
+	text, ok := part["text"].(string)
+	return text, ok
+}
+
+func truncateText(text string, maxChars int) (string, bool) {
+	if utf8.RuneCountInString(text) <= maxChars {
+		return text, false
+	}
+	cut := 0
+	for count := 0; count < maxChars && cut < len(text); count++ {
+		_, size := utf8.DecodeRuneInString(text[cut:])
+		cut += size
+	}
+	return text[:cut] + shakenMarker, true
 }
 
 // ProtectedRecentStart returns the earliest message index of the final

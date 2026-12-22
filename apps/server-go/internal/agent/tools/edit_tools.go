@@ -25,7 +25,7 @@ type editFileInput struct {
 // guard confines writes to the same root, so this covers guarded and
 // unguarded callers alike.
 func NewEditFileTool(cwd string) Tool {
-	return NewTool("editFile", "Replace one exact occurrence of oldContent in a file. Read the file first. Whole-file rewrites: use write_file.", TierWrite,
+	return NewTool("editFile", "Replace one exact occurrence of oldContent in a file. Read the file first. Whole-file rewrites: use writeFile.", TierWrite,
 		func(ctx context.Context, in editFileInput) (any, error) {
 			if in.Path == "" {
 				return nil, NewToolError("path is required")
@@ -89,7 +89,7 @@ func editNotFoundMessage(path, original, oldContent string) string {
 	if hint := editNotFoundHint(original, oldContent); hint != "" {
 		msg += "\n\n" + hint
 	}
-	return msg + "\n\nUse read_file to verify the current file content before editing."
+	return msg + "\n\nUse readFile to verify the current file content before editing."
 }
 
 // editNotFoundHint explains near-misses. Empty when the text is genuinely

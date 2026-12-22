@@ -316,7 +316,7 @@ pub fn session_image_state(
     drop(reg);
 
     let (tx, rx) = tokio::sync::oneshot::channel();
-    let fetch_key = key.clone();
+    let fetch_key = key;
     let fetch_sessions = sessions;
     let fetch_session = session_id.to_string();
     let fetch_ref = ref_id.to_string();
@@ -659,19 +659,17 @@ impl RenderOnce for ChatImage {
         let is_remote = is_remote_url(path);
         let is_data = is_data_uri(path);
 
-        let ref_state = self.session_ref.as_ref().and_then(|(session, ref_id, mime)| {
-            session_image_state(session, ref_id, mime, cx)
-        });
+        let ref_state = self
+            .session_ref
+            .as_ref()
+            .and_then(|(session, ref_id, mime)| session_image_state(session, ref_id, mime, cx));
         let use_ref = matches!(
             ref_state,
             Some(WorkspaceImageState::Ready { .. } | WorkspaceImageState::Loading)
         );
         let (display_key, state) = if use_ref {
             let (session, ref_id, _) = self.session_ref.as_ref().expect("ref state");
-            (
-                Arc::from(session_image_key(session, ref_id)),
-                ref_state,
-            )
+            (Arc::from(session_image_key(session, ref_id)), ref_state)
         } else if is_remote {
             (Arc::<str>::from(path), None)
         } else if is_data {
@@ -725,11 +723,11 @@ impl RenderOnce for ChatImage {
                     .cursor_pointer()
                     .when_some(sized, |el, (w, h)| el.w(px(w)).h(px(h)))
                     .child(match sized {
-                        Some(_) => img(image.clone())
+                        Some(_) => img(image)
                             .size_full()
                             .object_fit(gpui::ObjectFit::Contain)
                             .rounded(px(6.0)),
-                        None => img(image.clone())
+                        None => img(image)
                             .max_w(gpui::relative(1.0))
                             .max_h(px(320.0))
                             .object_fit(gpui::ObjectFit::ScaleDown)

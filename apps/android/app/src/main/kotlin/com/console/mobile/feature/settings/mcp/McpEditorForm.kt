@@ -11,7 +11,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -48,7 +47,6 @@ internal fun McpEditorForm(
     var token by remember(server?.id) { mutableStateOf("") }
     var saving by remember { mutableStateOf(false) }
     var formError by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
 
     @Composable
     fun Field(
@@ -112,7 +110,7 @@ internal fun McpEditorForm(
             )
         saving = true
         formError = null
-        scope.launch {
+        AppContainer.actionScope.launch {
             val ok =
                 if (server != null) {
                     AppContainer.mcpRepository.saveServer(serverId ?: return@launch, payload, server.id)
@@ -120,7 +118,11 @@ internal fun McpEditorForm(
                     AppContainer.mcpRepository.saveServer(serverId ?: return@launch, payload.copy(id = id))
                 }
             saving = false
-            if (ok) onDone()
+            if (ok) {
+                onDone()
+            } else {
+                formError = AppContainer.mcpStateHolder.stateOf(serverId).error ?: "Failed to save MCP server"
+            }
         }
     }
 

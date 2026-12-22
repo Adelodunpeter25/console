@@ -3,6 +3,7 @@
 package routes
 
 import (
+	"context"
 	"errors"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/background"
 	"github.com/MoeForge/moego/json"
@@ -10,11 +11,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/tools"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/run"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/jobs"
 	terminalsvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/terminal"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/slowpath"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/types"
 )
 
@@ -27,38 +30,63 @@ type runPromptBody struct {
 	Thinking     string   `json:"thinkingLevel"`
 	Attachments  []struct {
 		Data     string `json:"data"`
+		Path     string `json:"path"`
 		MimeType string `json:"mimeType"`
 	} `json:"attachments"`
-	Annotations []types.BrowserAnnotation `json:"annotations"`
+	Annotations     []types.BrowserAnnotation `json:"annotations"`
+	ClientMessageID string                    `json:"clientMessageId"`
 }
 
-func bodyToPrompt(body runPromptBody) run.Prompt {
+// bodyToPrompt builds the run prompt. An attachment is either inline base64
+// `data` or a `path` the composer already uploaded to this session, which is
+// read back here so the run request itself stays small.
+func bodyToPrompt(sessionID string, body runPromptBody) (run.Prompt, error) {
 	dto := run.Prompt{
 		Text: strings.TrimSpace(body.Prompt), ContextFiles: body.ContextFiles,
 		ModelID: body.ModelID, Provider: body.Provider,
 		ApprovalMode: body.ApprovalMode, Thinking: body.Thinking,
-		Annotations: body.Annotations,
+		Annotations: body.Annotations, ClientMessageID: strings.TrimSpace(body.ClientMessageID),
 	}
 	for _, a := range body.Attachments {
-		dto.Attachments = append(dto.Attachments, run.Attachment{Data: a.Data, MimeType: a.MimeType})
+		data := a.Data
+		if a.Path != "" {
+			loaded, err := readUploadedImage(sessionID, a.Path)
+			if err != nil {
+				return run.Prompt{}, err
+			}
+			data = loaded
+		}
+		dto.Attachments = append(dto.Attachments, run.Attachment{Data: data, MimeType: a.MimeType})
 	}
-	return dto
+	return dto, nil
 }
 
 func RegisterRunRoutes(app *fiber.App, runs *run.Service) {
 	// POST /api/sessions/:id/run — start a run and stream its events.
-	app.Post("/api/sessions/:id/run", func(c *fiber.Ctx) error {
+	app.Post("/api/sessions/:id/run", func(c fiber.Ctx) error {
 		sessionID := c.Params("id")
 		var body runPromptBody
-		if err := c.BodyParser(&body); err != nil {
+		if err := c.Bind().Body(&body); err != nil {
 			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"success": false, "error": "Invalid request body."})
 		}
 		if strings.TrimSpace(body.Prompt) == "" {
 			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"success": false, "error": "Field 'prompt' is required."})
 		}
-		hub, err := runs.StartRun(sessionID, bodyToPrompt(body))
+		prompt, promptErr := bodyToPrompt(sessionID, body)
+		if promptErr != nil {
+			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"success": false, "error": promptErr.Error()})
+		}
+		hub, repeated, err := runs.SendRun(sessionID, prompt)
 		if err != nil {
 			switch {
+			case errors.Is(err, run.ErrAlreadySent):
+				// The first response was lost and the run is over: tell the
+				// client to refetch, then end like any finished run.
+				return streamSSEFrom(c, slowpath.SourceRun, func(sse *sseStream) {
+					if sse.Send("streamReset", `{"type":"streamReset"}`) == nil {
+						_ = sse.Send("sessionEnd", `{"type":"sessionEnd"}`)
+					}
+				})
 			case errors.Is(err, run.ErrActive):
 				return c.Status(fiber.StatusConflict).JSON(fiber.Map{"success": false, "error": err.Error()})
 			case errors.Is(err, run.ErrNoSession):
@@ -69,15 +97,20 @@ func RegisterRunRoutes(app *fiber.App, runs *run.Service) {
 				return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"success": false, "error": err.Error()})
 			}
 		}
-		return streamSSE(c, func(sse *sseStream) {
-			pumpHub(sse, hub, nil)
+		return streamSSEFrom(c, slowpath.SourceRun, func(sse *sseStream) {
+			var since *int64
+			if repeated {
+				since = new(int64)
+			}
+			pumpHub(sse, hub, since)
 		})
 	})
 
 	// GET /api/sessions/:id/run/stream — attach to an in-flight run.
 	// ?since=<seq> replays buffered events newer than seq after a
-	// streamReset frame. 409 when no run is active.
-	app.Get("/api/sessions/:id/run/stream", func(c *fiber.Ctx) error {
+	// streamReset frame, also for a run that finished moments ago. 409 when
+	// no run is active.
+	app.Get("/api/sessions/:id/run/stream", func(c fiber.Ctx) error {
 		sessionID := c.Params("id")
 		var since *int64
 		if raw := strings.TrimSpace(c.Query("since")); raw != "" {
@@ -87,14 +120,17 @@ func RegisterRunRoutes(app *fiber.App, runs *run.Service) {
 			}
 			since = &parsed
 		}
-		if !runs.IsActive(sessionID) {
-			return c.Status(fiber.StatusConflict).JSON(fiber.Map{"success": false, "error": "No active run for session '" + sessionID + "'."})
-		}
 		hub := runs.Hub(sessionID)
+		if hub == nil && since != nil {
+			// A client that already saw the end must hear 409, or it reconnects.
+			if settled := runs.SettledHub(sessionID); settled != nil && settled.HasAfter(*since) {
+				hub = settled
+			}
+		}
 		if hub == nil {
 			return c.Status(fiber.StatusConflict).JSON(fiber.Map{"success": false, "error": "No active run for session '" + sessionID + "'."})
 		}
-		return streamSSE(c, func(sse *sseStream) {
+		return streamSSEFrom(c, slowpath.SourceRun, func(sse *sseStream) {
 			pumpHub(sse, hub, since)
 		})
 	})
@@ -102,18 +138,18 @@ func RegisterRunRoutes(app *fiber.App, runs *run.Service) {
 	// GET /api/sessions/:id/context — estimated context-window occupancy
 	// for the footer ring. Served from the per-session cache when the
 	// message count hasn't moved; recomputed otherwise.
-	app.Get("/api/sessions/:id/background-work", func(c *fiber.Ctx) error {
+	app.Get("/api/sessions/:id/background-work", func(c fiber.Ctx) error {
 		items := runs.BackgroundWorkManager().List(c.Params("id"))
 		return c.JSON(fiber.Map{"success": true, "data": items})
 	})
-	app.Get("/api/sessions/:id/background-work/:workId", func(c *fiber.Ctx) error {
+	app.Get("/api/sessions/:id/background-work/:workId", func(c fiber.Ctx) error {
 		item, err := runs.BackgroundWorkManager().Get(c.Params("workId"), c.Params("id"))
 		if err != nil {
 			return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"success": false, "error": err.Error()})
 		}
 		return c.JSON(fiber.Map{"success": true, "data": item})
 	})
-	app.Post("/api/sessions/:id/background-work/:workId/cancel", func(c *fiber.Ctx) error {
+	app.Post("/api/sessions/:id/background-work/:workId/cancel", func(c fiber.Ctx) error {
 		item, err := runs.BackgroundWorkManager().Cancel(c.Params("workId"), c.Params("id"))
 		if err != nil {
 			return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"success": false, "error": err.Error()})
@@ -126,7 +162,7 @@ func RegisterRunRoutes(app *fiber.App, runs *run.Service) {
 	// new since `nextCursor` of the previous frame, stderr is present only when
 	// it changed, and `status` is always current. The stream closes after the
 	// frame that reports the shell is no longer running. `?cursor=` resumes.
-	app.Get("/api/sessions/:id/background-work/:workId/output/stream", func(c *fiber.Ctx) error {
+	app.Get("/api/sessions/:id/background-work/:workId/output/stream", func(c fiber.Ctx) error {
 		sessionID := c.Params("id")
 		work, err := runs.BackgroundWorkManager().Get(c.Params("workId"), sessionID)
 		if err != nil {
@@ -140,8 +176,8 @@ func RegisterRunRoutes(app *fiber.App, runs *run.Service) {
 		if _, err := jobs.Status(jobID, sessionID); err != nil {
 			return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"success": false, "error": err.Error()})
 		}
-		cursor := c.QueryInt("cursor", 0)
-		return streamSSE(c, func(sse *sseStream) {
+		cursor := fiber.Query[int](c, "cursor", 0)
+		return streamSSEFrom(c, slowpath.SourceRun, func(sse *sseStream) {
 			_ = jobs.StreamOutput(sse.Context(), jobID, sessionID, cursor,
 				func(chunk terminalsvc.BashJobChunk) error {
 					frame := fiber.Map{
@@ -165,7 +201,7 @@ func RegisterRunRoutes(app *fiber.App, runs *run.Service) {
 	// the buffered stderr tail for a detached shell. Mobile polls this while
 	// its background-shell output sheet is open; the desktop uses the bashJob
 	// tool for the same data.
-	app.Get("/api/sessions/:id/background-work/:workId/output", func(c *fiber.Ctx) error {
+	app.Get("/api/sessions/:id/background-work/:workId/output", func(c fiber.Ctx) error {
 		sessionID := c.Params("id")
 		work, err := runs.BackgroundWorkManager().Get(c.Params("workId"), sessionID)
 		if err != nil {
@@ -176,7 +212,7 @@ func RegisterRunRoutes(app *fiber.App, runs *run.Service) {
 		if work.Kind != background.KindShell || jobID == "" || jobs == nil {
 			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"success": false, "error": "Background work has no shell job."})
 		}
-		out, err := jobs.Output(jobID, sessionID, c.QueryInt("cursor", 0), c.QueryInt("limit", 50000))
+		out, err := jobs.Output(jobID, sessionID, fiber.Query[int](c, "cursor", 0), fiber.Query[int](c, "limit", 50000))
 		if err != nil {
 			return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"success": false, "error": err.Error()})
 		}
@@ -194,7 +230,7 @@ func RegisterRunRoutes(app *fiber.App, runs *run.Service) {
 	// GET /api/sessions/:id/context — estimated context-window occupancy
 	// for the footer ring. Served from the per-session cache when the
 	// message count hasn't moved; recomputed otherwise.
-	app.Get("/api/sessions/:id/context", func(c *fiber.Ctx) error {
+	app.Get("/api/sessions/:id/context", func(c fiber.Ctx) error {
 		snap, err := runs.ContextUsage(c.Context(), c.Params("id"))
 		if err != nil {
 			if errors.Is(err, run.ErrNoSession) {
@@ -210,40 +246,45 @@ func RegisterRunRoutes(app *fiber.App, runs *run.Service) {
 	})
 
 	// POST /api/sessions/:id/compact — compact the history now. 409 while a
-	// run is active, 422 when there is nothing to shrink.
-	app.Post("/api/sessions/:id/compact", func(c *fiber.Ctx) error {
-		err := runs.Compact(c.Context(), c.Params("id"))
-		switch {
-		case err == nil:
-			return c.JSON(fiber.Map{"success": true})
-		case errors.Is(err, run.ErrNoSession):
-			return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"success": false, "error": "Session not found."})
-		case errors.Is(err, run.ErrActive):
-			return c.Status(fiber.StatusConflict).JSON(fiber.Map{"success": false, "error": "A run is active."})
-		case errors.Is(err, run.ErrNothingToCompact):
-			return c.Status(fiber.StatusUnprocessableEntity).JSON(fiber.Map{"success": false, "error": "Nothing to compact."})
-		}
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"success": false, "error": err.Error()})
+	// run is active or a compact is already running, 422 when there is nothing to shrink.
+	app.Post("/api/sessions/:id/compact", func(c fiber.Ctx) error {
+		id := c.Params("id")
+		return runOrStart(c, "compact", id, func(jobs.Report) jobs.Outcome {
+			err := runs.Compact(context.Background(), id)
+			switch {
+			case err == nil:
+				return jobs.Outcome{Status: fiber.StatusOK, Body: fiber.Map{"success": true}}
+			case errors.Is(err, run.ErrNoSession):
+				return jobFailed(fiber.StatusNotFound, errors.New("Session not found."))
+			case errors.Is(err, run.ErrActive):
+				return jobFailed(fiber.StatusConflict, errors.New("A run is active."))
+			case errors.Is(err, run.ErrCompacting):
+				return jobFailed(fiber.StatusConflict, errors.New("Already compacting."))
+			case errors.Is(err, run.ErrNothingToCompact):
+				return jobFailed(fiber.StatusUnprocessableEntity, errors.New("Nothing to compact."))
+			}
+			return jobFailed(fiber.StatusInternalServerError, err)
+		})
 	})
 
 	// POST /api/sessions/:id/abort — cancel the active run. Queued prompts
 	// survive: each starts as its own run once this one settles.
-	app.Post("/api/sessions/:id/abort", func(c *fiber.Ctx) error {
+	app.Post("/api/sessions/:id/abort", func(c fiber.Ctx) error {
 		sessionID := c.Params("id")
-		if !runs.Abort(sessionID) {
-			return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"success": false, "error": "No active run found for session '" + sessionID + "'."})
-		}
-		return c.JSON(fiber.Map{"success": true, "data": fiber.Map{"sessionId": sessionID, "aborted": true}})
+		// Stop also ends the session's background shells and subagents, which
+		// can outlive the run, so it succeeds even with no active run.
+		aborted := runs.Abort(sessionID)
+		return c.JSON(fiber.Map{"success": true, "data": fiber.Map{"sessionId": sessionID, "aborted": aborted}})
 	})
 
 	// POST /api/sessions/:id/answer — answer a pending agent question.
-	app.Post("/api/sessions/:id/answer", func(c *fiber.Ctx) error {
+	app.Post("/api/sessions/:id/answer", func(c fiber.Ctx) error {
 		sessionID := c.Params("id")
 		var body struct {
 			RequestID string `json:"requestId"`
 			Answer    any    `json:"answer"`
 		}
-		if err := c.BodyParser(&body); err != nil {
+		if err := c.Bind().Body(&body); err != nil {
 			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"success": false, "error": "Invalid request body."})
 		}
 		answer, ok := parseAnswer(body.Answer)
@@ -258,16 +299,20 @@ func RegisterRunRoutes(app *fiber.App, runs *run.Service) {
 
 	// POST /api/sessions/:id/queue — add a prompt to the queue; queued
 	// prompts run oldest first as each turn settles.
-	app.Post("/api/sessions/:id/queue", func(c *fiber.Ctx) error {
+	app.Post("/api/sessions/:id/queue", func(c fiber.Ctx) error {
 		sessionID := c.Params("id")
 		var body runPromptBody
-		if err := c.BodyParser(&body); err != nil {
+		if err := c.Bind().Body(&body); err != nil {
 			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"success": false, "error": "Invalid request body."})
 		}
 		if strings.TrimSpace(body.Prompt) == "" {
 			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"success": false, "error": "Field 'prompt' is required."})
 		}
-		queued, err := runs.QueuePrompt(sessionID, bodyToPrompt(body))
+		prompt, promptErr := bodyToPrompt(sessionID, body)
+		if promptErr != nil {
+			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"success": false, "error": promptErr.Error()})
+		}
+		queued, err := runs.SendQueue(sessionID, prompt)
 		if err != nil {
 			return queueError(c, sessionID, err)
 		}
@@ -279,16 +324,20 @@ func RegisterRunRoutes(app *fiber.App, runs *run.Service) {
 	})
 
 	// PUT /api/sessions/:id/queue — edit the prompt that runs next, in place.
-	app.Put("/api/sessions/:id/queue", func(c *fiber.Ctx) error {
+	app.Put("/api/sessions/:id/queue", func(c fiber.Ctx) error {
 		sessionID := c.Params("id")
 		var body runPromptBody
-		if err := c.BodyParser(&body); err != nil {
+		if err := c.Bind().Body(&body); err != nil {
 			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"success": false, "error": "Invalid request body."})
 		}
 		if strings.TrimSpace(body.Prompt) == "" {
 			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"success": false, "error": "Field 'prompt' is required."})
 		}
-		updated, err := runs.EditQueuedPrompt(sessionID, bodyToPrompt(body))
+		prompt, promptErr := bodyToPrompt(sessionID, body)
+		if promptErr != nil {
+			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"success": false, "error": promptErr.Error()})
+		}
+		updated, err := runs.EditQueuedPrompt(sessionID, prompt)
 		if err != nil {
 			return queueError(c, sessionID, err)
 		}
@@ -303,7 +352,7 @@ func RegisterRunRoutes(app *fiber.App, runs *run.Service) {
 	})
 
 	// GET /api/sessions/:id/queue — fetch the prompt that runs next, if any.
-	app.Get("/api/sessions/:id/queue", func(c *fiber.Ctx) error {
+	app.Get("/api/sessions/:id/queue", func(c fiber.Ctx) error {
 		queued, err := runs.QueuedPrompt(c.Params("id"))
 		if err != nil {
 			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"success": false, "error": err.Error()})
@@ -316,7 +365,7 @@ func RegisterRunRoutes(app *fiber.App, runs *run.Service) {
 	})
 
 	// GET /api/sessions/:id/queue/all — every queued prompt, next to run first.
-	app.Get("/api/sessions/:id/queue/all", func(c *fiber.Ctx) error {
+	app.Get("/api/sessions/:id/queue/all", func(c fiber.Ctx) error {
 		queue, err := runs.QueuedPrompts(c.Params("id"))
 		if err != nil {
 			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"success": false, "error": err.Error()})
@@ -333,7 +382,7 @@ func RegisterRunRoutes(app *fiber.App, runs *run.Service) {
 	})
 
 	// DELETE /api/sessions/:id/queue/:queueId — discard one queued prompt.
-	app.Delete("/api/sessions/:id/queue/:queueId", func(c *fiber.Ctx) error {
+	app.Delete("/api/sessions/:id/queue/:queueId", func(c fiber.Ctx) error {
 		deleted, err := runs.RemoveQueuedPrompt(c.Params("id"), c.Params("queueId"))
 		if err != nil {
 			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"success": false, "error": err.Error()})
@@ -342,7 +391,7 @@ func RegisterRunRoutes(app *fiber.App, runs *run.Service) {
 	})
 
 	// DELETE /api/sessions/:id/queue — discard every queued prompt.
-	app.Delete("/api/sessions/:id/queue", func(c *fiber.Ctx) error {
+	app.Delete("/api/sessions/:id/queue", func(c fiber.Ctx) error {
 		deleted, err := runs.ClearQueuedPrompt(c.Params("id"))
 		if err != nil {
 			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"success": false, "error": err.Error()})
@@ -353,16 +402,20 @@ func RegisterRunRoutes(app *fiber.App, runs *run.Service) {
 	// POST /api/sessions/:id/steer — halt the run and stage body to start
 	// as the next turn as soon as the aborted run settles. When idle the
 	// prompt starts as a fresh run instead: one call, steered either way.
-	app.Post("/api/sessions/:id/steer", func(c *fiber.Ctx) error {
+	app.Post("/api/sessions/:id/steer", func(c fiber.Ctx) error {
 		sessionID := c.Params("id")
 		var body runPromptBody
-		if err := c.BodyParser(&body); err != nil {
+		if err := c.Bind().Body(&body); err != nil {
 			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"success": false, "error": "Invalid request body."})
 		}
 		if strings.TrimSpace(body.Prompt) == "" && len(body.Attachments) == 0 && len(body.Annotations) == 0 {
 			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"success": false, "error": "Field 'prompt' is required."})
 		}
-		steered, err := runs.Steer(sessionID, bodyToPrompt(body))
+		prompt, promptErr := bodyToPrompt(sessionID, body)
+		if promptErr != nil {
+			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"success": false, "error": promptErr.Error()})
+		}
+		steered, err := runs.SendSteer(sessionID, prompt)
 		if err != nil {
 			return queueError(c, sessionID, err)
 		}
@@ -376,7 +429,7 @@ func RegisterRunRoutes(app *fiber.App, runs *run.Service) {
 	// The server pops it itself: no delete-then-steer, no body to rebuild.
 	// Idle starts it as a fresh run (send-now); running pivots the turn.
 	// A missing id is a 404 the client resolves by dropping its card.
-	app.Post("/api/sessions/:id/steer/:queueId", func(c *fiber.Ctx) error {
+	app.Post("/api/sessions/:id/steer/:queueId", func(c fiber.Ctx) error {
 		sessionID := c.Params("id")
 		queueID := c.Params("queueId")
 		steered, err := runs.SteerQueued(sessionID, queueID)
@@ -394,7 +447,7 @@ func RegisterRunRoutes(app *fiber.App, runs *run.Service) {
 }
 
 // queueError maps queue storage errors: missing session → 404.
-func queueError(c *fiber.Ctx, sessionID string, err error) error {
+func queueError(c fiber.Ctx, sessionID string, err error) error {
 	if errors.Is(err, run.ErrNoSession) {
 		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"success": false, "error": "No session found for id '" + sessionID + "'."})
 	}
@@ -424,12 +477,22 @@ func parseAnswer(raw any) (tools.AskAnswer, bool) {
 // runPingInterval spaces run-stream heartbeats.
 const runPingInterval = 15 * time.Second
 
+// deltaWindow is the shortest gap between two frames of model text.
+const deltaWindow = 60 * time.Millisecond
+
 // pumpHub streams live frames until the hub settles, then closes silently:
 // the terminal sessionEnd hub event is the
 // desktop's run-completion signal, so no extra terminal frame is needed.
 // Send errors (client gone) end the pump; the server-side run continues.
 func pumpHub(sse *sseStream, hub *run.Hub, since *int64) {
 	id, ch, replay := hub.Subscribe(since)
+	if ch == nil && since != nil {
+		// The run settled just before this resume: the refetch has it all.
+		if sse.Send("streamReset", `{"type":"streamReset"}`) == nil {
+			_ = sse.Send("sessionEnd", `{"type":"sessionEnd"}`)
+		}
+		return
+	}
 	if ch == nil {
 		_ = sse.Send("error", mustJSON(fiber.Map{"type": "error", "error": fiber.Map{"message": "Run already settled."}}))
 		return
@@ -437,17 +500,13 @@ func pumpHub(sse *sseStream, hub *run.Hub, since *int64) {
 	defer hub.Unsubscribe(id)
 	// A cursor that cannot be replayed tells the client to refetch instead
 	// of leaving a silent hole: below the ring's start (frames were evicted)
-	// or above the latest seq (left over from a previous run's hub, since
-	// each run numbers from one).
-	if since != nil {
-		oldest, hasBuf := hub.BufferedFrom()
-		if *since > hub.LatestSeq() || (hasBuf && *since < oldest-1) {
-			if err := sse.Send("streamReset", `{"type":"streamReset"}`); err != nil {
-				return
-			}
+	// or from another run's hub.
+	if since != nil && !hub.CanReplay(*since) {
+		if err := sse.Send("streamReset", `{"type":"streamReset"}`); err != nil {
+			return
 		}
 	}
-	for _, f := range replay {
+	for _, f := range run.MergeDeltas(replay) {
 		if err := sendFrame(sse, f); err != nil {
 			return
 		}
@@ -460,8 +519,9 @@ func pumpHub(sse *sseStream, hub *run.Hub, since *int64) {
 	// parsers ignore comments.
 	ping := time.NewTicker(runPingInterval)
 	defer ping.Stop()
+	var lastFlush time.Time
 	for {
-		var f run.Frame
+		var batch []run.Frame
 		select {
 		case <-sse.Done():
 			return
@@ -474,30 +534,53 @@ func pumpHub(sse *sseStream, hub *run.Hub, since *int64) {
 			if !ok {
 				return
 			}
-			f = next
+			batch = append(batch, next)
 		}
-		if err := sendFrame(sse, f); err != nil {
-			return
+		// Collect what the run has already queued, and hold text deltas until
+		// deltaWindow has passed since the last flush, so fast model output
+		// goes out as a few larger frames. Anything else ends the wait.
+		closed := false
+		var window <-chan time.Time
+		if wait := deltaWindow - time.Since(lastFlush); wait > 0 && run.IsDelta(batch[0]) {
+			window = time.After(wait)
 		}
-		// Drain whatever the run has already queued before paying for a
-		// flush: a burst of model deltas then costs one syscall instead of
-		// one per delta. The buffer is never left holding a frame — the
-		// loop only continues while more frames are immediately available.
-		for more := true; more; {
+		for more := true; more && !closed; {
+			if window != nil && run.IsDelta(batch[len(batch)-1]) {
+				select {
+				case <-sse.Done():
+					return
+				case <-window:
+					window = nil
+				case next, ok := <-ch:
+					if ok {
+						batch = append(batch, next)
+					} else {
+						closed = true
+					}
+				}
+				continue
+			}
 			select {
 			case next, ok := <-ch:
-				if !ok {
-					_ = sse.Flush()
-					return
-				}
-				if err := sendFrame(sse, next); err != nil {
-					return
+				if ok {
+					batch = append(batch, next)
+				} else {
+					closed = true
 				}
 			default:
 				more = false
 			}
 		}
+		for _, f := range run.MergeDeltas(batch) {
+			if err := sendFrame(sse, f); err != nil {
+				return
+			}
+		}
 		if err := sse.Flush(); err != nil {
+			return
+		}
+		lastFlush = time.Now()
+		if closed {
 			return
 		}
 	}

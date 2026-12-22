@@ -72,6 +72,12 @@ data class ChatSessionState(
     val turns: List<TranscriptTurn> = emptyList(),
     val input: String = "",
     val running: Boolean = false,
+    /** Id of the user message still on its way to the server; its bubble says so. */
+    val sendingMessageId: String? = null,
+    /** The run goes on, but its stream dropped and is being reopened. */
+    val reconnecting: Boolean = false,
+    val compacting: Boolean = false,
+    val compactError: String? = null,
     val streamingText: String = "",
     val streamingThinking: String = "",
     val pendingQuestions: List<PendingQuestion> = emptyList(),
@@ -83,6 +89,13 @@ data class ChatSessionState(
     val context: ContextSnapshot? = null,
     val attachments: List<ImageAttachment> = emptyList(),
     val pendingFiles: List<StagedFile> = emptyList(),
+    // / Placeholder mention names whose uploads are in flight; they paint as
+    // / spinner chips and must not ride the prompt until they resolve.
+    val uploadingMentions: Set<String> = emptySet(),
+    // / Placeholder mentions whose uploads failed; they paint red until removed.
+    val failedMentions: Set<String> = emptySet(),
+    // / Live upload percent per in-flight placeholder mention.
+    val uploadPercent: Map<String, Int> = emptyMap(),
     val draftUpdatedAt: Long? = null,
     val focusRequest: Int = 0,
     val hasMoreMessages: Boolean = false,

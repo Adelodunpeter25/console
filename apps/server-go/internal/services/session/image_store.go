@@ -161,6 +161,18 @@ func (st *imageStore) hydrate(parts []msgparts.Part) error {
 	return nil
 }
 
+// refOnlyImages replaces an external image body with its ref marker, so a
+// caller that only renders a transcript never reads the image file.
+func refOnlyImages(parts []msgparts.Part) {
+	for i, p := range parts {
+		if !isImageKind(p.Kind) || p.Meta.Ref == "" {
+			continue
+		}
+		parts[i].Body = []byte("ref:" + p.Meta.Ref)
+		parts[i].Meta.Encoding = "text"
+	}
+}
+
 // refsInUse is every ref the session's parts still point at.
 func refsInUse(queryRows func() ([]string, error)) (map[string]bool, error) {
 	metas, err := queryRows()

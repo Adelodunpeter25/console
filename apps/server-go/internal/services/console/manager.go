@@ -29,7 +29,9 @@ type Manager struct {
 	webhooks       *webhooks.Service
 	webhookBaseURL func() string
 	active         func(string) bool
+	settled        func(string)
 	start          StartFunc
+	boxProvision   func(sessionID, source string, prompt services.LaunchPrompt)
 	abort          func(string) bool
 	prompt         PromptFunc
 	queue          QueueControl
@@ -124,9 +126,36 @@ func (m *Manager) sessionConfig() (*services.SessionService, *projectssvc.Projec
 	return m.sessions, m.projects, m.active, m.abort, m.start, m.prompt, m.queue
 }
 
+// SetBoxProvision attaches the run service's box-launch flow used by
+// console.session.create with box:true.
+func (m *Manager) SetBoxProvision(fn func(sessionID, source string, prompt services.LaunchPrompt)) {
+	m.mu.Lock()
+	m.boxProvision = fn
+	m.mu.Unlock()
+}
+
+func (m *Manager) boxProvisionFn() func(sessionID, source string, prompt services.LaunchPrompt) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.boxProvision
+}
+
+// SetSettled attaches the cleanup that follows console.session.settle.
+func (m *Manager) SetSettled(fn func(string)) {
+	m.mu.Lock()
+	m.settled = fn
+	m.mu.Unlock()
+}
+
+func (m *Manager) settledFn() func(string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.settled
+}
+
 // SetBackgroundWork attaches the background-work manager used by
-// console.sessions.wait({background: true}). It takes a getter because the
-// run service can swap its manager.
+// console.sessions.wait(). It takes a getter because the run service can swap
+// its manager.
 func (m *Manager) SetBackgroundWork(work func() *background.Manager) {
 	m.mu.Lock()
 	m.work = work
@@ -150,7 +179,9 @@ func (m *Manager) sessionRuntime(sessionID, projectID, cwd string) (*Runtime, er
 			return nil, err
 		}
 		runtime.sessionID = sessionID
+		runtime.boxProvision = m.boxProvisionFn()
 		runtime.work = m.backgroundWork()
+		runtime.settled = m.settledFn()
 		runtime.automations = m.automationStore()
 		runtime.webhooks = m.webhookStore()
 		runtime.webhookBaseURL = m.webhookBaseURLFn()

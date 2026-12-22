@@ -12,14 +12,26 @@
 //!   cloned project for its submit, so the prompt the user is typing stays
 //!   in the card and becomes the session's first run.
 //!
-//! While a clone runs, `repo_task_cloning` names it: the footer chip and
-//! the floating card show "Cloning <name>…", and further repo taps wait
-//! instead of firing a duplicate clone.
+//! While a clone runs, `repo_task_cloning` holds its status line: the footer
+//! chip and the floating card show it, and further repo taps wait instead of
+//! firing a duplicate clone.
 
 use gpui::Context;
 
 use super::ConsoleDesktopApp;
-use console_core::GithubRepo;
+use console_core::{GithubRepo, JobProgress};
+
+/// The line shown while a clone runs. Git reports a percentage per phase, so
+/// the phase goes with it: it reaches 100 more than once.
+fn clone_status(name: &str, progress: Option<&JobProgress>) -> String {
+    match progress {
+        Some(JobProgress {
+            percent: Some(percent),
+            message,
+        }) if !message.is_empty() => format!("Cloning {name}… {message} {percent}%"),
+        _ => format!("Cloning {name}…"),
+    }
+}
 
 impl ConsoleDesktopApp {
     /// Fetch the connected account's repositories for the pickers' GitHub
@@ -105,14 +117,27 @@ impl ConsoleDesktopApp {
         if self.repo_task_cloning.is_some() {
             return;
         }
-        self.repo_task_cloning = Some(repo.name.clone());
+        let name = repo.name.clone();
+        self.repo_task_cloning = Some(clone_status(&name, None));
         self.github_repos_error = None;
         cx.notify();
 
         let client = self.client_for_selected_server();
         let url = repo.clone_target();
         cx.spawn(async move |entity, cx| {
-            let result = client.projects.create_session_from_repo(&url, None).await;
+            let result = client
+                .projects
+                .create_session_from_repo(&url, None, |progress| {
+                    if let Some(app) = entity.upgrade() {
+                        let _ = cx.update(|cx| {
+                            app.update(cx, |this, cx| {
+                                this.repo_task_cloning = Some(clone_status(&name, Some(&progress)));
+                                cx.notify();
+                            });
+                        });
+                    }
+                })
+                .await;
             let _ = cx.update(|cx| {
                 if let Some(app) = entity.upgrade() {
                     app.update(cx, |this, cx| {
@@ -144,14 +169,27 @@ impl ConsoleDesktopApp {
         if self.repo_task_cloning.is_some() {
             return;
         }
-        self.repo_task_cloning = Some(repo.name.clone());
+        let name = repo.name.clone();
+        self.repo_task_cloning = Some(clone_status(&name, None));
         self.floating_composer.error = None;
         cx.notify();
 
         let client = self.client_for_selected_server();
         let url = repo.clone_target();
         cx.spawn(async move |entity, cx| {
-            let result = client.projects.clone_project(&url, "", None).await;
+            let result = client
+                .projects
+                .clone_project(&url, "", None, |progress| {
+                    if let Some(app) = entity.upgrade() {
+                        let _ = cx.update(|cx| {
+                            app.update(cx, |this, cx| {
+                                this.repo_task_cloning = Some(clone_status(&name, Some(&progress)));
+                                cx.notify();
+                            });
+                        });
+                    }
+                })
+                .await;
             let _ = cx.update(|cx| {
                 if let Some(app) = entity.upgrade() {
                     app.update(cx, |this, cx| {

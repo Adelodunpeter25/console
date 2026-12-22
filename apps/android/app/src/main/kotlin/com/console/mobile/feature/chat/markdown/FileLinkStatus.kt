@@ -22,7 +22,10 @@ private data class LinkScope(
 )
 
 private sealed interface LinkState {
-    data class Found(val path: String) : LinkState
+    data class Found(
+        val path: String,
+    ) : LinkState
+
     data object Missing : LinkState
 }
 
@@ -45,7 +48,9 @@ object FileLinkStatus {
         val sessionId = appState.selectedSessionId
         val sessionView = sessionId?.let { AppContainer.sessionStateHolder.views.value[it] }
         val serverId = AppContainer.chatServerRouter.serverOrDefault(sessionId.orEmpty())
-        val projects = AppContainer.projectStateHolder.state.value.projectsForChat(sessionId, serverId)
+        val projects =
+            AppContainer.projectStateHolder.state.value
+                .projectsForChat(sessionId, serverId)
         val project: ProjectInfo? =
             projectForSession(projects, sessionView?.projectId, sessionView?.sessionCwd)
                 ?: projects.firstOrNull { it.id == appState.selectedProjectId }
@@ -66,11 +71,12 @@ object FileLinkStatus {
 
     /** Extract bare paths, backticked names and markdown link destinations from [text]. */
     fun requestAll(text: String) {
-        val candidates = buildList {
-            addAll(BARE_PATH_PATTERN.findAll(text).map { it.value })
-            addAll(CODE_SPAN_PATTERN.findAll(text).map { it.groupValues[1] })
-            addAll(LINK_DESTINATION_PATTERN.findAll(text).map { it.groupValues[1] })
-        }
+        val candidates =
+            buildList {
+                addAll(BARE_PATH_PATTERN.findAll(text).map { it.value })
+                addAll(CODE_SPAN_PATTERN.findAll(text).map { it.groupValues[1] })
+                addAll(LINK_DESTINATION_PATTERN.findAll(text).map { it.groupValues[1] })
+            }
         candidates.distinct().forEach(::request)
     }
 
@@ -83,13 +89,14 @@ object FileLinkStatus {
         val api = AppContainer.settingsServers.api(serverId) ?: return
         val resolved = resolveFilePath(fileLinkTarget(link) ?: link.trim(), scope.root)
         this.scope.launch {
-            val state = try {
-                val result = api.fsExists(resolved)
-                val found = result.exists == true && result.is_dir != true
-                if (found) LinkState.Found(resolved) else LinkState.Missing
-            } catch (_: Exception) {
-                LinkState.Missing
-            }
+            val state =
+                try {
+                    val result = api.fsExists(resolved)
+                    val found = result.exists == true && result.is_dir != true
+                    if (found) LinkState.Found(resolved) else LinkState.Missing
+                } catch (_: Exception) {
+                    LinkState.Missing
+                }
             states[key] = state
             version++
         }

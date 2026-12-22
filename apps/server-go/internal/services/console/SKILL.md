@@ -1,49 +1,16 @@
 # Console
 
-You have access to the `console` API through the `console` tool: a persistent
-JavaScript kernel for operating the app: ports, project scripts, sessions, and
-projects. Variables persist between calls until `console_reset` clears them.
+The `console` tool is a persistent JavaScript kernel for operating Console: sessions, boxes, ports, project scripts, projects, automations and webhooks. Variables survive between calls until `console_reset`.
 
-## Calling
+Do not guess method names or arguments. Discover them with:
 
-```js
-var sessions = console.session.list();
-print(sessions);
-```
+- `console.help()` — list every method
+- `console.help({query: "wait for session"})` — search by keyword
+- `console.help({namespace: "session"})` — list one namespace
+- `console.describe({name: "session.create"})` — arguments and an example call
 
-Methods already wait for their result. **Every method takes a single object,
-never positional values**: `console.session.read({session_id: id})`, not
-`read(id)`. A method with no arguments takes none. Unknown keys and wrong
-types are refused with the names the method accepts, so a typo such as
-`{projectId: ...}` fails instead of being ignored. Ports and counts must be
-whole numbers (`{port: 3000}`). A call returns its data directly (an object or
-array), so `console.session.list()` is the array of sessions, not a wrapper
-around it. A failed call throws an error with the reason; read the message
-before deciding what to do next. Results over about 100,000 characters are cut
-off with a note saying how much was lost — ask for less (see `limit` on
-`session.read`).
+Namespaces: `box`, `port`, `script`, `session`, `project`, `automation`, `webhook`. `models`, `approvalModes`, `help` and `describe` are top-level methods. Pull requests use `github.pr.*`; MCP servers use top-level `mcp.*`.
 
-`print()` narrates and shows intermediate values. The final value is returned
-to you as well.
+Methods take one object, never positional values; methods with no arguments take none. `session.create({prompt})` starts a run and notifies this session when it finishes, even across projects. The notice names the session id and carries its last reply; use `session.read` only if you need the full transcript. Do not call `session.wait` for a session you just started with a prompt. Use `session.wait` to watch sessions you did not start here. A run cannot abort, prompt, settle, delete or reconfigure itself. A run cannot grant more authority than it holds: approval modes are clamped to this run's ceiling, and the result says so in `clamped`.
 
-## Discovering methods
-
-The API is large; do not guess method names or arguments. Look them up:
-
-- `console.help()` — list every method, grouped results
-- `console.help({query: "wait for session"})` — search names and descriptions
-- `console.help({namespace: "session"})` — list one namespace's methods
-- `console.describe({name: "session.create"})` — full argument docs and an
-  example call for one method
-
-Namespaces: `port`, `script`, `session`, `project`, `automation`, and `webhook`. `models`, `approvalModes`, `help` and `describe` are top-level console methods. Pull requests use `github.pr.*` and MCP servers use top-level `mcp.*`.
-
-## Rules that always apply
-
-- A run can never grant a session more authority than it holds: approval modes
-  are clamped to the run's own mode and the result says so in `clamped`.
-- You cannot abort, prompt, delete or reconfigure the session you are running
-  in — finish your turn instead.
-- `session.create({prompt})` starts work; collect the result with
-  `session.wait` (use `background: true` for anything long) rather than
-  polling `session.read`.
+Calls return their data directly and throw on failure. In code mode the script gets the whole value; what it prints or returns to you is what counts, so pick the fields you need and ask for less with `limit` where the method supports it. `print()` narrates; the final expression is returned to you as well.

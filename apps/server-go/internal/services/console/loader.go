@@ -15,13 +15,13 @@ type Loader struct {
 	sessionID string
 	projectID string
 	cwd       string
-	mode      string
+	mode      func() string
 	mu        sync.Mutex
 	loaded    bool
 }
 
 // NewLoader returns a loader bound to manager and one session.
-func NewLoader(manager *Manager, sessionID, projectID, cwd, mode string) *Loader {
+func NewLoader(manager *Manager, sessionID, projectID, cwd string, mode func() string) *Loader {
 	return &Loader{manager: manager, sessionID: sessionID, projectID: projectID, cwd: cwd, mode: mode}
 }
 

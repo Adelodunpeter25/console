@@ -24,6 +24,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.BufferedReader
+import java.io.File
 import java.io.InputStreamReader
 import java.util.concurrent.atomic.AtomicReference
 
@@ -55,8 +56,10 @@ class FsRepository(
         serverId: String,
         path: String,
     ): Flow<FsChangeEvent> {
-        val connection = servers.connection(serverId)
-            ?: throw com.console.mobile.data.api.ApiException("No server is saved for this project yet.")
+        val connection =
+            servers.connection(serverId)
+                ?: throw com.console.mobile.data.api
+                    .ApiException("No server is saved for this project yet.")
         val url =
             connection
                 .baseUrl()
@@ -196,7 +199,9 @@ class FsRepository(
         path: String,
     ): ByteArray =
         withContext(Dispatchers.IO) {
-            val api = router.awaitApiFor(sessionId) ?: throw com.console.mobile.data.api.ApiException("No server is saved for this chat yet.")
+            val api =
+                router.awaitApiFor(sessionId) ?: throw com.console.mobile.data.api
+                    .ApiException("No server is saved for this chat yet.")
             api.readFileRaw(path)
         }
 
@@ -214,14 +219,23 @@ class FsRepository(
         }
     }
 
-    /** Raw bytes of one file, for saving into the device's Downloads folder. */
+    /** One file, streamed into [target], for saving into the device's Downloads folder. */
     suspend fun downloadFile(
         serverId: String,
         path: String,
-    ): ByteArray =
-        withContext(Dispatchers.IO) {
-            servers.requireApi(serverId).downloadFile(path)
-        }
+        target: File,
+    ) = withContext(Dispatchers.IO) {
+        servers.requireApi(serverId).downloadFile(path, target)
+    }
+
+    /** [readFileRaw] streamed into [target], for files too large to hold in memory. */
+    suspend fun readFileRawTo(
+        serverId: String,
+        path: String,
+        target: File,
+    ) = withContext(Dispatchers.IO) {
+        servers.requireApi(serverId).readFileRawTo(path, target)
+    }
 
     suspend fun createDirectory(
         serverId: String,

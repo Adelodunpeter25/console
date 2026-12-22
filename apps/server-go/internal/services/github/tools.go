@@ -19,10 +19,12 @@ type githubTool struct {
 	manager   *Manager
 	sessionID string
 	projectID string
-	mode      string
+	mode      func() string
 }
 
-func NewGitHubTool(manager *Manager, sessionID, projectID, mode string) tools.Tool {
+// NewGitHubTool builds the `github` tool. mode reports the run's approval mode
+// at the time of a call.
+func NewGitHubTool(manager *Manager, sessionID, projectID string, mode func() string) tools.Tool {
 	inner := tools.NewTool("github",
 		"Run JavaScript against the github API (github.pr.list(), github.ci.runs(), github.issues.list(), ...). One call can inspect pull requests, CI runs, issues, branches and diffs, or open and update them. Methods return their data directly. Use github.help() and github.describe({name}) to discover methods and arguments. Variables persist until githubReset.",
 		tools.TierRead,
@@ -44,8 +46,9 @@ func (t *githubTool) Execute(ctx context.Context, arguments json.RawMessage) (an
 	timeout := time.Duration(in.TimeoutMs) * time.Millisecond
 	runtime, err := t.manager.sessionRuntime(t.sessionID, t.projectID)
 	if err == nil {
-		// The run's mode can change between turns; the ceiling is the current one.
-		runtime.SetCeiling(t.mode)
+		// The mode can change within a turn, when the user approves Full
+		// Access, so it is read on every call.
+		runtime.SetCeiling(t.mode())
 	}
 	if err != nil {
 		return nil, tools.NewToolError("github kernel unavailable: %v", err)

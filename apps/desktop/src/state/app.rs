@@ -179,6 +179,8 @@ impl ConsoleDesktopApp {
                 .search_field()
                 .placeholder("Rename session")
         });
+        let snooze_custom_panel =
+            cx.new(|cx| crate::state::snooze_custom::SnoozeCustomPanel::new(window, cx));
         let sidebar_search_input = cx.new(|cx| {
             ComposerInput::new(window, cx)
                 .search_field()
@@ -633,6 +635,7 @@ impl ConsoleDesktopApp {
             selected_session_id: None,
             session_rename_id: None,
             session_rename_input,
+            snooze_custom_panel,
             sidebar_search_active: false,
             sidebar_search_query: String::new(),
             sidebar_search_input,
@@ -706,6 +709,10 @@ impl ConsoleDesktopApp {
             wake_records: std::collections::HashMap::new(),
             wake_boundary_pushed_at: std::collections::HashMap::new(),
             run_last_seq: std::collections::HashMap::new(),
+            unsent_prompts: std::collections::HashMap::new(),
+            settling_runs: std::collections::HashSet::new(),
+            image_uploads: std::collections::HashMap::new(),
+            floating_uploads: std::collections::HashMap::new(),
             session_run_tokens: std::collections::HashMap::new(),
             session_run_panes: std::collections::HashMap::new(),
             stream_render_pending: std::collections::HashMap::new(),
@@ -720,6 +727,10 @@ impl ConsoleDesktopApp {
             active_project_shortcuts: std::collections::HashMap::new(),
             device_views: std::collections::HashMap::new(),
             computer_views: std::collections::HashMap::new(),
+            agent_browser_views: std::collections::HashMap::new(),
+            agent_browser_tabs: std::collections::HashMap::new(),
+            agent_browser_tabs_fetched_at: std::collections::HashMap::new(),
+            agent_browser_previews: std::collections::HashMap::new(),
             forwarded_ports_by_server: std::collections::HashMap::new(),
             ports_menu_handle: console_ui::ContextMenuHandle::new(cx),
             menubar_file_menu: console_ui::ContextMenuHandle::new(cx),
@@ -728,6 +739,8 @@ impl ConsoleDesktopApp {
             zoomed_panes: std::collections::HashSet::new(),
             new_tab_menus: std::collections::HashMap::new(),
             file_tree_nodes: Rc::from([]),
+            file_tree_loading: false,
+            file_tree_fetch_generation: 0,
             file_preview_kinds: std::collections::HashMap::new(),
             working_changes: Rc::from([]),
             git_badges: Rc::new(std::collections::HashMap::new()),
@@ -736,6 +749,11 @@ impl ConsoleDesktopApp {
             automations_by_server: std::collections::HashMap::new(),
             webhooks_by_server: std::collections::HashMap::new(),
             fs_tree_fetch_pending: false,
+            file_tree_fetch_inflight: None,
+            file_tree_fetch_queued: false,
+            file_tree_fetched_at: None,
+            file_tree_signature: None,
+            file_tree_fs_live: false,
             changes_review_data: std::collections::HashMap::new(),
             changes_review_selection: std::collections::HashMap::new(),
             changes_review_status: std::collections::HashMap::new(),
@@ -745,6 +763,7 @@ impl ConsoleDesktopApp {
             changes_review_diffs: std::collections::HashMap::new(),
             changes_review_diff_errors: std::collections::HashSet::new(),
             changes_review_diff_loading: std::collections::HashSet::new(),
+            changes_review_rows_loading: std::collections::HashSet::new(),
             changes_review_commits: std::collections::HashMap::new(),
             changes_review_more: std::collections::HashMap::new(),
             changes_review_paging: std::collections::HashSet::new(),
@@ -758,6 +777,7 @@ impl ConsoleDesktopApp {
             file_tree_scrolls: std::collections::HashMap::new(),
             changes_review_expanded: std::collections::HashMap::new(),
             file_tree_selected_path: None,
+            file_tree_reveal_path: None,
             session_subagents: std::collections::HashMap::new(),
             session_pull_requests: std::collections::HashMap::new(),
             session_pull_requests_fetched_at: std::collections::HashMap::new(),
@@ -822,17 +842,17 @@ impl ConsoleDesktopApp {
             stt: cx.new(|_| super::SttSettings::default()),
             stt_recorder: None,
             stt_recording_pane: None,
+            stt_recording_session: None,
             stt_recording_started_at: None,
             stt_recording_secs: 0,
             stt_waveform: Rc::from([]),
             stt_waveform_level: 0.02,
             stt_transcribing: false,
             stt_mic_error: None,
+            stt_mic_error_generation: 0,
             server_auth: cx.new(|_| super::server_auth::ServerAuthSettings::default()),
-            onboarding_seen: false,
-            onboarding_env_id: None,
-            setup_status: Default::default(),
-            setup_status_loading: false,
+            account: cx.new(|_| super::account::AccountState::default()),
+            login_inputs: super::account::LoginInputs::new(window, cx),
             integrations: cx.new(|_| super::IntegrationSettings::default()),
             usage_reports: None,
             usage_loading: false,
@@ -854,6 +874,7 @@ impl ConsoleDesktopApp {
             selected_server_id: None,
             last_chat_server_id: None,
             pull_requests_server_id: None,
+            pull_requests_filters: None,
             last_chat_project_id: None,
             bus_streams: std::collections::HashMap::new(),
             bus_cursors: std::collections::HashMap::new(),
@@ -864,6 +885,12 @@ impl ConsoleDesktopApp {
             chat_load_retried: std::collections::HashSet::new(),
             session_reload_inflight: std::collections::HashSet::new(),
             session_reload_queued: std::collections::HashSet::new(),
+            session_reload_retry: std::collections::HashSet::new(),
+            session_header_refresh: std::collections::HashMap::new(),
+            bus_header_servers: std::collections::HashSet::new(),
+            list_save_pending: std::collections::HashSet::new(),
+            boot_server_id: None,
+            open_when_listed: None,
             transcript_refresh_inflight: std::collections::HashSet::new(),
             transcript_refresh_queued: std::collections::HashSet::new(),
             file_changes_refresh_inflight: std::collections::HashSet::new(),
@@ -872,6 +899,8 @@ impl ConsoleDesktopApp {
             settings_server_menu: console_ui::primitives::ContextMenuHandle::new(cx),
             session_layouts_cache: std::collections::HashMap::new(),
             deleted_sessions: Vec::new(),
+            emptying_trash: false,
+            trash_error: None,
             settings_view: None,
             settings_open: false,
             pull_requests_view: None,
@@ -901,28 +930,23 @@ impl ConsoleDesktopApp {
             crate::assets::register_remaining_fonts_once(cx);
         });
 
-        // Restore the "the panel has been seen" bit *before* environments
-        // init, which is where the panel is first considered. Loading it
-        // afterwards would open the panel once on every launch.
-        app.onboarding_seen = startup.onboarding_seen;
         // Remembered transcript scroll positions, so a chat reopens where it
         // was left rather than at the top.
         app.seed_transcript_scroll_positions(startup.transcript_scroll.as_ref());
+        app.load_account_session(cx);
+        // Minimal startup fetch first, so connections rebuilt by
+        // init_environments can mint tokens at once. It also settles the gate
+        // the first session loads wait on. The full refresh follows.
+        app.prime_startup_servers(cx);
         app.init_environments(startup.environments.clone(), cx);
-        app.pair_from_environment(cx);
-
-        // Windows is a thin client: with no server configured there is nothing
-        // to show, so go straight to the add-server form instead of a dead
-        // localhost workspace.
-        #[cfg(target_os = "windows")]
-        if app.environments.is_empty() {
-            app.open_add_server(window, cx);
+        app.pair_from_environment(window, cx);
+        if app.is_signed_in(cx) {
+            app.refresh_account(cx);
         }
+        app.start_browser_route(cx);
+        app.start_account_token_loop(cx);
+        app.start_account_status_loop(cx);
 
-        app.refresh_auth_status(cx);
-        // The composer's mic button reads configured straight from app state,
-        // so it must be loaded without a trip through the Providers page.
-        app.refresh_stt_status(cx);
         app.init_notifications(cx);
 
         app.wire_palette_callbacks(cx);

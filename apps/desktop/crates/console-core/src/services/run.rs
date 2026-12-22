@@ -1,8 +1,10 @@
 use crate::types::*;
+use crate::utils::http_transport::HttpStatusError;
 use crate::utils::{HttpTransport, SseStreamReader};
 use anyhow::{Context, Result, anyhow};
 use futures_util::StreamExt;
 use std::pin::Pin;
+use std::sync::{Arc, OnceLock};
 
 /// One agent run event with the hub sequence it arrived under (`id:` line).
 /// The sequence is the resume cursor for `?since=` on a reconnect.
@@ -18,11 +20,61 @@ pub type RunEventStream = Pin<Box<dyn futures_util::Stream<Item = Result<RunStre
 #[derive(Clone)]
 pub struct RunService {
     transport: HttpTransport,
+    /// The server's answer to [`Self::supports_resend`], kept so it is known
+    /// when the network is the problem.
+    resend_supported: Arc<OnceLock<bool>>,
 }
 
 impl RunService {
     pub fn new(transport: HttpTransport) -> Self {
-        Self { transport }
+        Self {
+            transport,
+            resend_supported: Arc::default(),
+        }
+    }
+
+    /// Inline pictures can take minutes to upload; a text prompt is answered
+    /// at once and goes out on the connection already open.
+    fn prompt_client(&self, payload: &RunPromptDto) -> &reqwest::Client {
+        if payload.attachments.is_some() || payload.annotations.is_some() {
+            self.transport.slow_client()
+        } else {
+            self.transport.client()
+        }
+    }
+
+    /// Whether the server recognises a prompt it has already taken
+    /// (`clientMessageId`), which is what makes sending one again safe.
+    pub async fn supports_resend(&self) -> Result<bool> {
+        if let Some(known) = self.resend_supported.get() {
+            return Ok(*known);
+        }
+        let url = self.transport.url("/api/version").await;
+        let resp = self
+            .transport
+            .client()
+            .get(&url)
+            .headers(self.transport.build_headers().await)
+            .send()
+            .await
+            .context("Failed to get server version")?;
+        // An error body names no features either, and must not be remembered
+        // as the answer.
+        if !resp.status().is_success() {
+            return Err(anyhow::Error::new(HttpStatusError(resp.status())));
+        }
+        let body: serde_json::Value = self
+            .transport
+            .decode_json(resp)
+            .await
+            .context("Failed to parse server version")?;
+        let supported = body["features"].as_array().is_some_and(|features| {
+            features
+                .iter()
+                .any(|f| f.as_str() == Some("clientMessageId"))
+        });
+        let _ = self.resend_supported.set(supported);
+        Ok(supported)
     }
 
     pub async fn abort(&self, session_id: &str) -> Result<()> {
@@ -62,7 +114,7 @@ impl RunService {
             .await;
         let resp = self
             .transport
-            .client()
+            .slow_client()
             .post(&url)
             .headers(self.transport.build_headers().await)
             .json(&CreatePasteDto {
@@ -102,17 +154,95 @@ impl RunService {
             .await;
         let part = reqwest::multipart::Part::bytes(bytes).file_name(file_name.to_string());
         let form = reqwest::multipart::Form::new().part("file", part);
+        // See SttService::transcribe: the shared JSON Content-Type must
+        // not precede the multipart one or the server misses the file.
+        let mut headers = self.transport.build_headers().await;
+        headers.remove(reqwest::header::CONTENT_TYPE);
         let resp = self
             .transport
-            .client()
+            .slow_client()
             .post(&url)
-            .headers(self.transport.build_headers().await)
+            .headers(headers)
             .multipart(form)
             .send()
             .await
             .context("Failed to upload file")?;
 
         let body: ApiResponse<UploadResult> = self
+            .transport
+            .decode_json(resp)
+            .await
+            .context("Failed to parse upload response")?;
+        if body.success {
+            body.data.ok_or_else(|| anyhow!("Upload data is missing"))
+        } else {
+            Err(anyhow!(
+                body.error
+                    .unwrap_or_else(|| "Failed to store uploaded file".into())
+            ))
+        }
+    }
+
+    /// Drop one uploaded file (a removed composer chip) so it does not wait
+    /// for the server's sweeper.
+    pub async fn delete_upload(&self, session_id: &str, path: &str) -> Result<()> {
+        let url = self
+            .transport
+            .url(&format!("/api/sessions/{}/uploads", session_id))
+            .await;
+        let resp = self
+            .transport
+            .client()
+            .delete(&url)
+            .headers(self.transport.build_headers().await)
+            .json(&serde_json::json!({ "path": path }))
+            .send()
+            .await
+            .context("Failed to delete upload")?;
+        let body: ApiResponse<serde_json::Value> = self
+            .transport
+            .decode_json(resp)
+            .await
+            .context("Failed to parse delete upload response")?;
+        if body.success {
+            Ok(())
+        } else {
+            Err(anyhow!(
+                body.error
+                    .unwrap_or_else(|| "Failed to delete upload".into())
+            ))
+        }
+    }
+
+    /// Send one raw chunk of a chunked upload. `upload_id` is `None` on the
+    /// first chunk; the response carries the id every chunk after. The final
+    /// chunk (received == total) returns the stored path in `path`.
+    pub async fn create_upload_chunk(
+        &self,
+        session_id: &str,
+        upload_id: Option<&str>,
+        file_name: &str,
+        total: u64,
+        chunk: Vec<u8>,
+    ) -> Result<UploadChunkResult> {
+        let url = self
+            .transport
+            .url(&format!("/api/sessions/{}/uploads/chunks", session_id))
+            .await;
+        let mut request = self
+            .transport
+            .slow_client()
+            .post(&url)
+            .headers(self.transport.build_headers().await)
+            .header("X-Upload-Name", file_name)
+            .header("X-Upload-Total", total.to_string())
+            .body(chunk);
+        if let Some(id) = upload_id {
+            request = request.header("X-Upload-Id", id);
+        }
+        let resp = request.send().await.context("Failed to upload file")?;
+
+        let body: ApiResponse<UploadChunkResult> = self
             .transport
             .decode_json(resp)
             .await
@@ -176,8 +306,7 @@ impl RunService {
             .url(&format!("/api/sessions/{}/run", session_id))
             .await;
         let resp = self
-            .transport
-            .client()
+            .prompt_client(&payload)
             .post(&url)
             .headers(self.transport.build_headers().await)
             .json(&payload)
@@ -186,8 +315,10 @@ impl RunService {
             .context("Failed to initiate agent run stream")?;
 
         if !resp.status().is_success() {
+            let status = resp.status();
             let err_text = resp.text().await.unwrap_or_default();
-            return Err(anyhow!("Run failed with status: {}", err_text));
+            return Err(anyhow::Error::new(HttpStatusError(status))
+                .context(format!("Run failed with status: {err_text}")));
         }
 
         Ok(Box::pin(SseStreamReader::parse_run_stream(resp).map(
@@ -220,11 +351,9 @@ impl RunService {
         if !resp.status().is_success() {
             let status = resp.status();
             let err_text = resp.text().await.unwrap_or_default();
-            return Err(anyhow!(
-                "Attach stream failed with status {}: {}",
-                status,
-                err_text
-            ));
+            return Err(anyhow::Error::new(HttpStatusError(status)).context(format!(
+                "Attach stream failed with status {status}: {err_text}"
+            )));
         }
 
         Ok(Box::pin(SseStreamReader::parse_run_stream(resp).map(
@@ -242,8 +371,7 @@ impl RunService {
             .url(&format!("/api/sessions/{}/queue", session_id))
             .await;
         let resp = self
-            .transport
-            .client()
+            .prompt_client(&payload)
             .post(&url)
             .headers(self.transport.build_headers().await)
             .json(&payload)
@@ -336,8 +464,7 @@ impl RunService {
             .url(&format!("/api/sessions/{}/steer", session_id))
             .await;
         let resp = self
-            .transport
-            .client()
+            .prompt_client(&payload)
             .post(&url)
             .headers(self.transport.build_headers().await)
             .json(&payload)

@@ -275,11 +275,26 @@ fun highlightCodeLine(
 
             val style =
                 when {
-                    token.startsWith("//") || token.startsWith("#") || token.startsWith("/*") -> COMMENT_STYLE
-                    token.startsWith("\"") || token.startsWith("'") || token.startsWith("`") -> STRING_STYLE
-                    token.firstOrNull()?.isDigit() == true -> NUMBER_STYLE
-                    token in CODE_KEYWORDS -> KEYWORD_STYLE
-                    token.firstOrNull()?.isUpperCase() == true -> CLASS_NAME_STYLE
+                    token.startsWith("//") || token.startsWith("#") || token.startsWith("/*") -> {
+                        COMMENT_STYLE
+                    }
+
+                    token.startsWith("\"") || token.startsWith("'") || token.startsWith("`") -> {
+                        STRING_STYLE
+                    }
+
+                    token.firstOrNull()?.isDigit() == true -> {
+                        NUMBER_STYLE
+                    }
+
+                    token in CODE_KEYWORDS -> {
+                        KEYWORD_STYLE
+                    }
+
+                    token.firstOrNull()?.isUpperCase() == true -> {
+                        CLASS_NAME_STYLE
+                    }
+
                     else -> {
                         var j = m.range.last + 1
                         while (j < line.length && line[j].isWhitespace()) j++

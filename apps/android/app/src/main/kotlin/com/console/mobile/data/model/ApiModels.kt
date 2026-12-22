@@ -3,6 +3,14 @@ package com.console.mobile.data.model
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 
+/** One open agent browser tab on the server (`GET /api/sessions/:id/browser/tabs`). */
+data class AgentBrowserTab(
+    val id: String,
+    val url: String = "",
+    val title: String = "",
+    val active: Boolean = false,
+)
+
 @Serializable
 data class ApiResponse<T>(
     val success: Boolean,
@@ -21,6 +29,7 @@ data class CreateSessionDto(
     val title: String? = null,
     val approvalMode: String? = null,
     val thinkingLevel: String? = null,
+    val box: Boolean = false,
     val worktree: CreateWorktreeDto? = null,
 )
 
@@ -49,6 +58,23 @@ data class LaunchWorktreeDto(
     val prompt: RunPromptDto,
 )
 
+/**
+ * POST /api/sessions/with-box — the box mirror of [LaunchWorktreeDto]. The
+ * server copies the project folder and runs [prompt] in the background; no
+ * worktree key is sent because a box and a worktree cannot coexist.
+ */
+@Serializable
+data class LaunchBoxDto(
+    val cwd: String? = null,
+    val projectId: String? = null,
+    val title: String? = null,
+    val modelId: String? = null,
+    val provider: String? = null,
+    val approvalMode: String? = null,
+    val thinkingLevel: String? = null,
+    val prompt: RunPromptDto,
+)
+
 @Serializable
 data class UpdateSessionDto(
     /** Send an explicit `projectId: null` — the server moves the chat to "No project". */
@@ -74,6 +100,8 @@ data class RunPromptDto(
     val thinkingLevel: String? = null,
     val attachments: List<ImageAttachment> = emptyList(),
     val contextFiles: List<String> = emptyList(),
+    /** The same on every resend of one prompt, so a server that already has it does not run it twice. */
+    val clientMessageId: String? = null,
 )
 
 /**
@@ -96,6 +124,8 @@ class StagedFile(
     val fileName: String,
     val bytes: ByteArray,
     val mimeType: String,
+    /** True while the pick-time upload is in flight; the strip shows a spinner. */
+    val uploading: Boolean = false,
 )
 
 @Serializable
@@ -111,12 +141,22 @@ class ImageAttachment(
     val bytes: ByteArray,
     val mimeType: String,
     val thumbnailBytes: ByteArray? = null,
-)
+    /** Server path once the image is uploaded; the run request then carries it instead of the bytes. */
+    val uploadedPath: String? = null,
+    /** True while the add-time upload is in flight; sending waits for it. */
+    val uploading: Boolean = false,
+) {
+    fun withUpload(
+        path: String? = uploadedPath,
+        uploading: Boolean = this.uploading,
+    ) = ImageAttachment(id, bytes, mimeType, thumbnailBytes, path, uploading)
+}
 
 /** The on-the-wire / on-disk shape of an [ImageAttachment]. */
 @Serializable
 private data class ImageAttachmentWire(
-    val data: String,
+    val data: String? = null,
+    val path: String? = null,
     val mimeType: String,
 )
 
@@ -128,11 +168,18 @@ object ImageAttachmentSerializer : kotlinx.serialization.KSerializer<ImageAttach
     override fun serialize(
         encoder: kotlinx.serialization.encoding.Encoder,
         value: ImageAttachment,
-    ) = wire.serialize(encoder, ImageAttachmentWire(encodeBase64(value.bytes), value.mimeType))
+    ) = wire.serialize(
+        encoder,
+        if (value.uploadedPath != null) {
+            ImageAttachmentWire(path = value.uploadedPath, mimeType = value.mimeType)
+        } else {
+            ImageAttachmentWire(data = encodeBase64(value.bytes), mimeType = value.mimeType)
+        },
+    )
 
     override fun deserialize(decoder: kotlinx.serialization.encoding.Decoder): ImageAttachment {
         val w = wire.deserialize(decoder)
-        return ImageAttachment(newAttachmentId(), decodeBase64(w.data), w.mimeType)
+        return ImageAttachment(newAttachmentId(), decodeBase64(w.data.orEmpty()), w.mimeType)
     }
 }
 

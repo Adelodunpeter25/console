@@ -1289,6 +1289,89 @@ func (x *HtmlPart) GetSnapshot() []byte {
 	return nil
 }
 
+// McpAppPart marks a tool result an MCP App renders: the HTML view its MCP
+// server declared for the tool (a ui:// resource). Clients load the view from
+// /api/mcp/apps/view and hand it tool_input and tool_result over the MCP Apps
+// bridge. Like HtmlPart it never reaches a model provider.
+type McpAppPart struct {
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	ServerId string                 `protobuf:"bytes,1,opt,name=server_id,json=serverId,proto3" json:"server_id,omitempty"`
+	// The tool's own name on its MCP server, not the mcp__ harness name.
+	ToolName    string `protobuf:"bytes,2,opt,name=tool_name,json=toolName,proto3" json:"tool_name,omitempty"`
+	ResourceUri string `protobuf:"bytes,3,opt,name=resource_uri,json=resourceUri,proto3" json:"resource_uri,omitempty"`
+	// JSON object of the call's arguments.
+	ToolInput []byte `protobuf:"bytes,4,opt,name=tool_input,json=toolInput,proto3" json:"tool_input,omitempty"`
+	// JSON CallToolResult as the MCP server returned it.
+	ToolResult    []byte `protobuf:"bytes,5,opt,name=tool_result,json=toolResult,proto3" json:"tool_result,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *McpAppPart) Reset() {
+	*x = McpAppPart{}
+	mi := &file_console_v1_message_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *McpAppPart) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*McpAppPart) ProtoMessage() {}
+
+func (x *McpAppPart) ProtoReflect() protoreflect.Message {
+	mi := &file_console_v1_message_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use McpAppPart.ProtoReflect.Descriptor instead.
+func (*McpAppPart) Descriptor() ([]byte, []int) {
+	return file_console_v1_message_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *McpAppPart) GetServerId() string {
+	if x != nil {
+		return x.ServerId
+	}
+	return ""
+}
+
+func (x *McpAppPart) GetToolName() string {
+	if x != nil {
+		return x.ToolName
+	}
+	return ""
+}
+
+func (x *McpAppPart) GetResourceUri() string {
+	if x != nil {
+		return x.ResourceUri
+	}
+	return ""
+}
+
+func (x *McpAppPart) GetToolInput() []byte {
+	if x != nil {
+		return x.ToolInput
+	}
+	return nil
+}
+
+func (x *McpAppPart) GetToolResult() []byte {
+	if x != nil {
+		return x.ToolResult
+	}
+	return nil
+}
+
 type InnerCall struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Canonical tool name, and the server-built "name [key=value, ...]" row.
@@ -1301,7 +1384,7 @@ type InnerCall struct {
 
 func (x *InnerCall) Reset() {
 	*x = InnerCall{}
-	mi := &file_console_v1_message_proto_msgTypes[14]
+	mi := &file_console_v1_message_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1313,7 +1396,7 @@ func (x *InnerCall) String() string {
 func (*InnerCall) ProtoMessage() {}
 
 func (x *InnerCall) ProtoReflect() protoreflect.Message {
-	mi := &file_console_v1_message_proto_msgTypes[14]
+	mi := &file_console_v1_message_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1326,7 +1409,7 @@ func (x *InnerCall) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InnerCall.ProtoReflect.Descriptor instead.
 func (*InnerCall) Descriptor() ([]byte, []int) {
-	return file_console_v1_message_proto_rawDescGZIP(), []int{14}
+	return file_console_v1_message_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *InnerCall) GetTool() string {
@@ -1361,13 +1444,14 @@ type ToolResult struct {
 	// Tool calls a code script made, in start order, so clients can list them
 	// under the one code row. Empty for every other tool.
 	Calls         []*InnerCall `protobuf:"bytes,7,rep,name=calls,proto3" json:"calls,omitempty"`
+	McpApp        *McpAppPart  `protobuf:"bytes,9,opt,name=mcp_app,json=mcpApp,proto3,oneof" json:"mcp_app,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ToolResult) Reset() {
 	*x = ToolResult{}
-	mi := &file_console_v1_message_proto_msgTypes[15]
+	mi := &file_console_v1_message_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1379,7 +1463,7 @@ func (x *ToolResult) String() string {
 func (*ToolResult) ProtoMessage() {}
 
 func (x *ToolResult) ProtoReflect() protoreflect.Message {
-	mi := &file_console_v1_message_proto_msgTypes[15]
+	mi := &file_console_v1_message_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1392,7 +1476,7 @@ func (x *ToolResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ToolResult.ProtoReflect.Descriptor instead.
 func (*ToolResult) Descriptor() ([]byte, []int) {
-	return file_console_v1_message_proto_rawDescGZIP(), []int{15}
+	return file_console_v1_message_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *ToolResult) GetToolCallId() string {
@@ -1444,6 +1528,13 @@ func (x *ToolResult) GetCalls() []*InnerCall {
 	return nil
 }
 
+func (x *ToolResult) GetMcpApp() *McpAppPart {
+	if x != nil {
+		return x.McpApp
+	}
+	return nil
+}
+
 type AgentToolResultMessage struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Results       []*ToolResult          `protobuf:"bytes,1,rep,name=results,proto3" json:"results,omitempty"`
@@ -1453,7 +1544,7 @@ type AgentToolResultMessage struct {
 
 func (x *AgentToolResultMessage) Reset() {
 	*x = AgentToolResultMessage{}
-	mi := &file_console_v1_message_proto_msgTypes[16]
+	mi := &file_console_v1_message_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1465,7 +1556,7 @@ func (x *AgentToolResultMessage) String() string {
 func (*AgentToolResultMessage) ProtoMessage() {}
 
 func (x *AgentToolResultMessage) ProtoReflect() protoreflect.Message {
-	mi := &file_console_v1_message_proto_msgTypes[16]
+	mi := &file_console_v1_message_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1478,7 +1569,7 @@ func (x *AgentToolResultMessage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AgentToolResultMessage.ProtoReflect.Descriptor instead.
 func (*AgentToolResultMessage) Descriptor() ([]byte, []int) {
-	return file_console_v1_message_proto_rawDescGZIP(), []int{16}
+	return file_console_v1_message_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *AgentToolResultMessage) GetResults() []*ToolResult {
@@ -1505,7 +1596,7 @@ type AgentMessage struct {
 
 func (x *AgentMessage) Reset() {
 	*x = AgentMessage{}
-	mi := &file_console_v1_message_proto_msgTypes[17]
+	mi := &file_console_v1_message_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1517,7 +1608,7 @@ func (x *AgentMessage) String() string {
 func (*AgentMessage) ProtoMessage() {}
 
 func (x *AgentMessage) ProtoReflect() protoreflect.Message {
-	mi := &file_console_v1_message_proto_msgTypes[17]
+	mi := &file_console_v1_message_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1530,7 +1621,7 @@ func (x *AgentMessage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AgentMessage.ProtoReflect.Descriptor instead.
 func (*AgentMessage) Descriptor() ([]byte, []int) {
-	return file_console_v1_message_proto_rawDescGZIP(), []int{17}
+	return file_console_v1_message_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *AgentMessage) GetMessage() isAgentMessage_Message {
@@ -1620,7 +1711,7 @@ type RunToolCall struct {
 
 func (x *RunToolCall) Reset() {
 	*x = RunToolCall{}
-	mi := &file_console_v1_message_proto_msgTypes[18]
+	mi := &file_console_v1_message_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1632,7 +1723,7 @@ func (x *RunToolCall) String() string {
 func (*RunToolCall) ProtoMessage() {}
 
 func (x *RunToolCall) ProtoReflect() protoreflect.Message {
-	mi := &file_console_v1_message_proto_msgTypes[18]
+	mi := &file_console_v1_message_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1645,7 +1736,7 @@ func (x *RunToolCall) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunToolCall.ProtoReflect.Descriptor instead.
 func (*RunToolCall) Descriptor() ([]byte, []int) {
-	return file_console_v1_message_proto_rawDescGZIP(), []int{18}
+	return file_console_v1_message_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *RunToolCall) GetCall() *ToolCall {
@@ -1691,7 +1782,7 @@ type RunActivityEvent struct {
 
 func (x *RunActivityEvent) Reset() {
 	*x = RunActivityEvent{}
-	mi := &file_console_v1_message_proto_msgTypes[19]
+	mi := &file_console_v1_message_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1703,7 +1794,7 @@ func (x *RunActivityEvent) String() string {
 func (*RunActivityEvent) ProtoMessage() {}
 
 func (x *RunActivityEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_console_v1_message_proto_msgTypes[19]
+	mi := &file_console_v1_message_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1716,7 +1807,7 @@ func (x *RunActivityEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunActivityEvent.ProtoReflect.Descriptor instead.
 func (*RunActivityEvent) Descriptor() ([]byte, []int) {
-	return file_console_v1_message_proto_rawDescGZIP(), []int{19}
+	return file_console_v1_message_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *RunActivityEvent) GetId() string {
@@ -1795,7 +1886,7 @@ type RunActivity struct {
 
 func (x *RunActivity) Reset() {
 	*x = RunActivity{}
-	mi := &file_console_v1_message_proto_msgTypes[20]
+	mi := &file_console_v1_message_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1807,7 +1898,7 @@ func (x *RunActivity) String() string {
 func (*RunActivity) ProtoMessage() {}
 
 func (x *RunActivity) ProtoReflect() protoreflect.Message {
-	mi := &file_console_v1_message_proto_msgTypes[20]
+	mi := &file_console_v1_message_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1820,7 +1911,7 @@ func (x *RunActivity) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunActivity.ProtoReflect.Descriptor instead.
 func (*RunActivity) Descriptor() ([]byte, []int) {
-	return file_console_v1_message_proto_rawDescGZIP(), []int{20}
+	return file_console_v1_message_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *RunActivity) GetRunId() string {
@@ -1875,7 +1966,7 @@ type TranscriptTurn struct {
 
 func (x *TranscriptTurn) Reset() {
 	*x = TranscriptTurn{}
-	mi := &file_console_v1_message_proto_msgTypes[21]
+	mi := &file_console_v1_message_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1887,7 +1978,7 @@ func (x *TranscriptTurn) String() string {
 func (*TranscriptTurn) ProtoMessage() {}
 
 func (x *TranscriptTurn) ProtoReflect() protoreflect.Message {
-	mi := &file_console_v1_message_proto_msgTypes[21]
+	mi := &file_console_v1_message_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1900,7 +1991,7 @@ func (x *TranscriptTurn) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TranscriptTurn.ProtoReflect.Descriptor instead.
 func (*TranscriptTurn) Descriptor() ([]byte, []int) {
-	return file_console_v1_message_proto_rawDescGZIP(), []int{21}
+	return file_console_v1_message_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *TranscriptTurn) GetId() string {
@@ -2084,11 +2175,20 @@ const file_console_v1_message_proto_rawDesc = "" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x16\n" +
 	"\x06height\x18\x03 \x01(\rR\x06height\x12\x1f\n" +
 	"\bsnapshot\x18\x04 \x01(\fH\x00R\bsnapshot\x88\x01\x01B\v\n" +
-	"\t_snapshot\"T\n" +
+	"\t_snapshot\"\xa9\x01\n" +
+	"\n" +
+	"McpAppPart\x12\x1b\n" +
+	"\tserver_id\x18\x01 \x01(\tR\bserverId\x12\x1b\n" +
+	"\ttool_name\x18\x02 \x01(\tR\btoolName\x12!\n" +
+	"\fresource_uri\x18\x03 \x01(\tR\vresourceUri\x12\x1d\n" +
+	"\n" +
+	"tool_input\x18\x04 \x01(\fR\ttoolInput\x12\x1f\n" +
+	"\vtool_result\x18\x05 \x01(\fR\n" +
+	"toolResult\"T\n" +
 	"\tInnerCall\x12\x12\n" +
 	"\x04tool\x18\x01 \x01(\tR\x04tool\x12\x18\n" +
 	"\asummary\x18\x02 \x01(\tR\asummary\x12\x19\n" +
-	"\bis_error\x18\x03 \x01(\bR\aisError\"\xde\x02\n" +
+	"\bis_error\x18\x03 \x01(\bR\aisError\"\xa0\x03\n" +
 	"\n" +
 	"ToolResult\x12 \n" +
 	"\ftool_call_id\x18\x01 \x01(\tR\n" +
@@ -2098,12 +2198,15 @@ const file_console_v1_message_proto_rawDesc = "" +
 	"\bis_error\x18\x04 \x01(\bH\x01R\aisError\x88\x01\x01\x123\n" +
 	"\x06visual\x18\x05 \x01(\v2\x16.console.v1.VisualPartH\x02R\x06visual\x88\x01\x01\x12-\n" +
 	"\x04html\x18\x06 \x01(\v2\x14.console.v1.HtmlPartH\x03R\x04html\x88\x01\x01\x12+\n" +
-	"\x05calls\x18\a \x03(\v2\x15.console.v1.InnerCallR\x05callsB\f\n" +
+	"\x05calls\x18\a \x03(\v2\x15.console.v1.InnerCallR\x05calls\x124\n" +
+	"\amcp_app\x18\t \x01(\v2\x16.console.v1.McpAppPartH\x04R\x06mcpApp\x88\x01\x01B\f\n" +
 	"\n" +
 	"_tool_nameB\v\n" +
 	"\t_is_errorB\t\n" +
 	"\a_visualB\a\n" +
-	"\x05_htmlJ\x04\b\b\x10\tR\fdisplay_text\"J\n" +
+	"\x05_htmlB\n" +
+	"\n" +
+	"\b_mcp_appJ\x04\b\b\x10\tR\fdisplay_text\"J\n" +
 	"\x16AgentToolResultMessage\x120\n" +
 	"\aresults\x18\x01 \x03(\v2\x16.console.v1.ToolResultR\aresults\"\xa6\x02\n" +
 	"\fAgentMessage\x122\n" +
@@ -2170,7 +2273,7 @@ func file_console_v1_message_proto_rawDescGZIP() []byte {
 }
 
 var file_console_v1_message_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_console_v1_message_proto_msgTypes = make([]protoimpl.MessageInfo, 23)
+var file_console_v1_message_proto_msgTypes = make([]protoimpl.MessageInfo, 24)
 var file_console_v1_message_proto_goTypes = []any{
 	(RunStatus)(0),                 // 0: console.v1.RunStatus
 	(*ImageAttachment)(nil),        // 1: console.v1.ImageAttachment
@@ -2187,19 +2290,20 @@ var file_console_v1_message_proto_goTypes = []any{
 	(*TurnUsage)(nil),              // 12: console.v1.TurnUsage
 	(*VisualPart)(nil),             // 13: console.v1.VisualPart
 	(*HtmlPart)(nil),               // 14: console.v1.HtmlPart
-	(*InnerCall)(nil),              // 15: console.v1.InnerCall
-	(*ToolResult)(nil),             // 16: console.v1.ToolResult
-	(*AgentToolResultMessage)(nil), // 17: console.v1.AgentToolResultMessage
-	(*AgentMessage)(nil),           // 18: console.v1.AgentMessage
-	(*RunToolCall)(nil),            // 19: console.v1.RunToolCall
-	(*RunActivityEvent)(nil),       // 20: console.v1.RunActivityEvent
-	(*RunActivity)(nil),            // 21: console.v1.RunActivity
-	(*TranscriptTurn)(nil),         // 22: console.v1.TranscriptTurn
-	nil,                            // 23: console.v1.BrowserAnnotation.ComputedStylesEntry
+	(*McpAppPart)(nil),             // 15: console.v1.McpAppPart
+	(*InnerCall)(nil),              // 16: console.v1.InnerCall
+	(*ToolResult)(nil),             // 17: console.v1.ToolResult
+	(*AgentToolResultMessage)(nil), // 18: console.v1.AgentToolResultMessage
+	(*AgentMessage)(nil),           // 19: console.v1.AgentMessage
+	(*RunToolCall)(nil),            // 20: console.v1.RunToolCall
+	(*RunActivityEvent)(nil),       // 21: console.v1.RunActivityEvent
+	(*RunActivity)(nil),            // 22: console.v1.RunActivity
+	(*TranscriptTurn)(nil),         // 23: console.v1.TranscriptTurn
+	nil,                            // 24: console.v1.BrowserAnnotation.ComputedStylesEntry
 }
 var file_console_v1_message_proto_depIdxs = []int32{
 	2,  // 0: console.v1.BrowserAnnotation.dimensions:type_name -> console.v1.BrowserAnnotationRect
-	23, // 1: console.v1.BrowserAnnotation.computed_styles:type_name -> console.v1.BrowserAnnotation.ComputedStylesEntry
+	24, // 1: console.v1.BrowserAnnotation.computed_styles:type_name -> console.v1.BrowserAnnotation.ComputedStylesEntry
 	1,  // 2: console.v1.AgentUserMessage.attachments:type_name -> console.v1.ImageAttachment
 	3,  // 3: console.v1.AgentUserMessage.annotations:type_name -> console.v1.BrowserAnnotation
 	4,  // 4: console.v1.AgentUserMessage.mentions:type_name -> console.v1.MessageMention
@@ -2211,24 +2315,25 @@ var file_console_v1_message_proto_depIdxs = []int32{
 	12, // 10: console.v1.AgentAssistantMessage.usage:type_name -> console.v1.TurnUsage
 	13, // 11: console.v1.ToolResult.visual:type_name -> console.v1.VisualPart
 	14, // 12: console.v1.ToolResult.html:type_name -> console.v1.HtmlPart
-	15, // 13: console.v1.ToolResult.calls:type_name -> console.v1.InnerCall
-	16, // 14: console.v1.AgentToolResultMessage.results:type_name -> console.v1.ToolResult
-	5,  // 15: console.v1.AgentMessage.user:type_name -> console.v1.AgentUserMessage
-	11, // 16: console.v1.AgentMessage.assistant:type_name -> console.v1.AgentAssistantMessage
-	17, // 17: console.v1.AgentMessage.tool_result:type_name -> console.v1.AgentToolResultMessage
-	8,  // 18: console.v1.RunToolCall.call:type_name -> console.v1.ToolCall
-	16, // 19: console.v1.RunToolCall.result:type_name -> console.v1.ToolResult
-	19, // 20: console.v1.RunActivityEvent.tool_call:type_name -> console.v1.RunToolCall
-	0,  // 21: console.v1.RunActivity.status:type_name -> console.v1.RunStatus
-	20, // 22: console.v1.RunActivity.events:type_name -> console.v1.RunActivityEvent
-	18, // 23: console.v1.TranscriptTurn.user_message:type_name -> console.v1.AgentMessage
-	21, // 24: console.v1.TranscriptTurn.run:type_name -> console.v1.RunActivity
-	18, // 25: console.v1.TranscriptTurn.responses:type_name -> console.v1.AgentMessage
-	26, // [26:26] is the sub-list for method output_type
-	26, // [26:26] is the sub-list for method input_type
-	26, // [26:26] is the sub-list for extension type_name
-	26, // [26:26] is the sub-list for extension extendee
-	0,  // [0:26] is the sub-list for field type_name
+	16, // 13: console.v1.ToolResult.calls:type_name -> console.v1.InnerCall
+	15, // 14: console.v1.ToolResult.mcp_app:type_name -> console.v1.McpAppPart
+	17, // 15: console.v1.AgentToolResultMessage.results:type_name -> console.v1.ToolResult
+	5,  // 16: console.v1.AgentMessage.user:type_name -> console.v1.AgentUserMessage
+	11, // 17: console.v1.AgentMessage.assistant:type_name -> console.v1.AgentAssistantMessage
+	18, // 18: console.v1.AgentMessage.tool_result:type_name -> console.v1.AgentToolResultMessage
+	8,  // 19: console.v1.RunToolCall.call:type_name -> console.v1.ToolCall
+	17, // 20: console.v1.RunToolCall.result:type_name -> console.v1.ToolResult
+	20, // 21: console.v1.RunActivityEvent.tool_call:type_name -> console.v1.RunToolCall
+	0,  // 22: console.v1.RunActivity.status:type_name -> console.v1.RunStatus
+	21, // 23: console.v1.RunActivity.events:type_name -> console.v1.RunActivityEvent
+	19, // 24: console.v1.TranscriptTurn.user_message:type_name -> console.v1.AgentMessage
+	22, // 25: console.v1.TranscriptTurn.run:type_name -> console.v1.RunActivity
+	19, // 26: console.v1.TranscriptTurn.responses:type_name -> console.v1.AgentMessage
+	27, // [27:27] is the sub-list for method output_type
+	27, // [27:27] is the sub-list for method input_type
+	27, // [27:27] is the sub-list for extension type_name
+	27, // [27:27] is the sub-list for extension extendee
+	0,  // [0:27] is the sub-list for field type_name
 }
 
 func init() { file_console_v1_message_proto_init() }
@@ -2251,26 +2356,26 @@ func file_console_v1_message_proto_init() {
 	file_console_v1_message_proto_msgTypes[10].OneofWrappers = []any{}
 	file_console_v1_message_proto_msgTypes[11].OneofWrappers = []any{}
 	file_console_v1_message_proto_msgTypes[13].OneofWrappers = []any{}
-	file_console_v1_message_proto_msgTypes[15].OneofWrappers = []any{}
-	file_console_v1_message_proto_msgTypes[17].OneofWrappers = []any{
+	file_console_v1_message_proto_msgTypes[16].OneofWrappers = []any{}
+	file_console_v1_message_proto_msgTypes[18].OneofWrappers = []any{
 		(*AgentMessage_User)(nil),
 		(*AgentMessage_Assistant)(nil),
 		(*AgentMessage_ToolResult)(nil),
 	}
-	file_console_v1_message_proto_msgTypes[18].OneofWrappers = []any{}
-	file_console_v1_message_proto_msgTypes[19].OneofWrappers = []any{
+	file_console_v1_message_proto_msgTypes[19].OneofWrappers = []any{}
+	file_console_v1_message_proto_msgTypes[20].OneofWrappers = []any{
 		(*RunActivityEvent_Thinking)(nil),
 		(*RunActivityEvent_Text)(nil),
 		(*RunActivityEvent_ToolCall)(nil),
 	}
-	file_console_v1_message_proto_msgTypes[21].OneofWrappers = []any{}
+	file_console_v1_message_proto_msgTypes[22].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_console_v1_message_proto_rawDesc), len(file_console_v1_message_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   23,
+			NumMessages:   24,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

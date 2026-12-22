@@ -285,6 +285,16 @@ func (s *WorktreeService) WorktreePrune(repoDir string) error {
 	return err
 }
 
+// CurrentBranch returns the branch checked out at dir, or "" when it is
+// detached or not a repository. It works on a repository with no commits yet.
+func CurrentBranch(dir string) string {
+	out, err := RunGit(dir, "symbolic-ref", "--short", "-q", "HEAD")
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(out)
+}
+
 // BranchOf returns the checked-out branch of the worktree at path,
 // or "" when detached.
 func (s *WorktreeService) BranchOf(path string) (string, error) {

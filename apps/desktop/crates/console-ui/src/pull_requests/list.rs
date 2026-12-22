@@ -125,7 +125,7 @@ impl PullRequestsView {
                 cx,
             ),
             Load::Ready(_) => {
-                let rows = rows.clone();
+                let rows = rows;
                 gpui::list(self.list_state.clone(), move |index, _window, _cx| {
                     let Some(pr) = rows.get(index) else {
                         return div().into_any_element();

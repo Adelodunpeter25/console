@@ -20,7 +20,7 @@ type Service struct{}
 
 func New() *Service     { return &Service{} }
 func Default() *Service { return &Service{} }
-func (s *Service) Subscribe(context.Context, FrameHandler, ClipboardHandler) (func(), error) {
+func (s *Service) Subscribe(context.Context, FrameHandler, ClipboardHandler, bool) (func(), error) {
 	return nil, errUnsupported
 }
 func (s *Service) SendMouse(int32, int32, uint32, int32) error { return errUnsupported }

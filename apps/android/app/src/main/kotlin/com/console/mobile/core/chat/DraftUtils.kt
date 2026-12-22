@@ -138,7 +138,9 @@ fun buildGroupedProjectSections(
             allSessions.map { (it.settled_at ?: 0L) > 0 },
             allSessions.map { it.settled_at ?: 0L },
         )
-    val activeSessions = activeIndices.map { allSessions[it] }
+    val nowMs = System.currentTimeMillis()
+    val snoozedSessions = activeIndices.map { allSessions[it] }.filter { (it.snoozed_until ?: 0L) > nowMs }.sortedBy { it.snoozed_until ?: Long.MAX_VALUE }
+    val activeSessions = activeIndices.map { allSessions[it] }.filter { (it.snoozed_until ?: 0L) <= nowMs }
     val settledSessions = settledIndices.map { allSessions[it] }
 
     val pinnedSessions =
@@ -207,6 +209,9 @@ fun buildGroupedProjectSections(
                 )
             }
             addAll(sections)
+            if (snoozedSessions.isNotEmpty()) {
+                add(GroupedProjectSection(projectId = "snoozed", projectName = "Snoozed", data = snoozedSessions, latestAt = Long.MIN_VALUE))
+            }
             // Settled always last, like desktop, below every active section.
             if (settledSessions.isNotEmpty()) {
                 add(
@@ -244,12 +249,8 @@ fun projectForSession(
  */
 fun sessionBranch(
     worktreeBranch: String?,
-    projectId: String?,
-    projectBranches: Map<String, String>,
-): String? {
-    worktreeBranch?.takeIf { it.isNotBlank() }?.let { return it }
-    return projectId?.let { projectBranches[it] }?.ifBlank { null }
-}
+    projectBranch: String?,
+): String? = worktreeBranch?.takeIf { it.isNotBlank() } ?: projectBranch?.ifBlank { null }
 
 /**
  * Placeholder titles the server's autotitle treats as unset. Kept for

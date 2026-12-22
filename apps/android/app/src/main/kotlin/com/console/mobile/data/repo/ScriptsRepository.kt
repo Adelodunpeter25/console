@@ -313,9 +313,18 @@ class ScriptsRepository(
                 try {
                     events(serverId, projectId, runId).collect { event ->
                         when (val payload = event.event) {
-                            is ScriptRunEvent.Event.Output -> appendOutput(key, payload.value.text)
-                            is ScriptRunEvent.Event.Status -> applyStatus(key, payload.value.status)
-                            is ScriptRunEvent.Event.Exit -> applyStatus(key, payload.value.status, payload.value.exit_code)
+                            is ScriptRunEvent.Event.Output -> {
+                                appendOutput(key, payload.value.text)
+                            }
+
+                            is ScriptRunEvent.Event.Status -> {
+                                applyStatus(key, payload.value.status)
+                            }
+
+                            is ScriptRunEvent.Event.Exit -> {
+                                applyStatus(key, payload.value.status, payload.value.exit_code)
+                            }
+
                             null -> {}
                         }
                     }

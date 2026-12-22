@@ -34,16 +34,16 @@ type rawRootMessage struct {
 }
 
 type rawUserMessage struct {
-	Content      string               `json:"content"`
-	Synthetic    bool                 `json:"synthetic"`
-	Source       string               `json:"source"`
-	SourceProvider string           `json:"sourceProvider"`
-	ApprovalMode string               `json:"approvalMode"`
-	WakeLabel    string               `json:"wakeLabel"`
-	PromptUpdate string               `json:"promptUpdate"`
-	ContextFiles []string             `json:"contextFiles"`
-	Attachments  []rawImageAttachment `json:"attachments"`
-	Annotations  []json.RawMessage    `json:"annotations"`
+	Content        string               `json:"content"`
+	Synthetic      bool                 `json:"synthetic"`
+	Source         string               `json:"source"`
+	SourceProvider string               `json:"sourceProvider"`
+	ApprovalMode   string               `json:"approvalMode"`
+	WakeLabel      string               `json:"wakeLabel"`
+	PromptUpdate   string               `json:"promptUpdate"`
+	ContextFiles   []string             `json:"contextFiles"`
+	Attachments    []rawImageAttachment `json:"attachments"`
+	Annotations    []json.RawMessage    `json:"annotations"`
 }
 
 type rawImageAttachment struct {
@@ -109,6 +109,13 @@ type rawToolResult struct {
 		Height   uint32 `json:"height"`
 		Snapshot []byte `json:"snapshot"`
 	} `json:"html"`
+	McpApp *struct {
+		ServerID    string `json:"serverId"`
+		ToolName    string `json:"toolName"`
+		ResourceURI string `json:"resourceUri"`
+		ToolInput   []byte `json:"toolInput"`
+		ToolResult  []byte `json:"toolResult"`
+	} `json:"mcpApp"`
 }
 
 // MessageFromSplit decodes a message directly from its skeleton and extracted parts.
@@ -239,6 +246,13 @@ func MessageFromSplit(skeleton []byte, parts []msgparts.Part) (any, error) {
 					Snapshot: res.Html.Snapshot,
 				}
 			}
+			var mcpApp *tools.McpAppArtifact
+			if a := res.McpApp; a != nil && a.ServerID != "" && a.ResourceURI != "" {
+				mcpApp = &tools.McpAppArtifact{
+					ServerID: a.ServerID, Tool: a.ToolName, ResourceURI: a.ResourceURI,
+					Input: a.ToolInput, Result: a.ToolResult,
+				}
+			}
 			var visual *tools.VisualArtifact
 			if res.Visual != nil && res.Visual.Version > 0 {
 				var specBytes []byte
@@ -262,6 +276,7 @@ func MessageFromSplit(skeleton []byte, parts []msgparts.Part) (any, error) {
 				IsError:    res.IsError,
 				Visual:     visual,
 				Html:       html,
+				McpApp:     mcpApp,
 			})
 		}
 		return toolMsg, nil
@@ -269,15 +284,15 @@ func MessageFromSplit(skeleton []byte, parts []msgparts.Part) (any, error) {
 
 	if root.User != nil {
 		userMsg := UserMessage{
-			Role:         RoleUser,
-			Content:      root.User.Content,
-			Synthetic:    root.User.Synthetic,
-			Source:       root.User.Source,
+			Role:           RoleUser,
+			Content:        root.User.Content,
+			Synthetic:      root.User.Synthetic,
+			Source:         root.User.Source,
 			SourceProvider: root.User.SourceProvider,
-			ApprovalMode: root.User.ApprovalMode,
-			WakeLabel:    root.User.WakeLabel,
-			PromptUpdate: root.User.PromptUpdate,
-			ContextFiles: append([]string(nil), root.User.ContextFiles...),
+			ApprovalMode:   root.User.ApprovalMode,
+			WakeLabel:      root.User.WakeLabel,
+			PromptUpdate:   root.User.PromptUpdate,
+			ContextFiles:   append([]string(nil), root.User.ContextFiles...),
 		}
 		for _, att := range root.User.Attachments {
 			data := ""

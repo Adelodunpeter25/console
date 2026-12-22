@@ -85,25 +85,28 @@ import io.github.lyxnx.compose.ui.tablericons.outline.PlayerPause
 import io.github.lyxnx.compose.ui.tablericons.outline.PlayerPlay
 import io.github.lyxnx.compose.ui.tablericons.outline.PlayerStop
 import io.github.lyxnx.compose.ui.tablericons.outline.Terminal2
+import io.github.lyxnx.compose.ui.tablericons.outline.World
 import io.github.lyxnx.compose.ui.tablericons.outline.X
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 
 /**
- * The instant worktree launch's state banner, above the composer:
- * "Creating worktree…" while the server cuts the worktree (the prompt
- * auto-runs the moment it exists), and a persistent error with Retry and
- * Discard once the launch has failed.
+ * The instant box/worktree launch's state banner, above the composer:
+ * "Creating box…" / "Creating worktree…" while the server provisions the
+ * folder (the prompt auto-runs the moment it exists), and a persistent error
+ * with Retry and Discard once the launch has failed.
  */
 @Composable
-fun WorktreeLaunchBanner(
+fun SessionLaunchBanner(
     state: String?,
+    kind: String?,
     error: String?,
     onRetry: () -> Unit,
     onDiscard: () -> Unit,
 ) {
+    val isBox = kind == "box"
     when (state) {
-        "provisioning" ->
+        "provisioning" -> {
             Row(
                 modifier =
                     Modifier
@@ -116,9 +119,15 @@ fun WorktreeLaunchBanner(
             ) {
                 Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(NewTheme.Accent))
                 Spacer(modifier = Modifier.size(8.dp))
-                Text("Creating worktree…", color = NewTheme.TextSecondary, fontSize = 12.sp)
+                Text(
+                    if (isBox) "Creating box…" else "Creating worktree…",
+                    color = NewTheme.TextSecondary,
+                    fontSize = 12.sp,
+                )
             }
-        "failed" ->
+        }
+
+        "failed" -> {
             Row(
                 modifier =
                     Modifier
@@ -131,7 +140,8 @@ fun WorktreeLaunchBanner(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    error?.takeIf { it.isNotBlank() } ?: "Worktree launch failed",
+                    error?.takeIf { it.isNotBlank() }
+                        ?: if (isBox) "Box launch failed" else "Worktree launch failed",
                     color = NewTheme.Danger,
                     fontSize = 12.sp,
                     maxLines = 2,
@@ -161,6 +171,7 @@ fun WorktreeLaunchBanner(
                             .padding(horizontal = 8.dp, vertical = 4.dp),
                 )
             }
+        }
     }
 }
 
@@ -180,6 +191,8 @@ fun ComposerPills(
     changes: ChangeTotals,
     pullRequests: List<LinkedPullRequest> = emptyList(),
     onOpenPullRequest: (LinkedPullRequest) -> Unit = {},
+    hasAgentBrowser: Boolean = false,
+    onWatchLive: () -> Unit = {},
     onSubagents: () -> Unit,
     onShells: () -> Unit,
     onAutomations: () -> Unit = {},
@@ -190,6 +203,7 @@ fun ComposerPills(
     trailing: (@Composable () -> Unit)? = null,
 ) {
     if (subagents.isEmpty() &&
+        !hasAgentBrowser &&
         shellCount == 0 &&
         automationCount == 0 &&
         webhookCount == 0 &&
@@ -211,6 +225,14 @@ fun ComposerPills(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            if (hasAgentBrowser) {
+                ContextPill(
+                    icon = TablerIcons.Outline.World,
+                    text = "Watch Browser",
+                    running = true,
+                    onClick = onWatchLive,
+                )
+            }
             if (changes.isDrawable) {
                 ChangesPill(changes = changes, onClick = onChanges)
             }
@@ -554,7 +576,7 @@ private fun SubagentPanelRow(
             modifier = Modifier.size(16.dp),
         )
         Text(
-            subagent.name.ifBlank { subagent.role.ifBlank { "Subagent" } },
+            subagent.name.ifBlank { "Subagent" },
             color = NewTheme.TextPrimary,
             fontSize = 14.sp,
             fontWeight = FontWeight.Medium,

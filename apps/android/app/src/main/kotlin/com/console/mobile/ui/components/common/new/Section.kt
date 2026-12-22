@@ -35,21 +35,28 @@ import io.github.lyxnx.compose.ui.tablericons.outline.ChevronRight
  *
  * A [Section]'s rows are plain composables laid out in a column; put a
  * [SectionDivider] between them. The card clips its content, so a pressed first
- * or last row follows the rounded corners.
+ * or last row follows the rounded corners. [action] sits at the end of the heading.
  */
 @Composable
 fun Section(
     title: String,
     modifier: Modifier = Modifier,
+    action: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Text(
-        title,
-        color = MaterialTheme.colorScheme.secondary,
-        style = MaterialTheme.typography.titleSmall,
-        fontWeight = FontWeight.SemiBold,
-        modifier = modifier.padding(start = 12.dp, top = 22.dp, bottom = 8.dp),
-    )
+    Row(
+        modifier = modifier.fillMaxWidth().padding(start = 12.dp, top = 22.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            title,
+            color = MaterialTheme.colorScheme.secondary,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.weight(1f),
+        )
+        action?.invoke()
+    }
     SectionCard(content = content)
 }
 
@@ -73,6 +80,9 @@ fun SectionCard(
         content = content,
     )
 }
+
+/** Rounded press highlight for a row: clips before the ripple so its corners are not boxy. Pair with 6dp less horizontal content padding. */
+fun Modifier.roundedClickable(onClick: () -> Unit): Modifier = padding(horizontal = 6.dp).clip(RoundedCornerShape(16.dp)).clickable(onClick = onClick)
 
 /** A hairline between rows inside a [Section], inset to line up with the row text. */
 @Composable
@@ -105,7 +115,7 @@ fun ActionRow(
     onClick: () -> Unit,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 18.dp, vertical = 16.dp),
+        modifier = Modifier.fillMaxWidth().roundedClickable(onClick).padding(horizontal = 12.dp, vertical = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
@@ -121,7 +131,7 @@ fun NavRow(
     onClick: () -> Unit,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 18.dp, vertical = 14.dp),
+        modifier = Modifier.fillMaxWidth().roundedClickable(onClick).padding(horizontal = 12.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(icon, contentDescription = null, tint = NewTheme.TextPrimary, modifier = Modifier.size(24.dp))

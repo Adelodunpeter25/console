@@ -41,7 +41,6 @@ pub(crate) fn previewable(path: &str) -> bool {
         return false;
     }
     is_image(path)
-        || path.starts_with("pending-paste:")
         || path.contains("/pastes/")
         || matches!(
             FilePreviewKind::from_path(path),

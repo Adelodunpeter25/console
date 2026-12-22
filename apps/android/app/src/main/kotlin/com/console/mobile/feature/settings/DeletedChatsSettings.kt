@@ -1,28 +1,33 @@
 package com.console.mobile.feature.settings
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -40,6 +45,7 @@ import com.console.mobile.ui.components.common.new.PageHeaderHeight
 import com.console.mobile.ui.components.common.new.ProvideHazeState
 import com.console.mobile.ui.components.common.new.Section
 import com.console.mobile.ui.components.common.new.SectionDivider
+import com.console.mobile.ui.components.common.new.TonalIconButton
 import com.console.mobile.ui.components.confirmAlert
 import com.console.mobile.ui.theme.ConsoleMonoFamily
 import com.console.mobile.ui.theme.NewTheme
@@ -64,7 +70,7 @@ fun DeletedChatsSettings(onBack: () -> Unit) {
             .settingsServerId(AppContainer.settingsSelection, envState)
     val serverName = envState.environments.firstOrNull { it.id == serverId }?.name
     var busyId by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
+    val emptying by AppContainer.sessionRepository.emptyingTrash.collectAsStateWithLifecycle()
     val deleted = projectState.deletedSessions
 
     LaunchedEffect(serverId) { AppContainer.sessionRepository.loadDeletedSessions(serverId) }
@@ -72,7 +78,7 @@ fun DeletedChatsSettings(onBack: () -> Unit) {
     fun restore(id: String) {
         val targetServer = serverId ?: return
         busyId = id
-        scope.launch {
+        AppContainer.actionScope.launch {
             try {
                 withContext(Dispatchers.IO) { AppContainer.sessionRepository.restoreSession(id, targetServer) }
             } catch (e: Exception) {
@@ -105,17 +111,31 @@ fun DeletedChatsSettings(onBack: () -> Unit) {
                         modifier = Modifier.fillMaxSize().padding(top = PageHeaderHeight),
                     )
                 } else {
-                    Column(
-                        modifier =
-                            Modifier
-                                .fillMaxSize()
-                                .verticalScroll(rememberScrollState())
-                                .padding(horizontal = 16.dp)
-                                .padding(top = PageHeaderHeight, bottom = PageBottomPadding),
+                    val cardColor = MaterialTheme.colorScheme.surfaceContainer
+                    val radius = NewTheme.CardRadius
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = PageHeaderHeight, bottom = PageBottomPadding),
                     ) {
-                        Section("${deleted.size} deleted chat${if (deleted.size == 1) "" else "s"}") {
-                            deleted.forEachIndexed { index, item ->
-                                DeletedRow(item = item, busy = busyId == item.id || busyId == "all", onRestore = {
+                        item(key = "heading") {
+                            Text(
+                                "${deleted.size} deleted chat${if (deleted.size == 1) "" else "s"}",
+                                color = MaterialTheme.colorScheme.secondary,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(start = 12.dp, top = 22.dp, bottom = 8.dp),
+                            )
+                        }
+                        itemsIndexed(deleted, key = { _, it -> it.id }) { index, item ->
+                            val shape =
+                                RoundedCornerShape(
+                                    topStart = if (index == 0) radius else 0.dp,
+                                    topEnd = if (index == 0) radius else 0.dp,
+                                    bottomStart = if (index == deleted.lastIndex) radius else 0.dp,
+                                    bottomEnd = if (index == deleted.lastIndex) radius else 0.dp,
+                                )
+                            Column(modifier = Modifier.fillMaxWidth().clip(shape).background(cardColor)) {
+                                DeletedRow(item = item, busy = busyId == item.id || emptying, onRestore = {
                                     restore(
                                         item.id,
                                     )
@@ -128,7 +148,7 @@ fun DeletedChatsSettings(onBack: () -> Unit) {
                                             ConfirmButton("Cancel", cancel = true),
                                             ConfirmButton("Delete", destructive = true, onPress = {
                                                 busyId = item.id
-                                                scope.launch {
+                                                AppContainer.actionScope.launch {
                                                     try {
                                                         val targetServer = serverId ?: return@launch
                                                         withContext(
@@ -153,41 +173,26 @@ fun DeletedChatsSettings(onBack: () -> Unit) {
             PageHeader(
                 title = "Deleted Chats",
                 subtitle = serverName,
+                groupActions = false,
                 blurred = true,
                 onBack = onBack,
                 actions =
                     if (deleted.isNotEmpty()) {
                         {
-                            IconButton(onClick = {
+                            TonalIconButton(onClick = {
                                 confirmAlert(
                                     "Restore All Chats",
                                     "Restore all ${deleted.size} deleted chats back to your workspace?",
                                     listOf(
                                         ConfirmButton("Cancel", cancel = true),
                                         ConfirmButton("Restore All", onPress = {
-                                            busyId = "all"
-                                            scope.launch {
-                                                try {
-                                                    val targetServer = serverId ?: return@launch
-                                                    withContext(Dispatchers.IO) {
-                                                        for (s in AppContainer.projectStateHolder.state.value.deletedSessions) {
-                                                            AppContainer.sessionRepository
-                                                                .restoreSession(
-                                                                    s.id,
-                                                                    targetServer,
-                                                                )
-                                                        }
-                                                    }
-                                                } catch (e: Exception) {
-                                                    confirmAlert("Failed", e.message ?: "Unable to restore all chats.")
-                                                } finally {
-                                                    busyId = null
-                                                }
+                                            serverId?.let { target ->
+                                                AppContainer.sessionRepository.restoreAllSessions(target) { confirmAlert("Unable to restore all chats", it) }
                                             }
                                         }),
                                     ),
                                 )
-                            }, modifier = Modifier.size(36.dp)) {
+                            }, enabled = busyId == null && !emptying) {
                                 Icon(
                                     TablerIcons.Outline.Restore,
                                     contentDescription = "Restore all",
@@ -195,36 +200,20 @@ fun DeletedChatsSettings(onBack: () -> Unit) {
                                     modifier = Modifier.size(17.dp),
                                 )
                             }
-                            IconButton(onClick = {
+                            TonalIconButton(onClick = {
                                 confirmAlert(
                                     "Delete All Chats Permanently",
                                     "All ${deleted.size} deleted chats and their entire message history will be permanently removed. This cannot be undone.",
                                     listOf(
                                         ConfirmButton("Cancel", cancel = true),
                                         ConfirmButton("Delete All", destructive = true, onPress = {
-                                            busyId = "all"
-                                            scope.launch {
-                                                try {
-                                                    val targetServer = serverId ?: return@launch
-                                                    withContext(Dispatchers.IO) {
-                                                        for (s in AppContainer.projectStateHolder.state.value.deletedSessions) {
-                                                            AppContainer.sessionRepository
-                                                                .permanentlyDeleteSession(
-                                                                    s.id,
-                                                                    targetServer,
-                                                                )
-                                                        }
-                                                    }
-                                                } catch (e: Exception) {
-                                                    confirmAlert("Failed", e.message ?: "Unable to delete all chats.")
-                                                } finally {
-                                                    busyId = null
-                                                }
+                                            serverId?.let { target ->
+                                                AppContainer.sessionRepository.permanentlyDeleteAllSessions(target) { confirmAlert("Unable to delete all chats", it) }
                                             }
                                         }),
                                     ),
                                 )
-                            }, enabled = busyId == null, modifier = Modifier.size(36.dp)) {
+                            }, enabled = busyId == null && !emptying) {
                                 Icon(
                                     TablerIcons.Outline.Trash,
                                     contentDescription = "Delete all",
@@ -275,24 +264,26 @@ private fun DeletedRow(
         }
         if (busy) {
             Box(modifier = Modifier.size(80.dp), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = NewTheme.TextSecondary, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+                LoadingIndicator(color = NewTheme.TextSecondary, modifier = Modifier.size(18.dp))
             }
         } else {
-            IconButton(onClick = onRestore, modifier = Modifier.size(40.dp)) {
-                Icon(
-                    TablerIcons.Outline.Restore,
-                    contentDescription = "Restore",
-                    tint = NewTheme.TextPrimary,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-            IconButton(onClick = onDelete, modifier = Modifier.size(40.dp)) {
-                Icon(
-                    TablerIcons.Outline.Trash,
-                    contentDescription = "Delete permanently",
-                    tint = NewTheme.Danger,
-                    modifier = Modifier.size(20.dp),
-                )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TonalIconButton(onClick = onRestore) {
+                    Icon(
+                        TablerIcons.Outline.Restore,
+                        contentDescription = "Restore",
+                        tint = NewTheme.TextPrimary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                TonalIconButton(onClick = onDelete) {
+                    Icon(
+                        TablerIcons.Outline.Trash,
+                        contentDescription = "Delete permanently",
+                        tint = NewTheme.Danger,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
             }
         }
     }

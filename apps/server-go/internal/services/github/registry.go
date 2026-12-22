@@ -87,6 +87,8 @@ func githubCatalog() []methodDef {
 			"method":        str(false, "merge (default), squash or rebase"),
 			"expected_head": str(false, "head SHA from pr.read; defaults to a fresh read"),
 		}), handler: (*Runtime).PrMerge},
+		{name: "pr.link", description: "Attach an existing pull request to this session, even one you did not open, so the session wakes on its activity: merge or close, requested changes, failing checks, new comments. Reports whether the GitHub webhook is active; if not, events will not arrive.", requiresFullAccess: true, args: prTarget(true, nil), handler: (*Runtime).PrLink},
+		{name: "pr.unlink", description: "Stop this session waking on a pull request's activity.", requiresFullAccess: true, args: prTarget(true, nil), handler: (*Runtime).PrUnlink},
 		{name: "pr.close", description: "Close a pull request without merging.", requiresFullAccess: true, args: prTarget(true, nil), handler: (*Runtime).PrClose},
 		{name: "pr.reopen", description: "Reopen a closed pull request.", requiresFullAccess: true, args: prTarget(true, nil), handler: (*Runtime).PrReopen},
 		{name: "pr.ready", description: "Mark a draft pull request ready for review.", requiresFullAccess: true, args: prTarget(true, nil), handler: (*Runtime).PrReady},
@@ -100,6 +102,14 @@ func githubCatalog() []methodDef {
 			"run_id": integer(true, "workflow run id from ci.runs"),
 			"filter": str(false, "latest or failed"),
 		}), handler: (*Runtime).CiJobs},
+		{name: "ci.watch", description: "Watch a commit's GitHub Actions runs in the background. The session wakes once, when every run has finished, with the pass/fail result. Pass branch (its current head) or sha. If CI already finished, the result comes back immediately.", args: prTarget(false, map[string]ArgSpec{
+			"branch": str(false, "branch whose current head commit to watch"),
+			"sha":    str(false, "commit SHA to watch; takes precedence over branch"),
+		}), handler: (*Runtime).CiWatch},
+		{name: "ci.watches", description: "This session's pending CI watches: id, commit and repository.", args: map[string]ArgSpec{}, handler: (*Runtime).CiWatches},
+		{name: "ci.unwatch", description: "Cancel a pending CI watch.", args: map[string]ArgSpec{
+			"id": str(true, "watch id from ci.watch or ci.watches"),
+		}, handler: (*Runtime).CiUnwatch},
 		{name: "issues.list", description: "List repository issues, newest first (PRs are excluded). Pass the returned cursor for the next page.", args: prTarget(false, map[string]ArgSpec{
 			"state":  str(false, "open (default), closed or all"),
 			"labels": arrayArg(false, "only issues carrying all of these label names"),
@@ -140,6 +150,17 @@ func kernelMethods(r *Runtime) []jskernel.Method {
 		methods = append(methods, jskernel.Method{
 			Name: def.name,
 			Call: func(ctx context.Context, args map[string]any) (*jskernel.Result, error) {
+				// Page size is fixed by the API wrapper; models still pass
+				// limit/per_page, so accept and drop them on list methods.
+				if strings.HasSuffix(def.name, ".runs") || strings.HasSuffix(def.name, ".list") {
+					trimmed := make(map[string]any, len(args))
+					for k, v := range args {
+						if k != "limit" && k != "per_page" {
+							trimmed[k] = v
+						}
+					}
+					args = trimmed
+				}
 				if err := jskernel.OnlyArgs(args, allowed...); err != nil {
 					return nil, err
 				}

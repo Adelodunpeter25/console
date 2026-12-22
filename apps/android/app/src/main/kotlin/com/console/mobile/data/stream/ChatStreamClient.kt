@@ -141,11 +141,13 @@ class ChatStreamClient(
                                                     }
                                                 }
                                             }
-                                            else ->
+
+                                            else -> {
                                                 if (current.startsWith("data:")) {
                                                     if (data.isNotEmpty()) data.append('\n')
                                                     data.append(current.substring(5).trim())
                                                 } // other lines: heartbeats, event names
+                                            }
                                         }
                                     }
                                     close()
@@ -265,9 +267,15 @@ class ChatStreamClient(
                                                     // ignore malformed frame (parity with TS/bridge behavior)
                                                 }
                                             }
+
                                             current.startsWith(":") -> {} // heartbeat comment
+
                                             current.startsWith("event:") -> {} // type is inside data JSON
-                                            current.startsWith("id:") -> lastId = current.substring(3).trim().toLongOrNull()
+
+                                            current.startsWith("id:") -> {
+                                                lastId = current.substring(3).trim().toLongOrNull()
+                                            }
+
                                             current.startsWith("data:") -> {
                                                 if (data.isNotEmpty()) data.append('\n')
                                                 data.append(current.substring(5).trim())

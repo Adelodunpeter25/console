@@ -23,12 +23,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.console.mobile.AppContainer
+import com.console.mobile.data.model.isConnected
 import com.console.mobile.data.store.collectFor
 import com.console.mobile.feature.settings.mcp.McpEditorForm
 import com.console.mobile.feature.settings.mcp.McpOAuthLauncher
 import com.console.mobile.feature.settings.mcp.McpServerCard
 import com.console.mobile.ui.components.common.new.ActionButton
-import com.console.mobile.ui.components.confirmAlert
 import com.console.mobile.ui.components.common.new.ActionButtonKind
 import com.console.mobile.ui.components.common.new.AddButton
 import com.console.mobile.ui.components.common.new.Banner
@@ -41,6 +41,7 @@ import com.console.mobile.ui.components.common.new.ProvideHazeState
 import com.console.mobile.ui.components.common.new.SectionCard
 import com.console.mobile.ui.components.common.new.SectionDivider
 import com.console.mobile.ui.components.common.new.ServerIconVector
+import com.console.mobile.ui.components.confirmAlert
 import com.console.mobile.ui.theme.NewTheme
 import dev.chrisbanes.haze.hazeSource
 import kotlinx.coroutines.launch
@@ -72,10 +73,24 @@ fun McpSettings(onBack: () -> Unit) {
         // away while the browser is open must not close the callback listener.
         AppContainer.actionScope.launch {
             try {
-                McpOAuthLauncher.connectAndAuthorize(context, AppContainer.mcpRepository, owner, id)
+                val usesOAuth =
+                    mcpState.servers
+                        .firstOrNull { it.id == id }
+                        ?.auth
+                        ?.type == "oauth2"
+                if (usesOAuth) {
+                    McpOAuthLauncher.connectAndAuthorize(context, AppContainer.mcpRepository, owner, id)
+                } else {
+                    val settled =
+                        AppContainer.mcpRepository.startConnect(owner, id, null)
+                            ?: throw IllegalStateException("Could not start the MCP connection.")
+                    if (!settled.isConnected) {
+                        throw IllegalStateException(settled.error?.takeIf { it.isNotBlank() } ?: "Could not connect to the MCP server.")
+                    }
+                }
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
-                confirmAlert("Sign-in failed", e.message ?: "Sign-in failed.")
+                confirmAlert("Connection failed", e.message ?: "Connection failed.")
             } finally {
                 connectingIds = connectingIds - id
                 AppContainer.mcpRepository.loadServers(owner)
@@ -121,7 +136,7 @@ fun McpSettings(onBack: () -> Unit) {
                             modifier = Modifier.padding(horizontal = 12.dp).padding(top = 8.dp),
                         )
                         mcpState.error?.let { Banner(it, modifier = Modifier.padding(top = 16.dp)) }
-                        if (mcpState.loading && mcpState.servers.isEmpty()) {
+                        if (!mcpState.loaded && mcpState.servers.isEmpty() && mcpState.error == null) {
                             LoadingState("Loading MCP servers…")
                         } else if (mcpState.servers.isEmpty()) {
                             McpEmptyState { editing = "__create__" }

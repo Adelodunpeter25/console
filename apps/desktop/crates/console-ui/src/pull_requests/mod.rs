@@ -9,4 +9,5 @@ mod filters;
 mod list;
 mod view;
 
-pub use view::{PickedServer, PullRequestServer, PullRequestsView};
+pub use filters::PullRequestFilters;
+pub use view::{FiltersChanged, PickedServer, PullRequestServer, PullRequestsView};

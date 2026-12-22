@@ -60,6 +60,10 @@ func builtinLabel(name string) string {
 		return "Reset Browser"
 	case "createArtifact", "updateArtifact", "readArtifact":
 		return "Artifact"
+	case "showMedia":
+		return "Show Media"
+	case "viewMedia":
+		return "View Media"
 	case "renderImage":
 		return "Render Image"
 	case "preview":
@@ -70,8 +74,6 @@ func builtinLabel(name string) string {
 		return "Ask Question"
 	case "askMany":
 		return "Ask Questions"
-	case "memory":
-		return "Memory"
 	case "readChat":
 		return "Read Chat"
 	case "readSkill":
@@ -82,6 +84,10 @@ func builtinLabel(name string) string {
 		return "Console"
 	case "consoleReset":
 		return "Reset Console"
+	case "sim":
+		return "Sim"
+	case "simReset":
+		return "Reset Sim"
 	case "computer":
 		return "Computer"
 	case "computerReset":
@@ -129,7 +135,7 @@ func isCodeIdent(b byte) bool {
 }
 
 func codeRootName(name string) bool {
-	return name == "console" || name == "computer"
+	return name == "console" || name == "computer" || name == "sim"
 }
 
 func codeTruncate(value string, max int) string {
@@ -247,7 +253,7 @@ func IsWriteFile(name string) bool {
 // IsReadFile reports a call that reads file content into its result.
 func IsReadFile(name string) bool {
 	switch CanonicalName(name) {
-	case "readFile":
+	case "readFile", "viewMedia":
 		return true
 	}
 	return false
@@ -285,18 +291,18 @@ func ToolIconKey(name string) string {
 		return "search"
 	case "webSearch", "webFetch", "browser", "browserReset":
 		return "globe"
-	case "createArtifact", "updateArtifact", "readArtifact", "renderImage", "preview":
+	case "createArtifact", "updateArtifact", "readArtifact", "renderImage", "showMedia", "preview":
 		return "chart"
-	case "memory", "readChat":
-		// Cross-session recall: reading another chat is the same kind
-		// of act as recalling a stored memory.
+	case "viewMedia":
+		return "file"
+	case "readChat":
 		return "memory"
 	case "loadTools":
 		return "package"
 	case "console", "consoleReset":
 		// A script that drives the app: the terminal glyph, like bash.
 		return "terminal"
-	case "computer", "computerReset":
+	case "computer", "computerReset", "sim", "simReset":
 		return "computer"
 	case "code", "codeReset":
 		return "code"
@@ -342,23 +348,10 @@ func ToolCallSummary(name string, arguments json.RawMessage) string {
 		}
 		return action
 	}
-	if name == "memory" {
-		op := str("op")
-		if op == "" {
-			op = "memory"
-		}
-		if q := str("query"); q != "" {
-			return codeTruncate(op+" \""+q+"\"", 72)
-		}
-		if c := str("content"); c != "" {
-			return codeTruncate(op+" \""+codeTruncate(c, 60)+"\"", 72)
-		}
-		return op
-	}
 	if name == "loadTools" {
 		return codeTruncate(str("group"), 72)
 	}
-	if name == "console" || name == "computer" {
+	if name == "console" || name == "computer" || name == "sim" {
 		if code := str("code"); code != "" {
 			return scriptRootCalls(code)
 		}

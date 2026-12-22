@@ -55,14 +55,19 @@ func sliceLine(text string) string {
 	return flat
 }
 
-// userLine renders a user message. A summary left by an earlier compaction is
+// userLines renders a user message. A summary left by an earlier compaction is
 // kept whole, never cut to a one-line slice, so repeated compaction does not
 // erase what the first one preserved.
-func userLine(content string) string {
+func userLines(content string) []string {
+	var lines []string
 	if isSummaryMessage(content) {
-		return "[earlier summary] " + carryForward(content)
+		lines = append(lines, "[earlier summary] "+carryForward(content))
+		content, _ = mergedRequest(content)
 	}
-	return "[user] " + sliceLine(content)
+	if strings.TrimSpace(content) != "" {
+		lines = append(lines, "[user] "+sliceLine(content))
+	}
+	return lines
 }
 
 // BuildSummaryTranscript flattens discarded turns to transcript lines,
@@ -72,17 +77,13 @@ func BuildSummaryTranscript(history []any) []string {
 	for _, m := range history {
 		switch msg := m.(type) {
 		case loop.UserMessage:
-			if strings.TrimSpace(msg.Content) != "" {
-				lines = append(lines, userLine(msg.Content))
-			}
+			lines = append(lines, userLines(msg.Content)...)
 			for _, a := range msg.Attachments {
 				lines = append(lines, "[user] (image attached: "+a.MimeType+")")
 			}
 		case *loop.UserMessage:
 			if msg != nil {
-				if strings.TrimSpace(msg.Content) != "" {
-					lines = append(lines, userLine(msg.Content))
-				}
+				lines = append(lines, userLines(msg.Content)...)
 				for _, a := range msg.Attachments {
 					lines = append(lines, "[user] (image attached: "+a.MimeType+")")
 				}
@@ -203,7 +204,7 @@ func SplitSummaryChunks(lines []string, maxChars int) [][]string {
 	return chunks
 }
 
-const chunkInstruction = "You are updating a running summary of a long coding conversation. Below is the summary so far (if any), then the next part of the transcript. Return one updated summary that keeps everything still relevant from the summary so far and adds what this part contributes. Keep: what the user wants and every instruction or correction they gave, decisions and why, exact file paths and identifiers, what was changed, errors and how they were fixed, the current state of the work, and unresolved tasks. Drop: repeated attempts, raw tool output, and details that no longer matter. Be specific; never write vague lines like 'various files were edited'. Return only the summary."
+const chunkInstruction = "You are updating a running summary of a long coding conversation. Below is the summary so far (if any), then the next part of the transcript. Return one updated summary that replaces the old one, in at most 12000 characters (about 3000 tokens); be aggressively concise and merge duplicates instead of listing every attempt. Use terse sections only as needed: Goal and must-remember instructions; Decisions and why; Files, paths and identifiers; Errors and fixes; Current state; Open tasks. Keep only what later work still needs: the user's goal, every instruction or correction they gave (quote short corrections exactly), decisions and their reasons, exact file paths, symbols, commands and decisive test or error lines, what was changed, the current state of the work, and unresolved tasks. Drop raw tool output beyond decisive lines, repeated retries, dead ends, and anything superseded by a later decision. When newer transcript content contradicts the summary so far, the newer content wins. Never invent facts, and never write vague lines like 'various files were edited'. Return only the summary."
 
 // SummarizeWithProvider summarizes the whole history by walking it in
 // order-preserving chunks, carrying the running summary into each call, so a
@@ -252,6 +253,9 @@ func summarizeOnce(ctx context.Context, provider loop.Provider, modelID, systemP
 				return "", err
 			}
 			break
+		}
+		if event.StopReason == loop.StopMaxTok {
+			return "", fmt.Errorf("compaction summary was cut off")
 		}
 		if event.Kind == loop.EventText {
 			out.WriteString(event.Text)

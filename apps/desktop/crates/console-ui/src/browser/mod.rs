@@ -8,6 +8,7 @@ mod actions;
 pub mod address;
 pub mod agent_script;
 pub mod browser_state;
+mod route;
 #[cfg(target_os = "macos")]
 pub use browser_state::cookies;
 pub mod host;
@@ -25,4 +26,5 @@ pub use actions::{
 pub use address::*;
 pub use host::*;
 pub use inspector::*;
+pub use route::*;
 pub use view::{BrowserView, ScriptOutcome, should_show_native};

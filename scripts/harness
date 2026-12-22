@@ -17,6 +17,14 @@ DESKTOP_BIN="${CONSOLE_DESKTOP_BIN:-}"
 MOBILE_PACKAGE="${MOBILE_PACKAGE:-com.console.mobile.dev}"
 MOBILE_ROUTE="${MOBILE_ROUTE:-}"
 MOBILE_DEMO="${MOBILE_DEMO:-0}"
+CONTROL_PLANE=""
+PREVIEW_CONTROL_PLANE="https://control-plane-preview.adelodunpeter.workers.dev"
+DESKTOP_ROUTE="${DESKTOP_ROUTE:-}"
+DESKTOP_THEME="${DESKTOP_THEME:-}"
+DESKTOP_DEMO="${DESKTOP_DEMO:-0}"
+DESKTOP_PROJECT="${DESKTOP_PROJECT:-}"
+DESKTOP_ARGS=()
+DESKTOP_ENV=()
 ADB="${ADB:-}"
 REMOTE="${CONSOLE_REMOTE:-off}"
 RELAY="${CONSOLE_RELAY:-}"
@@ -29,6 +37,8 @@ Commands:
   start     Boot an isolated server and desktop app, then print JSON
   status    Print JSON describing the running harness
   pair      Mint a new one-time grant and print it as JSON
+  app       (mobile|desktop) Relaunch an app against the running harness,
+            signed in and paired; takes --dir, --port and the route options
   stop      Stop the harness processes
 
 Options (start):
@@ -39,6 +49,12 @@ Options (start):
   --remote MODE     CONSOLE_REMOTE value: off (default) or on
   --relay MODE      CONSOLE_RELAY value: iroh or 0 (off)
   --no-desktop      Only start the server
+  --desktop-route R     Desktop launch route (chat:<id>, settings[:<tab>], usage, pullrequests, files, terminal, changes, snooze[:<session-id>])
+  --desktop-theme T     Force the desktop theme: light or dark
+  --desktop-demo        Seed extra demo chats for the desktop
+  --desktop-project P   Project directory to register and seed chats in (default: repo root)
+  --desktop-args "..."  Extra arguments passed to the desktop binary
+  --desktop-env K=V     Extra env var for the desktop (repeatable)
   --mobile          Install/launch the Android debug app pre-paired to the server
   --mobile-route R  Android launch route (home, chat:<id>, pullrequests, usage, settings, files, terminal, changes)
   --mobile-demo     Launch the Android app with demo extras
@@ -117,6 +133,8 @@ build_mobile_apk() {
 
 launch_mobile() {
     local host="$1" grant="$2" apk
+    # The emulator reaches the host at 10.0.2.2; 127.0.0.1 is the emulator itself.
+    host="${host//127.0.0.1/10.0.2.2}"
     require adb
     ADB="$(command -v adb)"
     build_mobile_apk
@@ -129,6 +147,12 @@ launch_mobile() {
     # previous pairing cannot mask a failed grant redemption.
     "$ADB" shell pm clear "$MOBILE_PACKAGE" >"$LOG_DIR/mobile-clear.log" 2>&1 || true
     local launch_args=(--es com.console.mobile.HARNESS_HOST "$host" --es com.console.mobile.HARNESS_GRANT "$grant")
+    if [[ -n "$CONTROL_PLANE" ]]; then
+        launch_args+=(--es com.console.mobile.HARNESS_CONTROL_PLANE "$CONTROL_PLANE")
+    else
+        launch_args+=(--ez com.console.mobile.HARNESS_ACCOUNT true)
+    fi
+    "$ADB" shell pm grant "$MOBILE_PACKAGE" android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true
     if [[ -n "$MOBILE_ROUTE" ]]; then
         launch_args+=(--es com.console.mobile.ROUTE "$MOBILE_ROUTE")
     fi
@@ -141,11 +165,64 @@ launch_mobile() {
     echo started > "$RUN_DIR/mobile.started"
 }
 
+launch_desktop() {
+    local host="$1" grant="$2"
+    build_desktop
+    log "Launching desktop app with a pre-paired profile..."
+    CONSOLE_ENV=dev CONSOLE_STATE_DIR="$STATE_DIR" CONSOLE_BACKEND_URL="$host" CONSOLE_CONTROL_PLANE="$CONTROL_PLANE" \
+    CONSOLE_HARNESS_HOST="$host" CONSOLE_HARNESS_GRANT="$grant" \
+    CONSOLE_HARNESS_ROUTE="$DESKTOP_ROUTE" CONSOLE_THEME="$DESKTOP_THEME" \
+    CONSOLE_HARNESS_ACCOUNT=1 \
+        env "${DESKTOP_ENV[@]}" "$DESKTOP_BIN" "${DESKTOP_ARGS[@]}" >"$LOG_DIR/desktop.log" 2>&1 &
+    echo $! > "$RUN_DIR/desktop.pid"
+    sleep 1
+    if ! alive "$(desktop_pid)"; then
+        die "desktop exited immediately; see $LOG_DIR/desktop.log"
+    fi
+}
+
+create_test_account() {
+    local base="$1" email password body
+    email="harness-$(date +%s)-$RANDOM@example.com"
+    password="harness-$(date +%s%N | sha256sum | cut -c1-16)"
+    body="$(jq -n --arg e "$email" --arg p "$password" '{email:$e,password:$p,display_name:"Harness"}')"
+    curl -fsS --max-time 15 -X POST -H 'Content-Type: application/json' --data "$body" "$base/v1/auth/signup" >/dev/null \
+        || die "test account signup failed on $base"
+    jq -n --arg b "$base" --arg e "$email" --arg p "$password" '{control_plane:$b,email:$e,password:$p}' \
+        > "$RUN_DIR/test-account.json"
+    chmod 600 "$RUN_DIR/test-account.json"
+    log "Test account $email on $base"
+}
+
+seed_account() {
+    # The desktop is account-gated: without a saved account session it stops
+    # at the sign-in screen. Seed a dummy one (0600, like the real thing) so
+    # harness runs land in the app. The token is never sent anywhere: the
+    # harness profile uses stored device pairing, not account servers.
+    mkdir -p "$STATE_DIR"
+    local expires_ms
+    expires_ms=$(( ( $(date +%s) + 31536000 ) * 1000 ))
+    jq -n --argjson exp "$expires_ms" \
+        '{token:"harness-account-token", expires_at:$exp,
+          profile:{id:"harness-user", email:"harness@example.com", display_name:"Harness"}}' \
+        > "$STATE_DIR/account.json.tmp"
+    chmod 600 "$STATE_DIR/account.json.tmp"
+    mv "$STATE_DIR/account.json.tmp" "$STATE_DIR/account.json"
+    printf '1' > "$STATE_DIR/.account-migrated"
+    # The first-run "Getting started" panel covers the app until dismissed;
+    # mark it seen in the state document (a minimal v2 skeleton parses and
+    # gains its real environments on first pairing).
+    jq -n '{version:2, onboarding:{seen:true}}' > "$STATE_DIR/state.json"
+}
+
 seed_profile() {
     local PORT="$PORT"
     local host_url="http://127.0.0.1:$PORT"
     local source_dir="${HARNESS_SEED_FROM:-$HOME/.console}"
     local seed_dir="$SERVER_DIR/seed-copy"
+    local project_dir="${DESKTOP_PROJECT:-$REPO_ROOT}"
+    [[ -d "$project_dir" ]] || die "--desktop-project is not a directory: $project_dir"
+    project_dir="$(cd "$project_dir" && pwd)"
 
     # Only OpenCode and Devin are copied. No account registry: this harness
     # deliberately seeds the single-credential setup most agents expect.
@@ -166,7 +243,7 @@ seed_profile() {
     local auth=(-H "Authorization: Bearer $token" -H "Content-Type: application/json")
     local project_json project_id
     project_json="$(curl -fsS --max-time 5 "${auth[@]}" -X POST "$host_url/api/projects" \
-        --data '{"path":"'"$REPO_ROOT"'"}' 2>/dev/null || echo null)"
+        --data "$(jq -n --arg p "$project_dir" '{path:$p}')" 2>/dev/null || echo null)"
     project_id="$(jq -r '.data.id // empty' <<<"$project_json" 2>/dev/null || true)"
     [[ -n "$project_id" ]] || return 0
 
@@ -189,8 +266,14 @@ seed_profile() {
             "${auth[@]}" --data "$(jq -n --arg sid "$session_id" --argjson messages "[$msg_json]" '{sessionId:$sid,messages:$messages}')" >/dev/null 2>&1 || true
         printf 'harness: created seeded session %s\n' "$title" >&2
     done <<EOF
-Harness welcome|${REPO_ROOT}|Hello from the harness seed. Ask me about this repository.
-Harness project tour|${REPO_ROOT}|Show me how the server, desktop and mobile apps connect.
+Harness welcome|$project_dir|Hello from the harness seed. Ask me about this repository.
+Harness project tour|$project_dir|Show me how the server, desktop and mobile apps connect.
+$(if [[ "$DESKTOP_DEMO" == 1 ]]; then cat <<DEMO
+Fix flaky login test|$project_dir|The login test fails about one run in five. Can you find out why?
+Add dark mode toggle|$project_dir|Add a dark mode toggle to the settings page.
+Summarize recent commits|$project_dir|Summarize what changed in the last ten commits.
+DEMO
+fi)
 EOF
 }
 
@@ -205,7 +288,22 @@ cmd_start() {
             --remote) REMOTE="${2:?--remote needs a value}"; shift 2 ;;
             --relay) RELAY="${2:?--relay needs a value}"; shift 2 ;;
             --no-desktop) no_desktop=true; shift ;;
+            --desktop-route) DESKTOP_ROUTE="${2:?--desktop-route needs a value}"; shift 2 ;;
+            --desktop-theme)
+                DESKTOP_THEME="${2:?--desktop-theme needs a value}"
+                [[ "$DESKTOP_THEME" == light || "$DESKTOP_THEME" == dark ]] || die "--desktop-theme must be light or dark"
+                shift 2 ;;
+            --desktop-demo) DESKTOP_DEMO=1; shift ;;
+            --desktop-project) DESKTOP_PROJECT="${2:?--desktop-project needs a value}"; shift 2 ;;
+            --desktop-args) read -r -a extra <<< "${2:?--desktop-args needs a value}"; DESKTOP_ARGS+=("${extra[@]}"); shift 2 ;;
+            --desktop-env)
+                [[ "${2:?--desktop-env needs K=V}" == *=* ]] || die "--desktop-env needs K=V"
+                DESKTOP_ENV+=("$2"); shift 2 ;;
             --mobile) mobile=true; shift ;;
+            --control-plane)
+                CONTROL_PLANE="${2:?--control-plane needs a value}"
+                [[ "$CONTROL_PLANE" == preview ]] && CONTROL_PLANE="$PREVIEW_CONTROL_PLANE"
+                shift 2 ;;
             --mobile-route) MOBILE_ROUTE="${2:?--mobile-route needs a value}"; shift 2 ;;
             --mobile-demo) MOBILE_DEMO=1; shift ;;
             --interactive) interactive=true; shift ;;
@@ -223,7 +321,7 @@ cmd_start() {
 
     log "Starting server on $HOST:$PORT"
     env -u CONSOLE_SERVE -u CONSOLE_DAEMON \
-    CONSOLE_ENV=dev CONSOLE_STORAGE_DIR="$SERVER_DIR" CONSOLE_REMOTE="$REMOTE" \
+    CONSOLE_ENV=dev CONSOLE_STORAGE_DIR="$SERVER_DIR" CONSOLE_REMOTE="$REMOTE" CONSOLE_CONTROL_PLANE="$CONTROL_PLANE" \
     CONSOLE_RELAY="$RELAY" PORT="$PORT" CONSOLE_SERVE=1 CONSOLE_DAEMON=true LOG_LEVEL=info \
         "$SERVER_BIN" >"$LOG_DIR/server.log" 2>&1 &
     echo $! > "$RUN_DIR/server.pid"
@@ -275,18 +373,11 @@ cmd_start() {
     printf '%s' "$device_json" > "$RUN_DIR/device.json"
     chmod 600 "$RUN_DIR/device.json"
     seed_profile
+    seed_account
+    if [[ -n "$CONTROL_PLANE" ]]; then create_test_account "$CONTROL_PLANE"; fi
 
     if [[ "$no_desktop" == false ]]; then
-        build_desktop
-        log "Launching desktop app with a pre-paired profile..."
-        CONSOLE_ENV=dev CONSOLE_STATE_DIR="$STATE_DIR" CONSOLE_BACKEND_URL="$host" \
-        CONSOLE_HARNESS_HOST="$host" CONSOLE_HARNESS_GRANT="$grant" \
-            "$DESKTOP_BIN" >"$LOG_DIR/desktop.log" 2>&1 &
-        echo $! > "$RUN_DIR/desktop.pid"
-        sleep 1
-        if ! alive "$(desktop_pid)"; then
-            die "desktop exited immediately; see $LOG_DIR/desktop.log"
-        fi
+        launch_desktop "$host" "$grant"
     fi
 
     if [[ "$mobile" == true ]]; then
@@ -298,6 +389,37 @@ cmd_start() {
         log "Press Ctrl+C to stop the harness"
         trap 'cmd_stop >/dev/null 2>&1 || true; exit 0' INT TERM
         wait
+    fi
+}
+
+cmd_app() {
+    local target="${1:-}"
+    [[ "$target" == mobile || "$target" == desktop ]] || die "app needs mobile or desktop"
+    shift
+    while (( $# )); do
+        case "$1" in
+            --dir) WORK_DIR="${2:?--dir needs a value}"; shift 2 ;;
+            --port) PORT="${2:?--port needs a value}"; shift 2 ;;
+            --mobile-route) MOBILE_ROUTE="${2:?--mobile-route needs a value}"; shift 2 ;;
+            --desktop-route) DESKTOP_ROUTE="${2:?--desktop-route needs a value}"; shift 2 ;;
+            *) die "unknown app option: $1" ;;
+        esac
+    done
+    require jq
+    RUN_DIR="$WORK_DIR/run"; LOG_DIR="$WORK_DIR/logs"
+    SERVER_DIR="$WORK_DIR/server"
+    STATE_DIR="${HARNESS_STATE_DIR:-$WORK_DIR/desktop-state}"
+    alive "$(server_pid)" || die "harness is not running"
+    local grant host="http://127.0.0.1:$PORT"
+    grant="$(pair_json | jq -r '.code')"
+    if [[ "$target" == mobile ]]; then
+        launch_mobile "$host" "$grant"
+    else
+        if alive "$(desktop_pid)"; then kill "$(desktop_pid)"; fi
+        # A saved pairing would be kept over the new grant.
+        rm -f "$STATE_DIR/server-auth.json"
+        seed_account
+        launch_desktop "$host" "$grant"
     fi
 }
 
@@ -324,9 +446,9 @@ cmd_set_provider() {
     local provider="$1" value="$2" token
     token="$(jq -r '.data.token // empty' "$RUN_DIR/device.json" 2>/dev/null || true)"
     [[ -n "$token" ]] || die "harness is not running"
-    curl -fsS --max-time 5 -X PUT "http://127.0.0.1:$PORT/api/providers/$provider/credential" \\
-        -H "Authorization: Bearer $token" -H "Content-Type: application/json" \\
-        --data "$(jq -n --arg value "$value" '{value:$value}')"
+    curl -fsS --max-time 5 -X PUT "http://127.0.0.1:$PORT/api/providers/$provider/credential" \
+        -H "Authorization: Bearer $token" -H "Content-Type: application/json" \
+        --data "$(jq -n --arg apiKey "$value" '{apiKey:$apiKey}')"
 }
 
 cmd_stop() {
@@ -360,6 +482,7 @@ case "${1:-}" in
     start) shift; cmd_start "$@" ;;
     status) cmd_status ;;
     pair) shift; cmd_pair "$@" ;;
+    app) shift; cmd_app "$@" ;;
     stop) cmd_stop ;;
   set-provider) shift; cmd_set_provider "${1:?provider}" "${2:?value}" ;;
     -h|--help|help|'') usage ;;

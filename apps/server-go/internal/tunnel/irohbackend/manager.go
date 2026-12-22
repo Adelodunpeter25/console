@@ -54,6 +54,9 @@ type Manager struct {
 	Target string
 	// Logger receives events. Optional.
 	Logger *slog.Logger
+	// Protocols serves extra ALPNs, one call per incoming stream, with the
+	// caller's authenticated node ID.
+	Protocols map[string]func(nodeID string, conn net.Conn)
 	// OnReady is called once the endpoint is bound and serving.
 	OnReady func(nodeID string)
 
@@ -63,6 +66,8 @@ type Manager struct {
 	done     chan struct{}
 	closed   bool
 	endpoint *iroh.Endpoint
+	dialed   map[string]*iroh.Connection
+	dialMu   sync.Mutex
 }
 
 func (m *Manager) log() *slog.Logger {
@@ -104,10 +109,14 @@ func (m *Manager) Start(ctx context.Context) error {
 		return err
 	}
 
+	alpns := [][]byte{[]byte(ALPN)}
+	for alpn := range m.Protocols {
+		alpns = append(alpns, []byte(alpn))
+	}
 	preset := iroh.PresetN0()
 	opts := iroh.EndpointOptions{
 		Preset:    &preset,
-		Alpns:     &[][]byte{[]byte(ALPN)},
+		Alpns:     &alpns,
 		SecretKey: &key,
 	}
 	endpoint, err := iroh.EndpointBind(opts)
@@ -213,6 +222,13 @@ func (m *Manager) handleIncoming(incoming *iroh.Incoming) {
 		m.log().Debug("iroh: connect refused", "error", err)
 		return
 	}
+	serve := m.serveStream
+	if handler, ok := m.Protocols[string(conn.Alpn())]; ok {
+		peer := conn.RemoteId().String()
+		serve = func(_ *iroh.Connection, stream *iroh.BiStream) {
+			handler(peer, newStreamConn(stream.Recv(), stream.Send()))
+		}
+	}
 	// A client opens one stream per TCP-like connection; serve every one.
 	for {
 		stream, err := conn.AcceptBi()
@@ -222,7 +238,7 @@ func (m *Manager) handleIncoming(incoming *iroh.Incoming) {
 		}
 		go func() {
 			defer crashreport.Recover()
-			m.serveStream(conn, stream)
+			serve(conn, stream)
 		}()
 	}
 }

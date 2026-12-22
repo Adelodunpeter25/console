@@ -12,8 +12,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -132,7 +132,7 @@ fun ProvidersSettings(onBack: () -> Unit) {
                     val id = serverId
                     if (id == null) return@PullToRefreshBox
                     refreshing = true
-                    AppContainer.providerRepository.loadProviders(id)
+                    AppContainer.providerRepository.loadProviders(id, withModels = true)
                     AppContainer.authRepository.loadStatus(id)
                     scope.launch {
                         AppContainer.authRepository.loadProviderCredentials(id)
@@ -207,14 +207,21 @@ fun ProvidersSettings(onBack: () -> Unit) {
                                         )
                                         Text(
                                             when {
-                                                actuallySignedIn(accounts, loggedIn) ->
+                                                actuallySignedIn(accounts, loggedIn) -> {
                                                     activeAccount?.let { accountDisplayName(it) }
                                                         ?: "Connected"
+                                                }
+
                                                 // Zero-active with stored rows means the
                                                 // provider is disabled (no credential
                                                 // file, no fallback) until one is picked.
-                                                accounts.isNotEmpty() -> "No account selected"
-                                                else -> "Not connected"
+                                                accounts.isNotEmpty() -> {
+                                                    "No account selected"
+                                                }
+
+                                                else -> {
+                                                    "Not connected"
+                                                }
                                             },
                                             color = if (actuallySignedIn(accounts, loggedIn)) NewTheme.Success else NewTheme.TextMuted,
                                             fontSize = 13.sp,
@@ -293,7 +300,7 @@ fun ProvidersSettings(onBack: () -> Unit) {
                     onClick = {
                         val current = providerId
                         loggingIn = current
-                        scope.launch {
+                        AppContainer.actionScope.launch {
                             try {
                                 // LocalContext.current inside the sheet is
                                 // still the hosting Activity, which Custom
@@ -339,7 +346,7 @@ fun ProvidersSettings(onBack: () -> Unit) {
                     enabled = name.isNotBlank(),
                     onClick = {
                         renameTarget = null
-                        scope.launch {
+                        AppContainer.actionScope.launch {
                             try {
                                 AppContainer.authRepository.renameAccount(serverId ?: return@launch, rProvider, rId, name)
                             } catch (
@@ -383,7 +390,6 @@ private fun AccountSheetRow(
     onRename: () -> Unit,
 ) {
     val authState by AppContainer.authStateHolder.slices.collectFor(serverId)
-    val scope = rememberCoroutineScope()
     val accId = account.id
     val active = account.active == true
     val isEnv = account.env == true
@@ -396,7 +402,7 @@ private fun AccountSheetRow(
         trailing =
             if (busy) {
                 {
-                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                    LoadingIndicator(modifier = Modifier.size(18.dp))
                 }
             } else if (!isEnv) {
                 {
@@ -417,7 +423,7 @@ private fun AccountSheetRow(
                             modifier =
                                 Modifier
                                     .clickable {
-                                        scope.launch {
+                                        AppContainer.actionScope.launch {
                                             try {
                                                 AppContainer.authRepository.useAccount(serverId ?: return@launch, providerId, accId)
                                             } catch (
@@ -436,7 +442,7 @@ private fun AccountSheetRow(
                         modifier =
                             Modifier
                                 .clickable {
-                                    scope.launch {
+                                    AppContainer.actionScope.launch {
                                         try {
                                             AppContainer.authRepository.removeAccount(serverId ?: return@launch, providerId, accId)
                                         } catch (
@@ -455,7 +461,7 @@ private fun AccountSheetRow(
             // Tapping the row itself switches: the same action the Use label
             // offers, and a no-op for the already-active or env account.
             if (!isEnv && !active && authState.accountBusy == null) {
-                scope.launch {
+                AppContainer.actionScope.launch {
                     try {
                         AppContainer.authRepository.useAccount(serverId ?: return@launch, providerId, accId)
                     } catch (

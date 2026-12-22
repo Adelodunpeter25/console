@@ -58,7 +58,11 @@ class TokenStore(
 
     private fun key(baseUrl: String): String = baseUrl.trim().trimEnd('/').lowercase()
 
-    private fun read(): ServerAuthDocument {
+    @Volatile private var cached: ServerAuthDocument? = null
+
+    private fun read(): ServerAuthDocument = cached ?: load().also { cached = it }
+
+    private fun load(): ServerAuthDocument {
         val raw = prefs.getString(KEY_SERVERS, null) ?: return ServerAuthDocument()
         return try {
             ConsoleJson.decodeFromString(ServerAuthDocument.serializer(), raw)
@@ -71,32 +75,71 @@ class TokenStore(
 
     fun tokenFor(baseUrl: String): String? = read().servers[key(baseUrl)]?.token
 
+    /**
+     * The stored token usable for a request right now: a pairing credential
+     * (has a device id) never expires locally, an account token only while
+     * unexpired. Null means the caller should mint through the account.
+     */
+    fun requestTokenFor(
+        baseUrl: String,
+        nowMs: Long = System.currentTimeMillis(),
+    ): String? = read().servers[key(baseUrl)]?.takeIf { it.deviceId.isNotEmpty() || it.expiresAt > nowMs }?.token
+
+    /** A still-valid token for `baseUrl`, or null when missing or spent. */
+    fun validTokenFor(
+        baseUrl: String,
+        nowMs: Long,
+    ): String? = read().servers[key(baseUrl)]?.takeIf { it.expiresAt > nowMs }?.token
+
+    /** Stores a short-lived account token for `baseUrl` (never a pairing credential). */
+    @Synchronized
+    fun saveAccountToken(
+        baseUrl: String,
+        token: String,
+        expiresAt: Long,
+    ) {
+        val k = key(baseUrl)
+        val existing = read().servers[k]
+        // Never overwrite a pairing credential with an account token.
+        if (existing != null && existing.deviceId.isNotEmpty()) return
+        val next = read().servers.toMutableMap()
+        next[k] = StoredServerAuth(token = token, deviceId = "", deviceName = "", expiresAt = expiresAt)
+        write(ServerAuthDocument(next))
+    }
+
     fun authFor(baseUrl: String): StoredServerAuth? = read().servers[key(baseUrl)]
 
+    @Synchronized
+    private fun write(doc: ServerAuthDocument) {
+        prefs
+            .edit()
+            .putString(KEY_SERVERS, ConsoleJson.encodeToString(ServerAuthDocument.serializer(), doc))
+            .apply()
+        cached = doc
+    }
+
+    @Synchronized
     fun save(
         baseUrl: String,
         auth: StoredServerAuth,
     ) {
         val next = read().servers.toMutableMap()
         next[key(baseUrl)] = auth
-        prefs
-            .edit()
-            .putString(KEY_SERVERS, ConsoleJson.encodeToString(ServerAuthDocument.serializer(), ServerAuthDocument(next)))
-            .apply()
+        write(ServerAuthDocument(next))
     }
 
+    @Synchronized
     fun clear(baseUrl: String) {
         val next = read().servers.toMutableMap()
         next.remove(key(baseUrl))
-        prefs
-            .edit()
-            .putString(KEY_SERVERS, ConsoleJson.encodeToString(ServerAuthDocument.serializer(), ServerAuthDocument(next)))
-            .apply()
+        write(ServerAuthDocument(next))
     }
 
     /** Remove every server credential (revoke-all / sign out). */
+    @Synchronized
     fun clearAllServers() {
         prefs.edit().remove(KEY_SERVERS).apply()
+        cached = ServerAuthDocument()
     }
 
     companion object {

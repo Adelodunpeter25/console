@@ -22,6 +22,17 @@ type fetchInput struct {
 	URL       string `json:"url" jsonschema:"required,description=The URL to fetch"`
 	TimeoutMs int    `json:"timeoutMs,omitempty" jsonschema:"description=Request timeout in milliseconds (default 15000)"`
 	MaxBytes  int    `json:"maxBytes,omitempty" jsonschema:"description=Maximum response body size in bytes (default 524288)"`
+	Raw       bool   `json:"raw,omitempty" jsonschema:"description=Return the body exactly as the server sent it instead of as readable text."`
+}
+
+// fetchData is a response for code scripts. Body is as served, up to
+// fetchSpillMaxBytes.
+type fetchData struct {
+	URL       string            `json:"url"`
+	Status    int               `json:"status"`
+	Headers   map[string]string `json:"headers"`
+	Body      string            `json:"body"`
+	Truncated bool              `json:"truncated"`
 }
 
 const (
@@ -77,7 +88,7 @@ var Fetch = NewTool("webFetch", "Fetch content from a URL or web page as markdow
 		reqCtx, cancel := context.WithTimeout(ctx, time.Duration(timeoutMs)*time.Millisecond)
 		defer cancel()
 
-		if IsFirecrawlConfigured() && !isLikelyAPIURL(in.URL) {
+		if IsFirecrawlConfigured() && !isLikelyAPIURL(in.URL) && !in.Raw {
 			markdown, title, _, statusCode, ok, err := firecrawlScrape(reqCtx, in.URL)
 			if err == nil && ok {
 				sections := []string{
@@ -99,9 +110,9 @@ var Fetch = NewTool("webFetch", "Fetch content from a URL or web page as markdow
 		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
 			if reqCtx.Err() == context.DeadlineExceeded {
-				return textResult(fmt.Sprintf("Error: Request timed out after %dms — %s", timeoutMs, in.URL)), nil
+				return nil, NewToolError("Request timed out after %dms — %s", timeoutMs, in.URL)
 			}
-			return textResult(fmt.Sprintf("Error: %v", err)), nil
+			return nil, NewToolError("Request failed: %v", err)
 		}
 		defer resp.Body.Close()
 
@@ -132,6 +143,8 @@ var Fetch = NewTool("webFetch", "Fetch content from a URL or web page as markdow
 
 		var formattedBody string
 		switch {
+		case in.Raw:
+			formattedBody = bodyText
 		case strings.Contains(contentType, "application/json") || strings.Contains(contentType, "+json"):
 			var parsed any
 			if err := json.Unmarshal([]byte(bodyText), &parsed); err == nil {
@@ -154,5 +167,12 @@ var Fetch = NewTool("webFetch", "Fetch content from a URL or web page as markdow
 		sections = append(sections, "", "Body:", formattedBody)
 
 		result := strings.Join(sections, "\n")
-		return Envelope{Content: textResult(result), IsError: resp.StatusCode >= 400}, nil
+		headers := make(map[string]string, len(resp.Header))
+		for name, values := range resp.Header {
+			headers[strings.ToLower(name)] = strings.Join(values, ", ")
+		}
+		return Envelope{
+			Content: textResult(result), IsError: resp.StatusCode >= 400,
+			Data: fetchData{URL: in.URL, Status: resp.StatusCode, Headers: headers, Body: string(data), Truncated: hardTruncated},
+		}, nil
 	})

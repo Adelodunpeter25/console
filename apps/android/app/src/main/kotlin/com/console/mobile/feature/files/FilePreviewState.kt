@@ -22,6 +22,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 
 private const val NO_SERVER = "No server is saved"
 
@@ -57,10 +58,18 @@ fun rememberFilePreviewContext(): FilePreviewContext {
     // project tab is opened from a chat, so it goes stale once the chat moves projects.
     val serverId = AppContainer.chatServerRouter.serverOrDefault(sessionId.orEmpty())
     val serverProjects = projectState.projectsForChat(sessionId, serverId)
+    val matched = projectForSession(serverProjects, sessionView?.projectId, sessionView?.sessionCwd)
+    // A chat with a folder that belongs to no project (scratch) has no project; the
+    // fallbacks are only for chats that haven't picked a folder yet.
+    val isScratch = matched == null && (sessionView?.projectCleared == true || !sessionView?.sessionCwd.isNullOrBlank())
     val project =
-        projectForSession(serverProjects, sessionView?.projectId, sessionView?.sessionCwd)
-            ?: serverProjects.firstOrNull { it.id == appState.selectedProjectId }
-            ?: serverProjects.firstOrNull()
+        if (isScratch) {
+            null
+        } else {
+            matched
+                ?: serverProjects.firstOrNull { it.id == appState.selectedProjectId }
+                ?: serverProjects.firstOrNull()
+        }
     // A worktree chat runs in its own checkout: resolve from that, not the project folder.
     val cwd = sessionView?.sessionCwd?.takeIf { it.isNotBlank() }
     val api = remember(serverId) { serverId?.let { AppContainer.settingsServers.api(it) } }
@@ -87,6 +96,8 @@ data class FilePreviewSelection(
 data class FilePreviewState(
     val content: String? = null,
     val bytes: ByteArray? = null,
+    /** A PDF, kept on disk because it can be far larger than an image. Deleted with the preview. */
+    val file: File? = null,
     val mediaUrl: String? = null,
     val loading: Boolean = false,
     val error: String? = null,
@@ -126,6 +137,7 @@ class FilePreviewStateHolder internal constructor(
         openedFromLink: Boolean = false,
     ) {
         cancelLoad()
+        dropFile()
         _selection = FilePreviewSelection(path, size, previewKind, line, openedFromLink)
         val kind = filePreviewKind(path.substringAfterLast('/'), previewKind)
         _state = FilePreviewState(htmlAsEditor = forceEditor)
@@ -152,12 +164,19 @@ class FilePreviewStateHolder internal constructor(
 
     fun clearSelection() {
         cancelLoad()
+        dropFile()
         _selection = null
         _state = FilePreviewState()
     }
 
     fun dispose() {
         cancelLoad()
+        dropFile()
+    }
+
+    /** An open renderer keeps reading a deleted file, so this never cuts a preview short. */
+    private fun dropFile() {
+        _state.file?.delete()
     }
 
     fun cancelLoad() {
@@ -175,13 +194,29 @@ class FilePreviewStateHolder internal constructor(
                 _state = _state.copy(loading = true, error = null)
                 try {
                     when (kind) {
-                        FilePreviewKind.IMAGE, FilePreviewKind.PDF -> {
+                        FilePreviewKind.PDF -> {
+                            val dir = File(AppContainer.appContext.cacheDir, "file_previews")
+                            val target = File(dir, "preview-${System.nanoTime()}.pdf")
+                            try {
+                                withContext(Dispatchers.IO) {
+                                    dir.mkdirs()
+                                    AppContainer.fsRepository.readFileRawTo(context.serverId ?: error(NO_SERVER), path, target)
+                                }
+                            } catch (e: Exception) {
+                                target.delete()
+                                throw e
+                            }
+                            if (_selection?.path == path) _state = _state.copy(file = target) else target.delete()
+                        }
+
+                        FilePreviewKind.IMAGE -> {
                             val bytes =
                                 withContext(Dispatchers.IO) {
                                     AppContainer.fsRepository.readFileRaw(context.serverId ?: error(NO_SERVER), path)
                                 }
                             if (_selection?.path == path) _state = _state.copy(bytes = bytes)
                         }
+
                         FilePreviewKind.VIDEO, FilePreviewKind.AUDIO -> {
                             val url =
                                 withContext(Dispatchers.IO) {
@@ -189,6 +224,7 @@ class FilePreviewStateHolder internal constructor(
                                 }
                             if (_selection?.path == path) _state = _state.copy(mediaUrl = url)
                         }
+
                         else -> {
                             val file =
                                 withContext(Dispatchers.IO) {

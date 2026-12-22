@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/webhooks"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/tunnel"
@@ -25,7 +25,7 @@ type WebhookDeliverFunc func(topic, subID string, headers map[string]string, que
 // RegisterWebhookRoutes wires the public webhook ingress endpoints.
 func RegisterWebhookRoutes(app *fiber.App, deliver WebhookDeliverFunc) {
 	h := app.Group("/api/webhooks")
-	handler := func(c *fiber.Ctx) error {
+	handler := func(c fiber.Ctx) error {
 		if deliver == nil {
 			return c.Status(fiber.StatusServiceUnavailable).JSON(fiber.Map{"success": false, "error": "webhooks unavailable"})
 		}
@@ -82,7 +82,7 @@ func RegisterWebhookManagementRoutes(app *fiber.App, store *webhooks.Service, ba
 	}
 	h := app.Group("/api/webhooks")
 
-	h.Get("/", func(c *fiber.Ctx) error {
+	h.Get("/", func(c fiber.Ctx) error {
 		sessionID := c.Query("sessionId")
 		var (
 			list []webhooks.Subscription
@@ -104,7 +104,7 @@ func RegisterWebhookManagementRoutes(app *fiber.App, store *webhooks.Service, ba
 		return c.JSON(fiber.Map{"success": true, "data": views})
 	})
 
-	h.Post("/", func(c *fiber.Ctx) error {
+	h.Post("/", func(c fiber.Ctx) error {
 		var req struct {
 			SessionID        string         `json:"sessionId"`
 			Topic            string         `json:"topic"`
@@ -114,7 +114,7 @@ func RegisterWebhookManagementRoutes(app *fiber.App, store *webhooks.Service, ba
 			Once             *bool          `json:"once"`
 			ExpiresInSeconds int64          `json:"expiresInSeconds"`
 		}
-		if err := c.BodyParser(&req); err != nil {
+		if err := c.Bind().Body(&req); err != nil {
 			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"success": false, "error": "invalid request body"})
 		}
 		once := true
@@ -133,7 +133,7 @@ func RegisterWebhookManagementRoutes(app *fiber.App, store *webhooks.Service, ba
 		return c.Status(fiber.StatusCreated).JSON(fiber.Map{"success": true, "data": toWebhookView(*sub, baseURLFn())})
 	})
 
-	h.Get("/:id", func(c *fiber.Ctx) error {
+	h.Get("/:id", func(c fiber.Ctx) error {
 		sub, err := store.Get(c.Params("id"))
 		if err != nil {
 			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"success": false, "error": err.Error()})
@@ -144,7 +144,7 @@ func RegisterWebhookManagementRoutes(app *fiber.App, store *webhooks.Service, ba
 		return c.JSON(fiber.Map{"success": true, "data": toWebhookView(*sub, baseURLFn())})
 	})
 
-	h.Delete("/:id", func(c *fiber.Ctx) error {
+	h.Delete("/:id", func(c fiber.Ctx) error {
 		deleted, err := store.Delete(c.Params("id"))
 		if err != nil {
 			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"success": false, "error": err.Error()})

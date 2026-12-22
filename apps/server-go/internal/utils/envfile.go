@@ -42,6 +42,26 @@ func ParseEnvFile(contents string) map[string]string {
 	return out
 }
 
+// DaemonSwitches are the env vars that make the multi-call console binary
+// boot a server instead of acting as the CLI. The daemon runs with them
+// set, so every child it spawns inherits them unless they are stripped:
+// `console status` in a terminal or agent bash would otherwise start a
+// second server and fail on the busy port.
+var daemonSwitches = map[string]bool{"CONSOLE_SERVE": true, "CONSOLE_DAEMON": true}
+
+// WithoutDaemonEnv drops the daemon switches from an environment list.
+// It filters in place; callers pass a fresh os.Environ() slice.
+func WithoutDaemonEnv(env []string) []string {
+	out := env[:0]
+	for _, kv := range env {
+		key, _, _ := strings.Cut(kv, "=")
+		if !daemonSwitches[key] {
+			out = append(out, kv)
+		}
+	}
+	return out
+}
+
 // LoadEnvFile reads and parses EnvFilePath; returns an empty map (not an
 // error) when the file doesn't exist.
 func LoadEnvFile() map[string]string {

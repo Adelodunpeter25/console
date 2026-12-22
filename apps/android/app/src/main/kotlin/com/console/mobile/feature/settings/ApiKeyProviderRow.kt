@@ -65,7 +65,6 @@ fun ApiKeyProviderRow(
     val fromEnv = status?.source == "env"
     val busy = providerId in authState.credentialsBusy
     var sheetOpen by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
 
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
@@ -110,7 +109,7 @@ fun ApiKeyProviderRow(
                                 listOf(
                                     ConfirmButton("Cancel", cancel = true),
                                     ConfirmButton("Remove", destructive = true, onPress = {
-                                        scope.launch {
+                                        AppContainer.actionScope.launch {
                                             try {
                                                 AppContainer.authRepository.clearProviderCredential(serverId ?: return@launch, providerId)
                                             } catch (e: Exception) {

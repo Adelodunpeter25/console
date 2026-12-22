@@ -70,29 +70,28 @@ func ToolResultText(content any) string {
 	return string(raw)
 }
 
-// imageOmittedNote stands in for an image part a text-only consumer cannot
-// take. It names the reason so a model does not read it as a broken tool.
-var imageOmittedNote = "[image omitted: this model cannot receive images inside a tool result]"
+// mediaOmittedNote stands in for an image or file part a text-only consumer
+// cannot take. It names the reason so a model does not read it as a broken tool.
+var mediaOmittedNote = "[media omitted: this model cannot receive this file inside a tool result]"
 
-// RedactImages swaps inline image parts for a short placeholder so base64
-// never lands in a text-only tool result.
+// RedactImages swaps inline image and file parts for a short placeholder so
+// base64 never lands in a text-only tool result.
 //
 // The single-map case matters: flattening a result part by part and redacting
-// only slices let one image part marshal its whole base64 payload into the
-// prompt as text.
+// only slices let one payload marshal its whole base64 text into the prompt.
 func RedactImages(content any) any {
 	switch v := content.(type) {
 	case map[string]any:
-		if v["type"] == "image" {
-			return map[string]any{"type": "text", "text": imageOmittedNote}
+		if isInlineMediaPart(v) {
+			return map[string]any{"type": "text", "text": mediaOmittedNote}
 		}
 		return v
 	case []map[string]any:
 		out := make([]map[string]any, len(v))
 		for i, item := range v {
 			out[i] = item
-			if item["type"] == "image" {
-				out[i] = map[string]any{"type": "text", "text": imageOmittedNote}
+			if isInlineMediaPart(item) {
+				out[i] = map[string]any{"type": "text", "text": mediaOmittedNote}
 			}
 		}
 		return out
@@ -100,13 +99,17 @@ func RedactImages(content any) any {
 		out := make([]any, len(v))
 		for i, item := range v {
 			out[i] = item
-			if m, ok := item.(map[string]any); ok && m["type"] == "image" {
-				out[i] = map[string]any{"type": "text", "text": imageOmittedNote}
+			if m, ok := item.(map[string]any); ok && isInlineMediaPart(m) {
+				out[i] = map[string]any{"type": "text", "text": mediaOmittedNote}
 			}
 		}
 		return out
 	}
 	return content
+}
+
+func isInlineMediaPart(part map[string]any) bool {
+	return part["type"] == "image" || part["type"] == "file"
 }
 
 // HTTPError formats a non-2xx response with a capped body snippet.

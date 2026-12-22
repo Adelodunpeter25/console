@@ -14,9 +14,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -101,9 +101,8 @@ fun ScriptsSheet(
                 modifier = Modifier.size(40.dp),
             ) {
                 if (state.loading) {
-                    CircularProgressIndicator(
+                    LoadingIndicator(
                         modifier = Modifier.size(14.dp),
-                        strokeWidth = 2.dp,
                         color = NewTheme.TextPrimary,
                     )
                 } else {
@@ -124,9 +123,11 @@ fun ScriptsSheet(
 
         val hasScripts = state.scripts.isNotEmpty()
         when {
-            state.loading && !hasScripts -> LoadingState("Loading run scripts")
+            state.loading && !hasScripts -> {
+                LoadingState("Loading run scripts")
+            }
 
-            state.error != null && !hasScripts && !state.loading ->
+            state.error != null && !hasScripts && !state.loading -> {
                 EmptyView(
                     title = "Couldn't load run scripts",
                     description = state.error,
@@ -139,15 +140,17 @@ fun ScriptsSheet(
                         )
                     },
                 )
+            }
 
-            !hasScripts ->
+            !hasScripts -> {
                 EmptyView(
                     title = "No run scripts",
                     description = "Add a [scripts] section to console.toml and its commands show up here.",
                     icon = TablerIcons.Outline.Rocket,
                 )
+            }
 
-            else ->
+            else -> {
                 LazyColumn(
                     modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
                     contentPadding = PaddingValues(top = 4.dp, bottom = 8.dp),
@@ -180,6 +183,7 @@ fun ScriptsSheet(
                         )
                     }
                 }
+            }
         }
     }
 }
@@ -187,15 +191,30 @@ fun ScriptsSheet(
 /** Status label + tint for a run's latest status, or null when never run. */
 internal fun scriptStatus(run: ScriptRun?): Pair<String, Color>? =
     when (run?.status) {
-        null, "" -> null
-        "running" -> "Running" to NewTheme.Accent
-        "succeeded" -> "Succeeded" to NewTheme.Success
+        null, "" -> {
+            null
+        }
+
+        "running" -> {
+            "Running" to NewTheme.Accent
+        }
+
+        "succeeded" -> {
+            "Succeeded" to NewTheme.Success
+        }
+
         "failed" -> {
             val exit = run.exit_code?.let { " · exit $it" }.orEmpty()
             "Failed$exit" to NewTheme.Danger
         }
-        "stopped" -> "Stopped" to NewTheme.TextMuted
-        else -> run.status.replaceFirstChar { it.uppercase() } to NewTheme.TextMuted
+
+        "stopped" -> {
+            "Stopped" to NewTheme.TextMuted
+        }
+
+        else -> {
+            run.status.replaceFirstChar { it.uppercase() } to NewTheme.TextMuted
+        }
     }
 
 /** How much of a run's output the sheet shows: the tail, newest last. */
@@ -256,13 +275,14 @@ private fun ScriptRowItem(
                 )
             }
             when {
-                view.starting ->
-                    CircularProgressIndicator(
+                view.starting -> {
+                    LoadingIndicator(
                         color = NewTheme.TextSecondary,
-                        strokeWidth = 2.dp,
                         modifier = Modifier.size(16.dp),
                     )
-                view.isRunning ->
+                }
+
+                view.isRunning -> {
                     ActionButton(
                         text = "Stop",
                         onClick = onStop,
@@ -271,7 +291,9 @@ private fun ScriptRowItem(
                         compact = true,
                         surface = NewTheme.Raised,
                     )
-                else ->
+                }
+
+                else -> {
                     ActionButton(
                         text = "Run",
                         onClick = onRun,
@@ -279,6 +301,7 @@ private fun ScriptRowItem(
                         compact = true,
                         surface = NewTheme.Raised,
                     )
+                }
             }
         }
 

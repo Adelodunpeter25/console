@@ -68,6 +68,8 @@ data class ToolResult(
     val visual: VisualArtifact? = null,
     /** Client-rendered HTML page artifact (see feature/chat/html). Never sent to a provider. */
     val html: HtmlArtifact? = null,
+    /** MCP App view the result renders in (see feature/chat/mcpapp). Never sent to a provider. */
+    val mcpApp: McpAppArtifact? = null,
     /** Length of a body the server left out of a history page; 0 when inline. */
     val omittedSize: Int = 0,
     /** Message holding the full body, used to fetch it on expand. */
@@ -105,6 +107,19 @@ data class HtmlArtifact(
     val title: String = "",
     val height: Int = 0,
     val snapshotBase64: String? = null,
+)
+
+/**
+ * An MCP App attached to a tool result: the `ui://` view the tool's MCP server
+ * declared, plus the call's input and result the view is handed.
+ */
+@Serializable
+data class McpAppArtifact(
+    val serverId: String,
+    val tool: String,
+    val resourceUri: String,
+    val toolInput: kotlinx.serialization.json.JsonElement? = null,
+    val toolResult: kotlinx.serialization.json.JsonElement? = null,
 )
 
 class ToolError(

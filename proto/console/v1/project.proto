@@ -29,6 +29,9 @@ message ProjectInfo {
   // Empty from a server that predates the field; clients then keep one group
   // per server project.
   string project_key = 6;
+  // The folder's current git branch. Empty when it is not on a branch, and
+  // from a server that predates the field; clients then watch git status.
+  string branch = 7;
 }
 
 message CreateProjectRequest {

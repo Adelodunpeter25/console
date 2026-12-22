@@ -14,7 +14,7 @@ import (
 	settings "github.com/Adelodunpeter25/console/apps/server-go/internal/services/settings"
 	"github.com/MoeForge/moego/json"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 
 	consolev1 "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1"
 )
@@ -37,7 +37,7 @@ func strptrOrNil(v string) *string {
 	return &v
 }
 
-func sendSettings(c *fiber.Ctx, s settings.Settings) error {
+func sendSettings(c fiber.Ctx, s settings.Settings) error {
 	raw, err := protoMarshal.Marshal(settingsToProto(s))
 	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"success": false, "error": "encode failed"})
@@ -46,11 +46,11 @@ func sendSettings(c *fiber.Ctx, s settings.Settings) error {
 }
 
 func RegisterSettingsRoutes(app *fiber.App, svc *settings.Service) {
-	app.Get("/api/settings", func(c *fiber.Ctx) error {
+	app.Get("/api/settings", func(c fiber.Ctx) error {
 		return sendSettings(c, svc.Load())
 	})
 
-	app.Patch("/api/settings", func(c *fiber.Ctx) error {
+	app.Patch("/api/settings", func(c fiber.Ctx) error {
 		var raw map[string]json.RawMessage
 		if err := json.Unmarshal(c.Body(), &raw); err != nil {
 			return fail400(c, fmt.Errorf("Invalid body."))

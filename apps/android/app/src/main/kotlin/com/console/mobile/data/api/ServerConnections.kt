@@ -22,6 +22,7 @@ class ServerConnection internal constructor(
     private val resolve: (String, (String) -> Unit) -> String,
     private val tokenFor: (String) -> String?,
     callClient: OkHttpClient,
+    transferClient: OkHttpClient,
 ) {
     /** The URL requests go to: an iroh address resolves to its tunnel's loopback port. */
     fun baseUrl(): String = resolve(url) { nodeId -> SharedNative.resetIrohTunnel(nodeId) }
@@ -31,7 +32,7 @@ class ServerConnection internal constructor(
 
     val api: ConsoleApi =
         OkHttpConsoleApi(
-            HttpTransport(callClient = callClient, baseUrl = ::baseUrl, authToken = ::authToken),
+            HttpTransport(callClient = callClient, transferClient = transferClient, baseUrl = ::baseUrl, authToken = ::authToken),
         )
 }
 
@@ -41,6 +42,7 @@ class ServerConnection internal constructor(
  */
 class ServerConnections(
     private val callClient: OkHttpClient,
+    private val transferClient: OkHttpClient = callClient,
     private val tokenFor: (String) -> String?,
     private val resolve: (String, (String) -> Unit) -> String =
         { url, onFailure -> resolveReachableUrl(url, onFailure) },
@@ -64,7 +66,7 @@ class ServerConnections(
     fun upsert(env: Environment): ServerConnection {
         val url = env.url.trim().trimEnd('/')
         connections[env.id]?.takeIf { it.url == url }?.let { return it }
-        val next = ServerConnection(env.id, url, resolve, tokenFor, callClient)
+        val next = ServerConnection(env.id, url, resolve, tokenFor, callClient, transferClient)
         connections[env.id] = next
         statuses.remove(env.id)
         return next

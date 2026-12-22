@@ -10,6 +10,10 @@ use gpui::Context;
 
 use super::ConsoleDesktopApp;
 
+/// Turns per older page: about a screen or two, small enough to arrive soon on
+/// a slow network.
+const OLDER_PAGE_TURNS: usize = 10;
+
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct SessionPaginationState {
     pub has_more: bool,
@@ -81,7 +85,7 @@ impl ConsoleDesktopApp {
         cx.spawn(async move |_, cx| {
             match client
                 .sessions
-                .get_paginated(&session_id_for_task, Some(40), Some(before))
+                .get_paginated(&session_id_for_task, Some(OLDER_PAGE_TURNS), Some(before))
                 .await
             {
                 Ok(detail) => {
@@ -121,7 +125,7 @@ impl ConsoleDesktopApp {
                             app.update(cx, |this, cx| {
                                 this.pagination_in_flight.remove(&session_id_for_task);
                                 this.transcript_for_pane(&pane_id)
-                                    .update(cx, |t, _| t.set_loading_older(false));
+                                    .update(cx, |t, cx| t.older_load_failed(cx));
                                 cx.notify();
                             });
                         }
@@ -195,7 +199,7 @@ impl ConsoleDesktopApp {
             loop {
                 let Ok(detail) = client
                     .sessions
-                    .get_paginated(&session_id, Some(40), Some(before))
+                    .get_paginated(&session_id, Some(OLDER_PAGE_TURNS), Some(before))
                     .await
                 else {
                     break;

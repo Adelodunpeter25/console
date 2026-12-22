@@ -31,7 +31,8 @@ use gpui::{
 };
 
 use super::file_links::{
-    is_file_link, is_html_link, is_http_url, is_web_url, resolve_file_link, strip_line_suffix,
+    has_valid_web_host, is_file_link, is_html_link, is_http_url, is_web_url, resolve_file_link,
+    strip_line_suffix,
 };
 use super::file_status;
 use super::highlight::TokenClass;
@@ -292,7 +293,7 @@ fn file_link_exists(url: &str, cwd: Option<&str>) -> bool {
 
 /// The icon a link deserves, or `None` for plain destinations.
 fn link_icon_kind(url: &str, cwd: Option<&str>) -> Option<IconKind> {
-    if is_web_url(url) {
+    if is_web_url(url) && has_valid_web_host(url) {
         Some(IconKind::Favicon(url.to_owned()))
     } else if is_file_link(url) && file_link_exists(url, cwd) {
         Some(IconKind::File(url.to_owned()))
@@ -961,27 +962,34 @@ fn text_element_with_selection(
     if !flat.icons.is_empty() {
         container = container.child(icon_overlay(flat.icons.clone(), layout.clone()));
     }
-    let html_links: Vec<(Range<usize>, String)> = flat
-        .links
+    // Every link gets a context menu: file paths get open/reveal/download,
+    // web URLs get Copy URL. HTML file paths also keep browser/editor entries.
+    let links: Vec<(Range<usize>, String)> = flat.links.iter().cloned().collect();
+    let html_urls: Vec<String> = links
         .iter()
         .filter(|(_, url)| !is_http_url(url) && is_file_link(url) && is_html_link(url))
-        .cloned()
+        .map(|(_, url)| url.clone())
         .collect();
-    let Some(open_browser) = menu_browser.filter(|_| !html_links.is_empty()) else {
+    if links.is_empty() {
         return container.into_any_element();
-    };
-    HtmlLinkMenu {
+    }
+    FileLinkMenu {
         container,
-        id: SharedString::from(format!("html-link-menu-{}-t{}", key.row, key.index)),
+        id: SharedString::from(format!("link-menu-{}-t{}", key.row, key.index)),
         layout,
-        links: html_links,
-        open_browser,
+        links,
+        html_urls,
+        open_browser: menu_browser,
     }
     .into_any_element()
 }
 
 thread_local! {
     static HTML_LINK_EDITOR: std::cell::RefCell<Option<Rc<dyn Fn(String, &mut Window, &mut gpui::App)>>> =
+        const { std::cell::RefCell::new(None) };
+    static FILE_LINK_DOWNLOAD: std::cell::RefCell<Option<Rc<dyn Fn(String, &mut Window, &mut gpui::App)>>> =
+        const { std::cell::RefCell::new(None) };
+    static FILE_LINK_REVEAL: std::cell::RefCell<Option<Rc<dyn Fn(String, &mut Window, &mut gpui::App)>>> =
         const { std::cell::RefCell::new(None) };
 }
 
@@ -990,17 +998,29 @@ pub fn set_html_link_editor(handler: Rc<dyn Fn(String, &mut Window, &mut gpui::A
     HTML_LINK_EDITOR.with(|slot| *slot.borrow_mut() = Some(handler));
 }
 
-/// Paragraph with a right-click menu (browser / editor) on its HTML links.
+/// Registers what "Download" does for a file link in the transcript.
+pub fn set_file_link_download(handler: Rc<dyn Fn(String, &mut Window, &mut gpui::App)>) {
+    FILE_LINK_DOWNLOAD.with(|slot| *slot.borrow_mut() = Some(handler));
+}
+
+/// Registers what "Reveal in file tree" does for a file link in the transcript.
+pub fn set_file_link_reveal(handler: Rc<dyn Fn(String, &mut Window, &mut gpui::App)>) {
+    FILE_LINK_REVEAL.with(|slot| *slot.borrow_mut() = Some(handler));
+}
+
+/// Paragraph with a right-click menu (open / download) on its file links.
 #[derive(IntoElement)]
-struct HtmlLinkMenu {
+struct FileLinkMenu {
     container: gpui::Div,
     id: SharedString,
     layout: TextLayout,
     links: Vec<(Range<usize>, String)>,
-    open_browser: LinkHandler,
+    /// Subset of [Self::links] that targets HTML, which gets browser/editor entries.
+    html_urls: Vec<String>,
+    open_browser: Option<LinkHandler>,
 }
 
-impl gpui::RenderOnce for HtmlLinkMenu {
+impl gpui::RenderOnce for FileLinkMenu {
     fn render(self, window: &mut Window, cx: &mut gpui::App) -> impl IntoElement {
         use crate::primitives::menu::{ContextMenuHandle, MenuItem, context_menu_where};
         let id: gpui::ElementId = self.id.clone().into();
@@ -1021,6 +1041,7 @@ impl gpui::RenderOnce for HtmlLinkMenu {
         let hit_target = target.clone();
         let layout = self.layout;
         let links = self.links;
+        let html_urls = self.html_urls;
         let open_browser = self.open_browser;
         context_menu_where(
             self.container,
@@ -1040,23 +1061,75 @@ impl gpui::RenderOnce for HtmlLinkMenu {
                 let Some(url) = target.borrow().clone() else {
                     return Vec::new();
                 };
-                let browser_url = url.clone();
-                let browser = open_browser.clone();
+                let is_html = html_urls.contains(&url);
                 let mut items = Vec::new();
-                if let Some(editor) = HTML_LINK_EDITOR.with(|slot| slot.borrow().clone()) {
+                if is_web_url(&url) {
+                    let copy_url = url.clone();
                     items.push(
-                        MenuItem::new("Open in editor", move |window, cx| {
-                            editor(url.clone(), window, cx)
+                        MenuItem::new("Copy URL", move |_, cx| {
+                            cx.write_to_clipboard(gpui::ClipboardItem::new_string(
+                                copy_url.clone(),
+                            ));
                         })
-                        .icon(crate::primitives::IconName::File.path()),
+                        .icon(crate::primitives::IconName::Copy.path()),
+                    );
+                    if let Some(open) = open_browser.clone() {
+                        let open_url = url;
+                        items.push(
+                            MenuItem::new("Open in browser", move |window, cx| {
+                                open(&open_url, window, cx)
+                            })
+                            .icon(crate::primitives::IconName::Globe.path()),
+                        );
+                    }
+                    return items;
+                }
+                if is_html {
+                    if let Some(editor) = HTML_LINK_EDITOR.with(|slot| slot.borrow().clone()) {
+                        let editor_url = url.clone();
+                        items.push(
+                            MenuItem::new("Open in editor", move |window, cx| {
+                                editor(editor_url.clone(), window, cx)
+                            })
+                            .icon(crate::primitives::IconName::OpenFile.path()),
+                        );
+                    }
+                    if let Some(browser) = open_browser.clone() {
+                        let browser_url = url.clone();
+                        items.push(
+                            MenuItem::new("Open in browser", move |window, cx| {
+                                browser(&browser_url, window, cx)
+                            })
+                            .icon(crate::primitives::IconName::Globe.path()),
+                        );
+                    }
+                } else if let Some(open) = open_browser.clone() {
+                    let open_url = url.clone();
+                    items.push(
+                        MenuItem::new("Open", move |window, cx| open(&open_url, window, cx))
+                            .icon(crate::primitives::IconName::OpenFile.path()),
                     );
                 }
-                items.push(
-                    MenuItem::new("Open in browser", move |window, cx| {
-                        browser(&browser_url, window, cx)
-                    })
-                    .icon(crate::primitives::IconName::Globe.path()),
-                );
+                if let Some(reveal) = FILE_LINK_REVEAL.with(|slot| slot.borrow().clone()) {
+                    items.push(MenuItem::Separator);
+                    let reveal_url = url.clone();
+                    items.push(
+                        MenuItem::new("Reveal in file tree", move |window, cx| {
+                            reveal(reveal_url.clone(), window, cx)
+                        })
+                        .icon(crate::primitives::IconName::RevealInFileTree.path()),
+                    );
+                }
+                if let Some(download) = FILE_LINK_DOWNLOAD.with(|slot| slot.borrow().clone()) {
+                    let download_url = url;
+                    items.push(MenuItem::Separator);
+                    items.push(
+                        MenuItem::new("Download", move |window, cx| {
+                            download(download_url.clone(), window, cx)
+                        })
+                        .icon(crate::primitives::IconName::Download.path()),
+                    );
+                }
                 items
             },
         )
@@ -1518,7 +1591,7 @@ pub fn install_selection_input(
 
     window.on_mouse_event({
         let state = state.clone();
-        let viewport = viewport.clone();
+        let viewport = viewport;
         move |event: &MouseMoveEvent, phase, window, cx| {
             if phase != DispatchPhase::Bubble || !event.dragging() {
                 return;

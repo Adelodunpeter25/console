@@ -115,13 +115,13 @@ func removePidFileFor(pid int) {
 	}
 }
 
-// KillDaemon sends SIGTERM, waits up to 5s for graceful exit, then SIGKILL.
+// KillDaemon sends SIGTERM, waits up to 15s for graceful exit, then SIGKILL.
 // Removes whichever PID file held pid once it's confirmed gone.
 func KillDaemon(pid int) error {
 	if err := sysproc.TermProcess(pid); err != nil {
 		return err
 	}
-	for i := 0; i < 50; i++ {
+	for i := 0; i < 150; i++ {
 		time.Sleep(100 * time.Millisecond)
 		if !sysproc.Alive(pid) {
 			removePidFileFor(pid)

@@ -5,6 +5,7 @@ use crate::types::terminal::{
 use crate::utils::HttpTransport;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 use tokio::sync::{Notify, RwLock, mpsc};
 use tokio_tungstenite::tungstenite::Error as WsError;
 use tokio_tungstenite::tungstenite::Message as WsMessage;
@@ -17,12 +18,18 @@ use tokio_tungstenite::tungstenite::error::ProtocolError;
 pub const TERMINAL_OUTPUT_FRAME_TAG: u8 = 0x01;
 pub const TERMINAL_INPUT_FRAME_TAG: u8 = 0x01;
 
-/// How many times a dropped terminal WS is redialed before the pane surfaces
-/// an error. Benign drops (relay/proxy blip, sleep/VPN, idle LB close) are the
+/// How long a dropped terminal WS is redialed before the pane surfaces an
+/// error. Benign drops (relay/proxy blip, sleep/VPN, idle LB close) are the
 /// common case, and the redial reattaches to the same server shell (see
-/// `session=` in `spawn`), which the server keeps for a 60s grace period.
-const MAX_RECONNECTS: u32 = 5;
+/// `session=` in `spawn`), which the server keeps for this long.
+const RECONNECT_WINDOW: Duration = Duration::from_secs(60);
 const RECONNECT_DELAYS_MS: [u64; 5] = [500, 1000, 2000, 4000, 8000];
+/// One dial must not use up the whole window on a network that drops packets.
+const DIAL_TIMEOUT: Duration = Duration::from_secs(15);
+/// Pings find a link that died without closing; without them an idle terminal
+/// looks connected until the next key press goes nowhere.
+const PING_INTERVAL: Duration = Duration::from_secs(20);
+const SILENCE_LIMIT: Duration = Duration::from_secs(50);
 
 /// True for transport-level drops with no server verdict: bare TLS `close_notify`
 /// EOF, unclean TCP close, or a clean WS close handshake with no terminal
@@ -435,6 +442,8 @@ impl TerminalService {
         let task = tokio::spawn(async move {
             let mut rx = rx;
             let mut dials: u32 = 0;
+            // When the current outage began; cleared once a shell answers.
+            let mut lost_at: Option<Instant> = None;
             let mut client_killed = false;
 
             loop {
@@ -445,7 +454,7 @@ impl TerminalService {
                     let delay_ms = RECONNECT_DELAYS_MS
                         .get((dials - 1) as usize)
                         .copied()
-                        .unwrap_or(2000);
+                        .unwrap_or(8000);
                     log::warn!("Terminal WS reconnecting (attempt {dials})");
                     tokio::select! {
                         _ = cancel_clone.wake.notified() => {}
@@ -476,11 +485,22 @@ impl TerminalService {
                     }
                 };
 
-                let ws_stream = match tokio_tungstenite::connect_async(request).await {
+                let dialed =
+                    tokio::time::timeout(DIAL_TIMEOUT, tokio_tungstenite::connect_async(request))
+                        .await
+                        .unwrap_or_else(|_| {
+                            Err(WsError::Io(std::io::Error::new(
+                                std::io::ErrorKind::TimedOut,
+                                "the server did not answer in time",
+                            )))
+                        });
+                let ws_stream = match dialed {
                     Ok((stream, _)) => stream,
                     Err(e) => {
                         dials += 1;
-                        if is_fatal_connect_error(&e) || dials > MAX_RECONNECTS || client_killed {
+                        let expired =
+                            lost_at.get_or_insert_with(Instant::now).elapsed() >= RECONNECT_WINDOW;
+                        if is_fatal_connect_error(&e) || expired || client_killed {
                             if !cancel_clone.is_requested() {
                                 *status_clone.write().await = TerminalStatus::Error;
                                 *error_clone.write().await =
@@ -496,6 +516,11 @@ impl TerminalService {
 
                 let connected_at = std::time::Instant::now();
                 let (mut write, mut read) = futures_util::StreamExt::split(ws_stream);
+                let mut last_heard = Instant::now();
+                let mut ping = tokio::time::interval_at(
+                    tokio::time::Instant::now() + PING_INTERVAL,
+                    PING_INTERVAL,
+                );
 
                 let end = loop {
                     tokio::select! {
@@ -517,6 +542,22 @@ impl TerminalService {
                                     // The socket is gone; replay this frame after redial
                                     // instead of silently dropping input from the UI.
                                     let _ = reply_sender.send(msg);
+                                    break AttemptEnd::Redial;
+                                }
+                            }
+                            _ = ping.tick() => {
+                                let sent = last_heard.elapsed() < SILENCE_LIMIT
+                                    && futures_util::SinkExt::send(
+                                        &mut write,
+                                        WsMessage::Ping(Default::default()),
+                                    )
+                                    .await
+                                    .is_ok();
+                                if !sent {
+                                    if client_killed {
+                                        break AttemptEnd::Done;
+                                    }
+                                    log::warn!("Terminal WS went quiet");
                                     break AttemptEnd::Redial;
                                 }
                             }
@@ -546,6 +587,7 @@ impl TerminalService {
                                     log::warn!("Terminal WS stream ended without close frame");
                                     break AttemptEnd::Redial;
                                 };
+                                last_heard = Instant::now();
                                 match msg {
                         Ok(tokio_tungstenite::tungstenite::Message::Text(text)) => {
                             let server_msg: Result<TerminalServerMessage, _> =
@@ -556,6 +598,7 @@ impl TerminalService {
                                         *id_clone.write().await = Some(s.id);
                                         *status_clone.write().await = TerminalStatus::Running;
                                         dials = 0;
+                                        lost_at = None;
                                         notify_clone.notify_one();
                                     }
                                     Some(crate::types::TerminalServerEvent::Output(o)) => {
@@ -641,7 +684,7 @@ impl TerminalService {
                     AttemptEnd::Done => return,
                     AttemptEnd::Redial => {
                         dials = bump_dials(dials, connected_at);
-                        if dials > MAX_RECONNECTS {
+                        if lost_at.get_or_insert_with(Instant::now).elapsed() >= RECONNECT_WINDOW {
                             *status_clone.write().await = TerminalStatus::Error;
                             *error_clone.write().await = Some(
                                 "Terminal connection lost — close or respawn the terminal"

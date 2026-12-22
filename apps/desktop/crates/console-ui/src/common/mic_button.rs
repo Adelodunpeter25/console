@@ -130,6 +130,7 @@ pub fn mic_button(
     id_prefix: &str,
     state: MicState,
     on_toggle: Option<Rc<dyn Fn(&mut Window, &mut App) + 'static>>,
+    on_cancel: Option<Rc<dyn Fn(&mut Window, &mut App) + 'static>>,
     theme: &Theme,
 ) -> AnyElement {
     let levels = state.levels.clone();
@@ -141,6 +142,23 @@ pub fn mic_button(
                 .flex()
                 .items_center()
                 .gap(px(6.0))
+                .child(
+                    div()
+                        .id(format!("{id_prefix}-mic-cancel"))
+                        .size(px(22.0))
+                        .rounded_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .cursor_default()
+                        .hover(|style| style.bg(theme.overlay))
+                        .on_click(move |_, window, cx| {
+                            if let Some(on_cancel) = &on_cancel {
+                                (on_cancel)(window, cx);
+                            }
+                        })
+                        .child(app_icon(IconName::X, 10.0, theme.text_tertiary)),
+                )
                 .when(!levels.is_empty(), |el| {
                     el.child(waveform(levels.clone(), false))
                 })

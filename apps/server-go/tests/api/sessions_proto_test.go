@@ -14,9 +14,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
+	"time"
 
 	consolev1 "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/routes"
@@ -73,6 +74,10 @@ func TestSessionHeaderProtoMatchesFixtures(t *testing.T) {
 	check("delete.json", &consolev1.SessionDeleteResponse{Id: "s1", Deleted: true})
 	check("restore.json", &consolev1.SessionRestoreResponse{Id: "s1", Restored: true})
 	check("settle.json", &consolev1.SessionSettleResponse{Id: "s1", Settled: true})
+	func() {
+		until := int64(1700003600000)
+		check("snooze.json", &consolev1.SessionSnoozeResponse{Id: "s1", Snoozed: true, SnoozedUntil: &until})
+	}()
 	check("permanent.json", &consolev1.SessionPermanentDeleteResponse{Id: "s1", PermanentlyDeleted: true})
 
 	// Fixture stays parseable with unknown-field tolerance.
@@ -107,6 +112,18 @@ func TestSessionHeaderProtoMatchesFixtures(t *testing.T) {
 	if decoded.GetUnread() {
 		t.Fatal("a header with no unread field must read as read")
 	}
+
+	// The snoozed header decodes with the deadline set.
+	var snoozedHeader consolev1.SessionHeader
+	if err := unmarshal.Unmarshal([]byte(sessionFixture(t, "header_snoozed.json")), &snoozedHeader); err != nil {
+		t.Fatal(err)
+	}
+	if snoozedHeader.SnoozedUntil == nil || *snoozedHeader.SnoozedUntil != 1700003600000 {
+		t.Fatalf("header_snoozed decoded wrong: %#v", snoozedHeader.SnoozedUntil)
+	}
+	if snoozedHeader.GetRowStatus() != "snoozed" {
+		t.Fatalf("header_snoozed row status wrong: %q", snoozedHeader.GetRowStatus())
+	}
 }
 
 func sessionRoutesApp(t *testing.T) (*fiber.App, string) {
@@ -129,7 +146,7 @@ func TestSessionHeaderRoutes(t *testing.T) {
 			req.Header.Set("Content-Type", "application/json")
 		}
 		req.Header.Set("Accept", "application/json")
-		resp, err := app.Test(req, 10000)
+		resp, err := app.Test(req, fiber.TestConfig{Timeout: 10000 * time.Millisecond})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -176,7 +193,7 @@ func TestSessionHeaderRoutes(t *testing.T) {
 	// Detail mixes the proto header with raw messages.
 	req := httptest.NewRequest("GET", "/api/sessions/"+id, nil)
 	req.Header.Set("Accept", "application/json")
-	resp, err := app.Test(req, 10000)
+	resp, err := app.Test(req, fiber.TestConfig{Timeout: 10000 * time.Millisecond})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -197,7 +214,7 @@ func TestSessionHeaderRoutes(t *testing.T) {
 
 	// Delete returns the exact shape; unknown ids 404.
 	delReq := httptest.NewRequest("DELETE", "/api/sessions/"+id, nil)
-	delResp, err := app.Test(delReq, 10000)
+	delResp, err := app.Test(delReq, fiber.TestConfig{Timeout: 10000 * time.Millisecond})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -214,7 +231,7 @@ func TestSessionHeaderRoutes(t *testing.T) {
 		t.Fatalf("delete data: %s", delEnv.Data)
 	}
 	missing := httptest.NewRequest("GET", "/api/sessions/nope", nil)
-	if resp, err := app.Test(missing, 10000); err != nil || resp.StatusCode != 404 {
+	if resp, err := app.Test(missing, fiber.TestConfig{Timeout: 10000 * time.Millisecond}); err != nil || resp.StatusCode != 404 {
 		t.Fatalf("missing session must 404: %v", resp)
 	}
 }
@@ -226,7 +243,7 @@ func TestSessionListQueryFilter(t *testing.T) {
 		body := strings.NewReader(fmt.Sprintf(`{"title":%q,"cwd":%q}`, title, t.TempDir()))
 		req := httptest.NewRequest("POST", "/api/sessions/", body)
 		req.Header.Set("Content-Type", "application/json")
-		resp, err := app.Test(req, 10000)
+		resp, err := app.Test(req, fiber.TestConfig{Timeout: 10000 * time.Millisecond})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -245,7 +262,7 @@ func TestSessionListQueryFilter(t *testing.T) {
 
 	settle := func(id string) {
 		req := httptest.NewRequest("POST", "/api/sessions/"+id+"/settle", nil)
-		resp, err := app.Test(req, 10000)
+		resp, err := app.Test(req, fiber.TestConfig{Timeout: 10000 * time.Millisecond})
 		if err != nil || resp.StatusCode != 200 {
 			t.Fatalf("settle %s: %v", id, err)
 		}
@@ -257,7 +274,7 @@ func TestSessionListQueryFilter(t *testing.T) {
 			target += "?query=" + query
 		}
 		req := httptest.NewRequest("GET", target, nil)
-		resp, err := app.Test(req, 10000)
+		resp, err := app.Test(req, fiber.TestConfig{Timeout: 10000 * time.Millisecond})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -299,5 +316,20 @@ func TestSessionListQueryFilter(t *testing.T) {
 	emptyHits := listQuery("nonexistent-topic")
 	if len(emptyHits) != 0 {
 		t.Fatalf("expected 0 hits, got %v", emptyHits)
+	}
+}
+
+func TestSessionBoxFixture(t *testing.T) {
+	var header consolev1.SessionHeader
+	unmarshal := protojson.UnmarshalOptions{DiscardUnknown: true}
+	if err := unmarshal.Unmarshal([]byte(sessionFixture(t, "header_box.json")), &header); err != nil {
+		t.Fatal(err)
+	}
+	if header.Box == nil || header.Box.Path != "/home/me/console/boxes/quiet-austin" ||
+		header.Box.Source != "/projects/demo" || header.Box.Name != "quiet-austin" {
+		t.Fatalf("box decoded wrong: %#v", header.Box)
+	}
+	if header.LaunchKind == nil || *header.LaunchKind != "box" {
+		t.Fatalf("launch kind decoded wrong: %#v", header.LaunchKind)
 	}
 }

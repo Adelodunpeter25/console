@@ -1,15 +1,17 @@
 pub mod assist;
 pub mod auth;
 pub mod automation;
+pub mod browser_stream;
 pub mod chrome;
 pub mod device;
 pub mod drafts;
+pub mod egress;
 pub mod events;
 pub mod file_comments;
 pub mod fs;
 pub mod git;
 pub mod integrations;
-pub mod local_forward;
+pub mod jobs;
 pub mod mcp;
 pub mod model_favorites;
 pub mod port;
@@ -20,6 +22,7 @@ pub mod provider;
 pub mod pull_request;
 pub mod run;
 pub mod server_auth;
+pub mod server_update;
 pub mod session;
 pub mod settings;
 pub mod stt;
@@ -31,15 +34,19 @@ pub mod usage;
 pub use assist::AssistService;
 pub use auth::AuthService;
 pub use automation::{AutomationService, WebhookService};
+pub use browser_stream::{BrowserStreamState, BrowserStreamStatus};
 pub use chrome::{ChromeImportData, ChromeService};
 pub use device::DeviceService;
 pub use drafts::DraftService;
+pub use egress::{
+    EgressPeer, EgressStatus, egress_status, panel_proxy, test_egress, update_egress,
+};
 pub use events::{BusFrame, EventBusService};
 pub use file_comments::FileCommentService;
 pub use fs::{FsService, RawFileError};
 pub use git::GitService;
 pub use integrations::IntegrationService;
-pub use local_forward::{LocalForward, LocalForwardManager};
+pub use jobs::JobProgress;
 pub use mcp::McpService;
 pub use model_favorites::ModelFavoriteService;
 pub use port::PortService;
@@ -56,7 +63,8 @@ pub use server_auth::{
     DeviceInfo, PairingData, PairingGrantData, PairingGrantRequest, PairingRequest,
     ServerAuthService, ServerDevice, ServerDevicesResponse,
 };
-pub use session::{SessionLayout, SessionService};
+pub use server_update::{ServerUpdate, server_update};
+pub use session::{AgentBrowserTab, SessionLayout, SessionService};
 pub use settings::{PatchRoleMapping, PatchSettingsBody, SettingsService};
 pub use stt::SttService;
 pub use terminal::TerminalService;

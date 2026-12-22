@@ -13,7 +13,7 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 	"google.golang.org/protobuf/proto"
 
 	consolev1 "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1"
@@ -21,10 +21,10 @@ import (
 )
 
 func RegisterPullRequestRoutes(app *fiber.App, svc *pullrequest.Service) {
-	fail := func(c *fiber.Ctx, err error) error {
+	fail := func(c fiber.Ctx, err error) error {
 		return c.Status(prStatusFor(err)).JSON(fiber.Map{"success": false, "error": err.Error()})
 	}
-	ok := func(c *fiber.Ctx, msg proto.Message) error {
+	ok := func(c fiber.Ctx, msg proto.Message) error {
 		raw, err := protoMarshal.Marshal(msg)
 		if err != nil {
 			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"success": false, "error": "encode failed"})
@@ -33,7 +33,7 @@ func RegisterPullRequestRoutes(app *fiber.App, svc *pullrequest.Service) {
 	}
 
 	// GET /api/pull-requests?scope=mine|review|repo&state=&project_id=&draft=&head=&base=&author=&cursor=
-	app.Get("/api/pull-requests", func(c *fiber.Ctx) error {
+	app.Get("/api/pull-requests", func(c fiber.Ctx) error {
 		list, err := svc.List(c.Context(),
 			c.Query("scope", "mine"), c.Query("state", "open"),
 			c.Query("project_id"), c.Query("draft"),
@@ -44,7 +44,7 @@ func RegisterPullRequestRoutes(app *fiber.App, svc *pullrequest.Service) {
 		return ok(c, list)
 	})
 
-	app.Get("/api/pull-requests/:owner/:repo/:number", func(c *fiber.Ctx) error {
+	app.Get("/api/pull-requests/:owner/:repo/:number", func(c fiber.Ctx) error {
 		number, err := prNumber(c)
 		if err != nil {
 			return fail(c, err)
@@ -65,7 +65,7 @@ func RegisterPullRequestRoutes(app *fiber.App, svc *pullrequest.Service) {
 	// GET /api/pull-requests/:owner/:repo/:number/comments?before=<cursor> —
 	// one page of discussion comments, oldest first; the detail carries the
 	// newest page and its cursor.
-	app.Get("/api/pull-requests/:owner/:repo/:number/comments", func(c *fiber.Ctx) error {
+	app.Get("/api/pull-requests/:owner/:repo/:number/comments", func(c fiber.Ctx) error {
 		number, err := prNumber(c)
 		if err != nil {
 			return fail(c, err)
@@ -80,7 +80,7 @@ func RegisterPullRequestRoutes(app *fiber.App, svc *pullrequest.Service) {
 	// GET /api/pull-requests/:owner/:repo/:number/threads?path= — inline
 	// review conversations on lines of the changed files; path narrows to one
 	// file.
-	app.Get("/api/pull-requests/:owner/:repo/:number/threads", func(c *fiber.Ctx) error {
+	app.Get("/api/pull-requests/:owner/:repo/:number/threads", func(c fiber.Ctx) error {
 		number, err := prNumber(c)
 		if err != nil {
 			return fail(c, err)
@@ -94,7 +94,7 @@ func RegisterPullRequestRoutes(app *fiber.App, svc *pullrequest.Service) {
 
 	// GET /api/pull-requests/:owner/:repo/:number/files?cursor= — one page of the
 	// changed files; the response carries the cursor for the next page.
-	app.Get("/api/pull-requests/:owner/:repo/:number/files", func(c *fiber.Ctx) error {
+	app.Get("/api/pull-requests/:owner/:repo/:number/files", func(c fiber.Ctx) error {
 		number, err := prNumber(c)
 		if err != nil {
 			return fail(c, err)
@@ -108,7 +108,7 @@ func RegisterPullRequestRoutes(app *fiber.App, svc *pullrequest.Service) {
 
 	// GET /api/pull-requests/:owner/:repo/:number/files/*path — one file's
 	// unified diff for the existing diff viewers.
-	app.Get("/api/pull-requests/:owner/:repo/:number/files/*", func(c *fiber.Ctx) error {
+	app.Get("/api/pull-requests/:owner/:repo/:number/files/*", func(c fiber.Ctx) error {
 		number, err := prNumber(c)
 		if err != nil {
 			return fail(c, err)
@@ -122,7 +122,7 @@ func RegisterPullRequestRoutes(app *fiber.App, svc *pullrequest.Service) {
 
 	// POST /api/pull-requests — create (draft defaults to true when the
 	// body does not say otherwise).
-	app.Post("/api/pull-requests", func(c *fiber.Ctx) error {
+	app.Post("/api/pull-requests", func(c fiber.Ctx) error {
 		var req consolev1.CreatePullRequestRequest
 		if err := protoUnmarshal.Unmarshal(c.Body(), &req); err != nil {
 			return fail(c, errors.New("Could not read the request body."))
@@ -136,7 +136,7 @@ func RegisterPullRequestRoutes(app *fiber.App, svc *pullrequest.Service) {
 
 	// PATCH /api/pull-requests/:owner/:repo/:number — title/body/base,
 	// state, or ready/draft; the refreshed detail comes back.
-	app.Patch("/api/pull-requests/:owner/:repo/:number", func(c *fiber.Ctx) error {
+	app.Patch("/api/pull-requests/:owner/:repo/:number", func(c fiber.Ctx) error {
 		number, err := prNumber(c)
 		if err != nil {
 			return fail(c, err)
@@ -153,7 +153,7 @@ func RegisterPullRequestRoutes(app *fiber.App, svc *pullrequest.Service) {
 		return ok(c, resp)
 	})
 
-	app.Post("/api/pull-requests/:owner/:repo/:number/merge", func(c *fiber.Ctx) error {
+	app.Post("/api/pull-requests/:owner/:repo/:number/merge", func(c fiber.Ctx) error {
 		number, err := prNumber(c)
 		if err != nil {
 			return fail(c, err)
@@ -170,7 +170,7 @@ func RegisterPullRequestRoutes(app *fiber.App, svc *pullrequest.Service) {
 		return ok(c, resp)
 	})
 
-	app.Post("/api/pull-requests/:owner/:repo/:number/comments", func(c *fiber.Ctx) error {
+	app.Post("/api/pull-requests/:owner/:repo/:number/comments", func(c fiber.Ctx) error {
 		number, err := prNumber(c)
 		if err != nil {
 			return fail(c, err)
@@ -190,7 +190,7 @@ func RegisterPullRequestRoutes(app *fiber.App, svc *pullrequest.Service) {
 	// Session ↔ PR links. Reads are live summaries; unlinks leave a tombstone.
 	h := app.Group("/api/sessions/:id/pull-requests")
 
-	h.Get("/", func(c *fiber.Ctx) error {
+	h.Get("/", func(c fiber.Ctx) error {
 		links, err := svc.SessionPullRequests(c.Context(), c.Params("id"))
 		if err != nil {
 			return fail(c, err)
@@ -198,7 +198,7 @@ func RegisterPullRequestRoutes(app *fiber.App, svc *pullrequest.Service) {
 		return ok(c, links)
 	})
 
-	h.Post("/", func(c *fiber.Ctx) error {
+	h.Post("/", func(c fiber.Ctx) error {
 		var req consolev1.LinkPullRequestRequest
 		if err := protoUnmarshal.Unmarshal(c.Body(), &req); err != nil {
 			return fail(c, errors.New("Could not read the request body."))
@@ -210,7 +210,7 @@ func RegisterPullRequestRoutes(app *fiber.App, svc *pullrequest.Service) {
 		return ok(c, link)
 	})
 
-	h.Delete("/:owner/:repo/:number", func(c *fiber.Ctx) error {
+	h.Delete("/:owner/:repo/:number", func(c fiber.Ctx) error {
 		number, err := prNumber(c)
 		if err != nil {
 			return fail(c, err)
@@ -224,7 +224,7 @@ func RegisterPullRequestRoutes(app *fiber.App, svc *pullrequest.Service) {
 }
 
 // prNumber parses the PR route parameter.
-func prNumber(c *fiber.Ctx) (uint32, error) {
+func prNumber(c fiber.Ctx) (uint32, error) {
 	n, err := strconv.ParseUint(c.Params("number"), 10, 32)
 	if err != nil || n == 0 {
 		return 0, errors.New("Pull request number must be a positive integer.")

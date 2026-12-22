@@ -160,7 +160,7 @@ pub fn filter_button(
     )
 }
 
-fn panel(theme: Theme) -> gpui::Div {
+pub fn panel(theme: Theme) -> gpui::Div {
     div()
         .w(px(230.0))
         .py(px(4.0))
@@ -312,7 +312,7 @@ fn row_base(id: impl Into<ElementId>, theme: Theme) -> gpui::Stateful<gpui::Div>
         .hover(move |s| s.bg(theme.overlay))
 }
 
-fn choice_row(
+pub fn choice_row(
     id: impl Into<ElementId>,
     theme: Theme,
     dot: Option<gpui::Hsla>,
@@ -375,9 +375,12 @@ pub fn filter_chips(
             .map(|e| e.name.clone())
             .unwrap_or_else(|| id.clone());
         let on_env = filter.on_env.clone();
-        chips.push(chip(theme, "chip-env", name, move |w, cx| {
-            (on_env)(None, w, cx)
-        }));
+        chips.push(chip(
+            theme,
+            ElementId::Name("chip-env".into()),
+            name,
+            move |w, cx| (on_env)(None, w, cx),
+        ));
     }
     let mut project_names: Vec<(String, String)> = filter
         .project
@@ -401,8 +404,9 @@ pub fn filter_chips(
     project_names.sort_by(|a, b| a.1.cmp(&b.1));
     for (id, name) in project_names {
         let on_project = filter.on_project.clone();
-        let id = id.clone();
-        chips.push(chip(theme, "chip-project", name, move |w, cx| {
+        let id = id;
+        let chip_id = ElementId::Name(format!("chip-project-{id}").into());
+        chips.push(chip(theme, chip_id, name, move |w, cx| {
             (on_project)(Some(id.clone()), w, cx)
         }));
     }
@@ -423,7 +427,7 @@ pub fn filter_chips(
 
 fn chip(
     theme: Theme,
-    id: &'static str,
+    id: ElementId,
     label: String,
     on_clear: impl Fn(&mut Window, &mut App) + 'static,
 ) -> AnyElement {

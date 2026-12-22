@@ -10,9 +10,10 @@
 use std::net::SocketAddr;
 use std::str::FromStr;
 use std::sync::Arc;
+use std::time::Duration;
 
 use anyhow::{Context, Result};
-use iroh::endpoint::{Connection, RecvStream, SendStream, presets};
+use iroh::endpoint::{Connection, QuicTransportConfig, RecvStream, SendStream, presets};
 use iroh::{Endpoint, EndpointAddr, EndpointId};
 use tokio::io::{AsyncWriteExt, copy};
 use tokio::net::{TcpListener, TcpStream};
@@ -90,7 +91,15 @@ pub struct Tunnel {
 impl Tunnel {
     /// Bind a loopback port for `node_id`. No network traffic yet.
     pub async fn new(node_id: &str) -> Result<Self> {
+        // Without keep-alives a peer that vanishes (sleep, Wi-Fi change)
+        // leaves the cached connection looking open, and requests wait out
+        // the default idle timeout before failing.
+        let transport = QuicTransportConfig::builder()
+            .keep_alive_interval(Duration::from_secs(5))
+            .max_idle_timeout(Some(Duration::from_secs(15).try_into()?))
+            .build();
         let endpoint = Endpoint::builder(presets::N0)
+            .transport_config(transport)
             .bind()
             .await
             .context("bind iroh endpoint")?;

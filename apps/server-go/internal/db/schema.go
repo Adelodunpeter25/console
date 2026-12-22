@@ -7,22 +7,7 @@ import (
 	"strings"
 )
 
-func setPragmas(db *sql.DB, path string) error {
-	if path != "" && path != ":memory:" {
-		if _, err := db.Exec("PRAGMA journal_mode = WAL"); err != nil {
-			return err
-		}
-	}
-	if _, err := db.Exec("PRAGMA foreign_keys = ON"); err != nil {
-		return err
-	}
-	return nil
-}
-
-func InitGlobalDB(db *sql.DB, path string) error {
-	if err := setPragmas(db, path); err != nil {
-		return err
-	}
+func InitGlobalDB(db *sql.DB) error {
 	_, err := db.Exec(`
 		CREATE TABLE IF NOT EXISTS projects (
 			id TEXT PRIMARY KEY,
@@ -45,6 +30,7 @@ func InitGlobalDB(db *sql.DB, path string) error {
 			thinking_level TEXT,
 			pinned_at INTEGER,
 			settled_at INTEGER,
+			snoozed_until INTEGER,
 			last_activity_at INTEGER,
 			last_read_at INTEGER,
 			created_at INTEGER NOT NULL,
@@ -52,23 +38,18 @@ func InitGlobalDB(db *sql.DB, path string) error {
 			deleted_at INTEGER,
 			worktree_path TEXT,
 			worktree_branch TEXT,
-			worktree_repo TEXT
+			worktree_repo TEXT,
+			box_path TEXT,
+			box_source TEXT,
+			box_name TEXT
 		);
 
 		CREATE INDEX IF NOT EXISTS idx_sessions_cwd ON sessions(cwd);
 		CREATE INDEX IF NOT EXISTS idx_sessions_project_id ON sessions(project_id);
 		CREATE INDEX IF NOT EXISTS idx_sessions_updated_at ON sessions(updated_at DESC);
 
-		-- The list sorts pinned sessions first with an expression, so a plain
-		-- (pinned_at, updated_at) index cannot serve its ORDER BY.
-		CREATE INDEX IF NOT EXISTS idx_sessions_live_list
-			ON sessions(pinned_at IS NULL, pinned_at DESC, updated_at DESC)
-			WHERE deleted_at IS NULL;
 		CREATE INDEX IF NOT EXISTS idx_sessions_deleted_sweep
 			ON sessions(deleted_at) WHERE deleted_at IS NOT NULL;
-		CREATE INDEX IF NOT EXISTS idx_sessions_settled_sweep
-			ON sessions(settled_at, updated_at)
-			WHERE deleted_at IS NULL AND pinned_at IS NULL;
 
 		CREATE TABLE IF NOT EXISTS session_pull_requests (
 			session_id TEXT NOT NULL,
@@ -125,6 +106,36 @@ func InitGlobalDB(db *sql.DB, path string) error {
 		);
 		CREATE INDEX IF NOT EXISTS idx_webhook_subs_topic ON webhook_subscriptions(topic, status);
 		CREATE INDEX IF NOT EXISTS idx_webhook_subs_session ON webhook_subscriptions(session_id);
+
+		-- GitHub repo webhooks Console registered for linked PRs (one per repo),
+		-- plus processed delivery keys so redeliveries never wake twice.
+		CREATE TABLE IF NOT EXISTS github_repo_hooks (
+			repo_owner TEXT NOT NULL,
+			repo_name  TEXT NOT NULL,
+			hook_id    INTEGER NOT NULL DEFAULT 0,
+			secret     TEXT NOT NULL,
+			url        TEXT NOT NULL DEFAULT '',
+			status     TEXT NOT NULL,
+			last_error TEXT,
+			updated_at INTEGER NOT NULL,
+			PRIMARY KEY (repo_owner, repo_name)
+		);
+		-- CI watches an agent started (github.ci.watch): one commit per row,
+		-- deleted when the session is woken with the result.
+		CREATE TABLE IF NOT EXISTS github_ci_watches (
+			id         TEXT PRIMARY KEY,
+			session_id TEXT NOT NULL,
+			repo_owner TEXT NOT NULL,
+			repo_name  TEXT NOT NULL,
+			sha        TEXT NOT NULL,
+			branch     TEXT NOT NULL DEFAULT '',
+			created_at INTEGER NOT NULL
+		);
+		CREATE INDEX IF NOT EXISTS idx_ci_watches_sha ON github_ci_watches(repo_owner, repo_name, sha);
+		CREATE TABLE IF NOT EXISTS github_webhook_deliveries (
+			key        TEXT PRIMARY KEY,
+			created_at INTEGER NOT NULL
+		);
 
 		CREATE TABLE IF NOT EXISTS usage_runs (
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -272,10 +283,12 @@ func InitGlobalDB(db *sql.DB, path string) error {
 	// ownership columns when missing.
 	for _, col := range []string{
 		"worktree_path TEXT", "worktree_branch TEXT", "worktree_repo TEXT",
+		"box_path TEXT", "box_source TEXT", "box_name TEXT",
 		"thinking_level TEXT",
 		"capabilities TEXT",
 		"pinned_at INTEGER",
 		"settled_at INTEGER",
+		"snoozed_until INTEGER",
 		"last_activity_at INTEGER",
 		"last_read_at INTEGER",
 	} {
@@ -296,17 +309,31 @@ func InitGlobalDB(db *sql.DB, path string) error {
 			return err
 		}
 	}
+	// These indexes reference columns added by the migration above, so they
+	// cannot be created in the initial batch on a pre-existing database.
+	if _, err := db.Exec(`
+		-- The list sorts pinned sessions first with an expression, so a plain
+		-- (pinned_at, updated_at) index cannot serve its ORDER BY.
+		CREATE INDEX IF NOT EXISTS idx_sessions_live_list
+			ON sessions(pinned_at IS NULL, pinned_at DESC, updated_at DESC)
+			WHERE deleted_at IS NULL;
+		CREATE INDEX IF NOT EXISTS idx_sessions_settled_sweep
+			ON sessions(settled_at, updated_at)
+			WHERE deleted_at IS NULL AND pinned_at IS NULL;
+		CREATE INDEX IF NOT EXISTS idx_sessions_snoozed_sweep
+			ON sessions(snoozed_until)
+			WHERE deleted_at IS NULL AND snoozed_until IS NOT NULL;
+	`); err != nil {
+		return err
+	}
 	if _, err := db.Exec(`UPDATE sessions SET approval_mode = 'plan-mode' WHERE approval_mode NOT IN ('plan-mode', 'full-access')`); err != nil {
 		return err
 	}
 	return nil
 }
 
-func InitSessionDB(db *sql.DB, path string) error {
-	if err := setPragmas(db, path); err != nil {
-		return err
-	}
-	_, err := db.Exec(`
+func InitSessionDB(db *sql.DB) error {
+	if _, err := db.Exec(`
 		CREATE TABLE IF NOT EXISTS session_meta (
 			id INTEGER PRIMARY KEY CHECK (id = 1),
 			title TEXT NOT NULL,
@@ -399,6 +426,8 @@ func InitSessionDB(db *sql.DB, path string) error {
 		);
 
 		CREATE INDEX IF NOT EXISTS idx_session_subagents_created_at ON session_subagents(created_at);
+		CREATE INDEX IF NOT EXISTS idx_session_subagents_running
+			ON session_subagents(created_at) WHERE status = 'running';
 
 		CREATE TABLE IF NOT EXISTS session_queued_prompt (
 			id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -412,8 +441,7 @@ func InitSessionDB(db *sql.DB, path string) error {
 			approval_mode TEXT,
 			created_at INTEGER NOT NULL
 		);
-	`)
-	if err != nil {
+	`); err != nil {
 		return err
 	}
 	// The session task list was removed; drop the table on databases that
@@ -473,6 +501,7 @@ func InitSessionDB(db *sql.DB, path string) error {
 			approval_mode TEXT,
 			source TEXT,
 			source_provider TEXT,
+			client_message_id TEXT,
 			created_at INTEGER NOT NULL
 		);
 		INSERT OR IGNORE INTO session_queue
@@ -548,6 +577,20 @@ func InitSessionDB(db *sql.DB, path string) error {
 	}
 	if queueSourceProviderCount == 0 {
 		if _, err := db.Exec(`ALTER TABLE session_queue ADD COLUMN source_provider TEXT`); err != nil {
+			return err
+		}
+	}
+
+	// Additive migration: the sending client's prompt id, so a resend is still
+	// recognised while the prompt waits in the queue across a restart.
+	var queueClientMessageCount int
+	if err := db.QueryRow(
+		`SELECT COUNT(*) FROM pragma_table_info('session_queue') WHERE name = 'client_message_id'`,
+	).Scan(&queueClientMessageCount); err != nil {
+		return err
+	}
+	if queueClientMessageCount == 0 {
+		if _, err := db.Exec(`ALTER TABLE session_queue ADD COLUMN client_message_id TEXT`); err != nil {
 			return err
 		}
 	}

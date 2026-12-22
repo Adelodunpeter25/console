@@ -28,10 +28,11 @@ pub(crate) struct PaneError {
 pub(crate) struct PaneChatSnapshot {
     /// The pane's active session, if it has one.
     pub session_id: Option<String>,
-    /// Worktree launch state from the session header: "provisioning" while
-    /// the server cuts the worktree, "failed" with Retry/Discard. Absent when
-    /// there is nothing in flight.
+    /// Box or worktree launch state from the session header: "provisioning"
+    /// while the server copies the folder, "failed" with Retry/Discard. Absent
+    /// when there is nothing in flight. launch_kind says which flow to retry.
     pub launch_state: Option<String>,
+    pub launch_kind: Option<String>,
     pub error: Option<PaneError>,
     pub notice: Option<String>,
     pub subagents: Rc<[SubagentInfo]>,
@@ -127,6 +128,7 @@ impl ConsoleDesktopApp {
         PaneChatSnapshot {
             session_id: session_id.clone(),
             launch_state: header.and_then(|s| s.launch_state.clone()),
+            launch_kind: header.and_then(|s| s.launch_kind.clone()),
             error: self.error_for_pane(pane_id).map(|error| PaneError {
                 message: error.message.clone(),
                 persistent: error.persistent,

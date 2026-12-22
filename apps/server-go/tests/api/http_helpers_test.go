@@ -7,7 +7,8 @@ import (
 	"testing"
 
 	"github.com/MoeForge/moego/json"
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
+	"time"
 )
 
 // githubSecret stands in for a real PAT in leak assertions: it must never
@@ -22,7 +23,7 @@ func do(t *testing.T, app *fiber.App, method, path, body string) (int, map[strin
 	t.Helper()
 	req := httptest.NewRequest(method, path, strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := app.Test(req, 10000)
+	resp, err := app.Test(req, fiber.TestConfig{Timeout: 10000 * time.Millisecond})
 	if err != nil {
 		t.Fatal(err)
 	}

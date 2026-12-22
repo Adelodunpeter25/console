@@ -12,7 +12,11 @@ pub fn options() -> sentry::ClientOptions {
     options.release = Some(release_name().into());
     options.environment = Some(
         option_env!("CONSOLE_ENV_NAME")
-            .unwrap_or(if cfg!(debug_assertions) { "dev" } else { "production" })
+            .unwrap_or(if cfg!(debug_assertions) {
+                "dev"
+            } else {
+                "production"
+            })
             .into(),
     );
     options = options.traces_sample_rate(0.0);

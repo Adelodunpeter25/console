@@ -1,11 +1,20 @@
 # Harness Token Efficiency
 
 Status: **in progress** (paused 2026-10-02; state and paths refreshed
-2026-11-13). Phase 1 done, Task 3.0 done, `sparse_line_numbers` A/B done
-(keep off), Phase 2 Tasks 2.1–2.2 done. See "Next steps" under Results log.
+2026-11-13, re-checked against the code 2026-12-21). Phase 1 done, Task 3.0
+done, `sparse_line_numbers` A/B done (keep off), Phase 2 Tasks 2.1–2.2 done,
+Phase 3 Tasks 3.1–3.3 done, Task 4.2 done, Task 4.4 superseded by codemode.
+Still open: Task 2.3 (setup breakpoint), 2.5, 4.5, the rest of 4.6, and the
+bench validation runs. See "Next steps" under Results log.
 
 Note: since the audit below was written, the tools/providers/agent packages
-moved under `internal/`. Paths in this doc reflect the current layout.
+moved under `internal/`. Paths in this doc reflect the current layout. As of
+2026-12-21: per-turn agent wiring (tools, setup, subagent, vision swap) lives
+in `internal/run/turn_exec.go`, not `turns.go`; and the test files this doc
+names under `tests/agent/`, `tests/tools/`, `tests/bench/` and
+`tests/providers/` are not in the current tree (only `tests/api` and
+`tests/mcp` remain), so the "Test:" lines below describe intent, not files
+that exist today.
 
 ## Goal
 
@@ -48,19 +57,19 @@ size, not as targets.
 
 | Area | Where | Finding |
 |---|---|---|
-| Prompt assembly | `internal/agent/systemprompt/builder.go`, called from `internal/run/turns.go` | Was one flat string. Tasks 2.1/2.2 split it into a stable `StableSystem` and a per-session `Setup` sent as a leading user message, so volatile values (date, branch, tree, model) no longer sit in the cached system prefix. |
+| Prompt assembly | `internal/agent/systemprompt/builder.go`, cached per session in `internal/run/prompt_cache.go`, wired in `internal/run/turn_exec.go` | Was one flat string. Tasks 2.1/2.2 split it into a stable `StableSystem` and a per-session `Setup` sent as a leading user message, so volatile values (date, branch, tree, model) no longer sit in the cached system prefix. |
 | Tool inventory | **removed (2026-11-13)** | The `renderTools` name list duplicated the tool schemas; it is gone from the stable prompt. |
 | Emphasis | `renderContextFiles`, `renderWorkstation` | Prompt-side Task 4.1 lines landed 2026-11-13: MUST/scolding lines rewritten or deleted. Remaining: tool-description tightening. |
 | Workspace tree | **removed (2026-11-13)** | The tree section and `workspacetree.go` are gone; the model discovers structure with `glob`/`list_dir`. Watch turns on the next bench run. |
-| Claude cache | `internal/providers/claude/convert.go` (last message, last tool), `stream.go` (stable system block) | Breakpoints on the stable system block, the last tool, and the last message. The setup user message still has **no** breakpoint (Task 2.3). |
+| Claude cache | `internal/providers/claude/convert.go` (last message, last tool), `stream.go` (stable system block) | Breakpoints on the stable system block, the last tool, and the last message. The setup user message still has **no** breakpoint (Task 2.3, still open 2026-12-21). Per-request context (mode, chat refs, background work) is appended after the last breakpoint (`AppendTail`) so it doesn't touch the cached prefix. |
 | OpenCode cache | `internal/providers/opencode/stream.go` | Responses path sends `prompt_cache_key`. **The Chat path (`runChat`) sends no cache key.** |
 | Usage telemetry | `loop.TurnUsage` (`internal/agent/loop/message.go`), each provider's `NormalizeUsage` | Per-turn input, cache read/write and output are recorded on the assistant message, and Phase 1 added per-run totals and a breakdown; per-tool cost share is still partial. |
 | File reads | `internal/agent/tools/file_tools.go` | Task 3.0 capped default reads at 300 lines; every kept line is still numbered (`%*d: `). |
 | Bash output | `internal/agent/tools/bash_tools.go` | Task 3.1 (2026-11-13): over the 50 KB cap the full output is spilled to a file and the **tail** is shown. bashJob ring-buffer drops are spilled too (2026-11-13). |
 | Firecrawl / webFetch | `internal/agent/tools/firecrawl.go`, `web_fetch_tool.go` | Task 3.1 (2026-11-13): webFetch spills bodies over 512 KB (reads up to 5 MB) and keeps the head; Firecrawl scrape spills markdown over 25 KB. |
-| Tools shipped | `internal/agent/tools` + memory | 17 tools with full schemas on every request (`webSearch`, `webFetch`, `bashJob`, `askMany`, `memory`, `batchWrite` are rarely used). |
+| Tools shipped | `internal/agent/codemode`, `internal/run/turn_exec.go` (`agent.ToolDefs`) | **Changed (codemode default):** only `code` and `codeReset` schemas go to the provider; the built-in tools are reached from the JS REPL, described by `codemode.SetupHint` in the setup message. (Audit-time finding was 17 full schemas per request.) |
 | Compaction | `internal/agent/compaction/llm.go` | Summary prompt is already short. The full history isn't saved anywhere the agent can search. |
-| Subagent | `internal/agent/loop/subagent.go` | Adds a fixed preamble to the parent's **whole** system prompt (tree included). Returns the child's entire streamed text as its "summary". |
+| Subagent | `internal/agent/loop/subagent.go` | Now gets a one-line role preamble + the parent's `StableSystem` + a report format (Answer/Evidence/Changes/Risks), and the parent's setup as its leading message (no tree any more). Still returns the child's entire streamed text as its "summary" (Task 4.6). |
 
 ## Test setup: Claude Haiku on the Claude Code provider
 
@@ -75,7 +84,7 @@ Why Haiku instead of OpenCode:
   (`internal/providers/claude/stream.go`) already maps them into `TurnUsage`.
   We don't need to estimate caching locally.
 - **Explicit cache breakpoints** are already wired up
-  (`claude/convert.go:251,316`, `stream.go:150`), so the Phase 2 work is
+  (`claude/convert.go:326,391`, `stream.go:162` as of 2026-12-21), so the Phase 2 work is
   measured on the provider it's actually designed for.
 - **Real prices.** Haiku 4.5 list prices (per million tokens) are uncached
   input $1.00, cache read $0.10, cache write (5 min) $1.25, output $5.00.
@@ -173,6 +182,12 @@ Everything after this depends on it.
 
   Each task has a `check` command (test, grep, or a file assertion) that
   decides success automatically.
+
+  **Current set (2026-12-21):** `bench/tasks/` holds only 7 of the original
+  12 (01–05, 11, 12), plus four `20-browser-*` tasks from separate browser
+  work. The bug-fix and multi-step tasks (06–10) are no longer in the tree,
+  so a "full 12-task set" run as described below isn't possible until they
+  are restored or replaced.
 - **Runner:** for each task, repeated N times (default 2): reset the
   worktree, run the agent loop in-process with the `claude` provider and
   `claude-haiku-4-5` (using the same credential the app uses,
@@ -282,26 +297,31 @@ as possible:
 
 ### Task 2.2: Send setup as a leading user message — **done**
 - **Files:** `internal/agent/loop/loop.go` (`TurnRequest` gets a `Setup string`,
-  `SetupMessage` builds the leading user message), `internal/run/turns.go`,
-  and each provider's message converter.
+  `SetupMessage` builds the leading user message), `internal/run/turn_exec.go`
+  (was `turns.go`), and each provider's message converter.
 - **Change:** providers put `Setup` in a first user message
   (`<setup>…</setup>`) before the conversation. It's built once when the
   session starts and saved with the session, so it stays the same across
   turns and is only rebuilt when cwd, model or approval mode changes, or on
   compaction. (Since 2026-11-13 the setup holds no volatile values at all —
   date and branch are gone — so nothing invalidates it mid-day.)
-- **Where to cache it:** reuse the session header, or add an in-memory map
-  keyed by session ID in `run`.
+- **Where to cache it:** landed as an in-memory per-session cache in
+  `internal/run/prompt_cache.go` (`frozenSetup`); the model is no longer part
+  of the key (it rides in the request tail), and values that change mid-run
+  (mode, newly enabled capabilities, background work) go in the tail too.
 - **Test:** provider tests check the order: system, then setup, then
   history. A run test checks that setup stays the same across two turns.
 
 ### Task 2.3: Explicit breakpoints (Claude) — **resume here**
 - **File:** `internal/providers/claude/stream.go` and `convert.go`.
-- **Current state (2026-11-13):** three breakpoints exist — the last tool
-  definition (`ConvertTools`), the stable system block (`BuildRequestBody`),
-  and the last message (`ConvertMessages`). The setup user message gets
-  **none**, so any mid-conversation prefix edit falls back to re-reading
-  from the stable system block.
+- **Current state (re-checked 2026-12-21, unchanged since 2026-11-13):**
+  three breakpoints exist — the last tool definition (`ConvertTools`), the
+  stable system block (`BuildRequestBody`), and the last message
+  (`ConvertMessages`). The setup user message gets **none**, so any
+  mid-conversation prefix edit falls back to re-reading from the stable
+  system block. With codemode the tool list is just `code` + `codeReset`,
+  so the tools + stable system prefix is now small; the 4,096-token check
+  below matters more than when this was written.
 - **Change:** the system prompt becomes two blocks: the Claude Code identity
   plus the stable part, with `cache_control` on the stable block. Put a
   second breakpoint on the setup user message, and keep the existing one on
@@ -322,12 +342,22 @@ as possible:
   `encoding/json` sorts map keys; structs follow field order).
 - **Test:** build the same request twice and assert the bytes are
   identical. Use the Task 1.4 dumps to confirm between real turns.
+- **State (2026-12-21): partly in place.** `Registry.Definitions()` sorts
+  base tools by name and appends lazily added tools in load order, and
+  `loop.PrefixTracker` (`internal/agent/loop/prefix_log.go`) logs which part
+  of the prefix (system, setup, tools, a message index) changed between
+  requests. The byte-identical request test does not exist yet.
 
 ### Task 2.5: Don't switch models mid-conversation
-- **Change:** the vision fallback in `internal/run/turns.go` swaps the model for
+- **Change:** the vision fallback in `internal/run/turn_exec.go` swaps the model for
   the whole turn, which throws away the cache. Run it as a one-off subagent
   call (describe the image, return text) instead of switching the main
   model. **Proposal only** until measured, because it changes behavior.
+- **State (2026-12-21):** half there. Images in **tool results** (e.g.
+  `readFile` on a png) already go through a one-off describe call
+  (`internal/agent/vision`, `visionDescriber` in `internal/run/models.go`).
+  Image **attachments on the user message** still swap the whole turn to the
+  vision model.
 
 ### Validate Phase 2
 Run bench (Haiku) against the baseline. Expect: the same success rate, a
@@ -453,7 +483,7 @@ Also audit `SYSTEM.md` handling and the subagent preamble in the same pass.
 ### Task 4.2: `no_workspace_tree` — **done (2026-11-13), tree removed outright**
 - The workspace tree section was removed from the prompt (and
   `workspacetree.go` deleted) instead of being flag-gated: the model has
-  `list_dir`/`glob` for discovery. Workstation info (OS, git branch, cwd)
+  `list_dir`/`glob` for discovery. Workstation info (OS, cwd; branch removed 2026-11-13)
   stays.
 - **Watch:** turns per task and `list_dir`/`glob` calls on the code-question
   tasks in the next bench run. If turns go up enough to cancel out the
@@ -495,7 +525,7 @@ The Factory article reinforces several principles for this plan:
   `write_file`, `bash`, `todo`, `ask`, `subagent`, `readSkill`.
 - **Held back:** `webSearch`, `webFetch`, `bashJob`, `askMany`, `memory`,
   `batchWrite`.
-- **What landed** (`internal/run/lazy_tools.go`, wired in `turns.go`): one
+- **What landed** (`internal/run/lazy_tools.go`, wired in `turns.go`; `lazy_tools.go` has since been removed): one
   combined `loadTools` tool — `names` loads deferred built-ins, `group`
   delegates to the standard MCP loader (the registry can't hold two tools
   with the same name, so MCP's own loadTools is not added under the flag).
@@ -519,6 +549,9 @@ The Factory article reinforces several principles for this plan:
   one-liner, and measure summary size and success after compaction on the
   multi-step tasks (force compaction with a low threshold in bench).
 - **Files:** `internal/agent/compaction/compact.go`, `summary.go`, `files.go`.
+- **State (2026-12-21): not started.** Nothing in `internal/agent/compaction`
+  or `internal/run/compaction_store.go` saves a `history-<n>.jsonl` or adds
+  its path to the summary.
 
 ### Task 4.6: `subagent_lean`
 - A subagent gets the **stable** system prompt plus a short setup (cwd, OS,
@@ -531,6 +564,16 @@ The Factory article reinforces several principles for this plan:
   parent's model unless the harness says otherwise).
 - **Files:** `internal/agent/loop/subagent.go`, `internal/agent/tools/subagent_tool.go`.
 - **Watch:** cost of the whole tree (parent plus subagents, from Task 1.1).
+- **State (2026-12-21): partly done, not behind a flag.**
+  - Done: the subagent gets the parent's `StableSystem` (not the joined
+    prompt) and the parent's frozen setup, which no longer has a tree; a
+    fixed return format is appended (`subagentReportFormat`: Answer /
+    Evidence / Changes / Risks, under 2,000 words) instead of "summarize
+    your findings".
+  - Open: it still returns every streamed text delta (`summary` collects all
+    `EventText`), not just the final assistant message; the setup is the
+    parent's full setup, not a short one; and the tool still takes an
+    optional `model` argument, which this task said to leave out.
 
 ---
 
@@ -607,29 +650,45 @@ task 09, which was already flaky. Per-task swings (e.g. 12 −53%, 08 +32%) are
 noise. The flag stays available via `CONSOLE_HARNESS_SPARSE_LINE_NUMBERS=1`.
 Results now record active `CONSOLE_HARNESS_*` vars in `flags`.
 
-### Next steps (resume here, revised 2026-11-13)
+### Next steps (resume here, revised 2026-12-21)
 
 Tasks 2.1 (stable/setup split) and 2.2 (setup as leading user message) are
 **done** — `StableSystem`/`Setup` in `builder.go`, `SetupMessage` in
-`internal/agent/loop/loop.go`, covered by `tests/agent/systemprompt_test.go`.
+`internal/agent/loop/loop.go`, per-session caching in
+`internal/run/prompt_cache.go`. (The `tests/agent/systemprompt_test.go` that
+covered them is no longer in the tree.)
 
-Suggested order, ranked against the baseline-v2 token shares:
+Task 4.4 (lazy_tools) is **superseded**: codemode is the default and only
+`code`/`codeReset` schemas are sent, which goes further than lazy loading.
 
-1. **Task 4.4 lazy_tools** (tool definitions ~32% of tokens — the biggest
-   single lever). Extend the existing MCP `loadTools` to built-in tools,
-   behind a flag.
+No Haiku token-efficiency bench run has been recorded since baseline-v2
+(2026-10-02); the 2026-12-05 `browser-*.json` results are a separate
+browser-task comparison on OpenCode. Whether the changes since then help or
+hurt can't be told from the code; it needs live runs.
+
+Suggested order:
+
+1. **Bench validation run** for everything since baseline-v2 (tool
+   inventory and workspace tree removed, output spill, prompt trim +
+   date/branch removal, tightened tool descriptions, codemode default)
+   against `bench/results/baseline-v2.json` — watch success rate, turns, and
+   discovery calls (tree removal). First restore or replace the missing
+   tasks 06–10 so the set matches the baseline, or compare on the shared
+   tasks only.
 2. **Task 2.3 setup breakpoint.** Three breakpoints exist (last tool,
-   stable system block, last message); the setup message has none.
-3. **Bench validation run** for the 2026-11-13 batch (tool inventory and
-   workspace tree removed, output spill, prompt trim + date/branch removal,
-   tightened tool descriptions) against `bench/results/baseline-v2.json` —
-   watch success rate, turns, and `list_dir`/`glob` call counts (tree
-   removal).
+   stable system block, last message); the setup message has none. Check
+   the 4,096-token minimum now that the tool list is two schemas.
+3. **Task 4.6 remainder:** return only the final assistant message; drop or
+   justify the `model` argument.
+4. **Task 4.5 compaction_v2**, **Task 2.5** (user-attachment vision swap),
+   and the byte-identical request test from Task 2.4.
 
-Also deferred from 2026-11-13: hardening bash file-edit tracking (bash
-edits bypass the session change log; plan is a conservative write-target
-parser feeding the existing snapshot/diff machinery) and the SYSTEM.md /
-subagent-preamble audit from Task 4.1.
+Also still deferred (re-checked 2026-12-21): hardening bash file-edit
+tracking (bash edits bypass the session change log — `writePaths` in
+`internal/run/turn_helpers.go` only covers `writeFile`/`batchWrite`/`editFile`;
+plan is a conservative write-target parser feeding the existing
+snapshot/diff machinery) and the SYSTEM.md / subagent-preamble audit from
+Task 4.1. Optional: OpenCode `runChat` still sends no `prompt_cache_key`.
 
 - Use `bench/results/baseline-v2.json` as the baseline (3 runs per task).
 - ~~Build the `internal/agent/flags` package~~ done (2026-11-13).

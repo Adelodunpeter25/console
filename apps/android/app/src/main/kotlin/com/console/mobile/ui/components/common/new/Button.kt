@@ -1,19 +1,28 @@
 package com.console.mobile.ui.components.common.new
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -88,7 +97,60 @@ fun ActionButton(
     }
 }
 
-/** A clean icon button for screen headers and toolbars. */
+/** How a [TonalIconButton] draws itself, set by [PageHeader] around its buttons. */
+enum class HeaderButtonMode {
+    /** Outside a header: a 40dp circle. */
+    None,
+
+    /** A header button that stands alone (back, or an ungrouped action): a circle the height of a group. */
+    Round,
+
+    /**
+     * One segment of a connected button group. The header clips the group to a
+     * pill, and draws a group of one as a circle by squaring it to the group height.
+     */
+    Grouped,
+}
+
+/** Height of every header button, grouped or not, so a header's controls line up. */
+val HeaderButtonSize = 42.dp
+
+/** Width of one segment in a grouped header. */
+val HeaderGroupSegmentWidth = 48.dp
+
+val LocalHeaderButtonMode = androidx.compose.runtime.compositionLocalOf { HeaderButtonMode.None }
+
+/** Tonal icon button with custom content; takes its shape and size from [LocalHeaderButtonMode]. */
+@Composable
+fun TonalIconButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    content: @Composable () -> Unit,
+) {
+    val mode = LocalHeaderButtonMode.current
+    FilledTonalIconButton(
+        onClick = onClick,
+        enabled = enabled,
+        shape = if (mode == HeaderButtonMode.Grouped) RoundedCornerShape(4.dp) else CircleShape,
+        colors =
+            IconButtonDefaults.filledTonalIconButtonColors(
+                containerColor = NewTheme.SurfaceContainerHighest,
+                disabledContainerColor = NewTheme.SurfaceContainerHighest,
+            ),
+        modifier =
+            modifier.then(
+                when (mode) {
+                    HeaderButtonMode.None -> Modifier.size(40.dp)
+                    HeaderButtonMode.Round -> Modifier.size(HeaderButtonSize)
+                    HeaderButtonMode.Grouped -> Modifier.size(width = HeaderGroupSegmentWidth, height = HeaderButtonSize)
+                },
+            ),
+        content = content,
+    )
+}
+
+/** A tonal icon button for screen headers and toolbars. */
 @Composable
 fun HeaderIconButton(
     icon: ImageVector,
@@ -98,7 +160,7 @@ fun HeaderIconButton(
     tint: Color = NewTheme.TextPrimary,
     enabled: Boolean = true,
 ) {
-    IconButton(onClick = onClick, enabled = enabled, modifier = modifier.size(36.dp)) {
+    TonalIconButton(onClick = onClick, enabled = enabled, modifier = modifier) {
         Icon(
             icon,
             contentDescription = contentDescription,

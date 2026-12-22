@@ -33,6 +33,8 @@ import io.github.lyxnx.compose.ui.tablericons.outline.AlertTriangle
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicReference
 
+private const val HTML_PAGE_PATH = "/api/fs/file/html"
+
 /**
  * Process-lifetime cache of measured page heights. WebViews are deliberately
  * not cached: the same path can be shown inline, in the full-screen preview,
@@ -58,6 +60,10 @@ internal object InlineWebViewCache {
  * `/api/fs/file/html`. File/content access and DOM storage are disabled;
  * external links are handed off to [onExternalUrl] instead of navigating
  * inside the preview.
+ *
+ * [modifier] must give the preview a height (fillMaxSize, a fixed height, a
+ * weight): everything inside fills the parent, so nothing here gives it one,
+ * and a modifier with only a width lays the WebView out 0 px tall.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @SuppressLint("SetJavaScriptEnabled")
@@ -199,6 +205,16 @@ fun HtmlPreviewWebView(
                             ): Boolean {
                                 val target = request.url.toString()
                                 if (target.substringBefore('#') == basePage) return false
+                                // The server redirects the token URL to a single-use ticket
+                                // URL; cancelling that leaves the preview blank.
+                                if (request.isRedirect && request.url.path == HTML_PAGE_PATH &&
+                                    request.url.authority == android.net.Uri.parse(pageUrl).authority
+                                ) {
+                                    return false
+                                }
+                                // An inline card renders without being asked, so only a
+                                // tap may take the user out of the chat.
+                                if (nestedInList && !request.hasGesture()) return true
                                 externalCallback.get()?.invoke(target)
                                 return true
                             }

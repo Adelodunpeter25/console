@@ -21,6 +21,7 @@ import (
 type Runtime struct {
 	kernel         *jskernel.Runtime
 	ports          *terminalsvc.PortRegistry
+	boxProvision   func(sessionID, source string, prompt services.LaunchPrompt)
 	scripts        *projectssvc.ProjectScriptsService
 	sessions       *services.SessionService
 	projects       *projectssvc.ProjectService
@@ -28,6 +29,7 @@ type Runtime struct {
 	webhooks       *webhooks.Service
 	webhookBaseURL func() string
 	active         func(string) bool
+	settled        func(string)
 	abort          func(string) bool
 	prompt         PromptFunc
 	queue          QueueControl
@@ -62,7 +64,7 @@ func (r *Runtime) Eval(ctx context.Context, code string, timeout time.Duration) 
 	if err != nil {
 		var kernelErr *jskernel.Error
 		if errors.As(err, &kernelErr) {
-			return nil, tools.NewToolError("%s", kernelErr.Msg)
+			return nil, tools.NewToolError("%s", kernelErr.Report())
 		}
 		return nil, err
 	}

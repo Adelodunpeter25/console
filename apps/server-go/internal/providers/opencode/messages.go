@@ -427,7 +427,7 @@ func textOnlyParts(content any) any {
 	case []map[string]any:
 		kept := make([]map[string]any, 0, len(v))
 		for _, item := range v {
-			if item["type"] != "image" {
+			if item["type"] != "image" && item["type"] != "file" {
 				kept = append(kept, item)
 			}
 		}
@@ -435,7 +435,7 @@ func textOnlyParts(content any) any {
 	case []any:
 		kept := make([]any, 0, len(v))
 		for _, item := range v {
-			if m, ok := item.(map[string]any); ok && m["type"] == "image" {
+			if m, ok := item.(map[string]any); ok && (m["type"] == "image" || m["type"] == "file") {
 				continue
 			}
 			kept = append(kept, item)

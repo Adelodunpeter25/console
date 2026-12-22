@@ -27,6 +27,17 @@ sealed interface VisualBlock {
         val ref: String? = null,
         val mimeType: String? = null,
     ) : VisualBlock
+
+    @Serializable
+    @SerialName("media")
+    data class Media(
+        val kind: String = "",
+        val path: String = "",
+        val ref: String? = null,
+        val mimeType: String? = null,
+        val label: String? = null,
+        val pages: Int? = null,
+    ) : VisualBlock
 }
 
 sealed interface VisualParse {

@@ -97,7 +97,7 @@ impl ChromeService {
         );
         let resp = self
             .transport
-            .client()
+            .slow_client()
             .post(&url)
             .headers(self.transport.build_headers().await)
             // The response carries ~1700 cookie JSON objects; a stalled
@@ -155,7 +155,7 @@ impl ChromeService {
         let url = self.transport.url("/api/browser/cookies").await;
         let resp = self
             .transport
-            .client()
+            .slow_client()
             .post(&url)
             .headers(self.transport.build_headers().await)
             .timeout(std::time::Duration::from_secs(30))

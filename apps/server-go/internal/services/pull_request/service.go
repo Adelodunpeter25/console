@@ -65,6 +65,21 @@ type Service struct {
 	// still reports mergeability as UNKNOWN. One second in production; tests
 	// shorten it.
 	RetryDelay time.Duration
+
+	// OnLinked runs after a session newly links a PR, so the repo's webhook
+	// can be registered. Set before the server starts serving.
+	OnLinked func(owner, repo string)
+
+	// BaseURL resolves the server's public URL for repo webhooks.
+	BaseURL func() string
+
+	// Wake prompts a session; set by the run service for delayed wakes.
+	Wake func(Wake)
+
+	syncedHooks sync.Map
+	hookMu      sync.Mutex
+	commentMu   sync.Mutex
+	comments    map[string]*commentBatch
 }
 
 func NewService(projects *projectssvc.ProjectService, database *db.DB) *Service {

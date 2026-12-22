@@ -118,6 +118,7 @@ pub struct AutomationsPill {
 #[allow(clippy::type_complexity)]
 pub fn composer_pills(
     key: &str,
+    watch_live: Option<ClickHandler>,
     subagents: Option<SubagentsPill>,
     shells: Option<ShellsPill>,
     automations: Option<AutomationsPill>,
@@ -129,7 +130,8 @@ pub fn composer_pills(
     window: &mut Window,
     cx: &mut App,
 ) -> Option<Div> {
-    if subagents.is_none()
+    if watch_live.is_none()
+        && subagents.is_none()
         && shells.is_none()
         && automations.is_none()
         && pull_requests.is_empty()
@@ -152,6 +154,17 @@ pub fn composer_pills(
         .overflow_x_scroll()
         .restrict_scroll_to_axis()
         .track_scroll(scroll);
+
+    if let Some(on_watch) = watch_live {
+        row = row.child(pill(
+            format!("{key}-watch-live"),
+            IconName::Globe,
+            "Watch Browser".to_string(),
+            true,
+            Some(on_watch),
+            theme,
+        ));
+    }
 
     if let Some((summary, on_changes)) = changes {
         row = row.child(changes_pill(
@@ -226,7 +239,7 @@ pub fn composer_pills(
             trigger,
             &subagents.menu,
             MenuAlign::AboveLeft,
-            move |_handle, _window, cx| subagents_popover(items.clone(), Theme::current(cx)),
+            move |_handle, _window, cx| subagents_popover(items.clone(), cx),
         ));
     }
     if let Some(shells) = shells {
@@ -561,7 +574,7 @@ fn suggestion_pill(
     theme: Theme,
     cx: &App,
 ) -> Stateful<Div> {
-    let picked = prompt.clone();
+    let picked = prompt;
     let hovered = hover.read(cx).get();
     let chip_bounds = bounds.read(cx).get();
     let set_hover = hover;

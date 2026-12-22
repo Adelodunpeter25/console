@@ -4,6 +4,7 @@
     clippy::too_many_arguments
 )]
 
+pub mod agent_browser;
 pub mod browser;
 pub mod chat;
 pub mod common;
@@ -23,6 +24,7 @@ pub mod utils;
 pub mod viewer;
 pub mod workspace;
 
+pub use agent_browser::*;
 pub use browser::*;
 pub use chat::*;
 pub use common::*;
@@ -31,9 +33,11 @@ pub use devices::*;
 pub use inspector::*;
 pub use layout::*;
 pub use markdown::*;
-pub use onboarding::{OnboardingPanel, SetupStatus};
+pub use onboarding::LoginScreen;
 pub use primitives::*;
-pub use pull_requests::{PickedServer, PullRequestServer, PullRequestsView};
+pub use pull_requests::{
+    FiltersChanged, PickedServer, PullRequestFilters, PullRequestServer, PullRequestsView,
+};
 pub use run::*;
 pub use settings::*;
 pub use theme::*;

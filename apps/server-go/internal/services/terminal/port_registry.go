@@ -1,6 +1,6 @@
-// Localhost port discovery + reverse proxy: observe terminal
-// and job output for localhost URLs, probe liveness, allocate a proxy port
-// per entry (HTTP + WebSocket passthrough), reap dead entries.
+// Localhost port discovery: observe terminal and job output for localhost
+// URLs, probe liveness, track which ports are forwarded and reap dead
+// entries. Public URLs come from the tunnel (see SetURLFunc).
 package terminal
 
 import (
@@ -9,10 +9,6 @@ import (
 	"github.com/MoeForge/moego/regexp"
 	"log/slog"
 	"net"
-	"net/http"
-	"net/http/httputil"
-	"net/url"
-	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -25,9 +21,9 @@ import (
 )
 
 const (
-	defaultProxyStart = 45000
-	defaultProxyEnd   = 45999
-	probeTimeout      = 2 * time.Second
+	probeTimeout = 2 * time.Second
+	// How long Forward waits for a new port's public URL.
+	urlWait = 10 * time.Second
 	// A candidate (host:port) is well under this, so the carried partial line
 	// only needs its last bytes. Without a cap, output with no newline (a
 	// \r progress bar) grows the tail and rescans it on every read.
@@ -56,11 +52,9 @@ type PortOwner struct {
 
 type portEntry struct {
 	Port      int
-	ProxyPort int
 	Owner     *PortOwner
 	Manual    bool
 	ProjectID string
-	proxy     *http.Server
 }
 
 type PortRegistry struct {
@@ -69,13 +63,14 @@ type PortRegistry struct {
 	probing    map[int]bool
 	ownerBuf   map[string]string
 	ownerEpoch map[string]int
-	proxyStart int
-	proxyEnd   int
-	nextProxy  int
+	urlFor     func(port int) string
 	reaping    bool
 	closed     bool
 	reserved   map[int]bool
 	nonHTTP    map[int]time.Time
+	// Ports the user removed: auto-detection skips them until forwarded by hand.
+	dismissed     map[int]bool
+	dismissedPath string
 }
 
 func NewPortRegistry() *PortRegistry {
@@ -86,19 +81,21 @@ func NewPortRegistry() *PortRegistry {
 		ownerEpoch: make(map[string]int),
 		reserved:   make(map[int]bool),
 		nonHTTP:    make(map[int]time.Time),
-		proxyStart: rangeFromEnv("PROXY_PORT_START", defaultProxyStart),
-		proxyEnd:   rangeFromEnv("PROXY_PORT_END", defaultProxyEnd),
-		nextProxy:  rangeFromEnv("PROXY_PORT_START", defaultProxyStart),
+		dismissed:  make(map[int]bool),
 	}
 }
 
-func rangeFromEnv(name string, fallback int) int {
-	v, err := strconv.Atoi(os.Getenv(name))
-	if err == nil && v >= 1024 && v <= 65535 {
-		return v
-	}
-	return fallback
+// SetURLFunc sets how a forwarded port is turned into the public URL clients
+// open. It returns "" until the port's link is connected.
+func (r *PortRegistry) SetURLFunc(fn func(port int) string) {
+	r.mu.Lock()
+	r.urlFor = fn
+	r.mu.Unlock()
+	r.notify()
 }
+
+// URLsChanged tells clients that a forwarded port's public URL changed.
+func (r *PortRegistry) URLsChanged() { r.notify() }
 
 // sanitizeTerminalOutput strips CSI/OSC sequences and expands OSC-8
 // hyperlinks so piped vite URLs survive.
@@ -222,6 +219,7 @@ func (r *PortRegistry) Forward(port int, projectID string) (types.ClientPort, er
 	if !isListening(port) {
 		return types.ClientPort{}, fmt.Errorf("Port %d is not listening on 127.0.0.1.", port)
 	}
+	r.setDismissed(port, false)
 	r.mu.Lock()
 	existing := r.entries[port]
 	r.mu.Unlock()
@@ -232,114 +230,64 @@ func (r *PortRegistry) Forward(port int, projectID string) (types.ClientPort, er
 			r.mu.Unlock()
 			r.notify()
 		}
-		return r.clientEntry(existing, "localhost"), nil
+		return r.withURL(existing), nil
 	}
 	entry, err := r.createEntry(port, nil, true, projectID)
 	if err != nil {
 		return types.ClientPort{}, err
 	}
-	return r.clientEntry(entry, "localhost"), nil
+	return r.withURL(entry), nil
+}
+
+// withURL waits briefly for the link to connect: clients open the URL from the
+// reply.
+func (r *PortRegistry) withURL(entry *portEntry) types.ClientPort {
+	r.mu.Lock()
+	linked := r.urlFor != nil
+	r.mu.Unlock()
+	out := r.clientEntry(entry)
+	for deadline := time.Now().Add(urlWait); linked && out.URL == "" && time.Now().Before(deadline); {
+		time.Sleep(100 * time.Millisecond)
+		out = r.clientEntry(entry)
+	}
+	return out
 }
 
 func (r *PortRegistry) createEntry(port int, owner *PortOwner, manual bool, projectID string) (*portEntry, error) {
-	total := r.proxyEnd - r.proxyStart + 1
-	if total <= 0 {
-		return nil, fmt.Errorf("No free proxy ports in range %d-%d.", r.proxyStart, r.proxyEnd)
-	}
-
-	r.mu.Lock()
-	start := r.nextProxy
-	r.mu.Unlock()
-
-	var ln net.Listener
-	proxyPort := 0
-	for i := 0; i < total; i++ {
-		p := r.proxyStart + ((start - r.proxyStart + i) % total)
-		r.mu.Lock()
-		if r.closed {
-			r.mu.Unlock()
-			return nil, fmt.Errorf("registry closed")
-		}
-		if existing := r.entries[port]; existing != nil {
-			r.mu.Unlock()
-			return existing, nil
-		}
-		_, taken := r.entriesByProxy(p)
-		r.mu.Unlock()
-		if taken {
-			continue
-		}
-		l, err := net.Listen("tcp", fmt.Sprintf("0.0.0.0:%d", p))
-		if err != nil {
-			continue
-		}
-		ln = l
-		proxyPort = p
-		break
-	}
-	if ln == nil {
-		return nil, fmt.Errorf("No free proxy ports in range %d-%d.", r.proxyStart, r.proxyEnd)
-	}
-
-	target, _ := url.Parse(fmt.Sprintf("http://127.0.0.1:%d", port))
-	proxy := &httputil.ReverseProxy{
-		Rewrite: func(pr *httputil.ProxyRequest) {
-			pr.SetURL(target)
-			pr.Out.Host = pr.In.Host
-		},
-		Transport: &http.Transport{
-			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-				return DialLoopbackContext(ctx, port)
-			},
-		},
-	}
-	server := &http.Server{
-		Addr:              fmt.Sprintf("0.0.0.0:%d", proxyPort),
-		Handler:           proxy, // ReverseProxy passes WebSocket upgrades through
-		ReadHeaderTimeout: 10 * time.Second,
-	}
-	entry := &portEntry{
-		Port: port, ProxyPort: proxyPort, Owner: owner, Manual: manual, ProjectID: projectID, proxy: server,
-	}
-
 	r.mu.Lock()
 	if r.closed {
 		r.mu.Unlock()
-		_ = ln.Close()
 		return nil, fmt.Errorf("registry closed")
 	}
 	if existing := r.entries[port]; existing != nil {
 		r.mu.Unlock()
-		_ = ln.Close()
 		return existing, nil
 	}
-	r.nextProxy = r.proxyStart + ((proxyPort - r.proxyStart + 1) % total)
+	if !manual && r.dismissed[port] {
+		r.mu.Unlock()
+		return nil, nil
+	}
+	entry := &portEntry{Port: port, Owner: owner, Manual: manual, ProjectID: projectID}
 	r.entries[port] = entry
 	r.mu.Unlock()
-
-	go func() {
-		defer crashreport.Recover()
-		if err := server.Serve(ln); err != nil && err != http.ErrServerClosed {
-			slog.Warn("port proxy stopped", "port", port, "proxy", proxyPort, "error", err)
-		}
-	}()
-
 	r.notify()
 	return entry, nil
 }
 
-// entriesByProxy is called with the mutex held.
-func (r *PortRegistry) entriesByProxy(proxyPort int) (*portEntry, bool) {
-	for _, e := range r.entries {
-		if e.ProxyPort == proxyPort {
-			return e, true
-		}
+// Forwarded lists the registered ports without probing them, for callers that
+// run per request and would otherwise dial every port each time.
+func (r *PortRegistry) Forwarded() []int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := make([]int, 0, len(r.entries))
+	for port := range r.entries {
+		out = append(out, port)
 	}
-	return nil, false
+	return out
 }
 
 // List probes liveness and drops dead entries.
-func (r *PortRegistry) List(host, projectID string) []types.ClientPort {
+func (r *PortRegistry) List(projectID string) []types.ClientPort {
 	r.mu.Lock()
 	entries := make([]*portEntry, 0, len(r.entries))
 	for _, e := range r.entries {
@@ -356,7 +304,7 @@ func (r *PortRegistry) List(host, projectID string) []types.ClientPort {
 	out := make([]types.ClientPort, 0)
 	for _, e := range r.entries {
 		if matchesProject(e.ProjectID, projectID) {
-			out = append(out, clientEntryOf(e, host))
+			out = append(out, r.clientEntryOf(e))
 		}
 	}
 	sortPorts(out)
@@ -376,18 +324,18 @@ func (r *PortRegistry) Remove(port int, projectID string) bool {
 	}
 	delete(r.entries, port)
 	r.mu.Unlock()
-	if entry.proxy != nil {
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		defer cancel()
-		_ = entry.proxy.Shutdown(ctx)
-	}
 	r.notify()
 	return true
 }
 
-// Unforward tears down a forwarded port tunnel/proxy for the given project.
+// Unforward is Remove at the user's request: the port stays off until it is
+// forwarded again.
 func (r *PortRegistry) Unforward(port int, projectID string) bool {
-	return r.Remove(port, projectID)
+	if !r.Remove(port, projectID) {
+		return false
+	}
+	r.setDismissed(port, true)
+	return true
 }
 
 // Reserve keeps a port (the API's own) out of auto-detection.
@@ -397,8 +345,15 @@ func (r *PortRegistry) Reserve(port int) {
 	r.mu.Unlock()
 }
 
+// Release undoes Reserve.
+func (r *PortRegistry) Release(port int) {
+	r.mu.Lock()
+	delete(r.reserved, port)
+	r.mu.Unlock()
+}
+
 // DetectListening returns listening ports worth forwarding: any port in
-// 1024-65535 that is not ours, not a proxy port and not already tracked.
+// 1024-65535 that is not ours and not already tracked.
 // Without /proc it falls back to probing common dev ports.
 func (r *PortRegistry) DetectListening() []int {
 	ports, ok := scanListeningPorts()
@@ -414,7 +369,7 @@ func (r *PortRegistry) DetectListening() []int {
 	defer r.mu.Unlock()
 	out := make([]int, 0, len(ports))
 	for _, p := range ports {
-		if p < 1024 || r.reserved[p] || (p >= r.proxyStart && p <= r.proxyEnd) {
+		if p < 1024 || r.reserved[p] || r.dismissed[p] {
 			continue
 		}
 		if _, tracked := r.entries[p]; tracked {
@@ -527,20 +482,24 @@ func (r *PortRegistry) reap() {
 	r.mu.Unlock()
 }
 
-func (r *PortRegistry) clientEntry(e *portEntry, host string) types.ClientPort {
+func (r *PortRegistry) clientEntry(e *portEntry) types.ClientPort {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return clientEntryOf(e, host)
+	return r.clientEntryOf(e)
 }
 
-func clientEntryOf(e *portEntry, host string) types.ClientPort {
+// clientEntryOf is called with the mutex held.
+func (r *PortRegistry) clientEntryOf(e *portEntry) types.ClientPort {
 	var pid *string
 	if e.ProjectID != "" {
 		id := e.ProjectID
 		pid = &id
 	}
-	host = strings.TrimSuffix(host, regexp.MustCompile(`:\d+$`).FindString(host))
-	return types.ClientPort{Port: e.Port, URL: fmt.Sprintf("http://%s:%d", host, e.ProxyPort), ProjectID: pid}
+	url := ""
+	if r.urlFor != nil {
+		url = r.urlFor(e.Port)
+	}
+	return types.ClientPort{Port: e.Port, URL: url, ProjectID: pid}
 }
 
 func matchesProject(entryProject, filter string) bool {
@@ -559,7 +518,7 @@ func sortPorts(ports []types.ClientPort) {
 }
 
 func (r *PortRegistry) notify() {
-	// The snapshot is filtered by host and project, so the bus carries only a
+	// The snapshot is filtered by project, so the bus carries only a
 	// signal; subscribers refetch the list they are showing. Live-only: a
 	// reconnect refetches on connect, so replaying old signals would just
 	// repeat that fetch.

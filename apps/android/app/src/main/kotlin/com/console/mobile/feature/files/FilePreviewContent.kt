@@ -12,12 +12,17 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -60,6 +65,7 @@ import com.console.mobile.data.model.getFilePreviewBlock
 import com.console.mobile.data.model.isMarkdownPath
 import com.console.mobile.data.model.mimeTypeForName
 import com.console.mobile.feature.chat.markdown.CustomMarkdown
+import com.console.mobile.feature.chat.markdown.rememberChatFileLinkActions
 import com.console.mobile.ui.code.CodeViewer
 import com.console.mobile.ui.code.languageForPath
 import com.console.mobile.ui.components.FileIcon
@@ -72,14 +78,15 @@ import io.github.lyxnx.compose.ui.tablericons.outline.AlertTriangle
 import io.github.lyxnx.compose.ui.tablericons.outline.Code
 import io.github.lyxnx.compose.ui.tablericons.outline.ExternalLink
 import io.github.lyxnx.compose.ui.tablericons.outline.FileTypePdf
-import io.github.lyxnx.compose.ui.tablericons.outline.Globe
 import io.github.lyxnx.compose.ui.tablericons.outline.PlayerPlay
+import io.github.lyxnx.compose.ui.tablericons.outline.World
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.io.FileOutputStream
 
 private const val NO_SERVER = "No server is saved"
 private const val PDF_PREVIEW_MAX_BYTES = 200L * 1024 * 1024
@@ -109,7 +116,7 @@ internal fun FilePreviewBody(
     val details = if (kind == FilePreviewKind.DETAILS) fileDetails(fileName, size) else null
     Box(modifier.fillMaxSize()) {
         when {
-            kind == FilePreviewKind.BLOCKED && block != null ->
+            kind == FilePreviewKind.BLOCKED && block != null -> {
                 Column(
                     modifier =
                         Modifier
@@ -122,11 +129,16 @@ internal fun FilePreviewBody(
                     Text(block.title, color = NewTheme.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                     Text(block.message, color = NewTheme.TextSecondary, fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp))
                 }
+            }
+
             kind == FilePreviewKind.VIDEO || kind == FilePreviewKind.AUDIO -> {
                 val mediaUrl = state.mediaUrl
                 when {
-                    state.loading && mediaUrl == null -> LoadingState("Loading media…", Modifier.fillMaxSize())
-                    state.error != null && mediaUrl == null ->
+                    state.loading && mediaUrl == null -> {
+                        LoadingState("Loading media…", Modifier.fillMaxSize())
+                    }
+
+                    state.error != null && mediaUrl == null -> {
                         EmptyView(
                             title = "Failed to load media",
                             description = state.error,
@@ -134,20 +146,30 @@ internal fun FilePreviewBody(
                             iconTint = NewTheme.Danger,
                             modifier = Modifier.fillMaxSize(),
                         )
-                    mediaUrl != null ->
+                    }
+
+                    mediaUrl != null -> {
                         MediaPreview(
                             url = mediaUrl,
                             isVideo = kind == FilePreviewKind.VIDEO,
                             modifier = Modifier.fillMaxSize().padding(top = topPadding),
                         )
-                    else -> LoadingState("Loading media…", Modifier.fillMaxSize())
+                    }
+
+                    else -> {
+                        LoadingState("Loading media…", Modifier.fillMaxSize())
+                    }
                 }
             }
+
             kind == FilePreviewKind.PDF -> {
-                val pdfBytes = state.bytes
+                val pdfFile = state.file
                 when {
-                    state.loading && pdfBytes == null -> LoadingState("Loading PDF…", Modifier.fillMaxSize())
-                    state.error != null && pdfBytes == null ->
+                    state.loading && pdfFile == null -> {
+                        LoadingState("Loading PDF…", Modifier.fillMaxSize())
+                    }
+
+                    state.error != null && pdfFile == null -> {
                         EmptyView(
                             title = "Failed to load PDF",
                             description = state.error,
@@ -155,18 +177,24 @@ internal fun FilePreviewBody(
                             iconTint = NewTheme.Danger,
                             modifier = Modifier.fillMaxSize(),
                         )
-                    pdfBytes != null -> {
+                    }
+
+                    pdfFile != null -> {
                         PdfPreview(
-                            bytes = pdfBytes,
+                            file = pdfFile,
                             fileName = fileName,
                             modifier = Modifier.fillMaxSize().padding(top = topPadding),
-                            onOpenExternal = { openBytesExternally(scope, context, fileName, pdfBytes) },
+                            onOpenExternal = { openCopyExternally(scope, context, fileName, pdfFile) },
                         )
                     }
-                    else -> LoadingState("Loading PDF…", Modifier.fillMaxSize())
+
+                    else -> {
+                        LoadingState("Loading PDF…", Modifier.fillMaxSize())
+                    }
                 }
             }
-            kind == FilePreviewKind.DETAILS && details != null ->
+
+            kind == FilePreviewKind.DETAILS && details != null -> {
                 FileDetailsCard(
                     details = details,
                     fileName = fileName,
@@ -179,10 +207,15 @@ internal fun FilePreviewBody(
                             .padding(20.dp),
                     onOpenExternal = { openFetchedFileExternally(scope, context, fileName, path, serverId, api) },
                 )
-            kind == FilePreviewKind.IMAGE ->
+            }
+
+            kind == FilePreviewKind.IMAGE -> {
                 when {
-                    state.loading && state.bytes == null -> LoadingState("Loading image…", Modifier.fillMaxSize())
-                    state.error != null && state.bytes == null ->
+                    state.loading && state.bytes == null -> {
+                        LoadingState("Loading image…", Modifier.fillMaxSize())
+                    }
+
+                    state.error != null && state.bytes == null -> {
                         EmptyView(
                             title = "Failed to load image",
                             description = state.error,
@@ -190,7 +223,9 @@ internal fun FilePreviewBody(
                             iconTint = NewTheme.Danger,
                             modifier = Modifier.fillMaxSize(),
                         )
-                    else ->
+                    }
+
+                    else -> {
                         Box(
                             modifier =
                                 Modifier
@@ -213,10 +248,16 @@ internal fun FilePreviewBody(
                                 )
                             }
                         }
+                    }
                 }
+            }
+
             // loading is still false before the fetch starts (e.g. while the project root resolves).
-            state.error == null && state.content == null -> LoadingState("Loading file…", Modifier.fillMaxSize())
-            state.error != null && state.content == null ->
+            state.error == null && state.content == null -> {
+                LoadingState("Loading file…", Modifier.fillMaxSize())
+            }
+
+            state.error != null && state.content == null -> {
                 EmptyView(
                     title = "Failed to load file",
                     description = state.error,
@@ -224,6 +265,8 @@ internal fun FilePreviewBody(
                     iconTint = NewTheme.Danger,
                     modifier = Modifier.fillMaxSize(),
                 )
+            }
+
             else -> {
                 val content = state.content ?: ""
                 if (isMarkdownPath(path)) {
@@ -237,13 +280,16 @@ internal fun FilePreviewBody(
                                 .padding(top = topPadding)
                                 .padding(4.dp),
                     ) {
-                        CustomMarkdown(content = content)
+                        CustomMarkdown(
+                            content = content,
+                            fileLinkActions = rememberChatFileLinkActions(serverId),
+                        )
                     }
                 } else {
-                    // The code viewer scrolls itself and cannot pad its own
-                    // content, so it starts below the header.
-                    Box(modifier = Modifier.fillMaxSize().padding(top = topPadding)) {
-                        CodePreview(content = content, path = path, line = line)
+                    // The editor fills the screen and insets its own text, so code
+                    // scrolls up under the header instead of being cut off below it.
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        CodePreview(content = content, path = path, line = line, topPadding = topPadding)
                     }
                 }
             }
@@ -278,7 +324,7 @@ internal fun HtmlPreviewCard(
         )
         PreviewAction(
             text = "Open full preview",
-            icon = TablerIcons.Outline.Globe,
+            icon = TablerIcons.Outline.World,
             onClick = onFullPreview,
             modifier = Modifier.padding(top = 16.dp),
         )
@@ -368,6 +414,7 @@ internal fun MediaPreview(
     url: String,
     isVideo: Boolean,
     modifier: Modifier = Modifier,
+    autoPlay: Boolean = isVideo,
 ) {
     val context = LocalContext.current
     val player =
@@ -375,7 +422,7 @@ internal fun MediaPreview(
             ExoPlayer.Builder(context).build().apply {
                 setMediaItem(MediaItem.fromUri(url))
                 prepare()
-                if (isVideo) playWhenReady = true
+                if (autoPlay) playWhenReady = true
             }
         }
     DisposableEffect(player) {
@@ -403,15 +450,16 @@ internal fun MediaPreview(
     }
 }
 
-/** Renders PDF pages with the framework PdfRenderer over bytes from the raw endpoint. */
+/** Renders PDF pages with the framework PdfRenderer over a copy from the raw endpoint. */
 @Composable
 internal fun PdfPreview(
-    bytes: ByteArray,
+    file: File,
     fileName: String,
     modifier: Modifier = Modifier,
     onOpenExternal: () -> Unit = {},
 ) {
-    if (bytes.size > PDF_PREVIEW_MAX_BYTES) {
+    val tooLarge = remember(file) { file.length() > PDF_PREVIEW_MAX_BYTES }
+    if (tooLarge) {
         Column(
             modifier = modifier.padding(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -428,25 +476,17 @@ internal fun PdfPreview(
         }
         return
     }
-    val context = LocalContext.current
-    var loadError by remember(bytes) { mutableStateOf<String?>(null) }
-    val renderer by produceState<PdfRenderer?>(initialValue = null, bytes) {
+    var loadError by remember(file) { mutableStateOf<String?>(null) }
+    val renderer by produceState<PdfRenderer?>(initialValue = null, file) {
         value =
             withContext(Dispatchers.IO) {
                 runCatching {
-                    val dir = File(context.cacheDir, "file_previews").apply { mkdirs() }
-                    val file = File(dir, "preview-${System.nanoTime()}.pdf")
+                    val pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
                     try {
-                        FileOutputStream(file).use { it.write(bytes) }
-                        val pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
-                        try {
-                            PdfRenderer(pfd)
-                        } catch (e: Exception) {
-                            pfd.close()
-                            throw e
-                        }
-                    } finally {
-                        file.delete()
+                        PdfRenderer(pfd)
+                    } catch (e: Exception) {
+                        pfd.close()
+                        throw e
                     }
                 }.onFailure { loadError = it.message ?: "Couldn't render this PDF." }.getOrNull()
             }
@@ -473,46 +513,62 @@ internal fun PdfPreview(
     DisposableEffect(pdf) {
         onDispose { pdf.close() }
     }
-    Column(
-        modifier = modifier.verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 8.dp),
+    val renderLock = remember(pdf) { Mutex() }
+    LazyColumn(
+        modifier = modifier,
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        for (pageIndex in 0 until pdf.pageCount) {
-            val pageBitmap =
-                remember(pdf, pageIndex) {
-                    val page = pdf.openPage(pageIndex)
-                    try {
-                        val width = page.width
-                        val height = (page.height.toFloat() * width / page.width).toInt()
-                        Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { bmp ->
-                            page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+        items(pdf.pageCount, key = { it }) { pageIndex ->
+            val pageBitmap by produceState<Bitmap?>(initialValue = null, pdf, pageIndex) {
+                value =
+                    withContext(Dispatchers.IO) {
+                        // PdfRenderer allows one open page at a time.
+                        renderLock.withLock {
+                            runCatching {
+                                val page = pdf.openPage(pageIndex)
+                                try {
+                                    val width = page.width
+                                    val height = page.height
+                                    Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { bmp ->
+                                        bmp.eraseColor(android.graphics.Color.WHITE)
+                                        page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                                    }
+                                } finally {
+                                    page.close()
+                                }
+                            }.getOrNull()
                         }
-                    } finally {
-                        page.close()
                     }
-                }
-            Image(
-                bitmap = pageBitmap.asImageBitmap(),
-                contentDescription = "$fileName page ${pageIndex + 1}",
-                contentScale = ContentScale.FillWidth,
-                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)),
-            )
+            }
+            val bmp = pageBitmap
+            if (bmp != null) {
+                Image(
+                    bitmap = bmp.asImageBitmap(),
+                    contentDescription = "$fileName page ${pageIndex + 1}",
+                    contentScale = ContentScale.FillWidth,
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)),
+                )
+            } else {
+                Spacer(Modifier.fillMaxWidth().aspectRatio(0.77f))
+            }
         }
     }
 }
 
-/** Copies bytes into the shared cache so FileProvider can hand them to another app. */
-private fun writeExternalCopy(
+/** Where FileProvider can hand a file to another app from. */
+private fun externalCopyFile(
     context: Context,
     fileName: String,
-    bytes: ByteArray,
-): Uri {
+): File {
     val dir = File(context.cacheDir, "file_previews").apply { mkdirs() }
-    val safeName = fileName.replace(Regex("[^A-Za-z0-9._-]"), "_")
-    val file = File(dir, safeName)
-    FileOutputStream(file).use { it.write(bytes) }
-    return FileProvider.getUriForFile(context, "${context.packageName}.updates", file)
+    return File(dir, fileName.replace(Regex("[^A-Za-z0-9._-]"), "_"))
 }
+
+private fun externalUri(
+    context: Context,
+    file: File,
+): Uri = FileProvider.getUriForFile(context, "${context.packageName}.updates", file)
 
 private fun openExternal(
     context: Context,
@@ -528,14 +584,21 @@ private fun openExternal(
     runCatching { context.startActivity(Intent.createChooser(intent, "Open $fileName")) }
 }
 
-private fun openBytesExternally(
+private fun openCopyExternally(
     scope: CoroutineScope,
     context: Context,
     fileName: String,
-    bytes: ByteArray,
+    source: File,
 ) {
     scope.launch {
-        val uri = withContext(Dispatchers.IO) { writeExternalCopy(context, fileName, bytes) }
+        val uri =
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    val copy = externalCopyFile(context, fileName)
+                    source.copyTo(copy, overwrite = true)
+                    externalUri(context, copy)
+                }.getOrNull()
+            } ?: return@launch
         openExternal(context, fileName, uri)
     }
 }
@@ -554,9 +617,10 @@ private fun openFetchedFileExternally(
         val uri =
             withContext(Dispatchers.IO) {
                 runCatching {
-                    AppContainer.fsRepository.readFileRaw(serverId ?: error(NO_SERVER), path)
-                }.mapCatching { writeExternalCopy(context, fileName, it) }
-                    .getOrElse { Uri.parse((api ?: error(NO_SERVER)).fsMediaUrl(path)) }
+                    val copy = externalCopyFile(context, fileName)
+                    AppContainer.fsRepository.readFileRawTo(serverId ?: error(NO_SERVER), path, copy)
+                    externalUri(context, copy)
+                }.getOrElse { Uri.parse((api ?: error(NO_SERVER)).fsMediaUrl(path)) }
             }
         openExternal(context, fileName, uri)
     }
@@ -567,6 +631,7 @@ internal fun CodePreview(
     content: String,
     path: String?,
     line: Int?,
+    topPadding: Dp = 0.dp,
 ) {
     // Cap render size; Sora virtualizes so 2k+ line files stay smooth.
     val capped = if (content.length > 200_000) content.take(200_000) + "\n…(truncated)" else content
@@ -574,7 +639,8 @@ internal fun CodePreview(
     CodeViewer(
         code = capped,
         language = language,
-        modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp, vertical = 8.dp),
+        modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp).padding(bottom = 8.dp),
+        contentPaddingTop = topPadding + 8.dp,
         showLineNumbers = true,
         // The screen is pure black, so the pinned gutter has to be too.
         gutterColor = NewTheme.Black,

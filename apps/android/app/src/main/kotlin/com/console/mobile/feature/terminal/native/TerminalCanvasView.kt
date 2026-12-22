@@ -289,7 +289,10 @@ internal class TerminalCanvasView(
         return when {
             dragSelecting -> {
                 when (event.actionMasked) {
-                    MotionEvent.ACTION_MOVE -> extendSelectionTo(event.x, event.y)
+                    MotionEvent.ACTION_MOVE -> {
+                        extendSelectionTo(event.x, event.y)
+                    }
+
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                         dragSelecting = false
                         showSelectionActions()
@@ -297,8 +300,14 @@ internal class TerminalCanvasView(
                 }
                 true
             }
-            event.actionMasked == MotionEvent.ACTION_DOWN && grabHandleAt(event.x, event.y) -> true
-            else -> gestureDetector.onTouchEvent(event) || super.onTouchEvent(event)
+
+            event.actionMasked == MotionEvent.ACTION_DOWN && grabHandleAt(event.x, event.y) -> {
+                true
+            }
+
+            else -> {
+                gestureDetector.onTouchEvent(event) || super.onTouchEvent(event)
+            }
         }
     }
 
@@ -353,13 +362,20 @@ internal class TerminalCanvasView(
         paint.isUnderlineText = false
         paint.isStrikeThruText = false
         when (currentFrame.cursorStyle) {
-            0 -> canvas.drawRect(left, top, left + max(2f * density, 2f), bottom, paint)
-            2 -> canvas.drawRect(left, bottom - max(2f * density, 2f), right, bottom, paint)
+            0 -> {
+                canvas.drawRect(left, top, left + max(2f * density, 2f), bottom, paint)
+            }
+
+            2 -> {
+                canvas.drawRect(left, bottom - max(2f * density, 2f), right, bottom, paint)
+            }
+
             3 -> {
                 paint.style = Paint.Style.STROKE
                 paint.strokeWidth = max(density, 1f)
                 canvas.drawRect(left, top, right, bottom, paint)
             }
+
             else -> {
                 paint.style = Paint.Style.FILL
                 canvas.drawRect(left, top, right, bottom, paint)
@@ -576,6 +592,7 @@ internal class TerminalCanvasView(
                                 clearSelection()
                                 true
                             }
+
                             MENU_SELECT_ALL -> {
                                 val currentFrame = frame
                                 if (currentFrame != null && selectionDelegate?.selectAll() == true) {
@@ -586,7 +603,10 @@ internal class TerminalCanvasView(
                                 }
                                 true
                             }
-                            else -> false
+
+                            else -> {
+                                false
+                            }
                         }
 
                     override fun onDestroyActionMode(mode: ActionMode) {

@@ -91,6 +91,22 @@ class ProjectStateHolder(
         _state.update { it.copy(deletedLoading = loading) }
     }
 
+    /** Fill in a server's lists from a saved copy; a list that already came from the server stays. */
+    fun seedServer(
+        serverId: String,
+        sessions: List<SessionListItem>?,
+        projects: List<ProjectInfo>?,
+    ) {
+        _state.update {
+            it.copy(
+                sessionsByServer =
+                    if (sessions == null || serverId in it.sessionsByServer) it.sessionsByServer else it.sessionsByServer + (serverId to sessions),
+                projectsByServer =
+                    if (projects == null || serverId in it.projectsByServer) it.projectsByServer else it.projectsByServer + (serverId to projects),
+            )
+        }
+    }
+
     fun setServerSessions(
         serverId: String,
         sessions: List<SessionListItem>,

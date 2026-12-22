@@ -7,6 +7,7 @@ is derived from the request size, so prompt growth and cache behaviour are
 deterministic and cost nothing. POST /__ctl {"delay": seconds} slows replies so a
 run can be kept active.
 """
+import gzip
 import json
 import os
 import sys
@@ -36,6 +37,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        if self.headers.get("Content-Encoding") == "gzip":
+            body = gzip.decompress(body)
         if self.path == "/__ctl":
             state.update(json.loads(body))
             return self._json(200, state)

@@ -3,7 +3,19 @@
 //! `SettingsWindow` as a single `mcp` field; rendering delegates here so
 //! this flow lives next to its state instead of inside the window file.
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
+/// How long a server may take to connect or ask for a sign-in.
+const SETTLE_TIMEOUT: Duration = Duration::from_secs(60);
+/// How long the server may take to finish a sign-in the browser completed.
+const EXCHANGE_TIMEOUT: Duration = Duration::from_secs(90);
+/// The event bus reports each step at once; this covers older servers and a
+/// dropped stream.
+const RECHECK: Duration = Duration::from_secs(2);
+
+const TIMEOUT_MSG: &str = "The local sign-in listener timed out before the browser returned. Return to Console and try again.";
+
+use console_core::signals;
 use console_core::types::mcp::{
     McpAuthType, McpConnectionStatus, McpServerConfig, McpTransportType,
 };
@@ -33,6 +45,7 @@ pub struct McpTabState {
     pub expanded_server_id: Option<String>,
     pub action_error: Option<String>,
     pub is_submitting: bool,
+    pub is_loading: bool,
 }
 
 impl McpTabState {
@@ -90,6 +103,7 @@ impl McpTabState {
             expanded_server_id: None,
             action_error: None,
             is_submitting: false,
+            is_loading: false,
         }
     }
 
@@ -110,11 +124,11 @@ impl McpTabState {
         client: console_core::ConsoleClient,
         cx: &mut Context<SettingsWindow>,
     ) {
+        self.is_loading = true;
+        cx.notify();
         let app = self.app.clone();
         cx.spawn(async move |entity, cx| {
-            let Ok(servers) = client.mcp.list_servers().await else {
-                return;
-            };
+            let result = client.mcp.list_servers().await;
             let _ = cx.update(|cx| {
                 let still_shown = app
                     .upgrade()
@@ -123,7 +137,7 @@ impl McpTabState {
                     return;
                 }
                 let _ = entity.update(cx, |window: &mut SettingsWindow, cx| {
-                    window.mcp.servers = servers;
+                    window.mcp.apply_server_list(result);
                     cx.notify();
                 });
             });
@@ -136,17 +150,29 @@ impl McpTabState {
         client: console_core::ConsoleClient,
         cx: &mut Context<SettingsWindow>,
     ) {
+        self.is_loading = true;
+        cx.notify();
         cx.spawn(async move |entity, cx| {
-            if let Ok(servers) = client.mcp.list_servers().await {
-                let _ = cx.update(|cx| {
-                    let _ = entity.update(cx, |window: &mut SettingsWindow, cx| {
-                        window.mcp.servers = servers;
-                        cx.notify();
-                    });
+            let result = client.mcp.list_servers().await;
+            let _ = cx.update(|cx| {
+                let _ = entity.update(cx, |window: &mut SettingsWindow, cx| {
+                    window.mcp.apply_server_list(result);
+                    cx.notify();
                 });
-            }
+            });
         })
         .detach();
+    }
+
+    fn apply_server_list(&mut self, result: anyhow::Result<Vec<McpServerConfig>>) {
+        self.is_loading = false;
+        match result {
+            Ok(servers) => {
+                self.servers = servers;
+                self.action_error = None;
+            }
+            Err(e) => self.action_error = Some(format!("Failed to load servers: {}", e)),
+        }
     }
 }
 
@@ -458,6 +484,13 @@ impl McpTabState {
                 };
                 let client = app.read(cx).client_for_selected_server();
                 let entity_clone = entity.clone();
+                let is_oauth = entity
+                    .read(cx)
+                    .mcp
+                    .servers
+                    .iter()
+                    .find(|s| s.id == id)
+                    .is_some_and(|s| s.auth_type == McpAuthType::Oauth2);
                 // Optimistically set to Connecting
                 entity.update(cx, |this, cx| {
                     if let Some(s) = this.mcp.servers.iter_mut().find(|s| s.id == id) {
@@ -470,7 +503,9 @@ impl McpTabState {
                     // OAuth flow with a now-dead redirect port. Cancel it
                     // before binding a fresh loopback so the new redirect
                     // URI is the one the server actually uses.
-                    let _ = client.mcp.reset_auth(&id).await;
+                    if is_oauth {
+                        let _ = client.mcp.reset_auth(&id).await;
+                    }
                     // Client-owned loopback, bound before connect
                     // so the redirect URI is known up front. Falls
                     // back to server loopback when the bind fails.
@@ -490,11 +525,14 @@ impl McpTabState {
                         });
                         return;
                     }
-                    // Poll until the server leaves `connecting` —
+                    // Follow the server until it leaves `connecting` —
                     // connected, failed, or waiting on the browser.
+                    let key = signals::mcp_server(&id);
+                    let deadline = Instant::now() + SETTLE_TIMEOUT;
                     let mut auth_url: Option<String> = None;
                     let mut done = false;
-                    for _ in 0..240 {
+                    while Instant::now() < deadline {
+                        let seen = signals::count(&key);
                         match client.mcp.list_servers().await {
                             Ok(list) => {
                                 let terminal =
@@ -533,7 +571,7 @@ impl McpTabState {
                                 return;
                             }
                         }
-                        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+                        signals::wait_for_change(&key, seen, RECHECK).await;
                     }
                     if done {
                         return;
@@ -556,7 +594,7 @@ impl McpTabState {
                     // Serve our own loopback, then forward the
                     // captured code+state into the pending server
                     // flow.
-                    let forwarded = match listener {
+                    let forwarded: Result<(), String> = match listener {
                         Some(listener) => {
                             let captured = tokio::task::spawn_blocking(move || {
                                 serve_mcp_callback_once(listener)
@@ -575,28 +613,28 @@ impl McpTabState {
                                         iss.as_deref(),
                                     )
                                     .await
-                                    .is_ok(),
-                                None => false,
+                                    .map_err(|err| format!("Sign-in failed: {err}")),
+                                None => Err(TIMEOUT_MSG.to_string()),
                             }
                         }
-                        None => false,
+                        None => Err(TIMEOUT_MSG.to_string()),
                     };
-                    if !forwarded {
+                    if let Err(message) = forwarded {
                         let _ = cx.update(|cx| {
                             entity_clone.update(cx, |this, cx| {
                                 if let Some(s) = this.mcp.servers.iter_mut().find(|s| s.id == id) {
-                                    s.status = McpConnectionStatus::Error(
-                                        "The local sign-in listener timed out before the browser returned. Return to Console and try again.".to_string(),
-                                    );
+                                    s.status = McpConnectionStatus::Error(message);
                                     cx.notify();
                                 }
                             });
                         });
                         return;
                     }
-                    // The exchange runs server-side now; poll for
+                    // The exchange runs server-side now; follow it to
                     // the terminal state.
-                    for _ in 0..360 {
+                    let deadline = Instant::now() + EXCHANGE_TIMEOUT;
+                    while Instant::now() < deadline {
+                        let seen = signals::count(&key);
                         match client.mcp.list_servers().await {
                             Ok(list) => {
                                 let terminal = list.iter().find(|s| s.id == id).map(|s| {
@@ -618,7 +656,7 @@ impl McpTabState {
                             }
                             Err(_) => break,
                         }
-                        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+                        signals::wait_for_change(&key, seen, RECHECK).await;
                     }
                 })
                 .detach();
@@ -666,6 +704,7 @@ impl McpTabState {
 
         McpPage {
             servers: self.servers.clone(),
+            loading: self.is_loading,
             expanded_server_id: self.expanded_server_id.clone(),
             action_error: self.action_error.clone(),
             on_open_add: modal.on_open_add,

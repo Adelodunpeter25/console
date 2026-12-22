@@ -182,6 +182,10 @@ impl MenuChip {
         self.selected = selected;
         self
     }
+    pub fn on_click(mut self, f: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        self.base = self.base.on_click(move |_, window, cx| f(window, cx));
+        self
+    }
 }
 
 impl Styled for MenuChip {

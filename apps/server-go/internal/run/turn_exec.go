@@ -17,6 +17,8 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/tools"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/mcp"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/stt"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/utils"
 )
 
 // runOneTurn builds the agent for one prompt and pumps its events to the
@@ -111,16 +113,17 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 		hub.Broadcast(loop.Event{Kind: loop.EventError, Text: err.Error()})
 		return err
 	}
+	utils.MarkHeldFilesSent(sessionID, dto.ContextFiles)
 	user := loop.UserMessage{
-		Role:         loop.RoleUser,
-		Content:      dto.Text,
-		ContextFiles: dto.ContextFiles,
-		Annotations:  dto.Annotations,
-		Synthetic:    dto.Synthetic,
-		Source:       dto.Source,
+		Role:           loop.RoleUser,
+		Content:        dto.Text,
+		ContextFiles:   dto.ContextFiles,
+		Annotations:    dto.Annotations,
+		Synthetic:      dto.Synthetic,
+		Source:         dto.Source,
 		SourceProvider: dto.SourceProvider,
-		ApprovalMode: string(mode),
-		WakeLabel:    wakeLabel,
+		ApprovalMode:   string(mode),
+		WakeLabel:      wakeLabel,
 	}
 	for _, a := range attachments {
 		user.Attachments = append(user.Attachments, loop.ImageAttachment{Data: a.Data, MimeType: a.MimeType})
@@ -168,6 +171,9 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 	// A turn is one user message: its index is how many user messages the
 	// session already holds (compaction never rewrites stored history).
 	turn := turnRef{Index: countUserMessages(history), UserMessageID: "msg_" + randomHex(16)}
+	if dto.ClientMessageID != "" {
+		turn.UserMessageID = clientUserMessageID(dto.ClientMessageID)
+	}
 	if dto.Synthetic && turn.Index > 0 {
 		// Wake turns belong to the user turn that started the work.
 		turn.Index--
@@ -188,6 +194,7 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 	// Bound before the tool list: requestFullAccess closes over both.
 	var registry *tools.Registry
 	var executor *loop.Executor
+	var loadCtx *loadContext
 	toolList := make([]tools.Tool, 0, len(tools.DefaultTools())+1)
 	for _, t := range tools.DefaultTools() {
 		switch t.Name() {
@@ -207,8 +214,20 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 			toolList = append(toolList, tools.NewBashJobTool(s.bashJobManager(), sessionID))
 		case "readFile", "read_file":
 			toolList = append(toolList, tools.NewReadFileTool(s.ReadFileToolOptions(model, providerID, modelID, header.Cwd, pins)))
-		case "renderImage":
-			toolList = append(toolList, tools.NewRenderImageTool(header.Cwd, sessionID, s.sessions.StoreImage))
+		case "showMedia":
+			toolList = append(toolList, tools.NewShowMediaTool(header.Cwd, sessionID, s.sessions.StoreImage))
+		case "viewMedia":
+			toolList = append(toolList, tools.NewViewMediaTool(tools.ViewMediaOptions{
+				Cwd:                header.Cwd,
+				CanSeeImages:       model.SupportsImages && DeliversToolResultImages(providerID),
+				Describer:          s.imageDescriber(model, providerID, pins),
+				RunModel:           modelID,
+				VisionModel:        s.visionLabel(model),
+				Transcriber:        stt.NewClient(""),
+				SupportsPdfInput:   model.SupportsPdfInput,
+				SupportsAudioInput: model.SupportsAudioInput,
+				SupportsVideoInput: model.SupportsVideoInput,
+			}))
 		case "listDir":
 			toolList = append(toolList, tools.NewListDirTool(header.Cwd))
 		case "writeFile":
@@ -229,7 +248,6 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 	if header.ProjectID != nil {
 		projectID = *header.ProjectID
 	}
-	toolList = append(toolList, tools.NewMemoryTool(projectID, s.memoryRegistry()))
 	toolList = append(toolList, tools.NewReadChatTool(sessionID, s.sessions))
 	// writePlan is offered in plan mode only: it is the sole file write a
 	// read-only run may make, and in every other mode write_file does the job.
@@ -239,19 +257,23 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 	if mode == permissions.PlanMode {
 		toolList = append(toolList, tools.NewWritePlanTool(header.Cwd))
 	}
-	toolList = append(toolList, tools.NewRequestFullAccessTool(askHandler, func() error {
-		if err := s.sessions.UpdateApprovalMode(sessionID, string(permissions.FullAccess)); err != nil {
-			return err
-		}
+	raiseMode := func(registry *tools.Registry, executor *loop.Executor) {
 		// Bash is sandboxed read-only in plan mode; swap in the real one.
 		registry.Replace(tools.NewBashToolWithCwd(s.bashJobManager(), header.Cwd, sessionID, runID))
 		executor.SetMode(permissions.FullAccess)
+	}
+	grantFullAccess := func() error {
+		if err := s.sessions.UpdateApprovalMode(sessionID, string(permissions.FullAccess)); err != nil {
+			return err
+		}
+		raiseMode(registry, executor)
 		hub.Broadcast(loop.Event{
 			Kind:         loop.EventSessionApprovalModeUpdated,
 			ApprovalMode: string(permissions.FullAccess),
 		})
 		return nil
-	}, func() bool {
+	}
+	toolList = append(toolList, tools.NewRequestFullAccessTool(askHandler, grantFullAccess, func() bool {
 		return executor != nil && executor.IsPlanMode()
 	}))
 	usage := &loop.UsageTracker{}
@@ -261,7 +283,8 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 	// workstation, built-in skills list, references of the capabilities that
 	// are on). What varies (mode, $chat refs, capabilities enabled
 	// mid-run, finished background work) rides in the request tail.
-	enabled := s.enabledCapabilities(sessionID)
+	caps := s.capabilitySnapshot(sessionID)
+	enabled := enabledCapabilities(caps)
 	frozenCaps := capabilityNames(enabled)
 	setup, frozenCaps := s.prompts.frozenSetup(sessionID, frozenCaps, func() string {
 		text := strings.TrimSpace(prompt.Setup + "\n\n" + codemode.SetupHint)
@@ -301,12 +324,33 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 			}
 			return ts
 		},
-		NestedTools: func(nested *tools.Registry) {
+		NestedTools: func(nested *tools.Registry, nestedExecutor *loop.Executor) error {
+			// These act on the registry or executor they were built with, so
+			// the parent's would change the parent's run instead of this one.
+			nested.Replace(tools.NewRequestFullAccessTool(askHandler, func() error {
+				if err := grantFullAccess(); err != nil {
+					return err
+				}
+				raiseMode(nested, nestedExecutor)
+				return nil
+			}, nestedExecutor.IsPlanMode))
+			nestedCtx := *loadCtx
+			nestedCtx.mode = func() string { return string(nestedExecutor.Mode()) }
+			nested.Replace(tools.NewReadSkillTool(s.readSkillCapabilities(&nestedCtx, nested), header.Cwd))
+			// File changes a subagent makes belong to the parent's turn.
+			nestedExecutor.OnBeforeExecute = executor.OnBeforeExecute
+			nestedExecutor.OnAfterExecute = executor.OnAfterExecute
 			if mcpManager != nil {
 				if lt := mcp.NewLoadToolsTool(mcpManager, nested); lt != nil {
 					nested.Add(lt)
 				}
 			}
+			rt, err := codemode.NewRuntime(nestedExecutor, codemode.Options{MCP: s.mcpManager, SessionID: sessionID})
+			if err != nil {
+				return err
+			}
+			nested.Add(codemode.NewCodeTool(rt), codemode.NewCodeResetTool(rt))
+			return nil
 		},
 		ToolDefs: func() []tools.Definition {
 			var defs []tools.Definition
@@ -331,8 +375,14 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 		ApprovalMode: mode,
 		CurrentMode:  func() permissions.Mode { return executor.Mode() },
 		Guard:        guard,
-		OnEvent:      hub.Broadcast,
-		Usage:        usage,
+		// Detached subagents can finish after this run's hub closes. Route
+		// their lifecycle events to whichever run owns the session then.
+		OnEvent: func(e loop.Event) {
+			if live := s.Hub(sessionID); live != nil {
+				live.Broadcast(e)
+			}
+		},
+		Usage: usage,
 	}))
 	registry = tools.NewRegistry(toolList...)
 	// MCP servers load on demand through loadTools (kept for subagents and
@@ -347,7 +397,13 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 	// Capabilities that are on restore here, appended after everything else so
 	// the provider's cached tool prefix stays stable. A failed load is
 	// reported to the model so it says so instead of calling into the void.
-	loadCtx := &loadContext{sessionID: sessionID, projectID: projectID, cwd: header.Cwd, mode: string(mode), browserHandler: s.browserManager.HandlerFor(sessionID)}
+	runMode := func() string {
+		if executor != nil {
+			return string(executor.Mode())
+		}
+		return string(mode)
+	}
+	loadCtx = &loadContext{sessionID: sessionID, projectID: projectID, cwd: header.Cwd, mode: runMode, caps: caps, browserHandler: s.browserManager.HandlerFor(sessionID)}
 	for _, failure := range s.loadCapabilities(loadCtx, registry) {
 		user.Content += "\n\n" + failure
 	}
@@ -387,6 +443,9 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 	}
 	rt, err := cmManager.Get(sessionID, executor)
 	if err == nil {
+		if ranCode(history) {
+			rt.WarnIfNew()
+		}
 		registry.Add(codemode.NewCodeTool(rt), codemode.NewCodeResetTool(rt))
 	} else {
 		slog.Error("failed to initialize codemode runtime", "session", sessionID, "error", err)
@@ -436,11 +495,17 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 	agent.StripImages = stripImages
 
 	if dto.Synthetic {
+		for _, work := range dto.woken {
+			if end := subagentEndEvent(work); end != nil {
+				hub.Broadcast(*end)
+			}
+		}
 		hub.Broadcast(loop.Event{Kind: loop.EventBackgroundContinue, Text: wakeMessage(dto.woken), Message: dto.woken})
 		hub.Broadcast(loop.Event{Kind: loop.EventTurnStart})
 		s.notifyResumed(sessionID, wakeMessage(dto.woken))
 	} else {
-		hub.Broadcast(loop.Event{Kind: loop.EventTurnStart, Text: dto.Text, Source: dto.Source, SourceProvider: dto.SourceProvider, User: &user})
+		wireUser := s.withImageRefs(sessionID, user)
+		hub.Broadcast(loop.Event{Kind: loop.EventTurnStart, Text: dto.Text, Source: dto.Source, SourceProvider: dto.SourceProvider, User: &wireUser})
 		if dto.Source != "" && turn.Index == 0 {
 			label := "Scheduled automation running"
 			if dto.Source == "webhook" {

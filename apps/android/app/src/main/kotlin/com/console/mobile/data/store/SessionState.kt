@@ -15,12 +15,16 @@ data class SessionViewState(
     val thinkingLevel: String? = null,
     // Set when the chat lives in a worktree; null for a plain checkout.
     val worktreeBranch: String? = null,
+    // Name of the private folder copy a box chat lives in.
+    val boxName: String? = null,
     // The server's own project link. A worktree chat's cwd moves to the
     // worktree folder, outside the project's path, so path matching alone
     // loses the project; this id survives the move.
     val projectId: String? = null,
     // A new chat that will start in a fresh worktree once its first message creates the session.
     val worktreePending: Boolean = false,
+    // A new chat that will get a private copy of the project folder on creation.
+    val boxPending: Boolean = false,
     // Branch the pending worktree is cut from; null lets the server use the repo default.
     val worktreeBase: String? = null,
     // A new chat where "No project" was picked on purpose, so it reads as that

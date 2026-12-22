@@ -151,7 +151,11 @@ fun sentPromptText(text: String): String {
 
 /** Convert a UTF-8 byte range into a Char index range, or null when the
  * range is out of bounds or splits a code point. */
-fun byteRangeToIndexRange(text: String, startByte: Int, endByte: Int): IntRange? {
+fun byteRangeToIndexRange(
+    text: String,
+    startByte: Int,
+    endByte: Int,
+): IntRange? {
     fun toIndex(byte: Int): Int? {
         if (byte < 0) return null
         var bytes = 0
@@ -160,12 +164,13 @@ fun byteRangeToIndexRange(text: String, startByte: Int, endByte: Int): IntRange?
             if (bytes == byte) return i
             val cp = text.codePointAt(i)
             val w = Character.charCount(cp)
-            val blen = when {
-                cp < 0x80 -> 1
-                cp < 0x800 -> 2
-                cp < 0x10000 -> 3
-                else -> 4
-            }
+            val blen =
+                when {
+                    cp < 0x80 -> 1
+                    cp < 0x800 -> 2
+                    cp < 0x10000 -> 3
+                    else -> 4
+                }
             if (byte in (bytes + 1) until (bytes + blen)) return null
             bytes += blen
             i += w
@@ -199,14 +204,22 @@ fun bubbleMentionsFromResolved(
                 val provider = ref.substringBefore(':', "").ifEmpty { null }
                 models += ModelMention(range, provider, ref.substringAfter(':'))
             }
+
             m.kind == "skill" || m.path.startsWith("skill:") -> {
                 skills = skills + SkillMention(range, m.path.removePrefix("skill:"))
             }
+
             m.kind == "chat" || m.path.startsWith("chat:") -> {
                 chats = chats + ChatMention(range, m.path.removePrefix("chat:"))
             }
-            m.kind == "image" || m.path.startsWith("image:") -> Unit
-            else -> files += FileMention(range, m.path)
+
+            m.kind == "image" || m.path.startsWith("image:") -> {
+                Unit
+            }
+
+            else -> {
+                files += FileMention(range, m.path)
+            }
         }
     }
     return BubbleMentions(displayText, files, models, skills, chats) to comments

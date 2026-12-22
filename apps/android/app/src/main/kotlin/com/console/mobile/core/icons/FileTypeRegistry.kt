@@ -1,6 +1,5 @@
 package com.console.mobile.core.icons
 
-
 /*
  * Which file-type icon a path or code-fence language gets.
  *

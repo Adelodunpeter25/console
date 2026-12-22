@@ -120,7 +120,8 @@ install: build-server
 		"$(INSTALL_DIR)/console$(EXEEXT)" stop; \
 	fi; \
 	mv ./console$(EXEEXT) "$(INSTALL_DIR)/console$(EXEEXT)"; \
-	echo "Installed $(INSTALL_DIR)/console$(EXEEXT)"; \
+	touch "$(INSTALL_DIR)/.console-pinned"; \
+	echo "Installed $(INSTALL_DIR)/console$(EXEEXT) (auto-update paused; 'console upgrade' resumes it)"; \
 	if [ "$$was_running" = "1" ]; then \
 		echo "Restarting daemon on the new binary..."; \
 		"$(INSTALL_DIR)/console$(EXEEXT)" start; \

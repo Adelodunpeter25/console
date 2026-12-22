@@ -9,7 +9,7 @@ import "errors"
 const IrohAvailable = false
 
 // StartIroh always fails on platforms without the iroh libraries.
-func StartIroh(dir, target string, onReady func(nodeID string)) (func(), error) {
+func StartIroh(dir, target string, peer Protocol, onReady func(nodeID string, open Opener)) (func(), error) {
 	return func() {}, errors.New("this platform has no iroh backend")
 }
 

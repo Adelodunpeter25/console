@@ -19,7 +19,7 @@ import com.console.mobile.core.icons.getLanguageIconKey
 import com.console.mobile.core.icons.getProviderIconKey
 import com.console.mobile.core.util.getToolIcon
 import com.console.mobile.data.model.ToolCall
-import io.github.lyxnx.compose.ui.tablericons.outline.Globe
+import io.github.lyxnx.compose.ui.tablericons.outline.World
 
 /**
  * Generic skill sparkle icon matching desktop's Sparkle glyph.
@@ -30,24 +30,7 @@ fun SkillIcon(
     tint: androidx.compose.ui.graphics.Color = com.console.mobile.ui.theme.NewTheme.Accent,
     modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
-    val request =
-        remember(context) {
-            ImageRequest
-                .Builder(context)
-                .data("file:///android_asset/icons/sparkle.svg")
-                .decoderFactory(SvgDecoder.Factory())
-                .build()
-        }
-    AsyncImage(
-        model = request,
-        contentDescription = null,
-        colorFilter =
-            androidx.compose.ui.graphics.ColorFilter
-                .tint(tint),
-        contentScale = ContentScale.Fit,
-        modifier = modifier.size(sizeDp.dp),
-    )
+    AssetIcon(AssetIconName.Sparkle, sizeDp, tint, modifier = modifier)
 }
 
 /** Brain icon matching desktop's Brain glyph for thinking blocks. */
@@ -57,24 +40,7 @@ fun BrainIcon(
     tint: androidx.compose.ui.graphics.Color = com.console.mobile.ui.theme.NewTheme.Accent,
     modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
-    val request =
-        remember(context) {
-            ImageRequest
-                .Builder(context)
-                .data("file:///android_asset/icons/brain.svg")
-                .decoderFactory(SvgDecoder.Factory())
-                .build()
-        }
-    AsyncImage(
-        model = request,
-        contentDescription = null,
-        colorFilter =
-            androidx.compose.ui.graphics.ColorFilter
-                .tint(tint),
-        contentScale = ContentScale.Fit,
-        modifier = modifier.size(sizeDp.dp),
-    )
+    AssetIcon(AssetIconName.Brain, sizeDp, tint, modifier = modifier)
 }
 
 private fun assetUri(
@@ -124,23 +90,11 @@ fun ToolIcon(
     if (call.icon == "code") {
         FileIcon(iconKey = "javascript", sizeDp = sizeDp, modifier = modifier)
     } else if (call.icon == "computer") {
-        val context = LocalContext.current
-        val request =
-            remember(context) {
-                ImageRequest
-                    .Builder(context)
-                    .data("file:///android_asset/icons/computer.svg")
-                    .decoderFactory(SvgDecoder.Factory())
-                    .build()
-            }
-        AsyncImage(
-            model = request,
-            contentDescription = null,
-            colorFilter =
-                androidx.compose.ui.graphics.ColorFilter
-                    .tint(com.console.mobile.ui.theme.NewTheme.TextSecondary),
-            contentScale = ContentScale.Fit,
-            modifier = modifier.size(sizeDp.dp),
+        AssetIcon(
+            AssetIconName.Computer,
+            sizeDp,
+            com.console.mobile.ui.theme.NewTheme.TextSecondary,
+            modifier = modifier,
         )
     } else {
         Icon(
@@ -192,7 +146,11 @@ fun ProviderIcon(
         model = request,
         contentDescription = provider,
         onError = { if (useColor) useColor = false },
-        colorFilter = tint?.let { androidx.compose.ui.graphics.ColorFilter.tint(it) },
+        colorFilter =
+            tint?.let {
+                androidx.compose.ui.graphics.ColorFilter
+                    .tint(it)
+            },
         contentScale = ContentScale.Fit,
         modifier = modifier.size(sizeDp.dp),
     )
@@ -210,7 +168,7 @@ fun Favicon(
 ) {
     val fallback: @Composable () -> Unit = {
         androidx.compose.material3.Icon(
-            io.github.lyxnx.compose.ui.tablericons.TablerIcons.Outline.Globe,
+            io.github.lyxnx.compose.ui.tablericons.TablerIcons.Outline.World,
             contentDescription = null,
             tint = com.console.mobile.ui.theme.NewTheme.TextMuted,
             modifier = Modifier.size(sizeDp.dp),

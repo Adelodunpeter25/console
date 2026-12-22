@@ -18,7 +18,9 @@ import (
 	_ "net/http/pprof"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/auth"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/cli/commands"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/cli/daemon"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/cloudauth"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/db"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/gitconfig"
@@ -28,8 +30,10 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/routes"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/run"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/egress"
 	fssvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/fs"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/terminal"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/usagestats"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/sysproc"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/tunnel"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/tunnel/opentunnel"
@@ -94,6 +98,38 @@ func startDeletedChatSweep(runs *run.Service) func() {
 // It returns a stop func for shutdown; cleanup never fails server startup.
 func startLogPrune() func() {
 	prune := func() { daemon.PruneOldLogs(time.Now()) }
+	prune()
+	ticker := time.NewTicker(retentionSweepInterval)
+	done := make(chan struct{})
+	go func() {
+		defer crashreport.Recover()
+		for {
+			select {
+			case <-ticker.C:
+				prune()
+			case <-done:
+				return
+			}
+		}
+	}()
+	return func() {
+		ticker.Stop()
+		close(done)
+	}
+}
+
+// startUsagePrune drops usage rows older than the stats API can return, so
+// the table does not keep every token count ever recorded.
+func startUsagePrune(manager *db.DB) func() {
+	stats := usagestats.NewService(manager)
+	prune := func() {
+		before := time.Now().AddDate(0, 0, -400).UnixMilli()
+		if n, err := stats.PurgeBefore(before); err != nil {
+			slog.Warn("usage prune failed", "error", err)
+		} else if n > 0 {
+			slog.Info("pruned old usage runs", "count", n)
+		}
+	}
 	prune()
 	ticker := time.NewTicker(retentionSweepInterval)
 	done := make(chan struct{})
@@ -202,6 +238,7 @@ func Run() error {
 	} else {
 		ports.Reserve(3000)
 	}
+	ports.LoadDismissed(filepath.Join(utils.ConsoleStorageDir(), "removed-ports.json"))
 	ports.StartReaper(5 * time.Second)
 	notifications := notification.NewService()
 
@@ -227,10 +264,41 @@ func Run() error {
 	// Spent grants are purged here instead: the table would otherwise grow
 	// without bound, one row per pairing attempt.
 	manager.PurgePairingGrants(time.Now().UnixMilli())
+	tunnelDir := filepath.Join(utils.ConsoleStorageDir(), "tunnel")
+	account := &cloudauth.Service{Dir: utils.ConsoleStorageDir(), Info: func() cloudauth.Info {
+		info := cloudauth.Info{Name: identity.Name}
+		if remote, ok := tunnel.ReadInfo(tunnelDir); ok {
+			info.NodeID, info.PublicURL = remote.NodeID, remote.URL
+		}
+		if settings, err := egress.LoadSettings(utils.ConsoleStorageDir()); err == nil {
+			info.ShareInternet = settings.Share
+		}
+		return info
+	}}
+	accountService = account
+	egressService = &egress.Service{Dir: utils.ConsoleStorageDir(), Peers: account.Peers, Refresh: account.Sync, OnListen: ports.Reserve}
+	account.OnPeers = func(peers []cloudauth.Peer) {
+		if err := egress.SavePeers(utils.ConsoleStorageDir(), peers); err != nil {
+			slog.Warn("could not save the peer list", "error", err)
+		}
+	}
+	account.Start()
+	defer account.Close()
 	app, runs, shutdownAll := routes.New(routes.Config{
 		DB: manager, Watch: watch, Ports: ports, Notifications: notifications,
 		TokenIssuer: tokenIssuer, Identity: identity,
+		Account: account, StorageDir: utils.ConsoleStorageDir(),
+		Egress: egressService,
 	})
+	runs.BrowserManager().Proxy = egressService.ProxyURL
+	egressService.Start()
+	// Keeps the server on the latest release, restarting only while idle.
+	// Its routes must exist before the listener starts.
+	updater := commands.StartAutoUpdate(commands.AutoUpdateOptions{
+		Busy:     runs.Busy,
+		Announce: func(commit string) { notifications.Push(run.ServerUpdatingNotification(commit)) },
+	})
+	routes.RegisterUpdateRoutes(app, updater.Status, updater.Update)
 	sessionSvc := services.NewSessionService(manager)
 
 	// Chats settled for 7 days are soft-deleted; deleted chats stay
@@ -249,6 +317,9 @@ func Run() error {
 	// accumulate a row per attempt.
 	stopGrantPurge := startGrantPurge(manager)
 	defer stopGrantPurge()
+
+	stopUsagePrune := startUsagePrune(manager)
+	defer stopUsagePrune()
 
 	// Warm the Antigravity model cache in the background when logged in, so
 	// the provider catalog serves discovered models (with context windows)
@@ -299,8 +370,10 @@ func Run() error {
 	// Remote access: a permanent public HTTPS address through OpenTunnel,
 	// created on the first start and resumed on every later one. A tunnel that
 	// cannot be reached never stops the server; it keeps retrying.
-	stopTunnel := startRemoteAccess(addr)
+	stopTunnel := startRemoteAccess(addr, ports)
 	defer stopTunnel()
+
+	defer updater.Stop()
 
 	quit := make(chan os.Signal, 1)
 	sysproc.NotifySignals(quit)
@@ -311,6 +384,9 @@ func Run() error {
 	// shutdown waits for exactly that. Ending them first turns a shutdown
 	// that would sit out the full timeout into an immediate one.
 	routes.CloseStreams()
+	// Before the slower cleanup: a supervisor that gives up waiting and kills
+	// this process would leave the browser running and holding its profile.
+	runs.BrowserManager().Close()
 	// The HTTP listener drains first, then everything the server owns stops.
 	_ = app.ShutdownWithTimeout(2 * time.Second)
 	// Stop the server means stop everything it owns: in-flight agent runs,
@@ -334,7 +410,7 @@ func remoteAccessDisabled() bool {
 // (or opentunnel, off, false, no, disabled) asks for OpenTunnel, and a failed
 // iroh start falls back to it. CONSOLE_REMOTE=off skips remote access;
 // CONSOLE_TUNNEL_API points OpenTunnel elsewhere.
-func startRemoteAccess(listenAddr string) func() {
+func startRemoteAccess(listenAddr string, ports *terminal.PortRegistry) func() {
 	if remoteAccessDisabled() {
 		slog.Info("remote access is off (CONSOLE_REMOTE)")
 		return func() {}
@@ -347,27 +423,45 @@ func startRemoteAccess(listenAddr string) func() {
 	}
 	target := net.JoinHostPort("127.0.0.1", port)
 	dir := filepath.Join(utils.ConsoleStorageDir(), "tunnel")
+	webhooks, portLinks := webhookTunnelEnabled(), portLinksEnabled()
 	if tunnel.IrohSelected() {
-		stopIroh, err := tunnel.StartIroh(dir, target, func(id string) {
+		stopIroh, err := tunnel.StartIroh(dir, target, tunnel.Protocol{ALPN: egress.ALPN, Serve: egressService.ServeStream}, func(id string, open tunnel.Opener) {
+			egressService.SetOpener(open)
 			// Record the backend before announcing readiness, so a pairing
 			// process reads iroh rather than a fallback's stale address.
 			_ = tunnel.SetBackend(dir, tunnel.BackendIroh)
 			slog.Info("remote access ready", "iroh_node_id", id)
+			// The other servers need the node ID to recognise this one.
+			accountService.Refresh()
 		})
 		if err == nil {
-			stopWebhookTunnel := func() {}
-			if webhookTunnelEnabled() {
-				stopWebhookTunnel = startOpenTunnel(dir, target, false)
+			stopOpen := func() {}
+			if webhooks || portLinks {
+				manager, stop := startOpenTunnel(dir, target, false, !webhooks)
+				stopOpen = stop
+				if manager != nil && portLinks {
+					stopOpen = startPortLinks(manager, ports, stop)
+				}
 			}
 			return func() {
-				stopWebhookTunnel()
+				stopOpen()
 				stopIroh()
 			}
 		}
 		slog.Warn("iroh unavailable, falling back to OpenTunnel", "error", err)
 	}
-	return startOpenTunnel(dir, target, true)
+	manager, stopOpen := startOpenTunnel(dir, target, true, false)
+	if manager != nil && portLinks {
+		stopOpen = startPortLinks(manager, ports, stopOpen)
+	}
+	return func() {
+		stopOpen()
+	}
 }
+
+var accountService *cloudauth.Service
+
+var egressService *egress.Service
 
 func webhookTunnelEnabled() bool {
 	switch strings.ToLower(strings.TrimSpace(os.Getenv("CONSOLE_WEBHOOK_TUNNEL"))) {
@@ -377,16 +471,52 @@ func webhookTunnelEnabled() bool {
 	return true
 }
 
+// portLinksEnabled reports whether forwarded ports get their own OpenTunnel
+// hostname. CONSOLE_PORT_TUNNEL=off gives them no public URL.
+func portLinksEnabled() bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("CONSOLE_PORT_TUNNEL"))) {
+	case "0", "off", "false", "no", "disabled":
+		return false
+	}
+	return true
+}
+
+// startPortLinks gives every forwarded port its own public hostname.
+func startPortLinks(manager *opentunnel.Manager, ports *terminal.PortRegistry, stopTunnel func()) func() {
+	links := &opentunnel.PortLinks{
+		Manager:  manager,
+		Ports:    ports.Forwarded,
+		Dial:     terminal.DialLoopbackContext,
+		Reserve:  ports.Reserve,
+		Release:  ports.Release,
+		OnChange: ports.URLsChanged,
+	}
+	ports.SetURLFunc(links.URL)
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		defer crashreport.Recover()
+		links.Run(ctx)
+	}()
+	return func() {
+		cancel()
+		stopTunnel()
+	}
+}
+
 // startOpenTunnel opens the OpenTunnel backend. When primary is true it records
 // OpenTunnel as the active pairing backend; when false it runs alongside iroh
 // solely to provide a public HTTPS URL for webhooks.
-func startOpenTunnel(dir, target string, primary bool) func() {
+func startOpenTunnel(dir, target string, primary, portsOnly bool) (*opentunnel.Manager, func()) {
 	manager := &opentunnel.Manager{
-		API:    os.Getenv("CONSOLE_TUNNEL_API"),
-		Dir:    dir,
-		Target: target,
-		Logger: slog.Default(),
+		API:           os.Getenv("CONSOLE_TUNNEL_API"),
+		Dir:           dir,
+		Target:        target,
+		Logger:        slog.Default(),
+		NoServerRoute: portsOnly,
 		OnReady: func(url string) {
+			if portsOnly {
+				return
+			}
 			if primary {
 				slog.Info("remote access ready", "url", url)
 			} else {
@@ -400,15 +530,15 @@ func startOpenTunnel(dir, target string, primary bool) func() {
 		} else {
 			slog.Warn("webhook tunnel is unavailable", "error", err)
 		}
-		return func() {}
+		return nil, func() {}
 	}
 	if primary {
 		_ = tunnel.SetBackend(dir, tunnel.BackendOpenTunnel)
 		slog.Info("remote access starting", "url", manager.URL())
-	} else {
+	} else if !portsOnly {
 		slog.Info("webhook tunnel starting", "url", manager.URL())
 	}
-	return manager.Close
+	return manager, manager.Close
 }
 
 // startDebugPprof serves net/http/pprof when CONSOLE_DEBUG_PPROF_ADDR names

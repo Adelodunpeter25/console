@@ -39,7 +39,7 @@ impl ConsoleDesktopApp {
 
         #[cfg(not(target_os = "macos"))]
         {
-            let click_entity = entity.clone();
+            let click_entity = entity;
             cx.on_system_notification_response(move |response, cx| {
                 if let Some(session_id) = parse_session_id_from_ident(&response.tag)
                     && let Some(app) = click_entity.upgrade()
@@ -93,10 +93,9 @@ impl ConsoleDesktopApp {
                 self.set_suggestions(&session_id, event.items.clone(), cx);
             }
             "read_state" => {
-                // Another device (or this one) read or unread a chat. Refresh
-                // that server's headers so the dot and the Dock badge follow
-                // without waiting for the poll. Cheap: one list request.
-                self.load_environment_sessions(env_id.to_string(), cx);
+                // Another device (or this one) read or unread a chat: the dot
+                // and the Dock badge follow its header.
+                self.refresh_notified_session(env_id, &session_id, cx);
             }
             "session_deleted" => {
                 // The chat was deleted (here, on another device, or by the
@@ -115,6 +114,19 @@ impl ConsoleDesktopApp {
                 self.refresh_dock_badge();
                 cx.notify();
             }
+            "server_updating" => {
+                // The server is restarting on a new build; the reconnect that
+                // follows is expected. In-app only: a system banner here would
+                // have no chat to open.
+                self.set_error(event.body.clone(), cx);
+            }
+            "browser_tabs" => {
+                // Silent: the chat's agent browser tabs changed. Refresh
+                // once so the Watch Browser pill follows without polling.
+                if !session_id.is_empty() {
+                    self.refresh_agent_browser_tabs(&session_id, cx);
+                }
+            }
             "background_work" => {
                 // Background shell status changed: refresh the session's work
                 // list so the shell pill updates immediately.
@@ -123,6 +135,16 @@ impl ConsoleDesktopApp {
                 }
             }
             _ => self.show_session_banner(env_id, event, cx),
+        }
+    }
+
+    /// Bring the chat a notification is about up to date, unless this server
+    /// already sent the header on the bus.
+    fn refresh_notified_session(&mut self, env_id: &str, session_id: &str, cx: &mut Context<Self>) {
+        if session_id.is_empty() {
+            self.load_environment_sessions(env_id.to_string(), cx);
+        } else if !self.bus_header_servers.contains(env_id) {
+            self.refresh_session_header(env_id, session_id, cx);
         }
     }
 
@@ -135,30 +157,24 @@ impl ConsoleDesktopApp {
         let session_id = event.session_id.clone();
         let title = normalize_notification_title(&event.title);
         let subtitle = event.subtitle.clone();
-        let body = event.body.clone();
+        let body = event.body;
         // A banner click must find its server even for a chat the sidebar has
         // not listed yet, and a chat that just finished should show up there.
         self.record_chat_server(&session_id, env_id);
-        self.load_environment_sessions(env_id.to_string(), cx);
-        // Suppress the banner when the user is already viewing this session and
-        // the window is active: silent in-app update, matching mobile. If the
-        // window is in the background, notify even for the chat on screen. The
-        // same identifier replaces the previous banner instead of stacking.
-        let viewing = if self.is_window_active {
-            self.active_pane_id
-                .as_deref()
-                .and_then(|pane| self.active_session_for_pane(pane))
-        } else {
-            None
-        };
-        match decide_notification(viewing.as_deref(), &session_id) {
-            NotificationDecision::SuppressViewing => {
-                #[cfg(target_os = "macos")]
-                macos_notifications::clear_for_session(&session_id);
-                #[cfg(not(target_os = "macos"))]
-                cx.dismiss_system_notification(&notification_ident(&session_id))
-                    .detach();
-            }
+        self.refresh_notified_session(env_id, &session_id, cx);
+        // A focused window never posts a banner, for any chat: the sidebar
+        // refresh above is the in-app update. Only a background window notifies.
+        // The same identifier replaces the previous banner instead of stacking.
+        if self.is_window_active {
+            #[cfg(target_os = "macos")]
+            macos_notifications::clear_for_session(&session_id);
+            #[cfg(not(target_os = "macos"))]
+            cx.dismiss_system_notification(&notification_ident(&session_id))
+                .detach();
+            return;
+        }
+        match decide_notification(None, &session_id) {
+            NotificationDecision::SuppressViewing => {}
             NotificationDecision::Notify => {
                 #[cfg(target_os = "macos")]
                 macos_notifications::notify_session(&session_id, &title, &subtitle, &body);

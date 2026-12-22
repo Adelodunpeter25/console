@@ -22,7 +22,6 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -34,10 +33,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.console.mobile.AppContainer
-import com.console.mobile.core.util.openInBrowser
-import com.console.mobile.feature.chat.markdown.CustomMarkdown
 import com.console.mobile.SharedNative
+import com.console.mobile.core.util.openInBrowser
 import com.console.mobile.feature.chat.DiffView
+import com.console.mobile.feature.chat.markdown.CustomMarkdown
 import com.console.mobile.ui.components.common.new.ActionButton
 import com.console.mobile.ui.components.common.new.ActionButtonKind
 import com.console.mobile.ui.components.common.new.BaseSheet
@@ -78,7 +77,6 @@ fun PullRequestDetailScreen(
     modifier: Modifier = Modifier,
 ) {
     val repository = AppContainer.pullRequestRepository
-    val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var detail by remember { mutableStateOf<PullRequestDetail?>(repository.cachedDetail(serverId, owner, repo, number)) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -134,7 +132,7 @@ fun PullRequestDetailScreen(
                         onMarkReady = {
                             markingReady = true
                             mergeError = null
-                            scope.launch {
+                            AppContainer.actionScope.launch {
                                 repository
                                     .markReady(serverId, owner, repo, number)
                                     .onSuccess { reload++ }
@@ -145,7 +143,8 @@ fun PullRequestDetailScreen(
                     )
                 }
             }
-            error != null ->
+
+            error != null -> {
                 EmptyView(
                     title = "Could not load pull request",
                     description = error,
@@ -153,7 +152,11 @@ fun PullRequestDetailScreen(
                     iconTint = NewTheme.Danger,
                     action = { ActionButton("Retry", { reload++ }) },
                 )
-            else -> DetailSkeleton()
+            }
+
+            else -> {
+                DetailSkeleton()
+            }
         }
     }
 
@@ -169,7 +172,7 @@ fun PullRequestDetailScreen(
                         merging = true
                         mergeError = null
                         mergeSheet = false
-                        scope.launch {
+                        AppContainer.actionScope.launch {
                             repository
                                 .merge(serverId, owner, repo, number, method, d.head_ref_oid)
                                 .onSuccess {
@@ -329,7 +332,11 @@ private fun SummaryTab(
         if (d.linked_sessions.isNotEmpty()) {
             item {
                 Column(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(NewTheme.FieldRadius)).background(NewTheme.Card).padding(12.dp),
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(NewTheme.FieldRadius))
+                        .background(NewTheme.Card)
+                        .padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Text("Sessions", color = NewTheme.TextMuted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
@@ -448,7 +455,7 @@ private fun TimelineTab(d: PullRequestDetail) {
                 .PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        items(entries.size) { i ->
+        items(entries.size, key = { i -> "${entries[i].first}-${entries[i].third.second}-$i" }) { i ->
             val (author, verb, rest) = entries[i]
             Column(
                 Modifier
@@ -498,16 +505,24 @@ private fun CodeTab(
     LaunchedEffect(nearEnd, state.files.size) { if (nearEnd) state.loadMore() }
 
     when {
-        state.files.isEmpty() && state.error != null ->
+        state.files.isEmpty() && state.error != null -> {
             EmptyView(
                 "Could not load files",
                 description = state.error,
                 icon = TablerIcons.Outline.GitPullRequest,
                 iconTint = NewTheme.Danger,
             )
-        state.files.isEmpty() && (state.loading || !state.requested) -> FilesSkeleton()
-        state.files.isEmpty() -> EmptyView("No changed files", icon = TablerIcons.Outline.GitPullRequest)
-        else ->
+        }
+
+        state.files.isEmpty() && (state.loading || !state.requested) -> {
+            FilesSkeleton()
+        }
+
+        state.files.isEmpty() -> {
+            EmptyView("No changed files", icon = TablerIcons.Outline.GitPullRequest)
+        }
+
+        else -> {
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
@@ -530,6 +545,7 @@ private fun CodeTab(
                     ) { Text(message, color = NewTheme.Danger, fontSize = 13.sp, modifier = Modifier.padding(8.dp)) }
                 }
             }
+        }
     }
 }
 

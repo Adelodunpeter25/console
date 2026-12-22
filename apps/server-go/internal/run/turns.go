@@ -102,6 +102,9 @@ func (s *Service) execute(ctx context.Context, sessionID, runID string, first Pr
 					}
 				}
 			}
+			// A completion landing between nextTurn's check and the slot
+			// release saw an active run and could not wake the session.
+			s.wakeIfIdle(sessionID)
 			return
 		}
 		nextCtx, nextCancel := context.WithCancelCause(context.Background())

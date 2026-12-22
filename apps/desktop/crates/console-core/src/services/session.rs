@@ -1,5 +1,6 @@
 use crate::types::*;
-use crate::utils::HttpTransport;
+use crate::utils::http_transport::HttpStatusError;
+use crate::utils::{HttpTransport, reply_was_lost};
 use anyhow::{Context, Result, anyhow};
 use prost::Message;
 use serde::{Deserialize, Serialize};
@@ -21,9 +22,30 @@ struct SessionLayoutData {
 
 const PROTO_CONTENT_TYPE: &str = "application/x-protobuf";
 
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentBrowserTab {
+    pub id: String,
+    #[serde(default)]
+    pub url: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub active: bool,
+}
+
+/// Tries at launching one chat before its prompt goes back to the composer.
+const LAUNCH_ATTEMPTS: u32 = 4;
+
+fn random_id() -> String {
+    use std::hash::{BuildHasher, RandomState};
+    let part = || RandomState::new().hash_one(std::time::SystemTime::now());
+    format!("{:016x}{:016x}", part(), part())
+}
+
 #[derive(Clone)]
 pub struct SessionService {
-    transport: HttpTransport,
+    pub(super) transport: HttpTransport,
 }
 
 impl SessionService {
@@ -98,6 +120,37 @@ impl SessionService {
                 body.error
                     .unwrap_or_else(|| "Failed to list sessions".into())
             ))
+        }
+    }
+
+    /// The agent browser tabs open on the server for one chat.
+    pub async fn browser_tabs(&self, id: &str) -> Result<Vec<AgentBrowserTab>> {
+        let url = self
+            .transport
+            .url(&format!(
+                "/api/sessions/{}/browser/tabs",
+                urlencoding::encode(id)
+            ))
+            .await;
+        let resp = self
+            .transport
+            .client()
+            .get(&url)
+            .headers(self.transport.build_headers().await)
+            .send()
+            .await
+            .context("Failed to get agent browser tabs")?;
+        let body: ApiResponse<Vec<AgentBrowserTab>> = self
+            .transport
+            .decode_json(resp)
+            .await
+            .context("Failed to parse agent browser tabs response")?;
+        if body.success {
+            Ok(body.data.unwrap_or_default())
+        } else {
+            Err(anyhow!(body.error.unwrap_or_else(|| {
+                "Failed to get agent browser tabs".into()
+            })))
         }
     }
 
@@ -187,8 +240,13 @@ impl SessionService {
     }
 
     /// `GET /api/sessions/:id/bootstrap` — header, first page of messages and
-    /// the rest of a freshly opened chat's state in a single round-trip.
-    pub async fn get_bootstrap(&self, id: &str) -> Result<SessionBootstrapResponse> {
+    /// the rest of a freshly opened chat's state in a single round-trip. The
+    /// raw protobuf body comes along so the caller can keep a copy; it is
+    /// `None` from a server that still answers in JSON.
+    pub async fn get_bootstrap(
+        &self,
+        id: &str,
+    ) -> Result<(SessionBootstrapResponse, Option<Vec<u8>>)> {
         let url = self
             .transport
             .url(&format!("/api/sessions/{id}/bootstrap"))
@@ -213,9 +271,8 @@ impl SessionService {
                 .bytes()
                 .await
                 .context("Failed to read session bootstrap")?;
-            let proto = console_proto::SessionBootstrapResponse::decode(&bytes[..])
-                .context("Failed to decode session bootstrap protobuf")?;
-            return Ok(SessionBootstrapResponse::from_proto(proto));
+            let bootstrap = Self::decode_bootstrap(&bytes)?;
+            return Ok((bootstrap, Some(bytes.to_vec())));
         }
 
         let body: ApiResponse<SessionBootstrapResponse> = self
@@ -225,12 +282,20 @@ impl SessionService {
             .context("Failed to parse session bootstrap response")?;
         if body.success {
             body.data
+                .map(|data| (data, None))
                 .ok_or_else(|| anyhow!("Session bootstrap data is missing"))
         } else {
             Err(anyhow!(body.error.unwrap_or_else(|| {
                 "Failed to get session bootstrap".into()
             })))
         }
+    }
+
+    /// Decode a protobuf bootstrap body, fresh or saved earlier.
+    pub fn decode_bootstrap(bytes: &[u8]) -> Result<SessionBootstrapResponse> {
+        let proto = console_proto::SessionBootstrapResponse::decode(bytes)
+            .context("Failed to decode session bootstrap protobuf")?;
+        Ok(SessionBootstrapResponse::from_proto(proto))
     }
 
     pub async fn get_paginated(
@@ -510,29 +575,43 @@ impl SessionService {
         }
     }
 
-    /// Reload a session until the backend has finished persisting an active run.
-    /// This is used after an SSE disconnect so the UI does not immediately
-    /// submit another prompt against a still-running server session.
-    pub async fn wait_until_settled(&self, id: &str) -> Result<SessionDetailResponse> {
-        const MAX_ATTEMPTS: usize = 120;
-        const POLL_INTERVAL: Duration = Duration::from_millis(250);
+    /// The newest `limit` turns once the backend has finished persisting a
+    /// run. While it is still writing, only the small header is polled, with a
+    /// growing delay, and a request the network drops is tried again. Returns
+    /// a still-working session after [`MAX_WAIT`].
+    pub async fn wait_until_settled(&self, id: &str, limit: u32) -> Result<SessionDetailResponse> {
+        const MAX_WAIT: Duration = Duration::from_secs(180);
+        const MAX_DELAY: Duration = Duration::from_secs(8);
+        // The final status is written just after the stream's end event.
+        tokio::time::sleep(Duration::from_millis(300)).await;
 
-        for attempt in 0..MAX_ATTEMPTS {
-            let detail = self.get(id, None).await?;
-            if detail.header.status != "working" || attempt + 1 == MAX_ATTEMPTS {
-                return Ok(detail);
+        let started = std::time::Instant::now();
+        let mut delay = Duration::from_millis(500);
+        loop {
+            let detail = self.get_paginated(id, Some(limit as usize), None).await;
+            let expired = started.elapsed() >= MAX_WAIT;
+            match detail {
+                Ok(detail) if expired || detail.header.status != "working" => return Ok(detail),
+                Err(error) if expired => return Err(error),
+                _ => {}
             }
-            tokio::time::sleep(POLL_INTERVAL).await;
+            while started.elapsed() < MAX_WAIT {
+                tokio::time::sleep(delay).await;
+                delay = (delay * 2).min(MAX_DELAY);
+                if let Ok(header) = self.header(id).await
+                    && header.status != "working"
+                {
+                    break;
+                }
+            }
         }
-
-        unreachable!("session settlement loop always returns");
     }
 
     pub async fn create(&self, payload: CreateSessionDto) -> Result<SessionHeader> {
         let url = self.transport.url("/api/sessions").await;
         let resp = self
             .transport
-            .client()
+            .slow_client()
             .post(&url)
             .headers(self.transport.build_headers().await)
             .json(&payload)
@@ -556,6 +635,83 @@ impl SessionService {
         }
     }
 
+    /// `POST /api/sessions/with-prompt` — create a chat and start its first
+    /// run in one request. `None` when the server predates the endpoint.
+    pub async fn launch_with_prompt(
+        &self,
+        session: CreateSessionDto,
+        prompt: LaunchPromptDto,
+    ) -> Result<Option<SessionHeader>> {
+        // Chosen here so a launch whose reply was lost can be found, and sent
+        // again without starting a second chat.
+        let id = random_id();
+        let slow_upload = !prompt.attachments.is_empty();
+        let mut payload = serde_json::to_value(session)?;
+        payload["id"] = serde_json::json!(id);
+        payload["prompt"] = serde_json::to_value(prompt)?;
+        payload["prompt"]["clientMessageId"] = serde_json::json!(id);
+        let mut attempt = 0;
+        loop {
+            let error = match self.send_launch(&payload, slow_upload).await {
+                Err(error) if reply_was_lost(&error) => error,
+                answered => return answered,
+            };
+            if let Ok(header) = self.header(&id).await {
+                return Ok(Some(header));
+            }
+            attempt += 1;
+            if attempt >= LAUNCH_ATTEMPTS {
+                return Err(error);
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(1 << attempt)).await;
+        }
+    }
+
+    async fn send_launch(
+        &self,
+        payload: &serde_json::Value,
+        slow_upload: bool,
+    ) -> Result<Option<SessionHeader>> {
+        let url = self.transport.url("/api/sessions/with-prompt").await;
+        let client = if slow_upload {
+            self.transport.slow_client()
+        } else {
+            self.transport.client()
+        };
+        let resp = client
+            .post(&url)
+            .headers(self.transport.build_headers().await)
+            .json(payload)
+            .send()
+            .await
+            .context("Failed to start the chat")?;
+        if matches!(resp.status().as_u16(), 502..=504) {
+            return Err(anyhow::Error::new(HttpStatusError(resp.status())));
+        }
+        if matches!(
+            resp.status(),
+            reqwest::StatusCode::NOT_FOUND | reqwest::StatusCode::METHOD_NOT_ALLOWED
+        ) {
+            return Ok(None);
+        }
+
+        let body: ApiResponse<SessionHeader> = self
+            .transport
+            .decode_json(resp)
+            .await
+            .context("Failed to parse chat launch response")?;
+        if body.success {
+            body.data
+                .map(Some)
+                .ok_or_else(|| anyhow!("Launched session data is missing"))
+        } else {
+            Err(anyhow!(
+                body.error
+                    .unwrap_or_else(|| "Failed to start the chat".into())
+            ))
+        }
+    }
+
     /// `POST /api/sessions/with-worktree` — instant worktree launch: the
     /// server creates the session immediately and provisions the worktree +
     /// runs the prompt in the background. The returned header carries
@@ -564,7 +720,7 @@ impl SessionService {
         let url = self.transport.url("/api/sessions/with-worktree").await;
         let resp = self
             .transport
-            .client()
+            .slow_client()
             .post(&url)
             .headers(self.transport.build_headers().await)
             .json(&payload)
@@ -596,7 +752,7 @@ impl SessionService {
             .await;
         let resp = self
             .transport
-            .client()
+            .slow_client()
             .post(&url)
             .headers(self.transport.build_headers().await)
             .send()
@@ -617,6 +773,68 @@ impl SessionService {
         }
     }
 
+    /// `POST /api/sessions/with-box` — instant box launch: the server creates
+    /// the session immediately, copies the source folder into a private box
+    /// and runs the prompt in the background. No worktree spec is sent.
+    pub async fn launch_with_box(&self, payload: LaunchBoxDto) -> Result<SessionHeader> {
+        let url = self.transport.url("/api/sessions/with-box").await;
+        let resp = self
+            .transport
+            .slow_client()
+            .post(&url)
+            .headers(self.transport.build_headers().await)
+            .json(&payload)
+            .send()
+            .await
+            .context("Failed to launch box session")?;
+
+        let body: ApiResponse<SessionHeader> = self
+            .transport
+            .decode_json(resp)
+            .await
+            .context("Failed to parse box launch response")?;
+        if body.success {
+            body.data
+                .ok_or_else(|| anyhow!("Launched box session data is missing"))
+        } else {
+            Err(anyhow!(
+                body.error
+                    .unwrap_or_else(|| "Failed to launch box session".into())
+            ))
+        }
+    }
+
+    /// `POST /api/sessions/:id/with-box/retry` — re-run a failed box launch
+    /// from the payload the server stored.
+    pub async fn retry_box_launch(&self, id: &str) -> Result<()> {
+        let url = self
+            .transport
+            .url(&format!("/api/sessions/{}/with-box/retry", id))
+            .await;
+        let resp = self
+            .transport
+            .slow_client()
+            .post(&url)
+            .headers(self.transport.build_headers().await)
+            .send()
+            .await
+            .context("Failed to retry box launch")?;
+
+        let body: ApiResponse<Option<serde_json::Value>> =
+            self.transport
+                .decode_json(resp)
+                .await
+                .context("Failed to parse box retry response")?;
+        if body.success {
+            Ok(())
+        } else {
+            Err(anyhow!(
+                body.error
+                    .unwrap_or_else(|| "Failed to retry box launch".into())
+            ))
+        }
+    }
+
     /// `POST /api/sessions/:id/worktree` — convert an existing, message-less
     /// session in place into a worktree session (branch off its current cwd,
     /// re-point cwd at the new worktree). The session id never changes;
@@ -632,7 +850,7 @@ impl SessionService {
             .await;
         let resp = self
             .transport
-            .client()
+            .slow_client()
             .post(&url)
             .headers(self.transport.build_headers().await)
             .json(&spec)
@@ -693,7 +911,7 @@ impl SessionService {
             .await;
         let resp = self
             .transport
-            .client()
+            .slow_client()
             .post(&url)
             .headers(self.transport.build_headers().await)
             .json(&ForkSessionDto {
@@ -808,6 +1026,48 @@ impl SessionService {
         }
     }
 
+    /// `POST /api/sessions/trash/restore-all` — restore these deleted chats.
+    /// The server works through the list even if this window closes.
+    pub async fn restore_all(&self, ids: &[String]) -> Result<()> {
+        self.apply_to_trash("restore-all", ids, "Failed to restore chats")
+            .await
+    }
+
+    /// `POST /api/sessions/trash/delete-all` — irreversibly delete these
+    /// deleted chats, like [`Self::restore_all`].
+    pub async fn permanent_delete_all(&self, ids: &[String]) -> Result<()> {
+        self.apply_to_trash("delete-all", ids, "Failed to delete chats")
+            .await
+    }
+
+    async fn apply_to_trash(
+        &self,
+        action: &str,
+        ids: &[String],
+        failure: &'static str,
+    ) -> Result<()> {
+        let url = self
+            .transport
+            .url(&format!("/api/sessions/trash/{action}?async=1"))
+            .await;
+        let resp = self
+            .transport
+            .client()
+            .post(&url)
+            .headers(self.transport.build_headers().await)
+            .json(&serde_json::json!({ "ids": ids }))
+            .send()
+            .await
+            .context(failure)?;
+        let (_, body): (_, ApiResponse<serde_json::Value>) =
+            self.transport.job_reply(resp, |_| {}).await?;
+        if body.success {
+            Ok(())
+        } else {
+            Err(anyhow!(body.error.unwrap_or_else(|| failure.into())))
+        }
+    }
+
     /// `POST /api/sessions/:id/settle` — mark a finished chat settled. The
     /// server refuses with an error while a run is in flight or a prompt is
     /// queued; the caller surfaces that as a message, not a crash.
@@ -871,19 +1131,83 @@ impl SessionService {
         }
     }
 
+    /// `POST /api/sessions/:id/snooze` with an absolute deadline in epoch
+    /// millis. The server refuses a running, queued, or settled chat.
+    pub async fn snooze(&self, id: &str, until_ms: i64) -> Result<()> {
+        let url = self
+            .transport
+            .url(&format!("/api/sessions/{}/snooze", id))
+            .await;
+        let body = serde_json::json!({ "until": until_ms });
+        let resp = self
+            .transport
+            .client()
+            .post(&url)
+            .headers(self.transport.build_headers().await)
+            .json(&body)
+            .send()
+            .await
+            .context("Failed to snooze session")?;
+        let parsed: ApiResponse<serde_json::Value> = self
+            .transport
+            .decode_json(resp)
+            .await
+            .context("Failed to parse snooze session response")?;
+        if parsed.success {
+            Ok(())
+        } else {
+            Err(anyhow!(
+                parsed
+                    .error
+                    .unwrap_or_else(|| "Failed to snooze session".into())
+            ))
+        }
+    }
+
+    /// `POST /api/sessions/:id/unsnooze` — bring a snoozed chat back now.
+    pub async fn unsnooze(&self, id: &str) -> Result<()> {
+        let url = self
+            .transport
+            .url(&format!("/api/sessions/{}/unsnooze", id))
+            .await;
+        let resp = self
+            .transport
+            .client()
+            .post(&url)
+            .headers(self.transport.build_headers().await)
+            .send()
+            .await
+            .context("Failed to unsnooze session")?;
+        let parsed: ApiResponse<serde_json::Value> = self
+            .transport
+            .decode_json(resp)
+            .await
+            .context("Failed to parse unsnooze session response")?;
+        if parsed.success {
+            Ok(())
+        } else {
+            Err(anyhow!(
+                parsed
+                    .error
+                    .unwrap_or_else(|| "Failed to unsnooze session".into())
+            ))
+        }
+    }
+
     /// `POST /api/sessions/:id/read` — a client showed this chat. Idempotent;
     /// also clears a lingering "needs attention" the user has now seen.
-    pub async fn mark_read(&self, id: &str) -> Result<()> {
+    /// Returns the chat's fresh header when the server sent it along.
+    pub async fn mark_read(&self, id: &str) -> Result<Option<SessionHeader>> {
         self.post_read_state(id, "read").await
     }
 
     /// `POST /api/sessions/:id/unread` — make a read chat unread again. The
     /// server refuses a running or settled chat; the caller shows the message.
     pub async fn mark_unread(&self, id: &str) -> Result<()> {
-        self.post_read_state(id, "unread").await
+        self.post_read_state(id, "unread").await.map(|_| ())
     }
 
-    async fn post_read_state(&self, id: &str, action: &str) -> Result<()> {
+    async fn post_read_state(&self, id: &str, action: &str) -> Result<Option<SessionHeader>> {
         let url = self
             .transport
             .url(&format!("/api/sessions/{id}/{action}"))
@@ -902,7 +1226,10 @@ impl SessionService {
             .await
             .with_context(|| format!("Failed to parse mark {action} response"))?;
         if body.success {
-            Ok(())
+            Ok(body
+                .data
+                .and_then(|data| serde_json::from_value::<SessionHeader>(data).ok())
+                .filter(|header| header.id == id))
         } else {
             Err(anyhow!(body.error.unwrap_or_else(|| format!(
                 "Failed to mark session {action}"

@@ -5,10 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/chromedp/cdproto/cdp"
+	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/cdproto/page"
+	"github.com/chromedp/cdproto/target"
 	"github.com/chromedp/chromedp"
 )
 
@@ -18,12 +21,58 @@ type tabEntry struct {
 	cancel context.CancelFunc
 	url    string
 	title  string
+	// cdpPort is the loopback debugging port of the Chromium this tab
+	// lives in; agent-browser attaches here when installed.
+	cdpPort int
+	// abTargetID is this tab's CDP target id; agent-browser binds its
+	// per-tab session to it (tab <targetId>) before acting, so parallel
+	// tabs never adopt each other's pages.
+	abTargetID string
+	abMu       sync.Mutex
+	abBound    bool
+	abLastSig  string
+	// driverRefs is set while the latest snapshot came from driver.js. The
+	// two backends number refs independently, so a ref only means something
+	// to the one that issued it.
+	driverRefs bool
+
+	dialogMu    sync.Mutex
+	dialogNotes []string
+	acceptNext  bool
+
+	// openerID is the tab whose page opened this one, empty otherwise.
+	openerID string
+
+	// docStatus holds the statuses of documents still loading, by loader;
+	// the main frame's becomes status once that document commits.
+	navMu     sync.Mutex
+	docStatus map[cdp.LoaderID]int
+	status    int
+
+	streamMu sync.Mutex
+	stream   *tabStream
 }
+
+// TabRow is the wire shape of one open agent browser tab.
+type TabRow = tabRow
 
 type sessionTabs struct {
 	tabs     map[string]*tabEntry
 	order    []string
 	activeID string
+	// frontID is the tab last brought to the front, empty when unknown.
+	frontID string
+	notes   []string
+	// syncMu keeps two syncs from adopting the same tab twice.
+	syncMu sync.Mutex
+}
+
+// kernelTabRow is a tab as the browser kernel sees it, with the details the
+// app's tab list has no use for.
+type kernelTabRow struct {
+	tabRow
+	Opener string `json:"opener,omitempty"`
+	Status int    `json:"status,omitempty"`
 }
 
 type tabRow struct {
@@ -47,37 +96,116 @@ func (m *Manager) newTab(sessionID string) (*tabEntry, error) {
 	if err != nil {
 		return nil, err
 	}
-	tabCtx, tabCancel := chromedp.NewContext(browserCtx)
-	if err := chromedp.Do(tabCtx, chromedp.Func(func(ctx context.Context, t *chromedp.Target) error {
-		_, err := cdp.Call(ctx, t, page.AddScriptToEvaluateOnNewDocument, page.AddScriptToEvaluateOnNewDocumentParams{
-			Source: driverInitScript,
-		})
-		return err
-	})); err != nil {
-		tabCancel()
+	entry, err := m.attachTab(browserCtx, sessionID, "", "")
+	if err != nil {
+		return nil, err
+	}
+	m.mu.Lock()
+	if st := m.sessions[sessionID]; st != nil {
+		st.activeID = entry.id
+	}
+	m.mu.Unlock()
+	m.notifyTabsChanged(sessionID)
+	return entry, nil
+}
+
+// attachTab registers a browser tab with the session: the existing one named
+// by targetID, or a fresh one when that is empty.
+func (m *Manager) attachTab(browserCtx context.Context, sessionID, openerID string, targetID target.ID) (*tabEntry, error) {
+	entry := &tabEntry{url: "about:blank", title: "New Tab", openerID: openerID}
+	opts := []chromedp.ContextOption{chromedp.WithListener(entry.onEvent)}
+	if targetID != "" {
+		opts = append(opts, chromedp.WithTargetID(targetID))
+	}
+	entry.ctx, entry.cancel = chromedp.NewContext(browserCtx, opts...)
+	// Not derived from entry.ctx: the first command's context is the one the
+	// tab lives on, so a timeout there would end the tab with it.
+	initCtx, initCancel := context.WithTimeout(context.Background(), defaultActionTimeout)
+	if targetID != "" {
+		initCtx, initCancel = context.WithTimeout(context.Background(), adoptTimeout)
+	}
+	defer initCancel()
+	attached := ""
+	if err := runWithTimeout(initCtx, func() error {
+		return chromedp.Do(entry.ctx, chromedp.Func(func(ctx context.Context, t *chromedp.Target) error {
+			attached = string(t.TargetID)
+			_, err := cdp.Call(ctx, t, page.AddScriptToEvaluateOnNewDocument, page.AddScriptToEvaluateOnNewDocumentParams{
+				Source: driverInitScript,
+			})
+			return err
+		}))
+	}); err != nil {
+		entry.cancel()
 		return nil, fmt.Errorf("failed to initialize browser tab: %w", err)
 	}
+	entry.abTargetID = attached
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.closed {
-		tabCancel()
+		entry.cancel()
 		return nil, errors.New("browser manager is closed")
 	}
 	m.nextTabSeq++
-	id := fmt.Sprintf("tab-%d", m.nextTabSeq)
-	entry := &tabEntry{
-		id:     id,
-		ctx:    tabCtx,
-		cancel: tabCancel,
-		url:    "about:blank",
-		title:  "New Tab",
-	}
+	entry.id = fmt.Sprintf("tab-%d", m.nextTabSeq)
+	entry.cdpPort = m.cdpPortValue
 	st := m.sessionLocked(sessionID)
-	st.tabs[id] = entry
-	st.order = append(st.order, id)
-	st.activeID = id
+	st.tabs[entry.id] = entry
+	st.order = append(st.order, entry.id)
+	st.frontID = ""
 	return entry, nil
+}
+
+// onEvent runs on the tab's message loop, so it must not block or send
+// commands.
+func (e *tabEntry) onEvent(ev any) {
+	switch ev := ev.(type) {
+	case *page.EventJavascriptDialogOpening:
+		e.answerDialog(ev)
+	case *network.EventResponseReceived:
+		if ev.Type != network.ResourceTypeDocument || ev.Response == nil {
+			return
+		}
+		e.navMu.Lock()
+		defer e.navMu.Unlock()
+		if e.docStatus == nil {
+			e.docStatus = map[cdp.LoaderID]int{}
+		}
+		e.docStatus[ev.LoaderID] = int(ev.Response.Status)
+	case *page.EventFrameNavigated:
+		if ev.Frame == nil || ev.Frame.ParentID != "" {
+			return
+		}
+		e.navMu.Lock()
+		defer e.navMu.Unlock()
+		e.status = e.docStatus[ev.Frame.LoaderID]
+		e.docStatus = nil
+	}
+}
+
+// httpStatus is the status of the document the tab shows, 0 when unknown.
+func (e *tabEntry) httpStatus() int {
+	e.navMu.Lock()
+	defer e.navMu.Unlock()
+	return e.status
+}
+
+// watchedTab finds a tab for a viewer. Unlike pickTab it leaves the agent's
+// target alone: watching must not steer the agent.
+func (m *Manager) watchedTab(sessionID, tabID string) (*tabEntry, error) {
+	m.mu.Lock()
+	st := m.sessions[sessionID]
+	if st != nil {
+		if entry, ok := st.tabs[strings.TrimSpace(tabID)]; ok {
+			m.mu.Unlock()
+			return entry, nil
+		}
+	}
+	m.mu.Unlock()
+	if strings.TrimSpace(tabID) != "" {
+		return nil, fmt.Errorf("no browser tab with id %q in this session", tabID)
+	}
+	return m.pickTab(sessionID, "")
 }
 
 func (m *Manager) pickTab(sessionID, tabID string) (*tabEntry, error) {
@@ -166,8 +294,32 @@ func (m *Manager) closeTab(sessionID, tabID string) (*tabEntry, string, error) {
 	nextID := st.activeID
 	m.mu.Unlock()
 
+	m.stopStream(entry)
+	m.abCloseSession(context.Background(), entry)
 	entry.cancel()
+	m.notifyTabsChanged(sessionID)
 	return entry, nextID, nil
+}
+
+// TabsSnapshot returns the session's open tabs from cached metadata, without
+// a CDP round-trip, so clients can refresh cheaply on a browser_tabs push.
+func (m *Manager) TabsSnapshot(sessionID string) []TabRow {
+	m.mu.Lock()
+	st := m.sessions[sessionID]
+	if st == nil {
+		m.mu.Unlock()
+		return nil
+	}
+	rows := make([]TabRow, 0, len(st.order))
+	for _, id := range st.order {
+		e, ok := st.tabs[id]
+		if !ok {
+			continue
+		}
+		rows = append(rows, TabRow{ID: e.id, URL: e.url, Title: e.title, Active: e.id == st.activeID})
+	}
+	m.mu.Unlock()
+	return rows
 }
 
 func (m *Manager) listTabs(sessionID string) []tabRow {
@@ -225,4 +377,21 @@ func (m *Manager) refreshTabMeta(e *tabEntry) (string, string) {
 
 func formatTabHeader(id, title, url string) string {
 	return fmt.Sprintf("Tab: %s\nTitle: %s\nURL: %s", id, title, url)
+}
+
+func (m *Manager) kernelTabs(sessionID string) []kernelTabRow {
+	rows := m.listTabs(sessionID)
+	out := make([]kernelTabRow, 0, len(rows))
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	st := m.sessions[sessionID]
+	for _, row := range rows {
+		k := kernelTabRow{tabRow: row}
+		if st != nil && st.tabs[row.ID] != nil {
+			k.Opener = st.tabs[row.ID].openerID
+			k.Status = st.tabs[row.ID].httpStatus()
+		}
+		out = append(out, k)
+	}
+	return out
 }

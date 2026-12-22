@@ -68,17 +68,22 @@ impl GitService {
             .send()
             .await
             .context("Failed to connect to git status watch SSE stream")?;
+        if !resp.status().is_success() {
+            return Err(crate::utils::http_transport::HttpStatusError(resp.status()).into());
+        }
 
-        let stream = resp.bytes_stream().eventsource().filter_map(|item| async {
-            match item {
-                Ok(event) if event.event == "gitStatus" => {
-                    serde_json::from_str::<GitStatusSummary>(&event.data)
-                        .ok()
-                        .map(Ok)
+        let stream = crate::utils::sse_reader::live_bytes(resp)
+            .eventsource()
+            .filter_map(|item| async {
+                match item {
+                    Ok(event) if event.event == "gitStatus" => {
+                        serde_json::from_str::<GitStatusSummary>(&event.data)
+                            .ok()
+                            .map(Ok)
+                    }
+                    _ => None,
                 }
-                _ => None,
-            }
-        });
+            });
 
         Ok(Box::pin(stream))
     }
@@ -111,17 +116,22 @@ impl GitService {
             .send()
             .await
             .context("Failed to connect to git log watch SSE stream")?;
+        if !resp.status().is_success() {
+            return Err(crate::utils::http_transport::HttpStatusError(resp.status()).into());
+        }
 
-        let stream = resp.bytes_stream().eventsource().filter_map(|item| async {
-            match item {
-                Ok(event) if event.event == "gitCommits" => {
-                    serde_json::from_str::<GitCommitsResponse>(&event.data)
-                        .ok()
-                        .map(Ok)
+        let stream = crate::utils::sse_reader::live_bytes(resp)
+            .eventsource()
+            .filter_map(|item| async {
+                match item {
+                    Ok(event) if event.event == "gitCommits" => {
+                        serde_json::from_str::<GitCommitsResponse>(&event.data)
+                            .ok()
+                            .map(Ok)
+                    }
+                    _ => None,
                 }
-                _ => None,
-            }
-        });
+            });
 
         Ok(Box::pin(stream))
     }
@@ -300,7 +310,7 @@ impl GitService {
 
         let resp = self
             .transport
-            .client()
+            .slow_client()
             .post(&url)
             .headers(self.transport.build_headers().await)
             .json(&payload)

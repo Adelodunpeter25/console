@@ -225,7 +225,7 @@ pub fn with_diff_popover(
                     Some(built) => built,
                     None => {
                         let fetched = state.read(cx).fetched.clone();
-                        let parsed = fetched.clone().flatten();
+                        let parsed = fetched.flatten();
                         let built = match &parsed {
                             Some(p) => build_editor_diff_capped_from_parsed(
                                 p,

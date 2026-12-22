@@ -2,16 +2,19 @@ package routes
 
 import (
 	"errors"
+	"fmt"
 	"github.com/MoeForge/moego/json"
 	"os"
 	"path/filepath"
 	"strconv"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 	"google.golang.org/protobuf/proto"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/loop"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/titles"
+	boxsvc "github.com/Adelodunpeter25/console/apps/server-go/internal/box"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/events"
 	consolev1 "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/run"
@@ -19,6 +22,7 @@ import (
 	diffsvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/diff"
 	fssvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/fs"
 	gitsvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/git"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/jobs"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/session"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/types"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/utils"
@@ -58,6 +62,13 @@ func subagentToProto(s types.SubagentInfo) *consolev1.SubagentInfo {
 	return out
 }
 
+func sessionBoxToProto(b *types.SessionBox) *consolev1.SessionBox {
+	if b == nil {
+		return nil
+	}
+	return &consolev1.SessionBox{Path: b.Path, Source: b.Source, Name: b.Name}
+}
+
 // sessionFileChangeToProto converts a file-change row to the canonical
 // wire type. Counts narrow to uint32 and stay JSON numbers.
 func sessionFileChangeToProto(c types.SessionFileChange) *consolev1.SessionFileChange {
@@ -80,6 +91,9 @@ func sessionFileChangeToProto(c types.SessionFileChange) *consolev1.SessionFileC
 // needs_attention, which the run service writes while a question or permission
 // prompt is waiting even though the run is still active.
 func sessionPresentation(h types.SessionHeader, active bool) (string, *string) {
+	if session.IsSnoozed(h) {
+		return "snoozed", nil
+	}
 	status := "quiet"
 	switch {
 	case h.Status == "needs_attention" || h.Status == "waiting":
@@ -145,15 +159,21 @@ func sessionListItemToProto(h types.SessionHeader, active bool) *consolev1.Sessi
 	if h.SettledAt != nil {
 		out.SettledAt = h.SettledAt
 	}
+	if h.SnoozedUntil != nil {
+		out.SnoozedUntil = h.SnoozedUntil
+	}
 	if h.Worktree != nil {
 		out.Worktree = &consolev1.SessionWorktree{
 			Path: h.Worktree.Path, Branch: h.Worktree.Branch, Repo: h.Worktree.Repo,
 		}
 	}
+	out.Box = sessionBoxToProto(h.Box)
 	if launch := services.WorktreeLaunches.Get(h.ID); launch != nil &&
-		(h.Worktree == nil || launch.State != services.LaunchProvisioning) {
+		((h.Worktree == nil && h.Box == nil) || launch.State != services.LaunchProvisioning) {
 		state := launch.State
 		out.LaunchState = &state
+		kind := launch.Kind
+		out.LaunchKind = &kind
 	}
 	return out
 }
@@ -188,16 +208,20 @@ func sessionHeaderToProto(h types.SessionHeader, active bool) *consolev1.Session
 	if h.SettledAt != nil {
 		out.SettledAt = h.SettledAt
 	}
+	if h.SnoozedUntil != nil {
+		out.SnoozedUntil = h.SnoozedUntil
+	}
 	out.Unread = h.Unread
-	// Worktree launch state lives in the in-memory registry, not the session
-	// row, so it rides along on every header serialization. A session that
-	// already owns a worktree is past provisioning regardless of what the
-	// registry says: a crash between attach and clear (or a restart) must
-	// never leave a "Creating worktree…" banner on a ready chat.
+	// Provisioning state lives in the in-memory registry, not the session
+	// row. A session that already owns its box or worktree is past
+	// provisioning regardless of what the registry says, so a crash between
+	// attach and clear never leaves a stale "creating…" banner.
 	if launch := services.WorktreeLaunches.Get(h.ID); launch != nil &&
-		(h.Worktree == nil || launch.State != services.LaunchProvisioning) {
+		((h.Worktree == nil && h.Box == nil) || launch.State != services.LaunchProvisioning) {
 		state := launch.State
 		out.LaunchState = &state
+		kind := launch.Kind
+		out.LaunchKind = &kind
 		if launch.Error != "" {
 			out.LaunchError = &launch.Error
 		}
@@ -207,6 +231,7 @@ func sessionHeaderToProto(h types.SessionHeader, active bool) *consolev1.Session
 			Path: h.Worktree.Path, Branch: h.Worktree.Branch, Repo: h.Worktree.Repo,
 		}
 	}
+	out.Box = sessionBoxToProto(h.Box)
 	return out
 }
 
@@ -220,7 +245,7 @@ func sessionHeaderToProto(h types.SessionHeader, active bool) *consolev1.Session
 // the alert within one list poll, before the user ever saw it. It clears when
 // the chat is read (session.MarkRead) or a new run starts.
 func staleRunStatus(h types.SessionHeader, active bool) bool {
-	if active {
+	if active || session.IsSnoozed(h) {
 		return false
 	}
 	switch h.Status {
@@ -235,7 +260,7 @@ func staleRunStatus(h types.SessionHeader, active bool) bool {
 
 // sendReadHeader answers a read or unread call with the chat's fresh header,
 // so the caller does not need a second request to see the new state.
-func sendReadHeader(c *fiber.Ctx, sessions *services.SessionService, id string, send func(*fiber.Ctx, types.SessionHeader) error) error {
+func sendReadHeader(c fiber.Ctx, sessions *services.SessionService, id string, send func(fiber.Ctx, types.SessionHeader) error) error {
 	header, err := sessions.Header(id)
 	if err != nil {
 		return sessionError(c, fiber.StatusInternalServerError, err.Error())
@@ -253,7 +278,7 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 
 	// sessionWriter scopes the service to the authenticated device so the
 	// events a handler's writes publish carry that device as origin.
-	sessionWriter := func(c *fiber.Ctx) *services.SessionService {
+	sessionWriter := func(c fiber.Ctx) *services.SessionService {
 		return sessions.WithOrigin(deviceOrigin(c))
 	}
 
@@ -262,7 +287,7 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 	sessions.SetBusyCheck(runs.IsActive)
 
 	// sendSessionHeader emits one header through the canonical wire type.
-	sendSessionHeader := func(c *fiber.Ctx, header types.SessionHeader) error {
+	sendSessionHeader := func(c fiber.Ctx, header types.SessionHeader) error {
 		raw, err := protoMarshal.Marshal(sessionHeaderToProto(header, runs.IsActive(header.ID)))
 		if err != nil {
 			return sessionError(c, fiber.StatusInternalServerError, "encode failed")
@@ -272,7 +297,7 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 
 	// GET /api/sessions — list, optionally filtered by cwd/projectId/query, with
 	// onlyDeleted=true selecting the trash view.
-	h.Get("/", func(c *fiber.Ctx) error {
+	h.Get("/", func(c fiber.Ctx) error {
 		// Read the cursor before the list so a write that lands during the
 		// query is replayed by the stream (duplicates dedupe by version);
 		// reading it after could skip such a write entirely.
@@ -314,12 +339,22 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 	// POST /api/sessions — create a new session. Defaults: fallback
 	// model/provider, cwd, project inference, scratchpad for explicit-null
 	// projectId.
-	h.Post("/", func(c *fiber.Ctx) error {
+	h.Post("/", func(c fiber.Ctx) error {
 		var req types.CreateSessionOptions
 		if err := json.Unmarshal(c.Body(), &req); err != nil {
 			return sessionError(c, fiber.StatusBadRequest, "Invalid request body.")
 		}
 		req.ProjectNull = bodyFieldIsNull(c.Body(), "projectId")
+		if req.Box && req.Worktree != nil {
+			return sessionError(c, fiber.StatusBadRequest, services.ErrBoxWorktreeConflict.Error())
+		}
+		if req.Box && !boxsvc.Supported() {
+			return sessionError(c, fiber.StatusBadRequest, boxsvc.ErrUnsupported.Error())
+		}
+		if req.Box && req.Cwd == "" {
+			return sessionError(c, fiber.StatusBadRequest, "Box sessions need a source directory.")
+		}
+		boxSource := req.Cwd
 		header, err := sessionWriter(c).Create(req)
 		if err != nil {
 			// Worktree request errors are client errors, not 500s.
@@ -333,12 +368,15 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 			}
 			return sessionError(c, fiber.StatusInternalServerError, err.Error())
 		}
+		if req.Box {
+			startBoxProvision(runs, header.ID, boxSource, services.LaunchPrompt{})
+		}
 		return sendSessionHeader(c, header)
 	})
 
 	// GET /api/sessions/:id/header — the chat's header alone. Event
 	// subscribers use it to adopt a change without reading a transcript.
-	h.Get("/:id/header", func(c *fiber.Ctx) error {
+	h.Get("/:id/header", func(c fiber.Ctx) error {
 		header, err := sessions.Header(c.Params("id"))
 		if err != nil {
 			return sessionError(c, fiber.StatusInternalServerError, err.Error())
@@ -350,7 +388,7 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 	})
 
 	// GET /api/sessions/:id — header plus a page of whole transcript turns.
-	h.Get("/:id", func(c *fiber.Ctx) error {
+	h.Get("/:id", func(c fiber.Ctx) error {
 		id := c.Params("id")
 		limit, before, ok := parsePageParams(c)
 		if !ok {
@@ -413,7 +451,7 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 
 	// GET /api/sessions/:id/images/:ref — an attachment image whose bytes
 	// were replaced by a "ref:<sha256>" marker in the transcript page.
-	h.Get("/:id/images/:ref", func(c *fiber.Ctx) error {
+	h.Get("/:id/images/:ref", func(c fiber.Ctx) error {
 		ref := c.Params("ref")
 		if len(ref) != 64 {
 			return sessionError(c, fiber.StatusBadRequest, "Invalid image ref.")
@@ -437,12 +475,26 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 		if err != nil || !info.Mode().IsRegular() {
 			return sessionError(c, fiber.StatusNotFound, "Image not found.")
 		}
+		// The ref is the content's sha256, so these bytes never change.
+		etag := `"` + ref + `"`
+		c.Set("Cache-Control", "private, max-age=31536000, immutable")
+		c.Set("ETag", etag)
+		if c.Get("If-None-Match") == etag {
+			return c.SendStatus(fiber.StatusNotModified)
+		}
 		return c.SendFile(path)
 	})
 
 	// GET /api/sessions/:id/messages/:messageId/results/:callId — the full
 	// body of a tool result that history pages leave out.
-	h.Get("/:id/messages/:messageId/results/:callId", func(c *fiber.Ctx) error {
+	h.Get("/:id/messages/:messageId/results/:callId", func(c fiber.Ctx) error {
+		// The live stream names a result's message before the tool phase is
+		// saved; until then the row is missing, not interrupted.
+		if runs.IsActive(c.Params("id")) {
+			if saved, err := sessions.HasMessage(c.Params("id"), c.Params("messageId")); err == nil && !saved {
+				return sessionError(c, fiber.StatusNotFound, "Tool result is still being saved.")
+			}
+		}
 		res, err := sessions.ToolResult(c.Params("id"), c.Params("messageId"), c.Params("callId"))
 		if errors.Is(err, session.ErrToolResultNotFound) {
 			return sessionError(c, fiber.StatusNotFound, "Tool result not found.")
@@ -468,7 +520,7 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 	// PATCH /api/sessions/:id — update title, model/provider, approval mode,
 	// or cwd/project (the latter only before the first message).
 	// Returns the refreshed header.
-	h.Patch("/:id", func(c *fiber.Ctx) error {
+	h.Patch("/:id", func(c fiber.Ctx) error {
 		id := c.Params("id")
 		var req struct {
 			Title         *string `json:"title"`
@@ -490,6 +542,9 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 		}
 		if header == nil {
 			return sessionError(c, fiber.StatusNotFound, "Session '"+id+"' not found.")
+		}
+		if header.Box != nil && (present["cwd"] || present["projectId"]) {
+			return sessionError(c, fiber.StatusBadRequest, "A box session's working directory stays in its box.")
 		}
 
 		if req.Title != nil && *req.Title != "" {
@@ -589,7 +644,7 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 	// re-point cwd at the new worktree). Never creates a new session row —
 	// distinct from POST /api/sessions with a worktree spec, which always
 	// mints a fresh session.
-	h.Post("/:id/worktree", func(c *fiber.Ctx) error {
+	h.Post("/:id/worktree", func(c fiber.Ctx) error {
 		id := c.Params("id")
 		var spec types.CreateWorktreeSpec
 		if len(c.Body()) > 0 {
@@ -618,7 +673,7 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 
 	// POST /api/sessions/:id/fork — duplicate history through messageId
 	// (inclusive) into a new idle session sharing cwd/worktree.
-	h.Post("/:id/fork", func(c *fiber.Ctx) error {
+	h.Post("/:id/fork", func(c fiber.Ctx) error {
 		id := c.Params("id")
 		var body struct {
 			MessageID string `json:"messageId"`
@@ -649,7 +704,7 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 	})
 
 	// DELETE /api/sessions/:id — soft delete.
-	h.Delete("/:id", func(c *fiber.Ctx) error {
+	h.Delete("/:id", func(c fiber.Ctx) error {
 		id := c.Params("id")
 		deleted, err := sessionWriter(c).SoftDelete(id)
 		if err != nil {
@@ -669,7 +724,7 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 	})
 
 	// POST /api/sessions/:id/restore — restore a soft-deleted session.
-	h.Post("/:id/restore", func(c *fiber.Ctx) error {
+	h.Post("/:id/restore", func(c fiber.Ctx) error {
 		id := c.Params("id")
 		restored, err := sessionWriter(c).Restore(id)
 		if err != nil {
@@ -687,7 +742,7 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 
 	// POST /api/sessions/:id/settle — mark a finished chat settled. Refused
 	// with 409 while a run is in flight or a prompt is queued.
-	h.Post("/:id/settle", func(c *fiber.Ctx) error {
+	h.Post("/:id/settle", func(c fiber.Ctx) error {
 		id := c.Params("id")
 		settled, err := sessionWriter(c).Settle(id)
 		if errors.Is(err, session.ErrSessionBusy) {
@@ -700,7 +755,11 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 			return sessionError(c, fiber.StatusNotFound, "Session '"+id+"' not found.")
 		}
 		// Tabs persist between runs; settling ends their lifecycle.
-		runs.NotifySessionSettled(id)
+		// Closing them can take seconds, which the reply must not wait for.
+		go func() {
+			defer crashreport.Recover()
+			runs.NotifySessionSettled(id)
+		}()
 		raw, err := protoMarshal.Marshal(&consolev1.SessionSettleResponse{Id: id, Settled: true})
 		if err != nil {
 			return sessionError(c, fiber.StatusInternalServerError, "encode failed")
@@ -708,8 +767,57 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 		return c.JSON(fiber.Map{"success": true, "data": json.RawMessage(raw)})
 	})
 
+	// POST /api/sessions/:id/snooze — park a chat until the given
+	// epoch-millis deadline. Works on a running chat too (the run continues,
+	// quietly); refused with 409 for a settled chat.
+	h.Post("/:id/snooze", func(c fiber.Ctx) error {
+		id := c.Params("id")
+		var body struct {
+			Until int64 `json:"until"`
+		}
+		if err := json.Unmarshal(c.Body(), &body); err != nil || body.Until == 0 {
+			return sessionError(c, fiber.StatusBadRequest, "Snooze needs a future time.")
+		}
+		snoozed, err := sessionWriter(c).Snooze(id, body.Until)
+		if errors.Is(err, session.ErrSessionSettled) {
+			return sessionError(c, fiber.StatusConflict, "Move this chat back to active before snoozing it.")
+		}
+		if errors.Is(err, session.ErrSnoozeInPast) {
+			return sessionError(c, fiber.StatusBadRequest, "Snooze time must be in the future.")
+		}
+		if err != nil {
+			return sessionError(c, fiber.StatusInternalServerError, err.Error())
+		}
+		if !snoozed {
+			return sessionError(c, fiber.StatusNotFound, "Session '"+id+"' not found.")
+		}
+		until := body.Until
+		raw, err := protoMarshal.Marshal(&consolev1.SessionSnoozeResponse{Id: id, Snoozed: true, SnoozedUntil: &until})
+		if err != nil {
+			return sessionError(c, fiber.StatusInternalServerError, "encode failed")
+		}
+		return c.JSON(fiber.Map{"success": true, "data": json.RawMessage(raw)})
+	})
+
+	// POST /api/sessions/:id/unsnooze — bring a snoozed chat back now.
+	h.Post("/:id/unsnooze", func(c fiber.Ctx) error {
+		id := c.Params("id")
+		unsnoozed, err := sessionWriter(c).Unsnooze(id)
+		if err != nil {
+			return sessionError(c, fiber.StatusInternalServerError, err.Error())
+		}
+		if !unsnoozed {
+			return sessionError(c, fiber.StatusNotFound, "Session '"+id+"' not found.")
+		}
+		raw, err := protoMarshal.Marshal(&consolev1.SessionSnoozeResponse{Id: id, Snoozed: false})
+		if err != nil {
+			return sessionError(c, fiber.StatusInternalServerError, "encode failed")
+		}
+		return c.JSON(fiber.Map{"success": true, "data": json.RawMessage(raw)})
+	})
+
 	// POST /api/sessions/:id/unsettle — bring a settled chat back to active.
-	h.Post("/:id/unsettle", func(c *fiber.Ctx) error {
+	h.Post("/:id/unsettle", func(c fiber.Ctx) error {
 		id := c.Params("id")
 		unsettled, err := sessionWriter(c).Unsettle(id)
 		if err != nil {
@@ -727,7 +835,7 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 
 	// POST /api/sessions/:id/read — a client showed this chat. Idempotent.
 	// Also clears a lingering needs_attention with no run behind it.
-	h.Post("/:id/read", func(c *fiber.Ctx) error {
+	h.Post("/:id/read", func(c fiber.Ctx) error {
 		id := c.Params("id")
 		known, err := sessionWriter(c).MarkRead(id)
 		if err != nil {
@@ -742,7 +850,7 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 
 	// POST /api/sessions/:id/unread — make a read chat unread again. Refused
 	// with 409 while a run is in flight or for a settled chat.
-	h.Post("/:id/unread", func(c *fiber.Ctx) error {
+	h.Post("/:id/unread", func(c fiber.Ctx) error {
 		id := c.Params("id")
 		known, err := sessionWriter(c).MarkUnread(id)
 		if errors.Is(err, session.ErrSessionBusy) {
@@ -750,6 +858,9 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 		}
 		if errors.Is(err, session.ErrSessionSettled) {
 			return sessionError(c, fiber.StatusConflict, "Move this chat back to active before marking it unread.")
+		}
+		if errors.Is(err, session.ErrSessionSnoozed) {
+			return sessionError(c, fiber.StatusConflict, "This chat is snoozed; it will be unread when the snooze ends.")
 		}
 		if err != nil {
 			return sessionError(c, fiber.StatusInternalServerError, err.Error())
@@ -764,7 +875,7 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 	// DELETE /api/sessions/:id/permanent — irreversibly delete a
 	// soft-deleted session. Any owned worktree is force-removed (dirty
 	// worktrees and unmerged branches included).
-	h.Delete("/:id/permanent", func(c *fiber.Ctx) error {
+	h.Delete("/:id/permanent", func(c fiber.Ctx) error {
 		id := c.Params("id")
 		deleted, err := sessionWriter(c).PermanentDelete(id)
 		if err != nil {
@@ -781,8 +892,27 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 		return c.JSON(fiber.Map{"success": true, "data": json.RawMessage(raw)})
 	})
 
+	// POST /api/sessions/trash/restore-all and /trash/delete-all — one request
+	// for every chat the client listed, so leaving the trash page cannot stop
+	// it halfway. The ids are the ones the user confirmed: a chat deleted
+	// elsewhere in the meantime is left alone. Each chat reports its own
+	// session event as it goes, with no origin, because the device that asked
+	// follows along through those events too.
+	h.Post("/trash/restore-all", func(c fiber.Ctx) error {
+		return trashAll(c, "restored", sessions.Restore)
+	})
+	h.Post("/trash/delete-all", func(c fiber.Ctx) error {
+		return trashAll(c, "deleted", func(id string) (bool, error) {
+			deleted, err := sessions.PermanentDelete(id)
+			if deleted {
+				runs.NotifySessionDeleted(id)
+			}
+			return deleted, err
+		})
+	})
+
 	// GET /api/sessions/:id/subagents — live (running) subagents.
-	h.Get("/:id/subagents", func(c *fiber.Ctx) error {
+	h.Get("/:id/subagents", func(c fiber.Ctx) error {
 		subagents, err := sessions.GetSubagents(c.Params("id"))
 		if err != nil {
 			return sessionError(c, fiber.StatusInternalServerError, err.Error())
@@ -800,7 +930,7 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 
 	// GET /api/sessions/:id/suggestions — the latest follow-up prompts, kept
 	// until the next run starts. Empty when there are none.
-	h.Get("/:id/suggestions", func(c *fiber.Ctx) error {
+	h.Get("/:id/suggestions", func(c fiber.Ctx) error {
 		items, err := sessions.GetSessionSuggestions(c.Params("id"))
 		if err != nil {
 			return sessionError(c, fiber.StatusInternalServerError, err.Error())
@@ -811,7 +941,7 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 	// GET /api/sessions/:id/prompts — every user prompt (id, time, one-line
 	// preview), oldest first, for "jump to prompt" lists. Ids match the loaded
 	// messages', so a client can find the row or page older history to it.
-	h.Get("/:id/prompts", func(c *fiber.Ctx) error {
+	h.Get("/:id/prompts", func(c fiber.Ctx) error {
 		id := c.Params("id")
 		prompts, err := sessions.ListPrompts(id)
 		if err != nil {
@@ -825,11 +955,11 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 
 	// GET /api/sessions/:id/changes — session file changes with optional turn filter.
 	// Rows are metadata only; one file's diff comes from /changes/diff.
-	h.Get("/:id/changes", func(c *fiber.Ctx) error {
+	h.Get("/:id/changes", func(c fiber.Ctx) error {
 		sessionID := c.Params("id")
 		turnIndex := -1 // -1 means all turns
 		if turnStr := c.Query("turnIndex"); turnStr != "" {
-			turnIndex = c.QueryInt("turnIndex", 0)
+			turnIndex = fiber.Query[int](c, "turnIndex", 0)
 		}
 		var changes []types.SessionFileChange
 		var err error
@@ -847,11 +977,11 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 
 	// GET /api/sessions/:id/changes/summary — totals over the same rows as
 	// /changes, with the same optional turnIndex filter.
-	h.Get("/:id/changes/summary", func(c *fiber.Ctx) error {
+	h.Get("/:id/changes/summary", func(c fiber.Ctx) error {
 		sessionID := c.Params("id")
 		turnIndex := -1
 		if turnStr := c.Query("turnIndex"); turnStr != "" {
-			turnIndex = c.QueryInt("turnIndex", 0)
+			turnIndex = fiber.Query[int](c, "turnIndex", 0)
 		}
 		summary, err := sessions.GetFileChangeSummary(sessionID, turnIndex)
 		if err != nil {
@@ -869,7 +999,7 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 	})
 
 	// GET /api/sessions/:id/changes/diff — raw diff text for a specific file change.
-	h.Get("/:id/changes/diff", func(c *fiber.Ctx) error {
+	h.Get("/:id/changes/diff", func(c fiber.Ctx) error {
 		sessionID := c.Params("id")
 		path := c.Query("path")
 		if path == "" {
@@ -877,7 +1007,7 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 		}
 		turnIndex := -1
 		if turnStr := c.Query("turnIndex"); turnStr != "" {
-			turnIndex = c.QueryInt("turnIndex", 0)
+			turnIndex = fiber.Query[int](c, "turnIndex", 0)
 		}
 		diffText, err := sessions.GetFileChangeDiff(sessionID, path, turnIndex)
 		if err != nil {
@@ -893,14 +1023,14 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 		return c.JSON(fiber.Map{"success": true, "data": json.RawMessage(raw)})
 	})
 	// POST /api/sessions/:id/changes/reviewed — mark/unmark a file change as reviewed.
-	h.Post("/:id/changes/reviewed", func(c *fiber.Ctx) error {
+	h.Post("/:id/changes/reviewed", func(c fiber.Ctx) error {
 		sessionID := c.Params("id")
 		var body struct {
 			Path      string `json:"path"`
 			TurnIndex int    `json:"turnIndex"`
 			Reviewed  bool   `json:"reviewed"`
 		}
-		if err := c.BodyParser(&body); err != nil {
+		if err := c.Bind().Body(&body); err != nil {
 			return sessionError(c, fiber.StatusBadRequest, "invalid request body")
 		}
 		if body.Path == "" {
@@ -915,13 +1045,13 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 
 // sessionError writes the {success: false, error} response with the given
 // status code.
-func sessionError(c *fiber.Ctx, code int, message string) error {
+func sessionError(c fiber.Ctx, code int, message string) error {
 	return c.Status(code).JSON(fiber.Map{"success": false, "error": message})
 }
 
 // parsePageParams reads get-session pagination in turns: default limit 20,
 // limit non-negative (0 returns every turn), before positive when present.
-func parsePageParams(c *fiber.Ctx) (limit, before int64, ok bool) {
+func parsePageParams(c fiber.Ctx) (limit, before int64, ok bool) {
 	limit = 20
 	if raw := c.Query("limit"); raw != "" {
 		v, err := strconv.Atoi(raw)
@@ -981,4 +1111,33 @@ func parseNullableString(body []byte, key string) *string {
 		return nil
 	}
 	return &s
+}
+
+// trashAll applies one trash action to every listed chat, carrying on past a
+// chat that fails. An id that is already gone counts as handled.
+func trashAll(c fiber.Ctx, done string, apply func(id string) (bool, error)) error {
+	var body struct {
+		IDs []string `json:"ids"`
+	}
+	if err := json.Unmarshal(c.Body(), &body); err != nil || len(body.IDs) == 0 {
+		return sessionError(c, fiber.StatusBadRequest, "Field 'ids' is required.")
+	}
+	return runOrStart(c, "trash", "", func(report jobs.Report) jobs.Outcome {
+		var firstErr error
+		failed := 0
+		for i, id := range body.IDs {
+			if _, err := apply(id); err != nil {
+				failed++
+				if firstErr == nil {
+					firstErr = err
+				}
+			}
+			report((i+1)*100/len(body.IDs), "")
+		}
+		if failed > 0 {
+			return jobFailed(fiber.StatusInternalServerError,
+				fmt.Errorf("%d of %d chats could not be %s: %w", failed, len(body.IDs), done, firstErr))
+		}
+		return jobOK(fiber.Map{"count": len(body.IDs)})
+	})
 }

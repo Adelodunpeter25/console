@@ -26,6 +26,7 @@ internal fun sectionCollapseKey(section: GroupedProjectSection): String =
     when {
         section.projectName == "Pinned" -> "pinned"
         section.projectName == "Settled" -> "settled"
+        section.projectName == "Snoozed" -> "snoozed"
         section.projectId != null -> section.projectId
         else -> "general"
     }
@@ -44,14 +45,19 @@ internal fun SessionSectionHeader(
             Modifier
                 .fillMaxWidth()
                 .padding(top = if (isFirst) 4.dp else 14.dp)
-                .clip(RoundedCornerShape(8.dp))
+                .clip(RoundedCornerShape(16.dp))
                 .clickable(enabled = !isSearch, onClick = onToggle)
-                .padding(horizontal = 4.dp, vertical = 8.dp),
+                .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.Bottom,
     ) {
         Text(
             section.projectName,
-            color = if (isSearch) NewTheme.TextPrimary else NewTheme.Accent,
+            color =
+                when {
+                    isSearch -> NewTheme.TextPrimary
+                    section.projectName == "Settled" -> NewTheme.TextMuted
+                    else -> NewTheme.Accent
+                },
             fontSize = 14.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,

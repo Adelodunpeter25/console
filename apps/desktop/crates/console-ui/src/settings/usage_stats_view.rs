@@ -1,8 +1,10 @@
+use crate::primitives::tooltip::Tooltip;
 use crate::theme::Theme;
 use console_core::types::{UsageBucket, UsageStats, UsageTotals};
+use gpui::prelude::FluentBuilder;
 use gpui::{
-    App, ElementId, Hsla, InteractiveElement, IntoElement, MouseButton, ParentElement, Styled,
-    Window, div, px,
+    App, ElementId, Hsla, InteractiveElement, IntoElement, MouseButton, ParentElement,
+    StatefulInteractiveElement, Styled, Window, div, px,
 };
 use std::rc::Rc;
 
@@ -54,6 +56,10 @@ fn stat_cell(theme: &Theme, label: &str, value: String, sub: String) -> impl Int
 }
 
 fn card(theme: &Theme, title: &str) -> gpui::Div {
+    card_with_action(theme, title, None)
+}
+
+fn card_with_action(theme: &Theme, title: &str, action: Option<gpui::AnyElement>) -> gpui::Div {
     div()
         .p(px(14.0))
         .rounded(px(8.0))
@@ -65,10 +71,61 @@ fn card(theme: &Theme, title: &str) -> gpui::Div {
         .gap(px(10.0))
         .child(
             div()
-                .text_size(px(12.5))
-                .font_weight(gpui::FontWeight::MEDIUM)
-                .text_color(theme.text)
-                .child(title.to_string()),
+                .flex()
+                .items_center()
+                .justify_between()
+                .child(
+                    div()
+                        .text_size(px(12.5))
+                        .font_weight(gpui::FontWeight::MEDIUM)
+                        .text_color(theme.text)
+                        .child(title.to_string()),
+                )
+                .children(action),
+        )
+}
+
+pub fn underline_tabs(
+    theme: &Theme,
+    id: &str,
+    options: Vec<(String, bool, Rc<dyn Fn(&mut Window, &mut App)>)>,
+) -> impl IntoElement {
+    div()
+        .flex()
+        .gap(px(20.0))
+        .border_b_1()
+        .border_color(theme.border)
+        .children(
+            options
+                .into_iter()
+                .enumerate()
+                .map(|(i, (label, active, on_select))| {
+                    div()
+                        .id(ElementId::from(format!("{id}-{i}")))
+                        .pb(px(8.0))
+                        .cursor_pointer()
+                        .border_b_2()
+                        .border_color(if active {
+                            theme.accent
+                        } else {
+                            gpui::transparent_black()
+                        })
+                        .on_mouse_down(MouseButton::Left, move |_e, window, cx| {
+                            cx.stop_propagation();
+                            (on_select)(window, cx);
+                        })
+                        .child(
+                            div()
+                                .text_size(px(13.0))
+                                .font_weight(gpui::FontWeight::MEDIUM)
+                                .text_color(if active {
+                                    theme.text
+                                } else {
+                                    theme.text_secondary
+                                })
+                                .child(label),
+                        )
+                }),
         )
 }
 
@@ -100,6 +157,30 @@ fn legend(theme: &Theme) -> impl IntoElement {
     }))
 }
 
+fn day_label(key: &str) -> String {
+    chrono::NaiveDate::parse_from_str(key, "%Y-%m-%d")
+        .map(|d| d.format("%b %-d").to_string())
+        .unwrap_or_else(|_| key.to_string())
+}
+
+fn day_tooltip(b: &UsageBucket) -> String {
+    let t = totals_of(b);
+    if t.runs == 0 {
+        return format!("{}\nNo runs", day_label(&b.key));
+    }
+    format!(
+        "{}\n{} processed · {:.1}% hit rate\nCache read {}\nCache write {}\nInput {}\nOutput {}\n{} runs",
+        day_label(&b.key),
+        format_tokens(t.processed),
+        t.hit_rate,
+        format_tokens(t.cache_read),
+        format_tokens(t.cache_write),
+        format_tokens(t.input),
+        format_tokens(t.output),
+        t.runs
+    )
+}
+
 fn daily_chart(theme: &Theme, daily: &[UsageBucket]) -> impl IntoElement {
     let max = daily
         .iter()
@@ -116,25 +197,76 @@ fn daily_chart(theme: &Theme, daily: &[UsageBucket]) -> impl IntoElement {
             .h(px(value as f32 / max * CHART_HEIGHT))
             .bg(color)
     };
-    div()
+    let bars = div()
         .flex()
         .items_end()
         .gap(px(3.0))
         .h(px(CHART_HEIGHT))
-        .children(daily.iter().map(|b| {
+        .children(daily.iter().enumerate().map(|(i, b)| {
             let t = totals_of(b);
             div()
+                .id(ElementId::from(format!("usage-day-{i}")))
                 .flex_1()
+                .h_full()
                 .flex()
                 .flex_col()
                 .justify_end()
                 .rounded_t(px(2.0))
                 .overflow_hidden()
+                .hover(|s| s.bg(theme.overlay))
+                .tooltip(Tooltip::text(day_tooltip(b)))
+                .when(t.runs == 0, |s| {
+                    s.child(div().w_full().h(px(2.0)).bg(theme.border_strong))
+                })
                 .child(seg(t.output, theme.chart[3]))
                 .child(seg(t.input, theme.chart[2]))
                 .child(seg(t.cache_write, theme.chart[1]))
                 .child(seg(t.cache_read, theme.chart[0]))
-        }))
+        }));
+    // Every bar is dated, quiet days included. A full "Dec 11" is wider than a
+    // bar once there are more than ~14 of them, so denser ranges show the day
+    // number and add the month only where it starts or changes. The 90 day chart
+    // is too dense even for that and labels every Nth bar.
+    let len = daily.len();
+    let step = if len > 31 { 8 } else { 1 };
+    let compact = len > 14;
+    let last = len.saturating_sub(1);
+    let labels = div()
+        .flex()
+        .gap(px(3.0))
+        .children(daily.iter().enumerate().map(|(i, b)| {
+            let show = i % step == 0 || i == last;
+            let new_month = i == 0 || b.key.get(8..10) == Some("01");
+            let text = if !compact || len > 31 || new_month {
+                day_label(&b.key)
+            } else {
+                b.key
+                    .get(8..)
+                    .unwrap_or("")
+                    .trim_start_matches('0')
+                    .to_string()
+            };
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .justify_center()
+                .when(show, |s| {
+                    s.child(
+                        div()
+                            .whitespace_nowrap()
+                            .text_size(px(if compact { 9.0 } else { 10.0 }))
+                            .text_color(theme.text_tertiary)
+                            .child(text),
+                    )
+                })
+        }));
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(6.0))
+        .child(bars)
+        .child(labels)
 }
 
 fn share_row(theme: &Theme, name: String, bucket: &UsageBucket, color: Hsla) -> impl IntoElement {
@@ -275,33 +407,49 @@ pub fn usage_stats_view(
     days: i32,
     on_days: Rc<dyn Fn(i32, &mut Window, &mut App)>,
 ) -> impl IntoElement {
-    let range = segmented(
-        theme,
-        "usage-days",
-        [7, 30, 90]
-            .into_iter()
-            .map(|d| {
-                let cb = on_days.clone();
-                let handler: Rc<dyn Fn(&mut Window, &mut App)> =
-                    Rc::new(move |w, cx| (cb)(d, w, cx));
-                (format!("{d} days"), d == days, handler)
-            })
-            .collect(),
-    );
+    let make_range = || {
+        segmented(
+            theme,
+            "usage-days",
+            [7, 30, 90]
+                .into_iter()
+                .map(|d| {
+                    let cb = on_days.clone();
+                    let handler: Rc<dyn Fn(&mut Window, &mut App)> =
+                        Rc::new(move |w, cx| (cb)(d, w, cx));
+                    (format!("{d}d"), d == days, handler)
+                })
+                .collect(),
+        )
+    };
     let body = match stats {
         None => div()
-            .text_size(px(12.0))
-            .text_color(theme.text_tertiary)
-            .child(if loading {
-                "Loading usage..."
-            } else {
-                "No usage data yet."
-            })
+            .flex()
+            .flex_col()
+            .gap(px(10.0))
+            .child(div().flex().justify_end().child(make_range()))
+            .child(
+                div()
+                    .text_size(px(12.0))
+                    .text_color(theme.text_tertiary)
+                    .child(if loading {
+                        "Loading usage..."
+                    } else {
+                        "No usage data yet."
+                    }),
+            )
             .into_any_element(),
         Some(s) if s.totals.as_ref().map_or(0, |t| t.runs) == 0 => div()
-            .text_size(px(12.0))
-            .text_color(theme.text_tertiary)
-            .child("No runs recorded in this range yet. Usage is counted from new runs.")
+            .flex()
+            .flex_col()
+            .gap(px(10.0))
+            .child(div().flex().justify_end().child(make_range()))
+            .child(
+                div()
+                    .text_size(px(12.0))
+                    .text_color(theme.text_tertiary)
+                    .child("No runs recorded in this range yet. Usage is counted from new runs."),
+            )
             .into_any_element(),
         Some(s) => {
             let t = s.totals.clone().unwrap_or_default();
@@ -348,7 +496,7 @@ pub fn usage_stats_view(
                         )),
                 )
                 .child(
-                    card(theme, "Daily tokens")
+                    card_with_action(theme, "Daily tokens", Some(make_range().into_any_element()))
                         .child(legend(theme))
                         .child(daily_chart(theme, &s.daily)),
                 )
@@ -364,10 +512,5 @@ pub fn usage_stats_view(
                 .into_any_element()
         }
     };
-    div()
-        .flex()
-        .flex_col()
-        .gap(px(12.0))
-        .child(div().flex().justify_end().child(range))
-        .child(body)
+    div().flex().flex_col().gap(px(12.0)).child(body)
 }

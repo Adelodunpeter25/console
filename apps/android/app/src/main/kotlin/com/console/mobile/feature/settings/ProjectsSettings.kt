@@ -10,16 +10,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,6 +36,7 @@ import com.console.mobile.ui.components.common.new.PageHeaderHeight
 import com.console.mobile.ui.components.common.new.ProvideHazeState
 import com.console.mobile.ui.components.common.new.Section
 import com.console.mobile.ui.components.common.new.SectionDivider
+import com.console.mobile.ui.components.common.new.TonalIconButton
 import com.console.mobile.ui.components.confirmAlert
 import com.console.mobile.ui.theme.NewTheme
 import console.v1.ProjectInfo
@@ -66,7 +65,6 @@ fun ProjectsSettings(
         com.console.mobile.data.store
             .settingsServerId(AppContainer.settingsSelection, envState)
     var busyId by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
     val allProjects = remember(projectState.projectsByServer) { projectState.allProjects }
 
     LaunchedEffect(Unit) { AppContainer.projectRepository.loadProjects() }
@@ -112,7 +110,7 @@ fun ProjectsSettings(
                                             ConfirmButton("Cancel", cancel = true),
                                             ConfirmButton("Remove", destructive = true, onPress = {
                                                 busyId = proj.id
-                                                scope.launch {
+                                                AppContainer.actionScope.launch {
                                                     try {
                                                         withContext(
                                                             Dispatchers.IO,
@@ -166,9 +164,9 @@ private fun ProjectRow(
                 modifier = Modifier.padding(top = 1.dp),
             )
         }
-        IconButton(onClick = onDelete, enabled = !busy, modifier = Modifier.size(40.dp)) {
+        TonalIconButton(onClick = onDelete, enabled = !busy, modifier = Modifier.size(40.dp)) {
             if (busy) {
-                CircularProgressIndicator(color = NewTheme.Danger, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+                LoadingIndicator(color = NewTheme.Danger, modifier = Modifier.size(16.dp))
             } else {
                 Icon(TablerIcons.Outline.Trash, contentDescription = "Remove", tint = NewTheme.Danger, modifier = Modifier.size(20.dp))
             }

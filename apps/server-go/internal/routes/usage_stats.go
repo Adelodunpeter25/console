@@ -1,11 +1,11 @@
-// Token usage stats route (/api/usage/stats?days=7|30|90).
+// Token usage stats route (/api/usage/stats?days=7|30|90&tzOffset=<minutes east of UTC>).
 package routes
 
 import (
 	"errors"
 
 	"github.com/MoeForge/moego/json"
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 
 	consolev1 "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/usagestats"
@@ -36,12 +36,17 @@ func usageStatsToProto(s usagestats.Summary) *consolev1.UsageStats {
 }
 
 func RegisterUsageStatsRoutes(app *fiber.App, svc *usagestats.Service) {
-	app.Get("/api/usage/stats", func(c *fiber.Ctx) error {
-		days := c.QueryInt("days", 30)
+	app.Get("/api/usage/stats", func(c fiber.Ctx) error {
+		days := fiber.Query[int](c, "days", 30)
 		if days < 1 || days > 365 {
 			return fail400(c, errors.New("days must be between 1 and 365"))
 		}
-		sum, err := svc.Summary(days)
+		// Minutes east of UTC; bounded to real-world zones.
+		offset := fiber.Query[int](c, "tzOffset", 0)
+		if offset < -14*60 || offset > 14*60 {
+			return fail400(c, errors.New("tzOffset must be between -840 and 840 minutes"))
+		}
+		sum, err := svc.Summary(days, offset)
 		if err != nil {
 			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"success": false, "error": err.Error()})
 		}

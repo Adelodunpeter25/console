@@ -21,6 +21,7 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/stream"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/tools"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/providers/shared"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/slowpath"
 	imageutil "github.com/Adelodunpeter25/console/apps/server-go/internal/utils/image"
 )
 
@@ -438,7 +439,7 @@ func (p *Provider) RunTurn(ctx context.Context, req loop.TurnRequest, events *st
 		events.Push(loop.Event{Kind: loop.EventUsage, Usage: usage})
 	}
 
-	parseErr := shared.ParseSSE(ctx, resp.Body, func(event map[string]any) error {
+	parseErr := shared.ParseSSE(ctx, resp.Body, slowpath.SourceCodex, func(event map[string]any) error {
 		typ, _ := event["type"].(string)
 		switch typ {
 		case "error":

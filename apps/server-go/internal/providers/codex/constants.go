@@ -19,7 +19,7 @@ func BaseURL() string {
 	return envOr("CODEX_BASE_URL", "https://chatgpt.com/backend-api")
 }
 
-const ClientVersion = "0.144.1"
+const ClientVersion = "0.179.0"
 const ClientID = "app_EMoamEEZ73f0CkXaXp7hrann"
 const AuthorizeURL = "https://auth.openai.com/oauth/authorize"
 const TokenURL = "https://auth.openai.com/oauth/token"

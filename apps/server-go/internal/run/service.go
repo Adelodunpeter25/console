@@ -15,7 +15,6 @@ import (
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/codemode"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/loop"
-	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/memory"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/tools"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/providers"
@@ -26,9 +25,11 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/browseruse"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/console"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/cua"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/device"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/github"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/mcp"
 	projectssvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/projects"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/simuse"
 	terminalsvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/terminal"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/webhooks"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/types"
@@ -73,6 +74,9 @@ type Prompt struct {
 	// SourceProvider is the sending session's provider for inter-session
 	// prompts; rides along with Source, display only.
 	SourceProvider string
+	// ClientMessageID is the sending client's id for this prompt, the same on
+	// every resend, so a retry after a lost response never runs it twice.
+	ClientMessageID string
 	// woken lists the work that triggered a synthetic turn (wire event only).
 	woken []background.Work
 }
@@ -89,11 +93,12 @@ type activeRun struct {
 type Service struct {
 	mu         sync.Mutex
 	active     map[string]*activeRun
+	settled    map[string]*Hub
 	pending    map[string]Prompt
+	sends      map[string]*clientSend
 	sessions   *services.SessionService
 	decisions  *Decisions
 	notify     *notification.Service
-	memories   *memory.Registry
 	bashJobs   *terminalsvc.BashJobManager
 	background *background.Manager
 	// automations backs the console.automation.* tools and the fire scanner
@@ -102,6 +107,7 @@ type Service struct {
 	usageStats  *usagestats.Service
 	// webhooks backs the console.webhooks.* tools and public webhook ingress.
 	webhooks *webhooks.Service
+	pulls    *pullrequest.Service
 	ports    *terminalsvc.PortRegistry
 	scripts  *projectssvc.ProjectScriptsService
 	mcp      *mcp.Manager
@@ -119,6 +125,8 @@ type Service struct {
 	githubManager *github.Manager
 	// browserManager owns the server-side headless Chromium instance and tabs.
 	browserManager *browser.Manager
+	// simManager owns the sim kernels that drive simulators and emulators.
+	simManager *simuse.Manager
 	// browseruseManager owns the /browser-use kernels and their owned tabs.
 	browseruseManager *browseruse.Manager
 	// previewBrowserManager owns headless Chromium for html preview only. It
@@ -151,7 +159,7 @@ type Service struct {
 }
 
 func NewService(sessions *services.SessionService) *Service {
-	s := &Service{active: map[string]*activeRun{}, pending: map[string]Prompt{}, sessions: sessions, decisions: newDecisions(), Lookup: providers.Lookup, snapshots: newWriteSnapshots(), cuaManager: cua.NewManager(), consoleManager: console.NewManager(), githubManager: github.NewManager(), browserManager: browser.NewManager(), previewBrowserManager: browser.NewManagerWithDir(""), browseruseManager: browseruse.NewManager(), background: background.NewManager()}
+	s := &Service{active: map[string]*activeRun{}, settled: map[string]*Hub{}, pending: map[string]Prompt{}, sends: map[string]*clientSend{}, sessions: sessions, decisions: newDecisions(), Lookup: providers.Lookup, snapshots: newWriteSnapshots(), cuaManager: cua.NewManager(), consoleManager: console.NewManager(), githubManager: github.NewManager(), simManager: simuse.NewManager(), browserManager: browser.NewManager(), previewBrowserManager: browser.NewManagerWithDir(""), browseruseManager: browseruse.NewManager(), background: background.NewManager()}
 	// The MCP manager is attached later (SetMCP, from the routes wiring),
 	// so hand the codemode manager a supplier: REPL runtimes built before
 	// then must still resolve it per call.
@@ -166,6 +174,9 @@ func NewService(sessions *services.SessionService) *Service {
 			s.finishRun(sessionID, "needs_attention")
 		}
 	}
+	if s.browserManager != nil {
+		s.browserManager.OnTabsChanged = s.NotifyBrowserTabs
+	}
 	return s
 }
 
@@ -175,20 +186,6 @@ func (s *Service) SetNotifications(n *notification.Service) {
 	s.mu.Lock()
 	s.notify = n
 	s.mu.Unlock()
-}
-
-// SetMemories attaches the memory registry backing the per-run memory
-// tool (nil-safe when unset: the tool reports unavailable).
-func (s *Service) SetMemories(r *memory.Registry) {
-	s.mu.Lock()
-	s.memories = r
-	s.mu.Unlock()
-}
-
-func (s *Service) memoryRegistry() *memory.Registry {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.memories
 }
 
 // SetBashJobs attaches the background-job manager backing the per-run
@@ -292,6 +289,8 @@ func (s *Service) SetConsoleServices(projects *projectssvc.ProjectService) {
 	s.mu.Unlock()
 	if manager != nil {
 		manager.SetSessions(sessions, projects, s.IsActive, s.abortAndClear, s.startConsoleSession, s.promptSessionWithSource, console.QueueControl{Get: s.consoleQueued, Clear: s.ClearQueuedPrompt})
+		manager.SetBoxProvision(s.StartBoxProvision)
+		manager.SetSettled(s.NotifySessionSettled)
 		manager.SetBackgroundWork(s.BackgroundWorkManager)
 		manager.SetAutomations(s.automationStore())
 		manager.SetWebhooks(s.webhookStore())
@@ -310,10 +309,22 @@ func (s *Service) SetMCP(m *mcp.Manager) {
 	s.mu.Unlock()
 }
 
+// SetDevices attaches the device service whose SDK client the sim kernel drives.
+func (s *Service) SetDevices(d *device.Service) {
+	s.simManager.SetDevices(d)
+	s.simManager.SetBackgroundWork(s.BackgroundWorkManager)
+}
+
 // SetPullRequests attaches the pull-request service backing github.pr.*
 // (the HTTP routes serve the same service).
 func (s *Service) SetPullRequests(pulls *pullrequest.Service) {
 	s.mu.Lock()
+	s.pulls = pulls
+	pulls.Wake = func(w pullrequest.Wake) {
+		if _, err := s.promptSessionWithSource(w.SessionID, w.Prompt, "webhook", "", "", "", "", ""); err != nil {
+			slog.Warn("github pr wake failed", "session", w.SessionID, "error", err)
+		}
+	}
 	manager := s.githubManager
 	s.mu.Unlock()
 	if manager != nil {
@@ -381,6 +392,22 @@ func (s *Service) IsActive(sessionID string) bool {
 	return ok
 }
 
+// Busy reports whether the server is doing work a restart would lose: an
+// in-flight run, a queued prompt, a background job or subagent, or a managed
+// script. Open terminals deliberately do not count.
+func (s *Service) Busy() bool {
+	s.mu.Lock()
+	busy := len(s.active) > 0 || len(s.pending) > 0
+	jobs, scripts, work := s.bashJobs, s.scripts, s.background
+	s.mu.Unlock()
+	if busy {
+		return true
+	}
+	return (jobs != nil && jobs.AnyRunning()) ||
+		(scripts != nil && scripts.AnyRunning()) ||
+		(work != nil && work.AnyRunning())
+}
+
 // Hub returns the live hub for a session, or nil when no run is active.
 func (s *Service) Hub(sessionID string) *Hub {
 	s.mu.Lock()
@@ -411,6 +438,9 @@ func (s *Service) unsettleOnSend(sessionID string) {
 	}
 	if unsettled {
 		slog.Info("settled chat unsettled by send", "session", sessionID)
+	}
+	if _, err := s.sessions.Unsnooze(sessionID); err != nil {
+		slog.Warn("unsnooze on send failed", "session", sessionID, "error", err)
 	}
 }
 
@@ -461,6 +491,9 @@ func (s *Service) StartRun(sessionID string, dto Prompt) (*Hub, error) {
 	}
 	s.active[sessionID] = &activeRun{runID: runID, hub: hub, cancel: cancel, done: done}
 	s.mu.Unlock()
+	if stop, ok := compacting.Load(sessionID); ok {
+		stop.(context.CancelFunc)()
+	}
 
 	go func() {
 		defer crashreport.Recover()
@@ -518,11 +551,12 @@ func (s *Service) AbortAll() {
 		s.Abort(id)
 	}
 	timeout := time.After(2 * time.Second)
+wait:
 	for _, done := range dones {
 		select {
 		case <-done:
 		case <-timeout:
-			break
+			break wait
 		}
 	}
 	if s.browserManager != nil {

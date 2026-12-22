@@ -33,6 +33,11 @@ message IntegrationStatus {
   optional string binary_path = 6;
   string install_url = 7;
   string install_hint = 8;
+  // Latest published version known to the server (optional: absent until a
+  // check has succeeded, or for tools with no update check). update_available
+  // is only ever true together with a latest_version greater than version.
+  optional string latest_version = 9;
+  optional bool update_available = 10;
 }
 
 message IntegrationsResponse {

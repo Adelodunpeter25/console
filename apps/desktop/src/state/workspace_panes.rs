@@ -59,6 +59,8 @@ impl ConsoleDesktopApp {
         self.clear_project_if_workspace_empty();
         if let Some(closed) = tab_id.strip_prefix("chat:") {
             console_ui::chat::reset_session_cards(closed);
+            console_ui::chat::reset_session_mcp_app_cards(closed);
+            console_ui::chat::reset_session_media_cards(closed);
             self.park_workspace_if_chatless(cx);
         }
         self.save_current_session_layout(cx);
@@ -604,6 +606,9 @@ impl ConsoleDesktopApp {
             }
             WorkspaceTabConfig::Computer { .. } => {
                 self.close_unused_server_views(cx);
+            }
+            WorkspaceTabConfig::AgentBrowser { .. } => {
+                self.close_unused_agent_browser_views();
             }
             WorkspaceTabConfig::FileTree { .. } => {
                 let tab_id = tab.id();

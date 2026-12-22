@@ -175,6 +175,7 @@ fun TerminalScreen(onBack: () -> Unit) {
         when {
             spawnError != null -> "Failed to start terminal: $spawnError"
             project == null -> if (allProjects.isEmpty()) "No projects yet — add a project first." else null
+            term?.status == TerminalStatus.Spawning -> "Reconnecting…"
             term?.status == TerminalStatus.Exited -> "Session ended."
             term?.status == TerminalStatus.Error -> "Session error: ${term.error ?: "unknown"}"
             else -> null
@@ -202,18 +203,22 @@ fun TerminalScreen(onBack: () -> Unit) {
             )
         }
         when {
-            needsProjectPick ->
+            needsProjectPick -> {
                 ProjectPicker(
                     projects = allProjects,
                     onSelect = { AppContainer.appStateHolder.setSelectedProjectId(it) },
                 )
-            project == null ->
+            }
+
+            project == null -> {
                 EmptyView(
                     title = "No projects yet",
                     description = "Add a project folder in Settings → Projects to open a shell.",
                     icon = TablerIcons.Outline.FolderOpen,
                     modifier = Modifier.fillMaxSize(),
                 )
+            }
+
             else -> {
                 Box(modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp)) {
                     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {

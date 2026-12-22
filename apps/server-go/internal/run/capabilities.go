@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"github.com/MoeForge/moego/json"
 	"strings"
+	"sync"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/permissions"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/tools"
@@ -16,7 +17,8 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/console"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/cua"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/github"
-	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/artifacts"
+"github.com/Adelodunpeter25/console/apps/server-go/internal/services/artifacts"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/simuse"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/utils"
 )
 
@@ -49,9 +51,40 @@ type Capability struct {
 	Methods func() []string
 }
 
+// capabilitySnapshot is the run's view of which references are on. It is read
+// once at turn start and updated when the agent switches one on mid-run.
+type capabilitySnapshot struct {
+	mu sync.RWMutex
+	on map[string]bool
+}
+
+func (s *Service) capabilitySnapshot(sessionID string) *capabilitySnapshot {
+	names, _ := s.sessions.Capabilities(sessionID)
+	caps := &capabilitySnapshot{on: make(map[string]bool, len(names))}
+	for _, name := range names {
+		caps.on[name] = true
+	}
+	return caps
+}
+
+func (c *capabilitySnapshot) has(name string) bool {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.on[name]
+}
+
+func (c *capabilitySnapshot) add(name string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.on[name] = true
+}
+
 // loadContext is what a Load needs to know about the run.
 type loadContext struct {
-	sessionID, projectID, cwd, mode string
+	sessionID, projectID, cwd string
+	// mode reports the run's current approval mode, which can rise mid-turn.
+	mode func() string
+	caps *capabilitySnapshot
 	// browserHandler is the run's bridge to the desktop's browser, bound at
 	// the same place as the low-level browser tool. The browser-use kernel
 	// rides it instead of keeping its own connection.
@@ -110,7 +143,7 @@ var Capabilities = []Capability{
 	},
 	{
 		Name:           "github",
-		Description:    "Operate GitHub pull requests, Actions CI, issues, branches and reviews through the github API",
+		Description:    "Operate GitHub pull requests, Actions CI, issues, branches and reviews through the github API. Use this instead of gh or the GitHub API",
 		Text:           github.SkillText,
 		AgentMayEnable: true,
 		AlwaysLoaded:   true,
@@ -125,13 +158,29 @@ var Capabilities = []Capability{
 		},
 	},
 	{
+		Name:           "sim",
+		Description:    "Control iOS simulators and Android emulators: boot them, read the screen, tap, type, install and launch apps. Use this instead of adb, emulator, xcrun or simctl",
+		Text:           simuse.SkillText,
+		AgentMayEnable: true,
+		AlwaysLoaded:   true,
+		Tier:           tools.TierRead,
+		GatedTools:     []string{"sim"},
+		Methods:        simuse.MethodSignatures,
+		Load: func(s *Service, c *loadContext, registry *tools.Registry) error {
+			if s == nil || s.simManager == nil {
+				return fmt.Errorf("sim is unavailable")
+			}
+			registry.Add(simuse.NewSimTool(s.simManager, c.sessionID), simuse.NewSimResetTool(s.simManager, c.sessionID))
+			return nil
+		},
+	},
+	{
 		Name:           "console",
-		Description:    "Operate the app: run scripts, manage ports and sessions through the console API",
+		Description:    "Operate the app through console: create, prompt, wait on and inspect sessions; forward ports; run and inspect project scripts; manage projects, automations and webhooks; inspect models and approval modes. Find methods with console.help() and inspect one with console.describe({name})",
 		Text:           console.SkillText,
 		AgentMayEnable: true,
 		AlwaysLoaded:   true,
 		Tier:           tools.TierRead,
-		GatedTools:     []string{"console"},
 		Methods:        console.MethodSignatures,
 		Load: func(s *Service, c *loadContext, registry *tools.Registry) error {
 			_, err := console.NewLoader(s.consoleManager, c.sessionID, c.projectID, c.cwd, c.mode).Load(registry)
@@ -161,13 +210,6 @@ func CapabilityDescriptions() [][2]string {
 	return out
 }
 
-// capabilityOn reports whether a capability is switched on for a session. For an
-// always-loaded one this means its reference is on; its tools are present anyway.
-func (s *Service) capabilityOn(sessionID string, c Capability) bool {
-	on, _ := s.sessions.Capabilities(sessionID)
-	return contains(on, c.Name)
-}
-
 // activateInvoked switches on every capability the user typed in text.
 func (s *Service) activateInvoked(sessionID, text string) {
 	for _, c := range Capabilities {
@@ -180,13 +222,12 @@ func (s *Service) activateInvoked(sessionID, text string) {
 	}
 }
 
-// enabledCapabilities lists the capabilities switched on for a session, in
-// table order so the result is deterministic.
-func (s *Service) enabledCapabilities(sessionID string) []Capability {
-	on, _ := s.sessions.Capabilities(sessionID)
+// enabledCapabilities lists the capabilities switched on for a run, in table
+// order so the result is deterministic.
+func enabledCapabilities(caps *capabilitySnapshot) []Capability {
 	var out []Capability
 	for _, c := range Capabilities {
-		if contains(on, c.Name) {
+		if caps.has(c.Name) {
 			out = append(out, c)
 		}
 	}
@@ -205,7 +246,7 @@ func capabilityNames(list []Capability) []string {
 func (s *Service) loadCapabilities(lc *loadContext, registry *tools.Registry) []string {
 	var failures []string
 	for _, c := range Capabilities {
-		if !c.AlwaysLoaded && !s.capabilityOn(lc.sessionID, c) {
+		if !c.AlwaysLoaded && !lc.caps.has(c.Name) {
 			continue
 		}
 		if err := c.Load(s, lc, registry); err != nil {
@@ -214,7 +255,7 @@ func (s *Service) loadCapabilities(lc *loadContext, registry *tools.Registry) []
 		}
 		for _, name := range c.GatedTools {
 			if t, err := registry.Get(name); err == nil {
-				registry.Replace(&referenceGate{Tool: t, svc: s, sessionID: lc.sessionID, capability: c})
+				registry.Replace(&referenceGate{Tool: t, svc: s, sessionID: lc.sessionID, capability: c, caps: lc.caps})
 			}
 		}
 	}
@@ -229,15 +270,17 @@ type referenceGate struct {
 	svc        *Service
 	sessionID  string
 	capability Capability
+	caps       *capabilitySnapshot
 }
 
 func (g *referenceGate) Execute(ctx context.Context, arguments json.RawMessage) (any, error) {
-	if g.svc.capabilityOn(g.sessionID, g.capability) {
+	if g.caps.has(g.capability.Name) {
 		return g.Tool.Execute(ctx, arguments)
 	}
 	if err := g.svc.sessions.AddCapability(g.sessionID, g.capability.Name); err != nil {
 		return nil, tools.NewToolError("Could not load the %s skill: %v", g.capability.Name, err)
 	}
+	g.caps.add(g.capability.Name)
 	return nil, tools.NewToolError("Not run: you called %s before reading the %s skill. It is loaded now; read it and call %s again.\n\n%s",
 		g.Name(), g.capability.Name, g.Name(), g.capability.Text())
 }
@@ -292,15 +335,16 @@ func (s *Service) readSkillCapabilities(lc *loadContext, registry *tools.Registr
 		out := make([]tools.Capability, 0, len(Capabilities))
 		for _, c := range Capabilities {
 			c := c
-			if !c.allowedIn(lc.mode) {
+			if !c.allowedIn(lc.mode()) {
 				continue
 			}
-			tc := tools.Capability{Name: c.Name, Description: c.Description, Text: c.Text(), Active: s.capabilityOn(lc.sessionID, c)}
+			tc := tools.Capability{Name: c.Name, Description: c.Description, Text: c.Text(), Active: lc.caps.has(c.Name)}
 			if c.AgentMayEnable {
 				tc.Activate = func() error {
 					if err := s.sessions.AddCapability(lc.sessionID, c.Name); err != nil {
 						return err
 					}
+					lc.caps.add(c.Name)
 					// Loading is a no-op for an always-loaded capability, whose
 					// tools are present already; registry.Add skips duplicates.
 					return c.Load(s, lc, registry)
@@ -310,13 +354,4 @@ func (s *Service) readSkillCapabilities(lc *loadContext, registry *tools.Registr
 		}
 		return out
 	}
-}
-
-func contains(list []string, name string) bool {
-	for _, item := range list {
-		if item == name {
-			return true
-		}
-	}
-	return false
 }

@@ -71,7 +71,8 @@ fn decodes_golden_link_fixture() {
     assert_eq!(pr.number, 12);
     assert_eq!(pr.source, "branch");
     assert_eq!(pr.summary.unwrap().title, "Add retry");
-    let session: LinkedSession = serde_json::from_str(fixture("linked_session.json").trim()).expect("decode linked session fixture");
+    let session: LinkedSession = serde_json::from_str(fixture("linked_session.json").trim())
+        .expect("decode linked session fixture");
     assert_eq!(session.id, "s-1");
     assert_eq!(session.settled_at, Some(1780000000000));
 }

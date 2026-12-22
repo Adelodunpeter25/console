@@ -96,6 +96,7 @@ impl ConsoleDesktopApp {
             | console_core::WorkspaceTabConfig::FileTree { project_id, .. }
             | console_core::WorkspaceTabConfig::Device { project_id, .. }
             | console_core::WorkspaceTabConfig::Computer { project_id, .. }
+            | console_core::WorkspaceTabConfig::AgentBrowser { project_id, .. }
             | console_core::WorkspaceTabConfig::PullRequest { project_id, .. } => {
                 project_id.clone()
             }

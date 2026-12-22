@@ -36,6 +36,7 @@ func array(required bool, doc string) ArgSpec {
 // data: adding a capability means adding one entry here plus its handler.
 func consoleCatalog() []methodDef {
 	primaries := []methodDef{
+		{name: "box.status", description: "Inspect the calling session's box (an isolated copy of the project folder): name, path, source folder, whether it exists on disk, disk use (usage is human-readable, usage_bytes is raw; top_dirs lists the three largest top-level entries), and forwarded ports. Pass session_id to inspect another session's box.", args: map[string]ArgSpec{"session_id": str(false, "session id; defaults to this session")}, handler: (*Runtime).boxStatus},
 		{name: "port.list", description: "List the ports forwarded for this project.", handler: (*Runtime).portsList},
 		{name: "port.forward", description: "Forward a local port so it is reachable from the user's machine. Console already forwards listening dev servers automatically; use this when one you started is still unreachable.", args: map[string]ArgSpec{"port": integer(true, "local port number, 1-65535")}, handler: (*Runtime).portsForward},
 		{name: "port.unforward", description: "Remove a port forward.", args: map[string]ArgSpec{"port": integer(true, "local port number")}, handler: (*Runtime).portsUnforward},
@@ -81,6 +82,8 @@ func consoleCatalog() []methodDef {
 			"include_deleted": boolean(false, "read a soft-deleted session"),
 		}, handler: (*Runtime).sessionsRead},
 		{name: "session.delete", description: "Soft-delete a session; it must not be running.", requiresFullAccess: true, args: map[string]ArgSpec{"session_id": str(true, "session id")}, handler: (*Runtime).sessionsDelete},
+		{name: "session.settle", description: "Settle a finished chat: moves it to the Settled section, unpins and unsnoozes it, and closes its browser tabs. Chats left settled for 7 days are soft-deleted. It must not be running or have a queued prompt.", requiresFullAccess: true, args: map[string]ArgSpec{"session_id": str(true, "session id")}, handler: (*Runtime).sessionsSettle},
+		{name: "session.unsettle", description: "Move a settled chat back to active.", requiresFullAccess: true, args: map[string]ArgSpec{"session_id": str(true, "session id")}, handler: (*Runtime).sessionsUnsettle},
 		{name: "session.search", description: "Find messages containing every word of a query across sessions.", args: map[string]ArgSpec{
 			"query":           str(true, "words to search for, case-insensitive"),
 			"session_id":      str(false, "search one session"),
@@ -97,7 +100,7 @@ func consoleCatalog() []methodDef {
 			"message_id": str(true, "message id from sessions.read; history is copied through it"),
 		}, handler: (*Runtime).sessionsFork},
 
-		{name: "session.create", description: "Create a persistent session; with prompt it also starts a run.", args: map[string]ArgSpec{
+		{name: "session.create", description: "Create a persistent session; with prompt it starts a run and notifies this session when it finishes.", args: map[string]ArgSpec{
 			"prompt":         str(false, "first prompt; starts the session working when given"),
 			"project_id":     str(false, "project to run in; its path becomes cwd"),
 			"cwd":            str(false, "working directory"),
@@ -106,6 +109,7 @@ func consoleCatalog() []methodDef {
 			"thinking_level": str(false, "thinking level, checked against the model"),
 			"approval_mode":  str(false, "plan-mode or full-access; clamped to this run's ceiling"),
 			"worktree":       object(false, "optional {branch, base_branch} to create a git worktree"),
+			"box":            boolean(false, "create the session inside an isolated copy of the project folder; conflicts with worktree"),
 		}, handler: (*Runtime).sessionsCreate},
 		{name: "session.prompt", description: "Send a follow-up prompt to a session; it runs now or queues behind the current run.", args: map[string]ArgSpec{
 			"session_id":     str(true, "target session id"),
@@ -115,12 +119,10 @@ func consoleCatalog() []methodDef {
 			"thinking_level": str(false, "per-turn thinking level"),
 			"approval_mode":  str(false, "per-turn mode, capped at this run's ceiling"),
 		}, handler: (*Runtime).sessionsPrompt},
-		{name: "session.wait", description: "Block until sessions finish their current run, or return a background ticket with background:true.", args: map[string]ArgSpec{
+		{name: "session.wait", description: "Return immediately and notify this session when target sessions finish their current run; automatic for sessions started with prompt, use this for others.", args: map[string]ArgSpec{
 			"session_id":  str(false, "one session to wait on"),
 			"session_ids": array(false, "up to 20 session ids to wait on"),
 			"mode":        str(false, "all (default) or any"),
-			"timeout_ms":  integer(false, "wait budget; default 30000, capped at 60000 (foreground)"),
-			"background":  boolean(false, "return immediately and be notified when done"),
 		}, handler: (*Runtime).sessionsWait},
 		{name: "session.abort", description: "Stop a session's active run and clear its queued prompts.", args: map[string]ArgSpec{"session_id": str(true, "session id")}, handler: (*Runtime).sessionsAbort},
 		{name: "session.queue", description: "Show the prompt waiting to run on a session, if any.", args: map[string]ArgSpec{"session_id": str(true, "session id")}, handler: (*Runtime).sessionsQueue},

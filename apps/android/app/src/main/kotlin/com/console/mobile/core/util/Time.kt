@@ -14,8 +14,11 @@ fun formatMessageTime(dateInput: Any?): String {
     if (dateInput == null) return ""
     val ms =
         when (dateInput) {
-            is Number -> dateInput.toLong()
-            is String ->
+            is Number -> {
+                dateInput.toLong()
+            }
+
+            is String -> {
                 dateInput.toLongOrNull()
                     ?: try {
                         java.time.OffsetDateTime
@@ -25,7 +28,11 @@ fun formatMessageTime(dateInput: Any?): String {
                     } catch (_: Exception) {
                         return ""
                     }
-            else -> return ""
+            }
+
+            else -> {
+                return ""
+            }
         }
     return try {
         Instant.ofEpochMilli(ms).atZone(ZONE_ID).format(MESSAGE_TIME_FORMATTER)

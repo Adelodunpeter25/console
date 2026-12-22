@@ -13,7 +13,7 @@ import (
 	"github.com/MoeForge/moego/json"
 	"strings"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 
 	consolev1 "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/types"
@@ -44,7 +44,7 @@ func marshalFavoriteList(list []*consolev1.ModelFavorite) (json.RawMessage, erro
 }
 
 func RegisterFavoriteRoutes(app *fiber.App, favorites *favorite.Service) {
-	app.Get("/api/model-favorites", func(c *fiber.Ctx) error {
+	app.Get("/api/model-favorites", func(c fiber.Ctx) error {
 		list, err := favorites.List()
 		if err != nil {
 			return fail400(c, err)
@@ -56,7 +56,7 @@ func RegisterFavoriteRoutes(app *fiber.App, favorites *favorite.Service) {
 		return c.JSON(fiber.Map{"success": true, "data": data})
 	})
 
-	app.Put("/api/model-favorites", func(c *fiber.Ctx) error {
+	app.Put("/api/model-favorites", func(c fiber.Ctx) error {
 		var body consolev1.SetFavoriteRequest
 		if err := protoUnmarshal.Unmarshal(c.Body(), &body); err != nil {
 			return fail400(c, err)

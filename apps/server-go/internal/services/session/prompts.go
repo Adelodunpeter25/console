@@ -56,7 +56,7 @@ func (s *Service) ListPrompts(sessionID string) ([]PromptEntry, error) {
 	for i, r := range scan {
 		srows[i] = storedRow{id: r.id, skeleton: r.skeleton, state: r.state}
 	}
-	bodies := s.materialize(sessionID, projectID, conn, srows)
+	bodies := s.materialize(sessionID, projectID, conn, srows, false)
 	prompts := []PromptEntry{}
 	for i, r := range scan {
 		if bodies[i] == "" {

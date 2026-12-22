@@ -20,9 +20,10 @@ fun MessageBubbleItem(
     onOpenChange: ((SessionFileChange) -> Unit)? = null,
     onFork: ((String) -> Unit)? = null,
     onReply: ((String) -> Unit)? = null,
+    sending: Boolean = false,
 ) {
     when (item) {
-        is UserMessage ->
+        is UserMessage -> {
             UserBubble(
                 sessionId = sessionId,
                 content = item.content,
@@ -35,8 +36,12 @@ fun MessageBubbleItem(
                 planMode = item.approvalMode == com.console.mobile.data.model.ApprovalMode.PlanMode.value,
                 source = item.source,
                 sourceProvider = item.sourceProvider,
+                sending = sending,
             )
+        }
+
         is ToolResultMessage -> {}
+
         is AssistantMessage -> {
             val hasToolCalls = item.content.any { it is ToolCallPart }
             if (hasToolCalls) return

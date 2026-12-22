@@ -2,8 +2,6 @@ package com.console.mobile.feature.home
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,6 +10,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -20,8 +19,14 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
@@ -38,7 +43,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.console.mobile.AppContainer
 import com.console.mobile.core.chat.GroupedProjectSection
 import com.console.mobile.core.chat.buildGroupedProjectSections
@@ -54,8 +62,8 @@ import com.console.mobile.data.store.ServerHealth
 import com.console.mobile.ui.components.common.new.ActionButton
 import com.console.mobile.ui.components.common.new.BaseSheet
 import com.console.mobile.ui.components.common.new.EmptyView
-import com.console.mobile.ui.components.common.new.ExpressivePill
 import com.console.mobile.ui.components.common.new.ExpandingSearchHeader
+import com.console.mobile.ui.components.common.new.ExpressivePill
 import com.console.mobile.ui.components.common.new.HeaderIconButton
 import com.console.mobile.ui.components.common.new.PageBottomPadding
 import com.console.mobile.ui.components.common.new.PageHeader
@@ -66,6 +74,8 @@ import com.console.mobile.ui.components.common.new.SectionCard
 import com.console.mobile.ui.components.common.new.SectionDivider
 import com.console.mobile.ui.components.common.new.ServerIconVector
 import com.console.mobile.ui.components.common.new.hideKeyboardOnScroll
+import com.console.mobile.ui.components.common.new.roundedClickable
+import com.console.mobile.ui.components.confirmAlert
 import com.console.mobile.ui.theme.NewTheme
 import console.v1.SessionListItem
 import dev.chrisbanes.haze.hazeSource
@@ -96,6 +106,7 @@ fun HomeScreen(
     onOpenChat: (String) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val snackbarHost = remember { SnackbarHostState() }
     val projectState by AppContainer.projectStateHolder.state.collectAsStateWithLifecycle()
     val environmentsState by AppContainer.environmentsStateHolder.state.collectAsStateWithLifecycle()
     // Only the drafts matter to this list. Collecting the whole chat map made
@@ -150,7 +161,7 @@ fun HomeScreen(
     }
 
     LaunchedEffect(environmentsState.environments) {
-        AppContainer.sessionRepository.loadAllServers()
+        AppContainer.sessionRepository.loadMissingServers()
     }
     LaunchedEffect(searchQuery) {
         val trimmed = searchQuery.trim()
@@ -158,9 +169,18 @@ fun HomeScreen(
         kotlinx.coroutines.delay(150)
         AppContainer.sessionRepository.searchSessions(trimmed)
     }
-    val allProjects = remember(projectState.projectsByServer) { projectState.allProjects }
-    LaunchedEffect(allProjects) {
-        if (allProjects.isNotEmpty()) AppContainer.gitRepository.watchProjectBranches(projectState.projectsByServer)
+    // A newer server puts each project's branch in the list. One that names none
+    // at all predates that, and is watched, one stream per project, while Home shows.
+    val watchedProjects =
+        remember(projectState.projectsByServer) {
+            projectState.projectsByServer.filterValues { list -> list.isNotEmpty() && list.all { it.branch.isEmpty() } }
+        }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(watchedProjects, lifecycleOwner) {
+        if (watchedProjects.isEmpty()) return@LaunchedEffect
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            AppContainer.gitRepository.watchProjectBranches(watchedProjects)
+        }
     }
 
     val multiEnv = environmentsState.environments.size > 1
@@ -219,24 +239,31 @@ fun HomeScreen(
                 }
             }
         }
-    val isLoading = projectState.loadingServers.isNotEmpty() && allSections.isEmpty()
+    // A server counts as loading until it has answered once. The loading flag alone
+    // is off for the first frames, before the fetch starts, and an empty list with a
+    // saved filter then flashes "Clear filters".
+    val awaitingFirstLoad =
+        environmentsState.environments.any { env ->
+            env.id !in projectState.sessionsByServer && env.id !in projectState.errorsByServer
+        }
+    val isLoading = (projectState.loadingServers.isNotEmpty() || awaitingFirstLoad) && allSections.isEmpty()
+
+    val projectIndex = remember(mergedProjects) { ProjectIndex(mergedProjects) }
+    val projectIndexByServer = remember(projectState.projectsByServer) { mutableMapOf<String, ProjectIndex>() }
 
     fun projectNameFor(s: SessionListItem): String {
-        val proj =
-            mergedProjects.firstOrNull { p ->
-                (p.path.isNotEmpty() && s.cwd.isNotEmpty() && (p.path == s.cwd || s.cwd.startsWith(p.path + "/"))) || p.id == s.project_id
-            }
+        val proj = projectIndex.find(s.cwd, s.project_id)
         return proj?.name ?: folderName(s.cwd).ifBlank { "General" }.let { formatProjectTitle(it) }
     }
 
     fun branchFor(s: SessionListItem): String? {
         val serverId = sessionEnvMap[s.id]?.id ?: return s.worktree?.branch?.takeIf { it.isNotBlank() }
         val own =
-            projectState.projectsOf(serverId).firstOrNull { p ->
-                (p.path.isNotEmpty() && s.cwd.isNotEmpty() && (p.path == s.cwd || s.cwd.startsWith(p.path + "/"))) || p.id == s.project_id
-            }
-        val key = own?.let { AppContainer.gitRepository.projectBranchKey(serverId, it.id) }
-        return sessionBranch(s.worktree?.branch, key, branches)
+            projectIndexByServer
+                .getOrPut(serverId) { ProjectIndex(projectState.projectsOf(serverId)) }
+                .find(s.cwd, s.project_id)
+        val watched = own?.let { branches[AppContainer.gitRepository.projectBranchKey(serverId, it.id)] }
+        return sessionBranch(s.worktree?.branch, own?.branch?.ifBlank { null } ?: watched)
     }
 
     fun onRefresh() {
@@ -347,11 +374,12 @@ fun HomeScreen(
                                     title = if (searchQuery.isNotBlank()) "No matching sessions" else "No chat sessions",
                                     description = if (searchQuery.isNotBlank()) "No chats found matching \"$searchQuery\"." else "Start a new chat or select a project folder to get started.",
                                     icon = if (searchQuery.isNotBlank()) TablerIcons.Outline.Search else TablerIcons.Outline.Message,
-                                    action = if (searchQuery.isBlank()) {
-                                        { ActionButton(text = "New chat", onClick = { startChat(AppContainer.lastChatProject()?.id) }) }
-                                    } else {
-                                        null
-                                    },
+                                    action =
+                                        if (searchQuery.isBlank()) {
+                                            { ActionButton(text = "New chat", onClick = { startChat(AppContainer.lastChatProject()?.id) }) }
+                                        } else {
+                                            null
+                                        },
                                 )
                             }
                         }
@@ -473,11 +501,16 @@ fun HomeScreen(
                                                 // Server presentation is authoritative; the
                                                 // live map only front-runs a run start or an
                                                 // open prompt before the next header lands.
+                                                val snoozedNow = (session.snoozed_until ?: 0L) > System.currentTimeMillis()
                                                 val rowStatus =
-                                                    when (sessionStatuses[session.id]) {
-                                                        SessionStatus.Working -> SessionRowStatus.Running
-                                                        SessionStatus.NeedsAttention -> SessionRowStatus.NeedsAttention
-                                                        else -> SessionRowStatus.fromValue(session.row_status)
+                                                    if (snoozedNow) {
+                                                        SessionRowStatus.Snoozed
+                                                    } else {
+                                                        when (sessionStatuses[session.id]) {
+                                                            SessionStatus.Working -> SessionRowStatus.Running
+                                                            SessionStatus.NeedsAttention -> SessionRowStatus.NeedsAttention
+                                                            else -> SessionRowStatus.fromValue(session.row_status)
+                                                        }
                                                     }
                                                 val hostEnv = sessionEnvMap[session.id]
                                                 SessionRow(
@@ -496,6 +529,26 @@ fun HomeScreen(
                                                         onOpenChat(session.id)
                                                     },
                                                     onLongPress = { activeSession = session },
+                                                    onSettled = { target, nowSettled ->
+                                                        scope.launch {
+                                                            snackbarHost.currentSnackbarData?.dismiss()
+                                                            val result =
+                                                                snackbarHost.showSnackbar(
+                                                                    message = if (nowSettled) "Chat settled" else "Chat moved to Active",
+                                                                    actionLabel = "Undo",
+                                                                    duration = SnackbarDuration.Short,
+                                                                )
+                                                            if (result == SnackbarResult.ActionPerformed) {
+                                                                AppContainer.actionScope.launch {
+                                                                    try {
+                                                                        AppContainer.sessionRepository.settleSession(target.id, !nowSettled)
+                                                                    } catch (e: Exception) {
+                                                                        confirmAlert("Failed", e.message ?: "Unable to undo.")
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    },
                                                 )
                                             }
                                         }
@@ -504,6 +557,18 @@ fun HomeScreen(
                             }
                         }
                     }
+                }
+                SnackbarHost(
+                    hostState = snackbarHost,
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = PageBottomPadding),
+                ) { data ->
+                    Snackbar(
+                        snackbarData = data,
+                        shape = RoundedCornerShape(NewTheme.FieldRadius),
+                        containerColor = NewTheme.Raised,
+                        contentColor = NewTheme.TextPrimary,
+                        actionColor = NewTheme.Accent,
+                    )
                 }
                 ExpandingSearchHeader(
                     open = searchOpen,
@@ -525,7 +590,6 @@ fun HomeScreen(
                                 icon = TablerIcons.Outline.Search,
                                 contentDescription = "Search threads",
                                 onClick = { searchOpen = true },
-                                modifier = Modifier.padding(end = 4.dp),
                             )
                         },
                     )
@@ -543,7 +607,6 @@ fun HomeScreen(
         BaseSheet(
             onDismiss = { envPickerOpen = false },
             title = "Environments",
-            skipPartiallyExpanded = true,
         ) {
             SectionCard {
                 FilterPickerRow(
@@ -574,7 +637,6 @@ fun HomeScreen(
             onDismiss = { projectPickerOpen = false },
             title = "Projects",
             scrollable = false,
-            skipPartiallyExpanded = true,
         ) {
             Column(
                 modifier =
@@ -703,8 +765,9 @@ private fun FilterPickerRow(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .clickable(onClick = onClick)
-                .padding(horizontal = 18.dp, vertical = 15.dp),
+                .heightIn(min = 54.dp)
+                .roundedClickable(onClick)
+                .padding(horizontal = 12.dp, vertical = 15.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -714,7 +777,7 @@ private fun FilterPickerRow(
             modifier = Modifier.weight(1f),
         )
         if (selected) {
-            Icon(TablerIcons.Outline.Check, contentDescription = "Selected", tint = NewTheme.Success)
+            Icon(TablerIcons.Outline.Check, contentDescription = "Selected", tint = NewTheme.Success, modifier = Modifier.size(20.dp))
         }
     }
 }
@@ -770,5 +833,34 @@ private fun HomeFilterRow(
                 )
             }
         }
+    }
+}
+
+/** Matches a session to its project by id or by the project path containing its cwd. */
+private class ProjectIndex(
+    projects: List<console.v1.ProjectInfo>,
+) {
+    private val byId = HashMap<String, console.v1.ProjectInfo>()
+    private val byPath = HashMap<String, console.v1.ProjectInfo>()
+
+    init {
+        for (p in projects) {
+            if (p.id.isNotEmpty()) byId.putIfAbsent(p.id, p)
+            if (p.path.isNotEmpty()) byPath.putIfAbsent(p.path, p)
+        }
+    }
+
+    fun find(
+        cwd: String,
+        projectId: String?,
+    ): console.v1.ProjectInfo? {
+        var dir = cwd
+        while (dir.isNotEmpty()) {
+            byPath[dir]?.let { return it }
+            val slash = dir.lastIndexOf('/')
+            if (slash <= 0) break
+            dir = dir.substring(0, slash)
+        }
+        return projectId?.let { byId[it] }
     }
 }

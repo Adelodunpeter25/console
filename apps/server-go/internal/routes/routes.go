@@ -2,9 +2,11 @@
 package routes
 
 import (
+	"context"
 	device "github.com/Adelodunpeter25/console/apps/server-go/internal/services/device"
 	draft "github.com/Adelodunpeter25/console/apps/server-go/internal/services/draft"
-	favorite "github.com/Adelodunpeter25/console/apps/server-go/internal/services/favorite"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/egress"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/favorite"
 	filecomment "github.com/Adelodunpeter25/console/apps/server-go/internal/services/file_comment"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/git"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/layout"
@@ -18,18 +20,19 @@ import (
 	"strings"
 	"time"
 
-	"github.com/gofiber/fiber/v2"
-	"github.com/gofiber/fiber/v2/middleware/compress"
-	"github.com/gofiber/fiber/v2/middleware/recover"
+	"github.com/gofiber/fiber/v3"
+	"github.com/gofiber/fiber/v3/middleware/compress"
+	"github.com/gofiber/fiber/v3/middleware/recover"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/accounts"
-	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/memory"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/tools"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/auth"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/cloudauth"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/db"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/fff"
+	consolev1 "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/providers/usage"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/run"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services"
@@ -47,6 +50,7 @@ type Config struct {
 	DB            *db.DB
 	Watch         *fs.FsWatchService
 	Ports         *terminal.PortRegistry
+	Egress        *egress.Service
 	Notifications *notification.Service
 	// TokenIssuer mints the device tokens the pairing flow hands out.
 	// Nil builds one internally (persistent secret, ephemeral fallback).
@@ -54,6 +58,11 @@ type Config struct {
 	// Identity is the server's public identity, reported in the pairing
 	// responses so a client can confirm which machine it paired with.
 	Identity auth.ServerIdentity
+	// Account verifies Console account tokens and links this server to an
+	// account. Nil disables both.
+	Account *cloudauth.Service
+	// StorageDir is where the account credential lives.
+	StorageDir string
 }
 
 func New(cfg Config) (*fiber.App, *run.Service, func()) {
@@ -79,17 +88,22 @@ func New(cfg Config) (*fiber.App, *run.Service, func()) {
 	})
 	app.Use(recover.New(recover.Config{
 		EnableStackTrace: true,
-		StackTraceHandler: func(_ *fiber.Ctx, e interface{}) {
+		StackTraceHandler: func(_ fiber.Ctx, e interface{}) {
 			crashreport.Report(e)
 		},
 	}))
 
 	app.Use(compress.New(compress.Config{
-		Next: func(c *fiber.Ctx) bool {
+		Next: func(c fiber.Ctx) bool {
 			// SSE uses SetBodyStreamWriter; the Next hook runs before handlers
 			// set Content-Type, so exclude streams by path instead. /run is a
 			// POST so plain paths stay compressible.
 			path := c.Path()
+			// Media is already compressed; compressing a full PDF or download
+			// only burns CPU and drops Content-Length.
+			if path == "/api/fs/file/media" || path == "/api/fs/file/download" {
+				return true
+			}
 			return path == "/api/events" ||
 				strings.HasSuffix(path, "/stream") ||
 				strings.HasSuffix(path, "/watch") ||
@@ -97,7 +111,7 @@ func New(cfg Config) (*fiber.App, *run.Service, func()) {
 		},
 	}))
 
-	app.Get("/health", func(c *fiber.Ctx) error {
+	app.Get("/health", func(c fiber.Ctx) error {
 		return c.JSON(fiber.Map{"status": "ok"})
 	})
 	RegisterVersionRoutes(app)
@@ -118,8 +132,16 @@ func New(cfg Config) (*fiber.App, *run.Service, func()) {
 	}
 	authManager := auth.NewManager(cfg.DB, tokenIssuer)
 	authManager.Identity = cfg.Identity
+	if cfg.Account != nil {
+		authManager.Account = func(token string) (string, int64, bool) {
+			claims, ok := cfg.Account.Authenticate(token)
+			return claims.Device, claims.Exp, ok
+		}
+	}
 	RegisterPairingRoutes(app, authManager)
 	app.Use(RequireDeviceToken(authManager))
+	RegisterAccountRoutes(app, cfg.Account, func() string { return cfg.Identity.Name }, cfg.StorageDir)
+	RegisterEgressRoutes(app, cfg.Egress, cfg.Account)
 
 	RegisterFavoriteRoutes(app, favorite.NewService(cfg.DB))
 	RegisterPromptRoutes(app, prompt.NewService(cfg.DB))
@@ -145,6 +167,7 @@ func New(cfg Config) (*fiber.App, *run.Service, func()) {
 	scriptsSvc := projectssvc.NewProjectScriptsService(projectssvc.NewProjectService(cfg.DB), cfg.Ports)
 	RegisterScriptRoutes(app, scriptsSvc)
 	RegisterProjectRoutes(app, projectssvc.NewProjectService(cfg.DB), projectssvc.NewProjectBootstrapService())
+	RegisterProjectBranchRoutes(app, projects, cfg.Watch)
 	RegisterRepoTaskRoutes(app, projects, projectssvc.NewProjectBootstrapService(), services.NewSessionService(cfg.DB))
 	// One shared usage instance: auth-driven account mutations invalidate
 	// the same cache the usage routes read from.
@@ -153,6 +176,12 @@ func New(cfg Config) (*fiber.App, *run.Service, func()) {
 	usageStats := usagestats.NewService(cfg.DB)
 	RegisterUsageStatsRoutes(app, usageStats)
 	prSvc := pullrequest.NewService(projects, cfg.DB)
+	prSvc.BaseURL = defaultWebhookBaseURL
+	prSvc.OnLinked = func(owner, repo string) {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		prSvc.EnsureRepoHook(ctx, owner, repo)
+	}
 	RegisterPullRequestRoutes(app, prSvc)
 	authSvc := auth.NewAuthService()
 	authSvc.Usage = usageSvc
@@ -167,7 +196,6 @@ func New(cfg Config) (*fiber.App, *run.Service, func()) {
 	runSvc = run.NewService(services.NewSessionService(cfg.DB))
 	runSvc.SetNotifications(cfg.Notifications)
 	runSvc.SetUsageStats(usageStats)
-	runSvc.SetMemories(memory.NewRegistry(""))
 	bashJobs := terminal.NewBashJobManager(cfg.Ports)
 	runSvc.SetBashJobs(bashJobs)
 	runSvc.SetPorts(cfg.Ports)
@@ -189,12 +217,31 @@ func New(cfg Config) (*fiber.App, *run.Service, func()) {
 		defer crashreport.Recover()
 		mcpManager.AutoConnect()
 	}()
-	registerMCPRoutes(app, mcpManager)
 	sessionService := services.NewSessionService(cfg.DB)
-	RegisterEventRoutes(app, authManager)
+	registerMCPRoutes(app, mcpManager, func(sessionID, messageID, callID string) *consolev1.McpAppPart {
+		res, err := sessionService.ToolResult(sessionID, messageID, callID)
+		if err != nil {
+			return nil
+		}
+		return res.GetMcpApp()
+	})
+	RegisterEventRoutes(app, authManager, func(sessionID string) string {
+		header, err := sessionService.Header(sessionID)
+		if err != nil || header == nil {
+			return ""
+		}
+		raw, err := protoMarshal.Marshal(sessionHeaderToProto(*header, runSvc.IsActive(sessionID)))
+		if err != nil {
+			return ""
+		}
+		return string(raw)
+	})
+	RegisterJobRoutes(app)
 	RegisterSessionRoutes(app, sessionService, runSvc)
 	RegisterBootstrapRoutes(app, sessionService, runSvc, draftService)
 	RegisterWorktreeLaunchRoutes(app, services.NewSessionService(cfg.DB), runSvc)
+	RegisterPromptLaunchRoutes(app, services.NewSessionService(cfg.DB), runSvc)
+	RegisterBoxLaunchRoutes(app, services.NewSessionService(cfg.DB), runSvc)
 	registerWorktreeRoutes(app, services.NewSessionService(cfg.DB), git.NewWorktreeService())
 	// The provider account store backs multi-account support. Configure
 	// also migrates the legacy single-credential files; a failure here must
@@ -219,8 +266,10 @@ func New(cfg Config) (*fiber.App, *run.Service, func()) {
 	registerMiscRoutes(app)
 	deviceSvc := device.NewService()
 	registerDeviceRoutes(app, deviceSvc)
+	runSvc.SetDevices(deviceSvc)
 	registerAssistRoutes(app, services.NewSessionService(cfg.DB), fs.NewFsService(), skills.NewService())
 	registerChromeImportRoutes(app, runSvc.BrowserManager())
+	RegisterBrowserRoutes(app, runSvc.BrowserManager())
 
 	slog.Info("api routes registered")
 	// shutdown stops every process the server owns: in-flight agent runs,

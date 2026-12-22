@@ -148,10 +148,10 @@ impl RenderOnce for WorkspaceFooter {
             .selected_project_id
             .as_deref()
             .and_then(|id| self.projects.iter().find(|project| project.id == id));
-        let project_label = if let Some(name) = &self.repo_cloning {
+        let project_label = if let Some(status) = &self.repo_cloning {
             // The menu closes on tap, so this chip is the only place the
             // running clone is visible.
-            format!("Cloning {name}…")
+            status.clone()
         } else {
             selected_project
                 .map(|project| project.name.clone())

@@ -14,9 +14,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -39,31 +38,32 @@ import com.console.mobile.ui.components.common.new.ActionButton
 import com.console.mobile.ui.components.common.new.ActionButtonKind
 import com.console.mobile.ui.components.common.new.Banner
 import com.console.mobile.ui.components.common.new.EmptyView
+import com.console.mobile.ui.components.common.new.HeaderButtonSize
+import com.console.mobile.ui.components.common.new.HeaderIconButton
 import com.console.mobile.ui.components.common.new.InlineTextInput
 import com.console.mobile.ui.components.common.new.LoadingState
 import com.console.mobile.ui.components.common.new.OverflowMenu
 import com.console.mobile.ui.components.common.new.OverflowMenuItem
 import com.console.mobile.ui.components.common.new.PageHeader
 import com.console.mobile.ui.components.common.new.TintPill
+import com.console.mobile.ui.components.common.new.TonalIconButton
 import com.console.mobile.ui.theme.ConsoleMonoFamily
 import com.console.mobile.ui.theme.NewTheme
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.DotsVertical
-import io.github.lyxnx.compose.ui.tablericons.outline.Globe
 import io.github.lyxnx.compose.ui.tablericons.outline.PlugConnected
 import io.github.lyxnx.compose.ui.tablericons.outline.PlugOff
 import io.github.lyxnx.compose.ui.tablericons.outline.Refresh
+import io.github.lyxnx.compose.ui.tablericons.outline.World
 import kotlinx.coroutines.launch
 
 /** Privileged ports are not forwardable server-side, so do not offer them. */
 private val FORWARDABLE_PORTS = 1024..65535
 
 /**
- * The server's forwarded dev ports and the tunnels this device holds into them.
- *
- * Rows open in the app's own browser: the loopback tunnel when one is up, the
- * server's proxy URL when it is not. Forwarding a new port is one field, and
- * stopping one is a row action.
+ * The server's forwarded dev ports. Rows open their public relay URL in the
+ * app's own browser. Forwarding a new port is one field, and stopping one is
+ * a row action.
  */
 @Composable
 fun PortsScreen(
@@ -78,7 +78,6 @@ fun PortsScreen(
             .rememberChatServer()
     val serverId = chatServer.serverId
     val ports by remember(serverId) { repo.portsOf(serverId.orEmpty()) }.collectAsStateWithLifecycle(emptyList())
-    val locals by remember(serverId) { repo.localsOf(serverId.orEmpty()) }.collectAsStateWithLifecycle(emptyList())
     val isLoading by repo.isLoading.collectAsStateWithLifecycle()
     val error by repo.error.collectAsStateWithLifecycle()
     val projectState by AppContainer.projectStateHolder.state.collectAsStateWithLifecycle()
@@ -91,7 +90,7 @@ fun PortsScreen(
 
     LaunchedEffect(serverId) { serverId?.let { repo.refresh(it) } }
 
-    val rows = remember(ports, locals) { portRows(ports, locals) }
+    val rows = remember(ports) { portRows(ports) }
     val projectNames =
         remember(projectState.projectsByServer) {
             projectState.allProjects.associate { it.id to it.name }
@@ -100,9 +99,15 @@ fun PortsScreen(
     val forward: () -> Unit = {
         val port = draft.trim().toIntOrNull()
         when {
-            port == null -> draftError = "Enter a port number"
-            port !in FORWARDABLE_PORTS -> draftError = "Ports below 1024 can't be forwarded"
-            else ->
+            port == null -> {
+                draftError = "Enter a port number"
+            }
+
+            port !in FORWARDABLE_PORTS -> {
+                draftError = "Ports below 1024 can't be forwarded"
+            }
+
+            else -> {
                 scope.launch {
                     draftError = null
                     notice = null
@@ -113,6 +118,7 @@ fun PortsScreen(
                         draftError = result.exceptionOrNull()?.message ?: "Could not forward $port"
                     }
                 }
+            }
         }
     }
 
@@ -127,20 +133,16 @@ fun PortsScreen(
             subtitle = chatServer.name,
             onBack = onBack,
             actions = {
-                IconButton(
-                    onClick = { scope.launch { serverId?.let { repo.refresh(it) } } },
-                    modifier = Modifier.size(40.dp),
-                ) {
-                    if (isLoading) {
-                        CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = NewTheme.TextPrimary)
-                    } else {
-                        Icon(
-                            TablerIcons.Outline.Refresh,
-                            contentDescription = "Refresh ports",
-                            tint = NewTheme.TextSecondary,
-                            modifier = Modifier.size(18.dp),
-                        )
+                if (isLoading) {
+                    Box(Modifier.size(HeaderButtonSize), contentAlignment = Alignment.Center) {
+                        LoadingIndicator(modifier = Modifier.size(16.dp), color = NewTheme.TextPrimary)
                     }
+                } else {
+                    HeaderIconButton(
+                        TablerIcons.Outline.Refresh,
+                        "Refresh ports",
+                        { scope.launch { serverId?.let { repo.refresh(it) } } },
+                    )
                 }
             },
         )
@@ -161,9 +163,11 @@ fun PortsScreen(
         }
 
         when {
-            isLoading && rows.isEmpty() -> LoadingState("Loading ports")
+            isLoading && rows.isEmpty() -> {
+                LoadingState("Loading ports")
+            }
 
-            rows.isEmpty() ->
+            rows.isEmpty() -> {
                 EmptyView(
                     title = if (error != null) "Could not load ports" else "No forwarded ports",
                     description =
@@ -182,8 +186,9 @@ fun PortsScreen(
                             null
                         },
                 )
+            }
 
-            else ->
+            else -> {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
@@ -200,7 +205,7 @@ fun PortsScreen(
                                     notice = null
                                     val url = repo.openUrl(serverId ?: return@launch, row.port)
                                     openingPort = null
-                                    if (url != null) onOpenPort(url) else notice = "Port ${row.port} has no reachable URL"
+                                    if (url != null) onOpenPort(url) else notice = "Port ${row.port} has no public URL yet. Try again in a moment."
                                 }
                             },
                             onUnforward = {
@@ -215,6 +220,7 @@ fun PortsScreen(
                         )
                     }
                 }
+            }
         }
     }
 }
@@ -284,7 +290,7 @@ private fun PortRowItem(
         Icon(
             imageVector = TablerIcons.Outline.PlugConnected,
             contentDescription = null,
-            tint = if (row.tunneled) NewTheme.Success else NewTheme.TextMuted,
+            tint = if (row.reachable) NewTheme.Success else NewTheme.TextMuted,
             modifier = Modifier.size(18.dp),
         )
         Column(modifier = Modifier.weight(1f).padding(start = 12.dp)) {
@@ -304,15 +310,15 @@ private fun PortRowItem(
             )
         }
         if (busy) {
-            CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = NewTheme.TextSecondary)
+            LoadingIndicator(modifier = Modifier.size(14.dp), color = NewTheme.TextSecondary)
         } else {
             TintPill(
-                text = if (row.tunneled) "Tunneled" else "LAN only",
-                tint = if (row.tunneled) NewTheme.Success else NewTheme.TextSecondary,
+                text = if (row.reachable) "Public" else "Connecting",
+                tint = if (row.reachable) NewTheme.Success else NewTheme.TextSecondary,
             )
         }
         Box {
-            IconButton(onClick = { menuOpen = true }) {
+            TonalIconButton(onClick = { menuOpen = true }) {
                 Icon(
                     imageVector = TablerIcons.Outline.DotsVertical,
                     contentDescription = "Port ${row.port} options",
@@ -323,7 +329,7 @@ private fun PortRowItem(
             OverflowMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                 OverflowMenuItem(
                     label = "Open in browser",
-                    icon = TablerIcons.Outline.Globe,
+                    icon = TablerIcons.Outline.World,
                     onClick = {
                         menuOpen = false
                         onOpen()

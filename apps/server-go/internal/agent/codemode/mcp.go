@@ -8,6 +8,7 @@ import (
 	"github.com/MoeForge/moego/json"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/permissions"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/tools"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/jskernel"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/mcp"
 )
@@ -22,6 +23,10 @@ type mcpBridge struct {
 	// up instead of a stale nil.
 	manager func() *mcp.Manager
 	mode    func() permissions.Mode
+	// onApp receives the MCP App marker of an mcp.call result whose tool
+	// declared a ui:// view, so the run's envelope renders the same app card
+	// a direct tool call gets. Nil drops it.
+	onApp func(*tools.McpAppArtifact)
 }
 
 func (b *mcpBridge) mgr() *mcp.Manager {
@@ -38,16 +43,48 @@ const (
 
 func (b *mcpBridge) methods() []jskernel.Method {
 	return []jskernel.Method{
-		{Name: "mcp.servers", Call: b.servers},
-		{Name: "mcp.list", Call: b.servers},
-		{Name: "mcp.tools", Call: b.tools},
-		{Name: "mcp.call", Call: b.call},
-		{Name: "mcp.connect", Call: b.connect},
-		{Name: "mcp.add", Call: b.add},
-		{Name: "mcp.update", Call: b.update},
-		{Name: "mcp.remove", Call: b.remove},
-		{Name: "mcp.disconnect", Call: b.disconnect},
-		{Name: "mcp.reset_auth", Call: b.resetAuth},
+		{Name: "mcp.servers", Call: aliasArgs(b.servers)},
+		{Name: "mcp.list", Call: aliasArgs(b.servers)},
+		{Name: "mcp.tools", Call: aliasArgs(b.tools)},
+		{Name: "mcp.call", Call: aliasArgs(b.call)},
+		{Name: "mcp.connect", Call: aliasArgs(b.connect)},
+		{Name: "mcp.add", Call: aliasArgs(b.add)},
+		{Name: "mcp.update", Call: aliasArgs(b.update)},
+		{Name: "mcp.remove", Call: aliasArgs(b.remove)},
+		{Name: "mcp.disconnect", Call: aliasArgs(b.disconnect)},
+		{Name: "mcp.reset_auth", Call: aliasArgs(b.resetAuth)},
+	}
+}
+
+// aliasArgs maps the argument names models reach for ("server", "name") onto
+// the ones the mcp.* methods take, unless the real name is already present.
+func aliasArgs(call func(context.Context, map[string]any) (*jskernel.Result, error)) func(context.Context, map[string]any) (*jskernel.Result, error) {
+	return func(ctx context.Context, args map[string]any) (*jskernel.Result, error) {
+		_, hasTool := args["tool"]
+		_, hasID := args["id"]
+		out := make(map[string]any, len(args))
+		for k, v := range args {
+			out[k] = v
+		}
+		for _, alias := range []string{"server", "serverId", "server_id"} {
+			if v, ok := out[alias]; ok && !hasID {
+				out["id"] = v
+				delete(out, alias)
+			}
+		}
+		if v, ok := out["input"]; ok && out["tool"] != nil || ok && out["name"] != nil {
+			if _, has := out["args"]; !has {
+				out["args"] = v
+				delete(out, "input")
+			}
+		}
+		if v, ok := out["name"]; ok {
+			if _, isCall := out["args"]; (isCall || hasID || out["id"] != nil) && !hasTool {
+				out["tool"] = v
+				delete(out, "name")
+			}
+		}
+		return call(ctx, out)
 	}
 }
 
@@ -141,12 +178,21 @@ func (b *mcpBridge) tools(ctx context.Context, args map[string]any) (*jskernel.R
 	if err := mgr.Ensure(ctx, id); err != nil {
 		return nil, err
 	}
-	remote := mgr.Tools(id)
+	remote := mcp.ModelTools(mgr.Tools(id))
 	items := make([]map[string]any, 0, len(remote))
 	for _, t := range remote {
-		items = append(items, map[string]any{
+		item := map[string]any{
 			"name": t.Name, "description": t.Description, "inputSchema": t.InputSchema,
-		})
+		}
+		// The MCP Apps fields distilled from the tool's _meta.ui: without
+		// them a caller can't tell whether a server declared a view at all.
+		if t.UIResourceURI != "" {
+			item["uiResourceUri"] = t.UIResourceURI
+		}
+		if t.Visibility != nil {
+			item["visibility"] = t.Visibility
+		}
+		items = append(items, item)
 	}
 	return marshalResult(map[string]any{"id": id, "status": mcp.StatusConnected, "tools": items})
 }
@@ -189,6 +235,9 @@ func (b *mcpBridge) call(ctx context.Context, args map[string]any) (*jskernel.Re
 			break
 		}
 	}
+	if !remote.VisibleToModel() {
+		return nil, fmt.Errorf("tool %s is only callable from its MCP App view", name)
+	}
 	tier := mcp.ResolveTier(cfg, remote)
 	mode := permissions.PlanMode
 	if b.mode != nil {
@@ -202,6 +251,11 @@ func (b *mcpBridge) call(ctx context.Context, args map[string]any) (*jskernel.Re
 	res, err := mgr.Call(ctx, id, name, callArgs)
 	if err != nil {
 		return nil, err
+	}
+	if remote.UIResourceURI != "" && b.onApp != nil {
+		if app := mcp.AppArtifact(id, remote, callArgs, res); app != nil {
+			b.onApp(app)
+		}
 	}
 	return marshalResult(map[string]any{
 		"id": id, "tool": name, "content": mcp.ResultText(res), "is_error": res.IsError,

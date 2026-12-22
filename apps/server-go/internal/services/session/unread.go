@@ -12,10 +12,18 @@ import (
 // columns existed stay quiet after an upgrade. A running chat shows its
 // spinner and a settled chat is filed away, so neither is unread.
 func IsUnread(h types.SessionHeader) bool {
-	if h.LastActivityAt == nil || h.SettledAt != nil || h.Status == "working" {
+	if h.LastActivityAt == nil || h.SettledAt != nil || h.Status == "working" || IsSnoozed(h) {
 		return false
 	}
 	return h.LastReadAt == nil || *h.LastActivityAt > *h.LastReadAt
+}
+
+// IsSnoozed reports whether the chat is inside its snooze window. The column
+// may hold a deadline that has passed (the sweep has not run yet, or the
+// server was down past it); only a future deadline counts, so expiry needs
+// no stampede to take effect.
+func IsSnoozed(h types.SessionHeader) bool {
+	return h.SnoozedUntil != nil && *h.SnoozedUntil > utils.NowMillis()
 }
 
 // FinishRun settles a run that finished or needs the user: it sets the status
@@ -75,8 +83,8 @@ func (s *Service) MarkUnread(sessionID string) (bool, error) {
 	}
 	res, err := s.manager.Global().Exec(
 		`UPDATE sessions SET last_activity_at = MAX(?, COALESCE(last_read_at, 0) + 1)
-		 WHERE id = ? AND settled_at IS NULL`,
-		utils.NowMillis(), sessionID)
+		 WHERE id = ? AND settled_at IS NULL AND (snoozed_until IS NULL OR snoozed_until <= ?)`,
+		utils.NowMillis(), sessionID, utils.NowMillis())
 	if err != nil {
 		return false, err
 	}

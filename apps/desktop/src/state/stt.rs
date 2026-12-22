@@ -11,6 +11,7 @@
 //! only the token-free status.
 
 use super::ConsoleDesktopApp;
+use super::types::InMemoryDraft;
 use gpui::Context;
 use std::time::Duration;
 
@@ -267,6 +268,37 @@ impl ConsoleDesktopApp {
 
     /// Mic button click: start a take when idle, stop + transcribe when
     /// recording. While a transcription is in flight the button is inert.
+    /// Show a dictation failure and schedule its auto-dismiss, mirroring the
+    /// banner logic in state/errors.rs: every mic error vanishes after a few
+    /// seconds unless a newer one replaces it first.
+    fn set_mic_error(&mut self, message: String, cx: &mut Context<Self>) {
+        self.stt_mic_error_generation = self.stt_mic_error_generation.wrapping_add(1);
+        let generation = self.stt_mic_error_generation;
+        self.stt_mic_error = Some(message);
+        cx.spawn(async move |entity, cx| {
+            cx.background_executor().timer(Duration::from_secs(5)).await;
+            let _ = cx.update(|cx| {
+                if let Some(app) = entity.upgrade() {
+                    app.update(cx, |this, cx| {
+                        if this.stt_mic_error_generation == generation {
+                            this.stt_mic_error = None;
+                            cx.notify();
+                        }
+                    });
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Dismiss the mic error now (its ✕, or any new dictation action).
+    pub fn clear_mic_error(&mut self, cx: &mut Context<Self>) {
+        if self.stt_mic_error.take().is_some() {
+            self.stt_mic_error_generation = self.stt_mic_error_generation.wrapping_add(1);
+            cx.notify();
+        }
+    }
+
     pub fn toggle_stt_recording(&mut self, pane_id: String, cx: &mut Context<Self>) {
         if self.stt_transcribing {
             return;
@@ -282,18 +314,21 @@ impl ConsoleDesktopApp {
     }
 
     fn start_speech_recording(&mut self, pane_id: String, cx: &mut Context<Self>) {
-        self.stt_mic_error = None;
+        self.clear_mic_error(cx);
         let recorder = match crate::recording::Recorder::start() {
             Ok(recorder) => recorder,
             Err(error) => {
-                self.stt_mic_error = Some(format!(
-                    "Couldn't access the microphone. {error} In System Settings, allow microphone access for Console."
-                ));
-                cx.notify();
+                self.set_mic_error(
+                    format!(
+                        "Couldn't access the microphone. {error} In System Settings, allow microphone access for Console."
+                    ),
+                    cx,
+                );
                 return;
             }
         };
         self.stt_recorder = Some(recorder);
+        self.stt_recording_session = self.active_session_for_pane(&pane_id);
         self.stt_recording_pane = Some(pane_id);
         self.stt_recording_started_at = Some(std::time::Instant::now());
         self.stt_recording_secs = 0;
@@ -371,6 +406,22 @@ impl ConsoleDesktopApp {
         .detach();
     }
 
+    /// Discard the live take without transcribing. Dropping the recorder
+    /// releases the stream and its samples.
+    pub fn cancel_speech_recording(&mut self, cx: &mut Context<Self>) {
+        if self.stt_recorder.take().is_none() {
+            return;
+        }
+        self.stt_recording_pane = None;
+        self.stt_recording_session = None;
+        self.stt_recording_started_at = None;
+        self.stt_recording_secs = 0;
+        self.stt_waveform = std::rc::Rc::from([]);
+        self.stt_waveform_level = 0.02;
+        self.clear_mic_error(cx);
+        cx.notify();
+    }
+
     /// Stop the take and transcribe it. The audio never touches disk: it is
     /// encoded to WAV in memory, sent once, and dropped.
     fn stop_speech_recording(&mut self, cx: &mut Context<Self>) {
@@ -378,20 +429,21 @@ impl ConsoleDesktopApp {
             return;
         };
         let pane_id = self.stt_recording_pane.take();
+        let session_id = self.stt_recording_session.take();
         self.stt_recording_started_at = None;
         self.stt_recording_secs = 0;
 
         let wav = match recorder.stop_into_wav() {
             Ok(wav) if !wav.is_empty() => wav,
             Ok(_) => {
-                self.stt_mic_error =
-                    Some("Nothing was recorded — check the microphone and try again.".to_string());
-                cx.notify();
+                self.set_mic_error(
+                    "Nothing was recorded — check the microphone and try again.".to_string(),
+                    cx,
+                );
                 return;
             }
             Err(error) => {
-                self.stt_mic_error = Some(error.to_string());
-                cx.notify();
+                self.set_mic_error(error.to_string(), cx);
                 return;
             }
         };
@@ -409,15 +461,21 @@ impl ConsoleDesktopApp {
                         this.stt_waveform_level = 0.02;
                         match (result, pane_id.as_deref()) {
                             (Ok(transcript), Some(pane)) if !transcript.text.trim().is_empty() => {
-                                this.insert_transcript(pane, &transcript.text, cx);
-                                this.stt_mic_error = None;
+                                let text = transcript.text.trim();
+                                match session_id.as_deref() {
+                                    Some(session) => this.deliver_transcript(session, text, cx),
+                                    None => this.insert_transcript(pane, text, cx),
+                                }
+                                this.clear_mic_error(cx);
                             }
                             (Ok(_), _) => {
-                                this.stt_mic_error =
-                                    Some("I couldn't hear anything — try again.".to_string());
+                                this.set_mic_error(
+                                    "I couldn't hear anything — try again.".to_string(),
+                                    cx,
+                                );
                             }
                             (Err(error), _) => {
-                                this.stt_mic_error = Some(format!("Transcription failed: {error}"));
+                                this.set_mic_error(format!("Transcription failed: {error}"), cx);
                             }
                         }
                         cx.notify();
@@ -428,11 +486,38 @@ impl ConsoleDesktopApp {
         .detach();
     }
 
+    /// Add the transcript to the chat it was recorded in: its composer when it
+    /// is on screen, otherwise the draft that composer opens with.
+    fn deliver_transcript(&mut self, session_id: &str, text: &str, cx: &mut Context<Self>) {
+        if let Some(pane_id) = self.pane_showing_session(session_id) {
+            self.insert_transcript(&pane_id, text, cx);
+            return;
+        }
+        let draft = self
+            .drafts
+            .entry(session_id.to_string())
+            .or_insert_with(|| InMemoryDraft {
+                prompt: String::new(),
+                updated_at: 0,
+                mentions: Vec::new(),
+                context_files: Vec::new(),
+                attachments: Vec::new(),
+                annotations: Vec::new(),
+                floating: None,
+            });
+        if !draft.prompt.trim().is_empty() {
+            draft.prompt.push(' ');
+        }
+        draft.prompt.push_str(text);
+        draft.updated_at = chrono::Utc::now().timestamp_millis();
+        self.sidebar_draft_ids.insert(session_id.to_string());
+        self.schedule_draft_push(session_id.to_string(), cx);
+    }
+
     /// Append the transcript to the pane's draft. Existing text is kept, so
     /// dictating mid-draft composes rather than clobbers. The floating
     /// composer's reserved key routes to the card's input instead of a pane.
     fn insert_transcript(&mut self, pane_id: &str, text: &str, cx: &mut Context<Self>) {
-        let text = text.trim();
         let composer = if pane_id == super::floating_composer::FLOATING_KEY {
             self.floating_composer.input.clone()
         } else {

@@ -89,4 +89,13 @@ class SessionHeadersFixtureTest {
         assertTrue("unexpected encoding: $encoded", encoded.contains("createdAt"))
         assertTrue("unexpected encoding: $encoded", !encoded.contains("messageCount"))
     }
+
+    @Test
+    fun decodesBoxHeaderFixture() {
+        val msg = headerAdapter.fromJson(fixture("header_box.json"))!!
+        assertEquals("box", msg.launch_kind)
+        assertEquals("/home/me/console/boxes/quiet-austin", msg.box?.path)
+        assertEquals("/projects/demo", msg.box?.source)
+        assertEquals("quiet-austin", msg.box?.name)
+    }
 }

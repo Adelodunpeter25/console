@@ -193,7 +193,7 @@ impl FsService {
 
         let resp = self
             .transport
-            .client()
+            .slow_client()
             .post(&url)
             .headers(self.transport.build_headers().await)
             .json(&payload)
@@ -246,15 +246,20 @@ impl FsService {
             .send()
             .await
             .context("Failed to connect to fs watch SSE stream")?;
+        if !resp.status().is_success() {
+            return Err(crate::utils::http_transport::HttpStatusError(resp.status()).into());
+        }
 
-        let stream = resp.bytes_stream().eventsource().filter_map(|item| async {
-            match item {
-                Ok(event) if event.event == "fsChange" => {
-                    serde_json::from_str(&event.data).ok().map(Ok)
+        let stream = crate::utils::sse_reader::live_bytes(resp)
+            .eventsource()
+            .filter_map(|item| async {
+                match item {
+                    Ok(event) if event.event == "fsChange" => {
+                        serde_json::from_str(&event.data).ok().map(Ok)
+                    }
+                    _ => None,
                 }
-                _ => None,
-            }
-        });
+            });
 
         Ok(Box::pin(stream))
     }
@@ -327,7 +332,11 @@ impl FsService {
         let status = resp.status();
         if !status.is_success() {
             let body = resp.text().await.unwrap_or_default();
-            return Err(anyhow!("Failed to download file (status {}): {}", status, body));
+            return Err(anyhow!(
+                "Failed to download file (status {}): {}",
+                status,
+                body
+            ));
         }
 
         // Sanitize the server-supplied name: a path component or traversal here
@@ -337,7 +346,13 @@ impl FsService {
             .and_then(|n| n.to_str())
             .unwrap_or("download")
             .chars()
-            .map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == '_' || c == ' ' { c } else { '_' })
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == '_' || c == ' ' {
+                    c
+                } else {
+                    '_'
+                }
+            })
             .collect();
         let safe_name = if safe_name.is_empty() || safe_name == "." || safe_name == ".." {
             "download".to_string()
@@ -350,7 +365,8 @@ impl FsService {
         let dest = unique_path(&dir, &safe_name);
         let bytes = resp.bytes().await.context("Failed to read download body")?;
         let mut file = std::fs::File::create(&dest).context("Failed to create download file")?;
-        file.write_all(&bytes).context("Failed to write download file")?;
+        file.write_all(&bytes)
+            .context("Failed to write download file")?;
         Ok(dest)
     }
 

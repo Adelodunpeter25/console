@@ -7,43 +7,53 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import java.io.File
-import java.io.FileOutputStream
 
 /**
  * Result of saving a file into the device's shared Downloads folder.
  * [displayName] is the name actually used (a collision gets a numeric suffix).
  */
-data class SavedDownload(val uri: Uri?, val displayName: String)
+data class SavedDownload(
+    val uri: Uri?,
+    val displayName: String,
+)
 
 /**
- * Write [bytes] into the public Downloads folder. On Android 10+ this goes
+ * Copy [source] into the public Downloads folder. On Android 10+ this goes
  * through MediaStore so the file is visible in the Downloads app and owned by
  * the user, not the app sandbox. Older versions use the shared Downloads dir.
  */
-fun saveToDownloads(context: Context, fileName: String, bytes: ByteArray): SavedDownload {
+fun saveToDownloads(
+    context: Context,
+    fileName: String,
+    source: File,
+): SavedDownload {
     val safe = fileName.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "download" }
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
         val resolver = context.contentResolver
         var name = safe
         var n = 2
-        while (resolver.query(
-            MediaStore.Downloads.EXTERNAL_CONTENT_URI,
-            arrayOf(MediaStore.Downloads._ID),
-            "${MediaStore.Downloads.DISPLAY_NAME}=?",
-            arrayOf(name),
-            null,
-        )?.use { it.count > 0 } == true) {
+        while (resolver
+                .query(
+                    MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                    arrayOf(MediaStore.Downloads._ID),
+                    "${MediaStore.Downloads.DISPLAY_NAME}=?",
+                    arrayOf(name),
+                    null,
+                )?.use { it.count > 0 } == true
+        ) {
             name = uniqueName(safe, n++)
         }
-        val values = ContentValues().apply {
-            put(MediaStore.Downloads.DISPLAY_NAME, name)
-            put(MediaStore.Downloads.MIME_TYPE, "application/octet-stream")
-            put(MediaStore.Downloads.IS_PENDING, 1)
-        }
-        val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-            ?: throw IllegalStateException("Could not create a Downloads entry")
+        val values =
+            ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, name)
+                put(MediaStore.Downloads.MIME_TYPE, "application/octet-stream")
+                put(MediaStore.Downloads.IS_PENDING, 1)
+            }
+        val uri =
+            resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                ?: throw IllegalStateException("Could not create a Downloads entry")
         try {
-            resolver.openOutputStream(uri)?.use { it.write(bytes) }
+            resolver.openOutputStream(uri)?.use { out -> source.inputStream().use { it.copyTo(out) } }
                 ?: throw IllegalStateException("Could not open Downloads entry")
             values.clear()
             values.put(MediaStore.Downloads.IS_PENDING, 0)
@@ -63,11 +73,30 @@ fun saveToDownloads(context: Context, fileName: String, bytes: ByteArray): Saved
         name = uniqueName(safe, n++)
         file = File(dir, name)
     }
-    FileOutputStream(file).use { it.write(bytes) }
+    source.copyTo(file)
     return SavedDownload(Uri.fromFile(file), name)
 }
 
-private fun uniqueName(name: String, n: Int): String {
+private fun uniqueName(
+    name: String,
+    n: Int,
+): String {
     val dot = name.lastIndexOf('.')
     return if (dot > 0) "${name.substring(0, dot)} ($n)${name.substring(dot)}" else "$name ($n)"
+}
+
+/** Fetch a file through a temporary copy on disk, then save it into Downloads. Call off the main thread. */
+suspend fun downloadToDevice(
+    context: Context,
+    fileName: String,
+    fetch: suspend (File) -> Unit,
+): SavedDownload {
+    val dir = File(context.cacheDir, "downloads").apply { mkdirs() }
+    val temp = File(dir, "download-${System.nanoTime()}")
+    try {
+        fetch(temp)
+        return saveToDownloads(context, fileName, temp)
+    } finally {
+        temp.delete()
+    }
 }

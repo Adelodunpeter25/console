@@ -26,10 +26,10 @@ Do not guess names or arguments:
 - `github.describe({name: "pr.read"})` — full argument docs and an example call
 
 Read methods: `pr.list`, `pr.read`, `pr.comments`, `pr.threads`,
-`pr.files`, `pr.diff`, `ci.runs`, `ci.jobs`, `issues.list`, `issues.read`,
+`pr.files`, `pr.diff`, `ci.runs`, `ci.jobs`, `ci.watches`, `issues.list`, `issues.read`,
 `branch`. Write methods (full-access only): `pr.create`, `pr.update`,
 `pr.comment`, `pr.reply_thread`, `pr.resolve_thread`, `pr.merge`,
-`pr.close`, `pr.reopen`, `pr.ready`, `issues.create`, `issues.comment`.
+`pr.close`, `pr.reopen`, `pr.ready`, `pr.link`, `pr.unlink`, `ci.watch`, `ci.unwatch`, `issues.create`, `issues.comment`.
 
 ## Rules
 
@@ -43,6 +43,13 @@ Read methods: `pr.list`, `pr.read`, `pr.comments`, `pr.threads`,
 - `pr.create` makes a draft by default and returns the same detail as
   `pr.read`, so draft state is visible immediately. Never merge immediately
   after creating; get review first and mark it ready with `pr.ready`.
+- `pr.link({number})` attaches a PR you did not create to this session; do
+  it whenever you are handed a PR to follow or babysit. The session then
+  wakes on merge or close, requested changes, failing checks and new
+  comments (tagged `[GitHub PR activity]`). PRs you create with `pr.create`
+  are linked already. Read the result's `events`: anything but `active`
+  means the webhook is not working and no events will arrive, so tell the
+  user. `pr.unlink({number})` stops it.
 - `pr.threads` lists inline review conversations with their `id` and
   resolved state. Use `pr.reply_thread({number, thread_id, body, resolve})`
   to reply to one thread and optionally resolve it, or
@@ -61,6 +68,14 @@ Read methods: `pr.list`, `pr.read`, `pr.comments`, `pr.threads`,
   SHA, URL) across branches; `ci.jobs({run_id, filter: "failed"})` shows the
   jobs and steps that failed. For a PR's own head-commit checks, use
   `pr.read`'s `checks` array instead.
+- `ci.watch({branch})` (or `{sha}`) waits for CI in the background: after
+  pushing, call it and stop. The session wakes once when every run of that
+  commit has finished, with a pass or fail summary; if CI already finished it
+  answers immediately. A wake is tagged `[GitHub CI]`; a failing run names the job, step and GitHub's
+  message, and a cancelled run (timeout, manual cancel, or a newer push) is
+  reported as cancelled rather than failed — check the reason before fixing code. Do not poll `ci.runs`
+  in a loop. `ci.watches` lists pending watches and `ci.unwatch({id})`
+  cancels one. The commit must be pushed to GitHub first.
 - `issues.list`/`issues.read` exclude pull requests; use `pr.*` for those.
   Issue creation and comments need full access.
 - `branch({branch})` answers "does this branch exist and what SHA is it at"

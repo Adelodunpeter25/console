@@ -12,21 +12,21 @@
 package routes
 
 import (
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 )
 
 // DeviceIDKey is the Fiber local the authenticated device id lands in.
 const DeviceIDKey = "authenticatedDeviceID"
 
 // DeviceIDFromContext reads the device id the middleware stored.
-func DeviceIDFromContext(c *fiber.Ctx) (string, bool) {
+func DeviceIDFromContext(c fiber.Ctx) (string, bool) {
 	deviceID, ok := c.Locals(DeviceIDKey).(string)
 	return deviceID, ok && deviceID != ""
 }
 
 // deviceOrigin is the writing device's id for event origin, or "" when the
 // request carries no authenticated device.
-func deviceOrigin(c *fiber.Ctx) string {
+func deviceOrigin(c fiber.Ctx) string {
 	id, _ := DeviceIDFromContext(c)
 	return id
 }

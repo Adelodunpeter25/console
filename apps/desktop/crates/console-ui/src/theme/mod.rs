@@ -245,7 +245,13 @@ fn set_active_theme(theme: Theme, cx: &mut App) {
 /// Initialize the theme palette from the OS appearance at startup.
 pub fn init(cx: &mut App) {
     let system_appearance = cx.window_appearance();
-    let is_dark = resolves_to_dark(ThemePreference::System, system_appearance);
+    // Harness override so both themes can be checked without the settings UI.
+    let preference = match std::env::var("CONSOLE_THEME").as_deref() {
+        Ok("light") => ThemePreference::Light,
+        Ok("dark") => ThemePreference::Dark,
+        _ => ThemePreference::System,
+    };
+    let is_dark = resolves_to_dark(preference, system_appearance);
     set_active_theme(
         if is_dark {
             Theme::dark()

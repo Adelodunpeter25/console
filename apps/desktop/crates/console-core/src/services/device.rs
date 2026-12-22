@@ -56,7 +56,7 @@ impl DeviceService {
         let url = self.transport.url(endpoint).await;
         let mut request = self
             .transport
-            .client()
+            .slow_client()
             .post(url)
             .headers(self.transport.build_headers().await);
         if let Some(payload) = payload {

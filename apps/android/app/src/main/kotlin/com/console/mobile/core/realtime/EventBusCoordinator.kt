@@ -2,6 +2,7 @@ package com.console.mobile.core.realtime
 
 import android.os.SystemClock
 import com.console.mobile.SharedNative
+import com.console.mobile.core.net.NetworkMonitor
 import com.console.mobile.core.notification.NotificationCoordinator
 import com.console.mobile.data.api.ApiException
 import com.console.mobile.data.api.ConsoleJson
@@ -13,6 +14,7 @@ import com.console.mobile.data.model.WebhookEvent
 import com.console.mobile.data.repo.AutomationsRepository
 import com.console.mobile.data.repo.ChatRepository
 import com.console.mobile.data.repo.ChatServerRouter
+import com.console.mobile.data.repo.PortsRepository
 import com.console.mobile.data.repo.PromptsRepository
 import com.console.mobile.data.repo.PullRequestRepository
 import com.console.mobile.data.repo.SessionRepository
@@ -23,16 +25,21 @@ import com.squareup.wire.WireJsonAdapterFactory
 import console.v1.BusEvent
 import console.v1.BusReset
 import console.v1.NotificationEvent
+import console.v1.SessionHeader
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -50,6 +57,18 @@ import java.util.concurrent.TimeUnit
 /** The phone retries sooner than the desktop; the growth is shared policy. */
 private const val RECONNECT_BASE_MS = 1_000L
 
+/** Away for less than this, with a stream that spoke lately, nothing needs reopening. */
+private const val SHORT_ABSENCE_MS = 30_000L
+
+/** The server pings every 15 s, so a live stream is never quiet for this long. */
+private const val LIVE_STREAM_SILENCE_MS = 20_000L
+
+/** A burst of changes to one chat becomes one header request after this long. */
+private const val HEADER_COALESCE_MS = 400L
+
+/** How long after (re)opening a stream its events may still be replayed ones. */
+private const val REPLAY_WINDOW_MS = 10_000L
+
 /**
  * One server-wide event stream per saved server (`GET /api/events?since=`).
  *
@@ -66,6 +85,7 @@ class EventBusCoordinator(
     private val chatRepository: ChatRepository,
     private val automationsRepository: AutomationsRepository,
     private val promptsRepository: PromptsRepository,
+    private val portsRepository: PortsRepository,
     private val pullRequestRepository: PullRequestRepository,
     private val notificationCoordinator: NotificationCoordinator,
     private val appStateHolder: AppStateHolder,
@@ -87,21 +107,63 @@ class EventBusCoordinator(
     private val headerInFlight = mutableSetOf<String>()
     private val headerQueued = mutableSetOf<String>()
     private var suspended = false
+    private var suspendedAt = 0L
+
+    /** When each server's stream last received anything, pings included. */
+    private val lastBytesAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    /** Servers whose session events carry the header, so nothing has to be fetched for them. */
+    private val headerServers = mutableSetOf<String>()
+    private val automationsLoaded = mutableSetOf<String>()
     private val reconnectStartedAt = mutableMapOf<String, Long>()
     private val reconnectFailures = mutableMapOf<String, Int>()
 
     private val moshi = Moshi.Builder().add(WireJsonAdapterFactory()).build()
     private val busAdapter = moshi.adapter(BusEvent::class.java)
     private val resetAdapter = moshi.adapter(BusReset::class.java)
+    private val headerAdapter = moshi.adapter(SessionHeader::class.java)
     private val notificationAdapter = moshi.adapter(NotificationEvent::class.java)
+
+    /**
+     * Holds reconciles until [ready] completes, so the first event stream
+     * does not connect tokenlessly and flash Unauthorized. The caller bounds
+     * the wait; the completion itself always arrives (see AccountRepository).
+     */
+    private var startupGate: Deferred<Unit>? = null
+
+    fun holdUntilReady(ready: Deferred<Unit>) {
+        startupGate = ready
+    }
 
     fun start() {
         scope.launch {
             environmentsState.state
                 .map { state -> state.environments.associate { it.id to it.url.trim().trimEnd('/') } }
                 .distinctUntilChanged()
-                .collect { desired -> reconcile(desired) }
+                .collect { desired ->
+                    startupGate?.await()
+                    reconcile(desired)
+                }
         }
+        scope.launch {
+            NetworkMonitor.changes.drop(1).collect { onNetworkChanged() }
+        }
+    }
+
+    /**
+     * The phone got a network, or moved to another one. Sockets opened on the
+     * old one are dead even when nothing has told them, so reopen everything
+     * from its cursor instead of waiting out a timeout. Also in the background:
+     * completion banners arrive on these streams.
+     */
+    private fun onNetworkChanged() {
+        reconnectStartedAt.clear()
+        reconnectFailures.clear()
+        for ((id, stream) in streams.toMap()) {
+            stream.second.cancel()
+            streams[id] = stream.first to scope.launch { runStream(id, stream.first) }
+        }
+        chatRepository.reattachAllRuns()
     }
 
     /**
@@ -168,24 +230,27 @@ class EventBusCoordinator(
             }
             val deviceId = deviceIdFor(connection.url)
             var failure: Throwable = IOException("Event stream ended")
-            // Frames at or below the cursor this connection resumed from are
-            // replay, not live: an own-origin replay must still be applied,
-            // because the local state it would have echoed may never have
-            // seen it (the stream died while the app was backgrounded).
+            // Replayed events look like live ones, so everything that arrives
+            // just after opening counts as replay: an own-origin replay must
+            // still be applied, because the local state it would have echoed may
+            // never have seen it (the reply was lost with the connection).
             val replayCutoff = cursors.get(serverId)
+            var openedAt = 0L
             try {
                 // No cursor yet is fine: the stream starts from now and the
                 // connect handler fetches the list that seeds it.
                 busFrames(connection, replayCutoff).collect { frame ->
                     when (frame) {
                         BusFrame.Connected -> {
+                            openedAt = SystemClock.elapsedRealtime()
                             backoffMs = RECONNECT_BASE_MS
                             reconnectStartedAt.remove(serverId)
                             reconnectFailures.remove(serverId)
                             connections.report(serverId, null)
                             sessionRepository.markServerOnline(serverId)
-                            onConnected(serverId)
+                            onConnected(serverId, resumed = replayCutoff != null)
                         }
+
                         is BusFrame.Event -> {
                             val event = frame.event
                             cursors.note(serverId, event.seq)
@@ -193,19 +258,28 @@ class EventBusCoordinator(
                             // echo but still advance the cursor. Replayed
                             // own-origin events were missed while disconnected
                             // and must be applied.
-                            val replayed = replayCutoff != null && event.seq <= replayCutoff
+                            val replayed = SystemClock.elapsedRealtime() - openedAt < REPLAY_WINDOW_MS
                             if (replayed || !SharedNative.isOwnOrigin(event.origin, deviceId)) {
                                 handle(serverId, event)
                             }
                         }
+
                         is BusFrame.Reset -> {
                             cursors.reset(serverId, frame.reset.seq)
                             versions.keys.removeAll { it.first == serverId }
                             reconnectStartedAt.remove(serverId)
                             reconnectFailures.remove(serverId)
                             sessionRepository.markServerOnline(serverId)
-                            sessionRepository.loadServer(serverId)
+                            // What was missed is not coming: fetch it all once.
+                            sessionRepository.loadServer(serverId, changed = true)
                             automationsRepository.loadServer(serverId)
+                            if (router.serverIdFor(
+                                    appStateHolder.state.value.selectedSessionId
+                                        .orEmpty(),
+                                ) == serverId
+                            ) {
+                                sessionRepository.resyncOpenChat()
+                            }
                         }
                     }
                 }
@@ -218,8 +292,14 @@ class EventBusCoordinator(
             if (!suspended) {
                 connections.report(serverId, failure)
                 when (ServerConnections.classify(failure)) {
-                    ServerStatus.Unauthorized -> sessionRepository.markServerUnauthorized(serverId)
-                    ServerStatus.Offline -> noteReconnectFailure(serverId)
+                    ServerStatus.Unauthorized -> {
+                        sessionRepository.markServerUnauthorized(serverId)
+                    }
+
+                    ServerStatus.Offline -> {
+                        noteReconnectFailure(serverId)
+                    }
+
                     else -> {
                         // The server answered, even with an error: reachable.
                         reconnectStartedAt.remove(serverId)
@@ -228,7 +308,7 @@ class EventBusCoordinator(
                     }
                 }
             }
-            delay(backoffMs)
+            NetworkMonitor.waitForRetry(backoffMs)
             backoffMs = SharedNative.nextRetryDelayMs(backoffMs)
         }
     }
@@ -254,6 +334,7 @@ class EventBusCoordinator(
     fun onBackground() {
         if (suspended) return
         suspended = true
+        suspendedAt = SystemClock.elapsedRealtime()
         // Do not report connectivity while hidden: a transient drop must not
         // paint the server offline before the user returns.
         reconnectStartedAt.clear()
@@ -270,21 +351,36 @@ class EventBusCoordinator(
             environmentsState.state.value.environments.associate {
                 it.id to it.url.trim().trimEnd('/')
             }
+        val now = SystemClock.elapsedRealtime()
+        val shortAbsence = now - suspendedAt < SHORT_ABSENCE_MS
+        var allLive = true
         for (id in desired.keys) {
-            // The streams stayed open, so let the list fetch confirm the
-            // server instead of marking every server "reconnecting".
-            sessionRepository.loadServer(id)
+            if (cursors.get(id) == null || sessionRepository.needsLists(id)) sessionRepository.loadServer(id)
+            val live = shortAbsence && now - (lastBytesAt[id] ?: 0L) < LIVE_STREAM_SILENCE_MS
+            if (live) continue
+            allLive = false
+            // The phone may have frozen the socket without closing it. Reopening
+            // from the kept cursor replays what was missed, or says it cannot
+            // (reset), so the lists are only fetched when they are missing.
+            streams.remove(id)?.second?.cancel()
         }
+        if (!allLive) sessionRepository.reopenOpenRun()
         reconcile(desired)
     }
 
     /** What the old per-feature streams fetched when their connection opened. */
-    private fun onConnected(serverId: String) {
+    private fun onConnected(
+        serverId: String,
+        /** Opened from a cursor, so whatever happened since is replayed. */
+        resumed: Boolean,
+    ) {
         // A stream with no cursor means no list has landed for this server yet
         // (it was down at launch). Fetch it now; the stream is already open
         // from here on, so nothing after this is missed.
-        if (cursors.get(serverId) == null) sessionRepository.loadServer(serverId)
-        automationsRepository.loadServer(serverId)
+        if (cursors.get(serverId) == null || sessionRepository.needsLists(serverId)) sessionRepository.loadServer(serverId)
+        chatRepository.noteServerFeatures(serverId)
+        if (automationsLoaded.add(serverId) || !resumed) automationsRepository.loadServer(serverId)
+        if (resumed) return
         val selected = appStateHolder.state.value.selectedSessionId
         if (selected != null && router.serverIdFor(selected) == serverId) {
             chatRepository.loadSuggestions(selected)
@@ -297,58 +393,99 @@ class EventBusCoordinator(
     ) {
         val id = event.id
         when (event.entity) {
+            "job" -> {
+                ServerSignals.changed(ServerSignals.job(id))
+            }
+
+            "mcp_server" -> {
+                ServerSignals.changed(ServerSignals.mcpServer(serverId, id))
+            }
+
             "session" -> {
+                ServerSignals.changed(ServerSignals.session(id))
                 if (!acceptVersion(serverId, "session", id, event.version)) return
                 if (event.op == "deleted") {
                     sessionRepository.onSessionDeletedRemotely(id)
                 } else {
-                    refreshSessionHeader(serverId, id)
+                    val header = event.data_?.let { data -> runCatching { headerAdapter.fromJson(data) }.getOrNull() }
+                    if (header != null && header.id == id) {
+                        headerServers.add(serverId)
+                        sessionRepository.applyRemoteSessionHeader(header)
+                    } else {
+                        // An older server only says that something changed.
+                        refreshSessionHeader(serverId, id)
+                    }
                 }
             }
+
             "message" -> {
                 // Finalized message arrived; if that chat is open and this
                 // device is not streaming it, reload the turns so a prompt
                 // sent from another device appears.
                 SharedNative.messageSessionId(event.data_)?.let { sessionRepository.refreshOpenChat(it) }
             }
+
             "project" -> {
                 if (acceptVersion(serverId, "project", id, event.version)) {
-                    sessionRepository.loadServer(serverId)
+                    sessionRepository.loadServer(serverId, changed = true)
                 }
             }
+
             "session_pull_requests" -> {
                 if (!acceptVersion(serverId, "session_pull_requests", id, event.version)) return
                 pullRequestRepository.refreshSessionPullRequests(serverId, id)
             }
+
             "session_file_changes" -> {
                 if (!acceptVersion(serverId, "session_file_changes", id, event.version)) return
-                sessionRepository.loadSessionChanges(id)
+                // Any other chat gets its changes with everything else when it is opened.
+                if (appStateHolder.state.value.selectedSessionId == id) sessionRepository.loadSessionChanges(id)
             }
+
             "notification" -> {
                 event.data_?.let { data ->
-                    notificationAdapter.fromJson(data)?.let { notificationCoordinator.handle(serverId, it) }
+                    scope.launch {
+                        val parsed = withContext(Dispatchers.Default) { notificationAdapter.fromJson(data) }
+                        parsed?.let { notificationCoordinator.handle(serverId, it, headersPushed = serverId in headerServers) }
+                    }
                 }
             }
+
             "automation" -> {
                 if (!acceptVersion(serverId, "automation", id, event.version)) return
                 event.data_?.let { data ->
-                    runCatching { ConsoleJson.decodeFromString(AutomationEvent.serializer(), data) }
-                        .onSuccess { automationsRepository.applyAutomationEvent(serverId, it.copy(op = event.op)) }
+                    scope.launch {
+                        withContext(Dispatchers.Default) {
+                            runCatching { ConsoleJson.decodeFromString(AutomationEvent.serializer(), data) }.getOrNull()
+                        }?.let { automationsRepository.applyAutomationEvent(serverId, it.copy(op = event.op)) }
+                    }
                 }
             }
+
             "webhook" -> {
                 if (!acceptVersion(serverId, "webhook", id, event.version)) return
                 event.data_?.let { data ->
-                    runCatching { ConsoleJson.decodeFromString(WebhookEvent.serializer(), data) }
-                        .onSuccess { automationsRepository.applyWebhookEvent(serverId, it.copy(op = event.op)) }
+                    scope.launch {
+                        withContext(Dispatchers.Default) {
+                            runCatching { ConsoleJson.decodeFromString(WebhookEvent.serializer(), data) }.getOrNull()
+                        }?.let { automationsRepository.applyWebhookEvent(serverId, it.copy(op = event.op)) }
+                    }
                 }
             }
+
             "prompt" -> {
                 if (!acceptVersion(serverId, "prompt", id, event.version)) return
                 promptsRepository.applyPromptEvent(serverId, id, event.op, event.data_)
             }
-            // "port": Android reads ports when the screen opens, so the signal
-            // needs no cached state refreshed here.
+
+            "draft" -> {
+                if (!acceptVersion(serverId, "draft", id, event.version)) return
+                chatRepository.loadDraft(id)
+            }
+
+            "port" -> {
+                scope.launch { portsRepository.onPortsChanged(serverId) }
+            }
         }
     }
 
@@ -363,6 +500,8 @@ class EventBusCoordinator(
         }
         scope.launch {
             try {
+                delay(HEADER_COALESCE_MS)
+                headerQueued.remove(sessionId)
                 val connection = connections.get(serverId) ?: return@launch
                 val header = withContext(Dispatchers.IO) { connection.api.getSessionHeader(sessionId) }
                 withContext(Dispatchers.Main.immediate) {
@@ -399,8 +538,10 @@ class EventBusCoordinator(
         connection: ServerConnection,
         since: Long?,
     ): Flow<BusFrame> =
-        callbackFlow {
-            val baseUrl = connection.baseUrl().trimEnd('/')
+        callbackFlow<BusFrame> {
+            // Both can block: a tunnel being opened, a token being minted.
+            val (baseUrl, token) =
+                withContext(Dispatchers.IO) { connection.baseUrl().trimEnd('/') to connection.authToken() }
             val path = if (since != null) "/api/events?since=$since" else "/api/events"
             val builder =
                 Request
@@ -408,7 +549,7 @@ class EventBusCoordinator(
                     .url("$baseUrl$path")
                     .addHeader("Accept", "text/event-stream")
                     .addHeader("Cache-Control", "no-cache")
-            connection.authToken()?.let { builder.addHeader("Authorization", "Bearer $it") }
+            token?.let { builder.addHeader("Authorization", "Bearer $it") }
             val call = busClient.newCall(builder.build())
 
             val job =
@@ -446,6 +587,7 @@ class EventBusCoordinator(
                                     var line: String?
                                     while (reader.readLine().also { line = it } != null) {
                                         if (call.isCanceled()) break
+                                        lastBytesAt[connection.id] = SystemClock.elapsedRealtime()
                                         val raw = line ?: continue
                                         if (raw.isEmpty()) {
                                             dispatchBusFrame(eventName, data.toString())?.let { trySend(it) }
@@ -474,7 +616,8 @@ class EventBusCoordinator(
                 job.cancel()
                 call.cancel()
             }
-        }
+            // A long replay outruns the main thread, and trySend drops what does not fit.
+        }.buffer(Channel.UNLIMITED)
 
     private fun dispatchBusFrame(
         eventName: String,

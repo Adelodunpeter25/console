@@ -2,11 +2,41 @@ package run
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/loop"
 	imageutil "github.com/Adelodunpeter25/console/apps/server-go/internal/utils/image"
 	"github.com/MoeForge/moego/base64"
 )
+
+// withImageRefs returns user with image bytes replaced by the same
+// "ref:<sha256>" markers history pages carry, so the live stream does not send
+// a photo back to the device that just uploaded it. The files are stored first:
+// a client may ask for the ref before the message itself is saved. An image
+// that cannot be stored stays inline.
+func (s *Service) withImageRefs(sessionID string, user loop.UserMessage) loop.UserMessage {
+	ref := func(data string) string {
+		raw, err := base64.StdEncoding.DecodeString(data)
+		if err != nil || len(raw) == 0 {
+			return data
+		}
+		stored, err := s.sessions.StoreImage(sessionID, raw)
+		if err != nil || stored == "" {
+			return data
+		}
+		return "ref:" + stored
+	}
+	user.Attachments = slices.Clone(user.Attachments)
+	for i := range user.Attachments {
+		user.Attachments[i].Data = ref(user.Attachments[i].Data)
+	}
+	user.Annotations = slices.Clone(user.Annotations)
+	for i := range user.Annotations {
+		user.Annotations[i].ImageBase64 = ref(user.Annotations[i].ImageBase64)
+	}
+	return user
+}
 
 // normalizePromptAttachments narrows client image formats to the four types
 // accepted by the model providers. It sniffs the bytes so a wrong MIME label

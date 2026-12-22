@@ -34,6 +34,9 @@ pub struct PersistedEnvironmentsState {
     /// The server the pull requests page was last shown for.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pull_requests_server_id: Option<String>,
+    /// The filters the pull requests page was last left on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pull_requests_filters: Option<console_ui::PullRequestFilters>,
     /// The project the last new chat was launched in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_chat_project_id: Option<String>,
@@ -55,33 +58,6 @@ pub struct PersistedEnvironmentsState {
     /// entry is harmless: the lists win.
     #[serde(default, skip_serializing_if = "std::collections::HashMap::is_empty")]
     pub chat_servers: std::collections::HashMap<String, String>,
-}
-
-/// Which servers have already been shown the first-run setup panel.
-///
-/// One bit per server, keyed by environment id — the same stable ids
-/// `PersistedEnvironmentsState` uses (`default-local` is a literal, not a
-/// generated one). A set rather than a map because presence *is* the whole
-/// fact; there is no per-step progress to record.
-///
-/// Deliberately does NOT track whether a server is "configured". That is
-/// derived live from the server every time the panel opens (projects, provider
-/// key, GitHub key), so this can never disagree with reality: a user who
-/// deletes their last project sees that step go back to unmet without the tour
-/// re-opening, because the tour only records that it was dismissed once.
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
-pub struct PersistedOnboardingState {
-    /// True once the setup panel has been skipped.
-    ///
-    /// One bit for the whole app: the panel is a first-run screen, not a
-    /// per-server checklist, and a server added later is not a reason to
-    /// show it again.
-    #[serde(default)]
-    pub seen: bool,
-    /// Older builds stored a per-server set of dismissed ids. Any entry
-    /// means the panel was seen, so it is read as "seen" too.
-    #[serde(default)]
-    pub dismissed: std::collections::HashSet<String>,
 }
 
 /// Where one chat's transcript was left.
@@ -122,8 +98,6 @@ pub struct StorageDocument {
     pub layout: Option<PersistedLayoutState>,
     #[serde(default)]
     pub environments: Option<PersistedEnvironmentsState>,
-    #[serde(default)]
-    pub onboarding: Option<PersistedOnboardingState>,
     #[serde(default)]
     pub workspaces: Option<WorkspacesDocument>,
     /// Per-chat transcript scroll positions. Optional, so a document written
@@ -258,16 +232,6 @@ pub fn save_transcript_scroll(state: PersistedTranscriptScrollState) {
 
 pub fn load_environments() -> Option<PersistedEnvironmentsState> {
     read_document().environments
-}
-
-/// Mark one server's setup panel as dismissed, leaving every other server's
-/// state alone.
-pub fn dismiss_onboarding() {
-    update_document(|document| {
-        let mut state = document.onboarding.clone().unwrap_or_default();
-        state.seen = true;
-        document.onboarding = Some(state);
-    });
 }
 
 pub fn save_environments(state: PersistedEnvironmentsState) {

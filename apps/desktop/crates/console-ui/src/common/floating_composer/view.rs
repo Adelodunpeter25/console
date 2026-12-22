@@ -52,6 +52,7 @@ pub struct Data {
     pub branches: Rc<[GitBranchInfo]>,
     pub branch: BranchChoice,
     pub worktree_base: Option<String>,
+    pub box_enabled: bool,
     pub providers: Rc<[ProviderCatalogEntry]>,
     pub models_by_provider: Rc<HashMap<String, Vec<Model>>>,
     pub favorites: Rc<HashSet<String>>,
@@ -97,10 +98,13 @@ pub struct FloatingComposerView {
     on_connect_github: Rc<dyn Fn(&mut Window, &mut App) + 'static>,
     on_choose_branch: Rc<dyn Fn(BranchChoice, &mut Window, &mut App) + 'static>,
     on_choose_worktree_base: Rc<dyn Fn(Option<String>, &mut Window, &mut App) + 'static>,
+    on_toggle_box: Rc<dyn Fn(&mut Window, &mut App) + 'static>,
     on_choose_model: Rc<dyn Fn(String, String, &mut Window, &mut App) + 'static>,
     on_choose_thinking: Rc<dyn Fn(ThinkingLevel, &mut Window, &mut App) + 'static>,
     on_submit: Rc<dyn Fn(String, &mut Window, &mut App) + 'static>,
     on_toggle_mic: Rc<dyn Fn(&mut Window, &mut App) + 'static>,
+    on_cancel_mic: Rc<dyn Fn(&mut Window, &mut App) + 'static>,
+    on_dismiss_mic_error: Rc<dyn Fn(&mut Window, &mut App) + 'static>,
     on_pick_image: Rc<dyn Fn(&mut Window, &mut App) + 'static>,
     on_drop_files: Rc<dyn Fn(&ExternalPaths, &mut Window, &mut App) + 'static>,
     on_remove_attachment: Rc<dyn Fn(usize, &mut Window, &mut App) + 'static>,
@@ -143,6 +147,7 @@ impl FloatingComposerView {
                 branches: Rc::from([]),
                 branch: BranchChoice::default(),
                 worktree_base: None,
+                box_enabled: false,
                 providers: Rc::from([]),
                 models_by_provider: Rc::new(HashMap::new()),
                 favorites: Rc::new(HashSet::new()),
@@ -174,10 +179,13 @@ impl FloatingComposerView {
             on_connect_github: Rc::new(|_, _| {}),
             on_choose_branch: Rc::new(|_, _, _| {}),
             on_choose_worktree_base: Rc::new(|_, _, _| {}),
+            on_toggle_box: Rc::new(|_, _| {}),
             on_choose_model: Rc::new(|_, _, _, _| {}),
             on_choose_thinking: Rc::new(|_, _, _| {}),
             on_submit: Rc::new(|_, _, _| {}),
             on_toggle_mic: Rc::new(|_, _| {}),
+            on_cancel_mic: Rc::new(|_, _| {}),
+            on_dismiss_mic_error: Rc::new(|_, _| {}),
             on_pick_image: Rc::new(|_, _| {}),
             on_drop_files: Rc::new(|_, _, _| {}),
             on_remove_attachment: Rc::new(|_, _, _| {}),
@@ -262,6 +270,11 @@ impl FloatingComposerView {
         self
     }
 
+    pub fn on_toggle_box(mut self, f: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        self.on_toggle_box = Rc::new(f);
+        self
+    }
+
     pub fn on_choose_model(
         mut self,
         f: impl Fn(String, String, &mut Window, &mut App) + 'static,
@@ -287,6 +300,16 @@ impl FloatingComposerView {
     /// Inert while transcribing — the callback checks that on the app side.
     pub fn on_toggle_mic(mut self, f: impl Fn(&mut Window, &mut App) + 'static) -> Self {
         self.on_toggle_mic = Rc::new(f);
+        self
+    }
+
+    pub fn on_cancel_mic(mut self, f: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        self.on_cancel_mic = Rc::new(f);
+        self
+    }
+
+    pub fn on_dismiss_mic_error(mut self, f: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        self.on_dismiss_mic_error = Rc::new(f);
         self
     }
 
@@ -436,6 +459,19 @@ impl FloatingComposerView {
                 items
             },
         );
+
+        // A plain chip rather than a menu: enabling it swaps the worktree
+        // checkout for a private folder copy, so the branch selectors below
+        // are hidden while it is on.
+        let on_toggle_box = self.on_toggle_box.clone();
+        let box_enabled = data.box_enabled;
+        let box_control = MenuChip::new("floating-box-chip")
+            .height(px(28.0))
+            .icon(IconName::Box.path(), theme.text_tertiary)
+            .label("Own box")
+            .caret(false)
+            .selected(box_enabled)
+            .on_click(move |window, cx| on_toggle_box(window, cx));
 
         // Same treatment as the project chip beside it: no outline, no filled
         // background, same height — the header reads as one control group.
@@ -696,6 +732,7 @@ impl FloatingComposerView {
                 levels: data.mic_levels.clone(),
             },
             Some(self.on_toggle_mic.clone()),
+            Some(self.on_cancel_mic.clone()),
             &theme,
         );
 
@@ -769,8 +806,11 @@ impl FloatingComposerView {
                             .border_color(theme.border)
                             .children(server_control)
                             .child(project_control)
-                            .when(has_project, |el| el.child(branch_control))
-                            .when(has_project, |el| el.child(worktree_base_control))
+                            .when(has_project, |el| el.child(box_control))
+                            .when(has_project && !box_enabled, |el| el.child(branch_control))
+                            .when(has_project && !box_enabled, |el| {
+                                el.child(worktree_base_control)
+                            })
                             .child(div().flex_1()),
                     )
                     // staged images
@@ -817,14 +857,14 @@ impl FloatingComposerView {
                     .when_some(autocomplete, |el, popup| el.child(popup))
                     // cloning — the GitHub section's tap starts a clone that
                     // outlives the menu, so this keeps it visible in the card.
-                    .when_some(repo_cloning, |el, name| {
+                    .when_some(repo_cloning, |el, status| {
                         el.child(
                             div()
                                 .px(px(14.0))
                                 .pb(px(6.0))
                                 .text_size(px(11.5))
                                 .text_color(theme.text_secondary)
-                                .child(format!("Cloning {name}…")),
+                                .child(status),
                         )
                     })
                     // error — a failed launch keeps the card open with the
@@ -853,11 +893,39 @@ impl FloatingComposerView {
                             .child(thinking_control)
                             .child(div().flex_1())
                             .when_some(data.mic_error, |el, message| {
+                                let dismiss = self.on_dismiss_mic_error.clone();
                                 el.child(
                                     div()
-                                        .text_size(px(11.5))
-                                        .text_color(theme.danger)
-                                        .child(message),
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(4.0))
+                                        .child(
+                                            div()
+                                                .text_size(px(11.5))
+                                                .text_color(theme.danger)
+                                                .child(message),
+                                        )
+                                        .child(
+                                            div()
+                                                .id("floating-mic-error-dismiss")
+                                                .flex_none()
+                                                .size(px(16.0))
+                                                .rounded_full()
+                                                .flex()
+                                                .items_center()
+                                                .justify_center()
+                                                .cursor_default()
+                                                .hover(|style| style.bg(theme.overlay_strong))
+                                                .on_click(move |_, window, cx| {
+                                                    dismiss(window, cx);
+                                                    cx.stop_propagation();
+                                                })
+                                                .child(app_icon(
+                                                    IconName::X,
+                                                    9.0,
+                                                    theme.text_tertiary,
+                                                )),
+                                        ),
                                 )
                             })
                             .child(mic_control)

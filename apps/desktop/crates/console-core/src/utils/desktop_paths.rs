@@ -30,29 +30,29 @@ pub fn home_dir() -> Option<PathBuf> {
 }
 
 /// The current user's Downloads folder. `XDG_DOWNLOAD_DIR` wins where set;
-	/// otherwise the conventional per-platform location under the home dir.
-	pub fn downloads_dir() -> Option<PathBuf> {
-	    if let Ok(dir) = std::env::var("XDG_DOWNLOAD_DIR")
-	        && !dir.is_empty()
-	    {
-	        return Some(PathBuf::from(dir));
-	    }
-	    let home = home_dir()?;
-	    #[cfg(target_os = "macos")]
-	    {
-	        Some(home.join("Downloads"))
-	    }
-	    #[cfg(target_os = "windows")]
-	    {
-	        Some(home.join("Downloads"))
-	    }
-	    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-	    {
-	        Some(home.join("Downloads"))
-	    }
-	}
+/// otherwise the conventional per-platform location under the home dir.
+pub fn downloads_dir() -> Option<PathBuf> {
+    if let Ok(dir) = std::env::var("XDG_DOWNLOAD_DIR")
+        && !dir.is_empty()
+    {
+        return Some(PathBuf::from(dir));
+    }
+    let home = home_dir()?;
+    #[cfg(target_os = "macos")]
+    {
+        Some(home.join("Downloads"))
+    }
+    #[cfg(target_os = "windows")]
+    {
+        Some(home.join("Downloads"))
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        Some(home.join("Downloads"))
+    }
+}
 
-	/// True for dev installs: `CONSOLE_ENV=dev` wins, then the macOS bundle name
+/// True for dev installs: `CONSOLE_ENV=dev` wins, then the macOS bundle name
 /// (a release-mode Dev bundle still reports dev), then debug builds.
 pub fn is_dev_install() -> bool {
     if std::env::var("CONSOLE_ENV").as_deref() == Ok("dev") {

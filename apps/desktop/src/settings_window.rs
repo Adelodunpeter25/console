@@ -3,8 +3,7 @@ use console_core::Prompt;
 use console_ui::input::ComposerInput;
 use console_ui::settings::{
     BrowserPage, BrowserProfileRow, DeletedChatsPage, IntegrationsPage, KeybindingsPage,
-    ModelsPage, ProbeState, ProjectsPage, ProvidersPage, ServersPage, SettingsShell, SettingsTab,
-    UpdatesPage, UsagePage,
+    ModelsPage, ProjectsPage, ProvidersPage, SettingsShell, SettingsTab, UpdatesPage, UsagePage,
 };
 use gpui::prelude::FluentBuilder;
 use gpui::{
@@ -18,15 +17,6 @@ pub struct SettingsWindow {
     app: WeakEntity<ConsoleDesktopApp>,
     active_tab: SettingsTab,
     focus_handle: FocusHandle,
-    is_adding_env: bool,
-    editing_env_id: Option<String>,
-    new_env_name_input: Entity<ComposerInput>,
-    new_env_url_input: Entity<ComposerInput>,
-    /// The pairing code, redeemed for this device's own credential.
-    new_env_code_input: Entity<ComposerInput>,
-    /// True while the "pair a phone" modal is open.
-    pair_modal_open: bool,
-    new_env_probe: ProbeState,
     model_vision_input: Entity<ComposerInput>,
     model_smol_input: Entity<ComposerInput>,
     model_menus: [console_ui::ContextMenuHandle; 2],
@@ -47,6 +37,9 @@ pub struct SettingsWindow {
     /// credential from lingering client-side.
     stt_token_input: Entity<ComposerInput>,
     rename_input: Entity<ComposerInput>,
+    server_rename_input: Entity<ComposerInput>,
+    add_server_name_input: Entity<ComposerInput>,
+    server_page_open: bool,
     /// One key field per key-taking provider, created lazily: the catalog
     /// arrives from the server, so the set is not known when the window is
     /// built. A field per provider rather than one shared, because a key typed
@@ -58,6 +51,8 @@ pub struct SettingsWindow {
     rename_form_open: bool,
     /// Same mirror for the speech-to-text Connect dialog.
     stt_form_open: bool,
+    /// Same mirror for the Add server and Rename server dialogs.
+    account_dialog_open: bool,
     _subscriptions: Vec<gpui::Subscription>,
 }
 
@@ -72,6 +67,7 @@ pub(crate) struct SettingsStateHandles {
     pub update: Entity<crate::state::UpdateSettings>,
     pub server_auth: Entity<crate::state::ServerAuthSettings>,
     pub auth: Entity<crate::state::ProviderAuthSettings>,
+    pub account: Entity<crate::state::AccountState>,
 }
 
 impl SettingsWindow {
@@ -114,34 +110,21 @@ impl SettingsWindow {
         let update_subscription = Some(cx.observe(&handles.update, |_, _, cx| cx.notify()));
         let server_auth_subscription =
             Some(cx.observe(&handles.server_auth, |_, _, cx| cx.notify()));
+        let account_subscription = Some(cx.observe(&handles.account, |this, account, cx| {
+            let account = account.read(cx);
+            this.account_dialog_open =
+                account.add_server.is_some() || account.rename_server.is_some();
+            this.server_page_open = account
+                .open_server
+                .as_ref()
+                .is_some_and(|id| account.servers.iter().any(|s| &s.id == id));
+            cx.notify();
+        }));
         let auth_subscription = Some(cx.observe(&handles.auth, |this, auth, cx| {
             // Mirrored for `modal_open`, like the speech-to-text dialog.
             this.rename_form_open = auth.read(cx).rename_form.is_some();
             cx.notify();
         }));
-
-        let new_env_name_input = cx.new(|cx| {
-            let mut input = ComposerInput::new(window, cx).search_field();
-            input.set_placeholder("e.g. Production Daemon", cx);
-            input
-        });
-
-        // Search mode keeps these fields one line: a long host or node ID
-        // slides horizontally instead of wrapping to three rows.
-        let new_env_url_input = cx.new(|cx| {
-            let mut input = ComposerInput::new(window, cx).search_field();
-            input.set_placeholder("e.g. 192.168.1.50:3000", cx);
-            input
-        });
-
-        // The pairing code field. Created up front like the other settings
-        // inputs so its entity identity is stable across renders — rebuilding
-        // it each render would drop focus and any half-typed code.
-        let new_env_code_input = cx.new(|cx| {
-            let mut input = ComposerInput::new(window, cx).search_field();
-            input.set_placeholder("e.g. abc-123-xyz", cx);
-            input
-        });
 
         let model_vision_input = cx.new(|cx| {
             ComposerInput::new(window, cx).placeholder("provider/model or leave blank to not set")
@@ -212,31 +195,10 @@ impl SettingsWindow {
         subscriptions.extend(stt_subscription);
         subscriptions.extend(auth_subscription);
         subscriptions.extend(server_auth_subscription);
+        subscriptions.extend(account_subscription);
         subscriptions.extend(update_subscription);
         subscriptions.extend(chrome_subscription);
         subscriptions.extend(integrations_subscription);
-        // A pasted pairing line is the whole connection: the host and the
-        // code travel together, separated by a "#". Splitting it here means
-        // the user pastes one line and the two fields fill themselves.
-        {
-            let code_input = new_env_code_input.clone();
-            subscriptions.push(cx.subscribe(
-                &new_env_url_input,
-                move |_this, input, event: &console_ui::input::ComposerEvent, cx| match event {
-                    console_ui::input::ComposerEvent::Edited
-                    | console_ui::input::ComposerEvent::Focus => {
-                        let text = input.read(cx).content();
-                        let (address, code) = console_core::utils::split_pairing_line(text);
-                        if code.is_empty() {
-                            return;
-                        }
-                        input.update(cx, |input, cx| input.set_content(address, cx));
-                        code_input.update(cx, |input, cx| input.set_content(code, cx));
-                    }
-                    _ => {}
-                },
-            ));
-        }
         for search in &model_searches {
             subscriptions.push(cx.subscribe(
                 search,
@@ -313,24 +275,49 @@ impl SettingsWindow {
             },
         ));
 
+        let server_rename_input = cx.new(|cx| {
+            ComposerInput::new(window, cx)
+                .search_field()
+                .placeholder("Name")
+        });
+        subscriptions.push(cx.subscribe(
+            &server_rename_input,
+            |this, _input, event: &console_ui::input::ComposerEvent, cx| match event {
+                console_ui::input::ComposerEvent::Submit(..) => this.save_server_rename(cx),
+                console_ui::input::ComposerEvent::Edited
+                | console_ui::input::ComposerEvent::Focus => cx.notify(),
+                _ => {}
+            },
+        ));
+        let add_server_name_input = cx.new(|cx| {
+            ComposerInput::new(window, cx)
+                .search_field()
+                .placeholder("Uses the machine's own name if empty")
+        });
+        subscriptions.push(cx.subscribe(
+            &add_server_name_input,
+            |_this, _input, event: &console_ui::input::ComposerEvent, cx| match event {
+                console_ui::input::ComposerEvent::Edited
+                | console_ui::input::ComposerEvent::Focus => cx.notify(),
+                _ => {}
+            },
+        ));
+
         Self {
             app,
             active_tab: initial_tab,
             focus_handle,
-            is_adding_env: false,
-            editing_env_id: None,
-            new_env_name_input,
             github_token_input,
             stt_account_input,
             stt_token_input,
             rename_input,
+            server_rename_input,
+            add_server_name_input,
+            server_page_open: false,
             api_key_inputs: std::collections::HashMap::new(),
             rename_form_open: false,
             stt_form_open: false,
-            new_env_url_input,
-            new_env_code_input,
-            new_env_probe: ProbeState::Unknown,
-            pair_modal_open: false,
+            account_dialog_open: false,
             model_vision_input,
             model_smol_input,
             model_menus,
@@ -383,23 +370,11 @@ impl SettingsWindow {
     ) {
         self.active_tab = tab;
         if tab == SettingsTab::Mcp {
-            self.mcp.fetch_mcp_servers_with_client(client.clone(), cx);
+            self.mcp.fetch_mcp_servers_with_client(client, cx);
         }
         if tab == SettingsTab::Prompts {
             self.fetch_prompts(cx);
         }
-        cx.notify();
-    }
-
-    /// Open the add-server form on the Servers tab.
-    ///
-    /// Used on a first run with no server configured: the user should land on
-    /// the form, not on an empty server list they have to figure out.
-    #[cfg(target_os = "windows")]
-    pub fn begin_add_server(&mut self, cx: &mut Context<Self>) {
-        self.is_adding_env = true;
-        self.editing_env_id = None;
-        self.new_env_probe = ProbeState::Unknown;
         cx.notify();
     }
 
@@ -421,33 +396,48 @@ impl SettingsWindow {
     /// The window root uses this to tell "close the modal" from "close the
     /// settings": one Escape must only close one thing.
     pub fn modal_open(&self) -> bool {
-        if self.is_adding_env
-            || self.pair_modal_open
-            || self.mcp.is_modal_open
-            || self.prompts.is_modal_open
-        {
+        if self.mcp.is_modal_open || self.prompts.is_modal_open {
             return true;
         }
-        // Rename and speech-to-text dialogs keep their state on the app, so
+        // Rename, speech-to-text and account dialogs keep their state on the app, so
         // their open flags are mirrored here by the observe callback:
         // reading the app entity here can panic while a listener keyed to
         // the app entity is running.
-        self.rename_form_open || self.stt_form_open
+        self.rename_form_open
+            || self.stt_form_open
+            || self.account_dialog_open
+            || self.server_page_open
+    }
+
+    fn save_server_rename(&mut self, cx: &mut Context<Self>) {
+        let name = self
+            .server_rename_input
+            .read(cx)
+            .content()
+            .trim()
+            .to_string();
+        if name.is_empty() {
+            return;
+        }
+        if let Some(app) = self.app.upgrade() {
+            app.update(cx, |app_state, cx| {
+                app_state.rename_account_server(name, cx);
+            });
+        }
     }
 
     /// Close any modal open on top of the settings.
     pub fn close_modals(&mut self, cx: &mut Context<Self>) {
-        self.is_adding_env = false;
-        self.pair_modal_open = false;
         self.mcp.is_modal_open = false;
         self.prompts.is_modal_open = false;
-        self.editing_env_id = None;
         self.mcp.is_modal_open = false;
         // The rename dialog belongs to the app state.
         if let Some(app) = self.app.upgrade() {
             app.update(cx, |app_state, cx| {
                 app_state.close_rename_form(cx);
                 app_state.set_stt_form_open(false, cx);
+                app_state.close_account_dialogs(cx);
+                app_state.show_server_page(None, cx);
             });
         }
         cx.notify();
@@ -573,6 +563,111 @@ impl SettingsWindow {
         sections
     }
 
+    /// The Account tab's open dialog, if any: rename a server or add one.
+    fn render_account_dialog(
+        &self,
+        app_entity: &Entity<ConsoleDesktopApp>,
+        cx: &App,
+    ) -> Option<gpui::AnyElement> {
+        let account = app_entity.read(cx).account.read(cx);
+        let on_close: Rc<dyn Fn(&mut Window, &mut App) + 'static> = {
+            let app_handle = self.app.clone();
+            Rc::new(move |_w, cx| {
+                if let Some(app) = app_handle.upgrade() {
+                    app.update(cx, |this, cx| this.close_account_dialogs(cx));
+                }
+            })
+        };
+
+        if let Some(rename) = account.rename_server.as_ref() {
+            let app_handle = self.app.clone();
+            let input = self.server_rename_input.clone();
+            return Some(
+                console_ui::settings::RenameServerModal {
+                    device: rename.device,
+                    input: input.clone(),
+                    busy: rename.busy,
+                    error: rename.error.clone(),
+                    on_save: Rc::new(move |_w, cx| {
+                        let name = input.read(cx).content().trim().to_string();
+                        if let Some(app) = app_handle.upgrade()
+                            && !name.is_empty()
+                        {
+                            app.update(cx, |this, cx| this.rename_account_server(name, cx));
+                        }
+                    }),
+                    on_close,
+                }
+                .into_any_element(),
+            );
+        }
+
+        let add = account.add_server.as_ref()?;
+        let name = self.add_server_name_input.read(cx).content().to_string();
+        let command = account
+            .code
+            .as_ref()
+            .map(|c| console_ui::settings::login_command(Some(c.code.as_str()), &name));
+        let expires = account
+            .code
+            .as_ref()
+            .map(|c| {
+                let now = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_millis() as i64)
+                    .unwrap_or_default();
+                let left = c.expires_at - now;
+                if left > 0 {
+                    format!(
+                        "Works once and expires in {} min.",
+                        (left + 59_999) / 60_000
+                    )
+                } else {
+                    "This code has expired.".to_string()
+                }
+            })
+            .unwrap_or_default();
+        Some(
+            console_ui::settings::AddServerModal {
+                name_input: self.add_server_name_input.clone(),
+                approval_command: console_ui::settings::login_command(None, &name),
+                expires,
+                copied: command.is_some() && add.copied == command,
+                error: account.error.clone(),
+                joined: add.joined.clone(),
+                pending: pending_rows(&account.pending),
+                on_copy: {
+                    let app_handle = self.app.clone();
+                    let command = command.clone().unwrap_or_default();
+                    Rc::new(move |_w, cx| {
+                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(command.clone()));
+                        if let Some(app) = app_handle.upgrade() {
+                            let account = app.read(cx).account.clone();
+                            account.update(cx, |state, cx| {
+                                if let Some(add) = state.add_server.as_mut() {
+                                    add.copied = Some(command.clone());
+                                }
+                                cx.notify();
+                            });
+                        }
+                    })
+                },
+                on_new_code: {
+                    let app_handle = self.app.clone();
+                    Rc::new(move |_w, cx| {
+                        if let Some(app) = app_handle.upgrade() {
+                            app.update(cx, |this, cx| this.create_enroll_code(cx));
+                        }
+                    })
+                },
+                command,
+                on_resolve: resolve_enrollment(self.app.clone()),
+                on_close,
+            }
+            .into_any_element(),
+        )
+    }
+
     pub fn fetch_mcp_servers(&mut self, cx: &mut Context<Self>) {
         self.mcp.fetch_mcp_servers(cx);
     }
@@ -623,6 +718,34 @@ impl SettingsWindow {
         self.mcp.fetch_mcp_servers_for(server, client, cx);
         cx.notify();
     }
+}
+
+fn pending_rows(
+    pending: &[console_core::account::PendingEnrollment],
+) -> Vec<console_ui::settings::PendingRow> {
+    pending
+        .iter()
+        .map(|p| console_ui::settings::PendingRow {
+            id: p.id.clone(),
+            machine_name: p.machine_name.clone(),
+            detail: [p.platform.clone(), p.ip.clone()]
+                .into_iter()
+                .filter(|part| !part.is_empty())
+                .collect::<Vec<_>>()
+                .join(" · "),
+            check_code: p.check_code.clone(),
+        })
+        .collect()
+}
+
+fn resolve_enrollment(
+    app: WeakEntity<ConsoleDesktopApp>,
+) -> Rc<dyn Fn(String, bool, &mut Window, &mut App) + 'static> {
+    Rc::new(move |id, approve, _w, cx| {
+        if let Some(app) = app.upgrade() {
+            app.update(cx, |this, cx| this.resolve_enrollment(id, approve, cx));
+        }
+    })
 }
 
 impl Focusable for SettingsWindow {
@@ -692,6 +815,13 @@ impl Render for SettingsWindow {
                         app_state.fetch_usage(cx);
                     });
                 }
+                if tab == SettingsTab::Account
+                    && let Some(app) = app_handle.upgrade()
+                {
+                    app.update(cx, |app_state, cx| {
+                        app_state.refresh_account(cx);
+                    });
+                }
                 if tab == SettingsTab::Mcp {
                     entity.update(cx, |this, cx| {
                         this.fetch_mcp_servers(cx);
@@ -730,16 +860,16 @@ impl Render for SettingsWindow {
                 }
                 entity.update(cx, |this, cx| {
                     this.active_tab = tab;
-                    // The modals belong to the servers tab. Leaving it
-                    // closes them, so they do not reappear out of nowhere
-                    // when the tab comes back.
-                    if tab != SettingsTab::Servers {
-                        this.is_adding_env = false;
-                        this.editing_env_id = None;
-                        this.pair_modal_open = false;
-                    }
                     if tab != SettingsTab::Mcp {
                         this.mcp.is_modal_open = false;
+                    }
+                    if tab != SettingsTab::Account
+                        && let Some(app) = app_handle.upgrade()
+                    {
+                        app.update(cx, |app_state, cx| {
+                            app_state.close_account_dialogs(cx);
+                            app_state.show_server_page(None, cx);
+                        });
                     }
                     // The rename dialog belongs to the providers tab the
                     // same way.
@@ -755,134 +885,9 @@ impl Render for SettingsWindow {
             })
         };
 
-        let on_probe_new: Rc<dyn Fn(&mut Window, &mut App) + 'static> = {
-            let entity = cx.entity();
-            let url_input = self.new_env_url_input.clone();
-            Rc::new(move |_w: &mut Window, cx: &mut App| {
-                let url = url_input.read(cx).content().trim().to_string();
-                if url.is_empty() {
-                    return;
-                }
-                entity.update(cx, |this, cx| {
-                    this.new_env_probe = ProbeState::Probing;
-                    cx.notify();
-                });
-                let ent = entity.clone();
-                cx.spawn(async move |cx| {
-                    let ok = console_core::utils::probe_backend(&url, Duration::from_secs(6)).await;
-                    let _ = cx.update(|cx| {
-                        ent.update(cx, |this, cx| {
-                            this.new_env_probe = if ok.is_ok() {
-                                ProbeState::Ok
-                            } else {
-                                ProbeState::Failed
-                            };
-                            cx.notify();
-                        });
-                    });
-                })
-                .detach();
-            })
-        };
-
-        let on_save_new: Rc<dyn Fn(&mut Window, &mut App) + 'static> = {
-            let app_handle = self.app.clone();
-            let entity = cx.entity();
-            let name_input = self.new_env_name_input.clone();
-            let url_input = self.new_env_url_input.clone();
-            let code_input = self.new_env_code_input.clone();
-            Rc::new(move |_w: &mut Window, cx: &mut App| {
-                let name = name_input.read(cx).content().trim().to_string();
-                let url = url_input.read(cx).content().trim().to_string();
-                let code = code_input.read(cx).content().trim().to_string();
-                if url.is_empty() {
-                    return;
-                }
-
-                // A pairing code means the server wants this device
-                // to pair: exchange it for a credential, and only then
-                // point the app at that address. The host field may
-                // also carry the whole pairing URL, in which case the
-                // app splits it into the two.
-                if !code.is_empty() {
-                    let (host, split_code) = console_core::utils::split_pairing_line(&url);
-                    let code = if split_code.is_empty() {
-                        code
-                    } else {
-                        split_code
-                    };
-                    if let Some(app) = app_handle.upgrade() {
-                        app.update(cx, |app_state, cx| {
-                            app_state.pair_with_code(host, code, "Desktop".to_string(), cx);
-                        });
-                    }
-                    entity.update(cx, |this, cx| {
-                        this.is_adding_env = false;
-                        this.editing_env_id = None;
-                        this.new_env_probe = ProbeState::Unknown;
-                        cx.notify();
-                    });
-                    return;
-                }
-
-                let final_name = if name.is_empty() {
-                    // The server names itself when this device pairs with
-                    // it. Without a code there is nobody to ask, so the
-                    // address stands in — the same fallback the phone
-                    // app uses.
-                    console_core::utils::host_port(&url)
-                } else {
-                    name
-                };
-
-                let editing_id = entity.read(cx).editing_env_id.clone();
-
-                if let Some(app) = app_handle.upgrade() {
-                    app.update(cx, |app_state, cx| {
-                        if let Some(id) = editing_id {
-                            app_state.update_environment(id, final_name, url, cx);
-                        } else {
-                            app_state.add_environment(final_name, url, cx);
-                        }
-                    });
-                }
-
-                entity.update(cx, |this, cx| {
-                    this.is_adding_env = false;
-                    this.editing_env_id = None;
-                    this.new_env_probe = ProbeState::Unknown;
-                    cx.notify();
-                });
-            })
-        };
-
-        // Open the "pair a phone" modal, and ask the server for a
-        // one-time code to show in it.
-        let on_pair_device: Rc<dyn Fn(&mut Window, &mut App) + 'static> = {
-            let app_handle = self.app.clone();
-            let entity = cx.entity();
-            Rc::new(move |_w: &mut Window, cx: &mut App| {
-                entity.update(cx, |this, cx| {
-                    this.pair_modal_open = true;
-                    cx.notify();
-                });
-                if let Some(app) = app_handle.upgrade() {
-                    app.update(cx, |app_state, cx| {
-                        // The old grant is spent by now, and showing it
-                        // next to a fresh one would invite a scan of a code
-                        // that no longer works.
-                        app_state.clear_pairing_grant(cx);
-                        app_state.create_pairing_grant("My phone".to_string(), cx);
-                    });
-                }
-            })
-        };
         // The read guard below cannot outlive the match (one arm needs
         // &mut cx), so the pairing state the modals show is copied out
         // first.
-        let pairing_grant = app.server_auth.read(cx).grant.clone();
-        let pairing_error = app.server_auth.read(cx).error.clone();
-        let this_device = app.server_auth.read(cx).device.clone();
 
         let content = match active_tab {
             SettingsTab::Providers => {
@@ -1043,111 +1048,282 @@ impl Render for SettingsWindow {
                 }
                 .into_any_element()
             }
-            SettingsTab::Servers => {
-                let on_probe: Rc<dyn Fn(String, &mut Window, &mut App) + 'static> = {
+            SettingsTab::Account => {
+                let account = app.account.read(cx);
+                let now = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_millis() as i64)
+                    .unwrap_or_default();
+                let server_row = |s: &console_core::account::AccountServer| {
+                    console_ui::settings::AccountServerRow {
+                        id: s.id.clone(),
+                        name: s.name.clone(),
+                        platform: s.platform.clone(),
+                        live: account.live.get(&s.id).copied().unwrap_or_default(),
+                        last_seen: s.last_heartbeat_at.map(|at| {
+                            format!(
+                                "Last seen {}",
+                                console_shared::time::format_time_ago(at, now, "a while ago")
+                            )
+                        }),
+                    }
+                };
+                let servers = account.servers.iter().map(server_row).collect();
+                let detail = account
+                    .open_server
+                    .as_ref()
+                    .and_then(|id| account.servers.iter().find(|s| &s.id == id))
+                    .map(|s| console_ui::settings::ServerDetail {
+                        row: server_row(s),
+                        build: s.version.clone(),
+                        internet: account.internet.get(&s.id).cloned().unwrap_or_default(),
+                        update: account.updates.get(&s.id).cloned().unwrap_or_default(),
+                    });
+                let on_open: Rc<dyn Fn(String, &mut Window, &mut App) + 'static> = {
                     let app_handle = self.app.clone();
-                    Rc::new(move |env_id: String, _w: &mut Window, cx: &mut App| {
+                    Rc::new(move |id, _w, cx| {
                         if let Some(app) = app_handle.upgrade() {
-                            app.update(cx, |app_state, cx| {
-                                app_state.probe_environment(env_id, cx);
-                            });
+                            app.update(cx, |this, cx| this.show_server_page(Some(id), cx));
                         }
                     })
                 };
-
+                let on_back: Rc<dyn Fn(&mut Window, &mut App) + 'static> = {
+                    let app_handle = self.app.clone();
+                    Rc::new(move |_w, cx| {
+                        if let Some(app) = app_handle.upgrade() {
+                            app.update(cx, |this, cx| this.show_server_page(None, cx));
+                        }
+                    })
+                };
+                let on_update: Rc<dyn Fn(String, bool, &mut Window, &mut App) + 'static> = {
+                    let app_handle = self.app.clone();
+                    Rc::new(move |id, apply, _w, cx| {
+                        if let Some(app) = app_handle.upgrade() {
+                            app.update(cx, |this, cx| this.update_account_server(id, apply, cx));
+                        }
+                    })
+                };
+                let app_handle = self.app.clone();
+                let on_refresh: Rc<dyn Fn(&mut Window, &mut App) + 'static> = {
+                    let app_handle = app_handle.clone();
+                    Rc::new(move |_w, cx| {
+                        if let Some(app) = app_handle.upgrade() {
+                            app.update(cx, |this, cx| this.refresh_account_forced(cx));
+                        }
+                    })
+                };
                 let on_remove: Rc<dyn Fn(String, &mut Window, &mut App) + 'static> = {
-                    let app_handle = self.app.clone();
-                    Rc::new(move |env_id: String, _w: &mut Window, cx: &mut App| {
-                        if let Some(app) = app_handle.upgrade() {
-                            app.update(cx, |app_state, cx| {
-                                app_state.remove_environment(env_id, cx);
-                            });
-                        }
-                    })
-                };
-
-                let on_toggle_add: Rc<dyn Fn(bool, &mut Window, &mut App) + 'static> = {
-                    let entity = cx.entity();
-                    let name_input = self.new_env_name_input.clone();
-                    let url_input = self.new_env_url_input.clone();
-                    let code_input = self.new_env_code_input.clone();
-                    Rc::new(move |is_adding: bool, _w: &mut Window, cx: &mut App| {
-                        if is_adding {
-                            name_input.update(cx, |input, cx| {
-                                input.clear(cx);
-                            });
-                            url_input.update(cx, |input, cx| {
-                                input.clear(cx);
-                            });
-                            // A code left over from an earlier pairing would
-                            // send this server somewhere else entirely.
-                            code_input.update(cx, |input, cx| {
-                                input.clear(cx);
-                            });
-                        }
-                        entity.update(cx, |this, cx| {
-                            this.is_adding_env = is_adding;
-                            this.editing_env_id = None;
-                            this.new_env_probe = ProbeState::Unknown;
-                            cx.notify();
-                        });
-                    })
-                };
-
-                let on_edit: Rc<dyn Fn(String, &mut Window, &mut App) + 'static> = {
-                    let entity = cx.entity();
-                    let app_handle = self.app.clone();
-                    let name_input = self.new_env_name_input.clone();
-                    let url_input = self.new_env_url_input.clone();
-                    let code_input = self.new_env_code_input.clone();
-                    Rc::new(move |env_id: String, _w: &mut Window, cx: &mut App| {
-                        let (name, url, probe) = if let Some(app) = app_handle.upgrade() {
-                            let app_state = app.read(cx);
-                            if let Some(env) =
-                                app_state.environments.iter().find(|e| e.id == env_id)
-                            {
-                                let probe = app_state
-                                    .env_probes
-                                    .get(&env.id)
-                                    .copied()
-                                    .unwrap_or(ProbeState::Unknown);
-                                (env.name.clone(), env.url.clone(), probe)
-                            } else {
-                                return;
-                            }
-                        } else {
+                    let app_handle = app_handle.clone();
+                    Rc::new(move |id, window, cx| {
+                        let Some(app) = app_handle.upgrade() else {
                             return;
                         };
-
-                        name_input.update(cx, |input, cx| {
-                            input.set_content(name, cx);
-                        });
-                        url_input.update(cx, |input, cx| {
-                            input.set_content(url, cx);
-                        });
-                        // The code is single-use, and one left over from an
-                        // earlier pairing would send this server somewhere
-                        // else entirely.
-                        code_input.update(cx, |input, cx| {
-                            input.clear(cx);
-                        });
-
-                        entity.update(cx, |this, cx| {
-                            this.is_adding_env = true;
-                            this.editing_env_id = Some(env_id);
-                            this.new_env_probe = probe;
-                            cx.notify();
-                        });
+                        let name = app
+                            .read(cx)
+                            .account
+                            .read(cx)
+                            .servers
+                            .iter()
+                            .find(|s| s.id == id)
+                            .map(|s| s.name.clone())
+                            .unwrap_or_else(|| "this server".to_string());
+                        let reply = window.prompt(
+                            gpui::PromptLevel::Warning,
+                            &format!("Remove {name}?"),
+                            Some("It stops accepting this account. Run console login on it to add it again."),
+                            &["Remove", "Cancel"],
+                            cx,
+                        );
+                        cx.spawn(async move |cx| {
+                            if reply.await.ok() == Some(0) {
+                                app.update(cx, |this, cx| this.revoke_account_server(id, cx));
+                            }
+                        })
+                        .detach();
                     })
                 };
-
-                ServersPage {
-                    environments: app.environment_rows(),
-                    on_probe,
-                    on_edit,
+                let on_add_server: Rc<dyn Fn(&mut Window, &mut App) + 'static> = {
+                    let app_handle = app_handle.clone();
+                    let input = self.add_server_name_input.clone();
+                    Rc::new(move |window, cx| {
+                        if let Some(app) = app_handle.upgrade() {
+                            input.update(cx, |input, cx| input.set_content("", cx));
+                            app.update(cx, |this, cx| this.open_add_server(cx));
+                            let focus = input.read(cx).focus();
+                            window.on_next_frame(move |window, cx| window.focus(&focus, cx));
+                        }
+                    })
+                };
+                let on_rename: Rc<dyn Fn(String, &mut Window, &mut App) + 'static> = {
+                    let app_handle = app_handle.clone();
+                    let input = self.server_rename_input.clone();
+                    Rc::new(move |id, window, cx| {
+                        let Some(app) = app_handle.upgrade() else {
+                            return;
+                        };
+                        let name = app
+                            .read(cx)
+                            .account
+                            .read(cx)
+                            .servers
+                            .iter()
+                            .find(|s| s.id == id)
+                            .map(|s| s.name.clone())
+                            .unwrap_or_default();
+                        input.update(cx, |input, cx| input.set_content(name, cx));
+                        app.update(cx, |this, cx| this.open_server_rename(id, false, cx));
+                        let focus = input.read(cx).focus();
+                        window.on_next_frame(move |window, cx| window.focus(&focus, cx));
+                    })
+                };
+                let on_rename_device: Rc<dyn Fn(String, &mut Window, &mut App) + 'static> = {
+                    let app_handle = app_handle.clone();
+                    let input = self.server_rename_input.clone();
+                    Rc::new(move |id, window, cx| {
+                        let Some(app) = app_handle.upgrade() else {
+                            return;
+                        };
+                        let name = app
+                            .read(cx)
+                            .account
+                            .read(cx)
+                            .devices
+                            .iter()
+                            .find(|d| d.id == id)
+                            .map(|d| d.name.clone())
+                            .unwrap_or_default();
+                        input.update(cx, |input, cx| input.set_content(name, cx));
+                        app.update(cx, |this, cx| this.open_server_rename(id, true, cx));
+                        let focus = input.read(cx).focus();
+                        window.on_next_frame(move |window, cx| window.focus(&focus, cx));
+                    })
+                };
+                let on_sign_out: Rc<dyn Fn(&mut Window, &mut App) + 'static> = {
+                    let app_handle = app_handle;
+                    Rc::new(move |window, cx| {
+                        let Some(app) = app_handle.upgrade() else {
+                            return;
+                        };
+                        let reply = window.prompt(
+                            gpui::PromptLevel::Warning,
+                            "Sign out?",
+                            Some("This device forgets your account and its servers."),
+                            &["Sign out", "Cancel"],
+                            cx,
+                        );
+                        cx.spawn(async move |cx| {
+                            if reply.await.ok() == Some(0) {
+                                app.update(cx, |this, cx| this.sign_out_account(cx));
+                            }
+                        })
+                        .detach();
+                    })
+                };
+                console_ui::settings::AccountPage {
+                    name: account
+                        .session
+                        .as_ref()
+                        .map(|s| s.profile.display_name.clone())
+                        .unwrap_or_default(),
+                    email: account
+                        .session
+                        .as_ref()
+                        .map(|s| s.profile.email.clone())
+                        .unwrap_or_default(),
+                    pending: pending_rows(&account.pending),
+                    servers,
+                    detail,
+                    on_open,
+                    on_back,
+                    on_update,
+                    on_internet: {
+                        let app_handle = self.app.clone();
+                        Rc::new(move |id, action, _w, cx| {
+                            if let Some(app) = app_handle.upgrade() {
+                                app.update(cx, |this, cx| {
+                                    this.account_internet(id, Some(action), cx)
+                                });
+                            }
+                        })
+                    },
+                    devices: account
+                        .devices
+                        .iter()
+                        .map(|d| console_ui::settings::DeviceRow {
+                            id: d.id.clone(),
+                            name: d.name.clone(),
+                            platform: d.platform.clone(),
+                            last_used: format!(
+                                "Last used {}",
+                                console_shared::time::format_time_ago(
+                                    d.last_used_at,
+                                    now,
+                                    "a while ago"
+                                )
+                            ),
+                            current: d.current,
+                        })
+                        .collect(),
+                    loading: account.loading && account.loading_shown,
+                    error: account.error.clone(),
+                    on_refresh,
+                    on_resolve: resolve_enrollment(self.app.clone()),
+                    on_add_server,
+                    on_rename,
                     on_remove,
-                    on_toggle_add,
-                    on_pair_device,
+                    on_rename_device,
+                    on_revoke_device: {
+                        let app_handle = self.app.clone();
+                        Rc::new(move |id: String, window, cx| {
+                            let Some(app) = app_handle.upgrade() else {
+                                return;
+                            };
+                            let name = app
+                                .read(cx)
+                                .account
+                                .read(cx)
+                                .devices
+                                .iter()
+                                .find(|d| d.id == id)
+                                .map(|d| d.name.clone())
+                                .unwrap_or_else(|| "this device".to_string());
+                            let reply = window.prompt(
+                                gpui::PromptLevel::Warning,
+                                &format!("Sign out {name}?"),
+                                Some("It will be signed out of your account."),
+                                &["Sign out", "Cancel"],
+                                cx,
+                            );
+                            cx.spawn(async move |cx| {
+                                if reply.await.ok() == Some(0) {
+                                    app.update(cx, |this, cx| this.revoke_device(id, cx));
+                                }
+                            })
+                            .detach();
+                        })
+                    },
+                    on_revoke_others: {
+                        let app_handle = self.app.clone();
+                        Rc::new(move |window, cx| {
+                            let Some(app) = app_handle.upgrade() else {
+                                return;
+                            };
+                            let reply = window.prompt(
+                                gpui::PromptLevel::Warning,
+                                "Sign out other devices?",
+                                Some("Every other signed-in device is signed out."),
+                                &["Sign out others", "Cancel"],
+                                cx,
+                            );
+                            cx.spawn(async move |cx| {
+                                if reply.await.ok() == Some(0) {
+                                    app.update(cx, |this, cx| this.revoke_other_devices(cx));
+                                }
+                            })
+                            .detach();
+                        })
+                    },
+                    on_sign_out,
                 }
                 .into_any_element()
             }
@@ -1270,12 +1446,23 @@ impl Render for SettingsWindow {
                         }
                     })
                 };
+                let on_update: Rc<dyn Fn(String, &mut Window, &mut App) + 'static> = {
+                    let app_handle = self.app.clone();
+                    Rc::new(move |id: String, _w: &mut Window, cx: &mut App| {
+                        if let Some(app) = app_handle.upgrade() {
+                            app.update(cx, |app_state, cx| {
+                                app_state.update_integration(&id, cx);
+                            });
+                        }
+                    })
+                };
                 IntegrationsPage {
                     integrations: integrations.rows.clone(),
                     loading: integrations.loading,
                     error: integrations.error.clone(),
                     on_refresh,
                     on_install,
+                    on_update,
                 }
                 .into_any_element()
             }
@@ -1398,10 +1585,47 @@ impl Render for SettingsWindow {
                     })
                 };
 
+                let on_restore_all: Rc<dyn Fn(&mut Window, &mut App) + 'static> = {
+                    let app_handle = self.app.clone();
+                    Rc::new(move |_w: &mut Window, cx: &mut App| {
+                        if let Some(app) = app_handle.upgrade() {
+                            app.update(cx, |app_state, cx| {
+                                app_state.restore_all_deleted_sessions(cx);
+                            });
+                        }
+                    })
+                };
+
+                let on_delete_all: Rc<dyn Fn(&mut Window, &mut App) + 'static> = {
+                    let app_handle = self.app.clone();
+                    Rc::new(move |window: &mut Window, cx: &mut App| {
+                        let Some(app) = app_handle.upgrade() else {
+                            return;
+                        };
+                        let reply = window.prompt(
+                            gpui::PromptLevel::Warning,
+                            "Delete every chat in the trash?",
+                            Some("They are deleted permanently and can't be restored."),
+                            &["Delete all", "Cancel"],
+                            cx,
+                        );
+                        cx.spawn(async move |cx| {
+                            if reply.await.ok() == Some(0) {
+                                app.update(cx, |this, cx| this.permanent_delete_all_sessions(cx));
+                            }
+                        })
+                        .detach();
+                    })
+                };
+
                 DeletedChatsPage {
                     deleted_sessions: app.deleted_sessions.clone(),
                     on_restore,
                     on_permanent_delete,
+                    busy: app.emptying_trash,
+                    error: app.trash_error.clone(),
+                    on_restore_all,
+                    on_delete_all,
                 }
                 .into_any_element()
             }
@@ -1486,8 +1710,6 @@ impl Render for SettingsWindow {
 
         // The modals. They are built here rather than inside the tab so
         // they can sit above the whole window.
-        let show_server_modal = active_tab == SettingsTab::Servers && self.is_adding_env;
-        let show_pair_modal = active_tab == SettingsTab::Servers && self.pair_modal_open;
         let show_mcp_modal = active_tab == SettingsTab::Mcp && self.mcp.is_modal_open;
         let mcp_modal = self.mcp.render_mcp_modal(window, cx);
         let show_prompt_modal = active_tab == SettingsTab::Prompts && self.prompts.is_modal_open;
@@ -1558,30 +1780,6 @@ impl Render for SettingsWindow {
             },
         };
 
-        let on_modal_close: Rc<dyn Fn(&mut Window, &mut App) + 'static> = {
-            let entity = cx.entity();
-            Rc::new(move |_w: &mut Window, cx: &mut App| {
-                entity.update(cx, |this, cx| {
-                    this.is_adding_env = false;
-                    this.editing_env_id = None;
-                    this.new_env_probe = ProbeState::Unknown;
-                    cx.notify();
-                });
-            })
-        };
-
-        let server_modal = console_ui::settings::ServerModal {
-            is_edit: self.editing_env_id.is_some(),
-            name_input: Some(self.new_env_name_input.clone()),
-            host_input: Some(self.new_env_url_input.clone()),
-            code_input: Some(self.new_env_code_input.clone()),
-            probe_state: self.new_env_probe,
-            error: pairing_error.clone(),
-            on_close: on_modal_close.clone(),
-            on_probe: on_probe_new.clone(),
-            on_save: on_save_new.clone(),
-        };
-
         // The speech-to-text Connect dialog: same shell, same snapshot
         // discipline as rename.
         let (stt_busy, stt_error, stt_open, stt_provider) = self
@@ -1650,41 +1848,9 @@ impl Render for SettingsWindow {
             },
         };
 
-        let pair_modal = console_ui::settings::PairDeviceModal {
-            grant: pairing_grant,
-            this_device,
-            error: pairing_error,
-            on_close: {
-                let entity = cx.entity();
-                Rc::new(move |_w: &mut Window, cx: &mut App| {
-                    entity.update(cx, |this, cx| {
-                        this.pair_modal_open = false;
-                        cx.notify();
-                    });
-                })
-            },
-            on_unpair: {
-                let app_handle = self.app.clone();
-                Rc::new(move |_w: &mut Window, cx: &mut App| {
-                    if let Some(app) = app_handle.upgrade() {
-                        app.update(cx, |app_state, cx| {
-                            app_state.unpair_server(cx);
-                        });
-                    }
-                })
-            },
-            on_refresh: {
-                let app_handle = self.app.clone();
-                Rc::new(move |_w: &mut Window, cx: &mut App| {
-                    if let Some(app) = app_handle.upgrade() {
-                        app.update(cx, |app_state, cx| {
-                            app_state.clear_pairing_grant(cx);
-                            app_state.create_pairing_grant("My phone".to_string(), cx);
-                        });
-                    }
-                })
-            },
-        };
+        let account_dialog = (active_tab == SettingsTab::Account)
+            .then(|| self.render_account_dialog(&app_entity, cx))
+            .flatten();
 
         div()
             .size_full()
@@ -1712,6 +1878,26 @@ impl Render for SettingsWindow {
                         cx.notify();
                         return;
                     }
+                    if this.account_dialog_open {
+                        if let Some(app) = this.app.upgrade() {
+                            app.update(cx, |app_state, cx| {
+                                app_state.close_account_dialogs(cx);
+                            });
+                        }
+                        cx.stop_propagation();
+                        cx.notify();
+                        return;
+                    }
+                    if this.server_page_open {
+                        if let Some(app) = this.app.upgrade() {
+                            app.update(cx, |app_state, cx| {
+                                app_state.show_server_page(None, cx);
+                            });
+                        }
+                        cx.stop_propagation();
+                        cx.notify();
+                        return;
+                    }
                     // The rename dialog's state lives on the app, not on
                     // this window, so it is checked first the same way.
                     if this
@@ -1732,16 +1918,9 @@ impl Render for SettingsWindow {
                     // A modal on top of the settings closes first, and the
                     // event stops there: one Escape must not close the modal
                     // *and* the settings behind it.
-                    if this.pair_modal_open
-                        || this.is_adding_env
-                        || this.mcp.is_modal_open
-                        || this.prompts.is_modal_open
-                    {
-                        this.pair_modal_open = false;
-                        this.is_adding_env = false;
+                    if this.mcp.is_modal_open || this.prompts.is_modal_open {
                         this.mcp.is_modal_open = false;
                         this.prompts.is_modal_open = false;
-                        this.editing_env_id = None;
                         cx.stop_propagation();
                         cx.notify();
                     }
@@ -1755,12 +1934,11 @@ impl Render for SettingsWindow {
             )
             // The modals sit above the whole window, not inside the
             // scrolling content, so they read as dialogs.
-            .when(show_server_modal, |el| el.child(server_modal))
-            .when(show_pair_modal, |el| el.child(pair_modal))
             .when(show_mcp_modal, |el| el.child(mcp_modal))
             .when(show_prompt_modal, |el| el.child(prompt_modal))
             .when(show_rename_modal, |el| el.child(rename_modal))
             .when(show_stt_modal, |el| el.child(stt_modal))
+            .children(account_dialog)
             .into_any_element()
     }
 }

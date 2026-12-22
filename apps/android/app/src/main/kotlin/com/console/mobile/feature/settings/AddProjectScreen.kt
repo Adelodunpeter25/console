@@ -15,7 +15,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -43,6 +42,7 @@ import com.console.mobile.ui.components.common.new.PageHeaderHeight
 import com.console.mobile.ui.components.common.new.ProvideHazeState
 import com.console.mobile.ui.components.common.new.Section
 import com.console.mobile.ui.components.common.new.SectionDivider
+import com.console.mobile.ui.components.common.new.TonalIconButton
 import com.console.mobile.ui.components.confirmAlert
 import com.console.mobile.ui.theme.ConsoleMonoFamily
 import com.console.mobile.ui.theme.NewTheme
@@ -57,6 +57,7 @@ import io.github.lyxnx.compose.ui.tablericons.outline.EyeOff
 import io.github.lyxnx.compose.ui.tablericons.outline.Folder
 import io.github.lyxnx.compose.ui.tablericons.outline.FolderOpen
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -117,8 +118,11 @@ fun AddProjectScreen(
             // the header height instead of the header sitting in a column above.
             Box(modifier = Modifier.fillMaxSize().hazeSource(state = hazeState)) {
                 when {
-                    loading -> LoadingState("Browsing…", Modifier.fillMaxSize().padding(top = PageHeaderHeight))
-                    error != null ->
+                    loading -> {
+                        LoadingState("Browsing…", Modifier.fillMaxSize().padding(top = PageHeaderHeight))
+                    }
+
+                    error != null -> {
                         EmptyView(
                             title = "Couldn't list that folder",
                             description = error ?: "Browse failed.",
@@ -127,7 +131,9 @@ fun AddProjectScreen(
                             action = { ActionButton(text = "Retry", onClick = { browse(currentPath) }) },
                             modifier = Modifier.fillMaxSize().padding(top = PageHeaderHeight),
                         )
-                    else ->
+                    }
+
+                    else -> {
                         Column(
                             modifier =
                                 Modifier
@@ -197,6 +203,7 @@ fun AddProjectScreen(
                                 }
                             }
                         }
+                    }
                 }
             }
             // Footer: current folder + use-it button. No typing anywhere.
@@ -226,12 +233,12 @@ fun AddProjectScreen(
                     onClick = {
                         val target = currentPath ?: return@ActionButton
                         adding = true
-                        scope.launch {
+                        AppContainer.actionScope.launch {
                             try {
                                 withContext(
                                     Dispatchers.IO,
                                 ) { AppContainer.projectRepository.addProject(serverId ?: error("No server is saved"), target) }
-                                onAdded()
+                                if (scope.isActive) onAdded()
                             } catch (e: Exception) {
                                 confirmAlert("Failed", e.message ?: "Unable to add project.")
                             } finally {
@@ -252,13 +259,12 @@ fun AddProjectScreen(
                 onBack = onBack,
                 blurred = true,
                 actions = {
-                    IconButton(
+                    TonalIconButton(
                         onClick = {
                             val next = !showHidden
                             showHidden = next
                             browse(currentPath, next)
                         },
-                        modifier = Modifier.size(40.dp),
                     ) {
                         Icon(
                             imageVector = if (showHidden) TablerIcons.Outline.Eye else TablerIcons.Outline.EyeOff,

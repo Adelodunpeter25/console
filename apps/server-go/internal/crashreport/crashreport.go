@@ -82,6 +82,8 @@ func scrubEvent(event *sentry.Event, _ *sentry.EventHint) *sentry.Event {
 	event.Request = nil
 	event.User = sentry.User{}
 	event.Breadcrumbs = nil
+	// The SDK fills this from os.Hostname(), which identifies the machine.
+	event.ServerName = ""
 	if event.Message != "" {
 		event.Message = scrub(event.Message)
 	}

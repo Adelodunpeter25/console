@@ -61,8 +61,7 @@ fun detectComposerTrigger(
 fun slugifyChatTitle(title: String): String = SharedNative.composerTriggerSlug(title)
 
 /** Server slug when present; local slugify only for hand-built rows. */
-fun sessionSlug(session: console.v1.SessionListItem): String =
-    session.slug.takeIf { it.isNotBlank() } ?: slugifyChatTitle(session.title)
+fun sessionSlug(session: console.v1.SessionListItem): String = session.slug.takeIf { it.isNotBlank() } ?: slugifyChatTitle(session.title)
 
 /**
  * `$` chat-ref suggestions from the same-project session list: the current

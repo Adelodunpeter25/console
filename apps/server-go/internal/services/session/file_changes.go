@@ -26,18 +26,6 @@ func (s *Service) RecordFileChange(sessionID string, change types.SessionFileCha
 	if change.ToolCallID != nil {
 		toolCallID = *change.ToolCallID
 	}
-	// A rewrite is only worth a bus event when what clients render actually
-	// changed; the same tool call can record the same net diff twice.
-	var priorStatus, priorUserMessageID, priorToolCallID string
-	var priorAdditions, priorDeletions int
-	var priorDiffText sql.NullString
-	priorErr := conn.QueryRow(`
-		SELECT status, additions, deletions, diff_text, user_message_id, tool_call_id
-		FROM session_file_changes WHERE path = ? AND turn_index = ?`,
-		change.Path, change.TurnIndex).Scan(&priorStatus, &priorAdditions, &priorDeletions, &priorDiffText, &priorUserMessageID, &priorToolCallID)
-	if priorErr != nil && priorErr != sql.ErrNoRows {
-		return priorErr
-	}
 	_, err = conn.Exec(`
 		INSERT INTO session_file_changes (path, turn_index, user_message_id, tool_call_id, status, additions, deletions, diff_text, updated_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -54,19 +42,9 @@ func (s *Service) RecordFileChange(sessionID string, change types.SessionFileCha
 	if err != nil {
 		return err
 	}
-	priorDiff := ""
-	if priorDiffText.Valid {
-		priorDiff = priorDiffText.String
-	}
-	newDiff := ""
-	if change.DiffText != nil {
-		newDiff = *change.DiffText
-	}
-	if priorErr == sql.ErrNoRows || priorStatus != change.Status || priorAdditions != change.Additions ||
-		priorDeletions != change.Deletions || priorDiff != newDiff ||
-		priorUserMessageID != change.UserMessageID || priorToolCallID != toolCallID {
-		s.publishFileChanges(sessionID)
-	}
+	// Reading back a prior diff could cost a megabyte per write; an extra
+	// event on a repeated write is cheaper than that read.
+	s.publishFileChanges(sessionID)
 	return nil
 }
 
@@ -174,22 +152,9 @@ func (s *Service) GetFileChangeSummary(sessionID string, turnIndex int) (*FileCh
 	return summary, nil
 }
 
-// GetFileChangeDiff returns the diff of one (path, turnIndex) row. When
-// turnIndex is negative it falls back to scanning the full changes list for
-// the newest row with that path and a diff.
+// GetFileChangeDiff returns the diff of one (path, turnIndex) row, or the
+// newest diff for that path when turnIndex is negative.
 func (s *Service) GetFileChangeDiff(sessionID, path string, turnIndex int) (*string, error) {
-	if turnIndex < 0 {
-		changes, err := s.GetSessionFileChanges(sessionID, -1)
-		if err != nil {
-			return nil, err
-		}
-		for _, change := range changes {
-			if change.Path == path && change.DiffText != nil {
-				return change.DiffText, nil
-			}
-		}
-		return nil, nil
-	}
 	projectID, ok, err := s.projectIDBySession(sessionID)
 	if err != nil || !ok {
 		return nil, err
@@ -198,9 +163,17 @@ func (s *Service) GetFileChangeDiff(sessionID, path string, turnIndex int) (*str
 	if err != nil {
 		return nil, err
 	}
+	query := `SELECT diff_text FROM session_file_changes WHERE path = ?`
+	args := []any{path}
+	if turnIndex >= 0 {
+		query += ` AND turn_index = ?`
+		args = append(args, turnIndex)
+	} else {
+		query += ` AND diff_text IS NOT NULL`
+	}
+	query += ` ORDER BY updated_at DESC LIMIT 1`
 	var diff sql.NullString
-	err = conn.QueryRow(`SELECT diff_text FROM session_file_changes WHERE path = ? AND turn_index = ?`,
-		path, turnIndex).Scan(&diff)
+	err = conn.QueryRow(query, args...).Scan(&diff)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}

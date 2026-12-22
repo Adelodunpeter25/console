@@ -29,14 +29,15 @@ type consoleTool struct {
 	sessionID string
 	projectID string
 	cwd       string
-	mode      string
+	mode      func() string
 }
 
 // NewConsoleTool builds the `console` tool bound to one chat session, so
-// its variables never leak into another session's kernel.
-func NewConsoleTool(manager *Manager, sessionID, projectID, cwd, mode string) tools.Tool {
+// its variables never leak into another session's kernel. mode reports the
+// run's approval mode at the time of a call.
+func NewConsoleTool(manager *Manager, sessionID, projectID, cwd string, mode func() string) tools.Tool {
 	inner := tools.NewTool("console",
-		"Run JavaScript against the console API (console.port.list(), console.session.read({session_id}), ...). One call can manage ports, run scripts, and control sessions. Methods return their data directly. Valid model ids, providers and thinking levels come from console.models(); valid approval modes from console.approvalModes(). Variables persist until console_reset. The console-control instructions in this conversation document the methods.",
+		"Run JavaScript against the console API. One call can manage sessions (create, prompt, wait, inspect), ports and forwards, project scripts, projects, automations and webhooks, and inspect models and approval modes. Discover methods and arguments with console.help() and console.describe({name}). Methods take one object and return their data directly. Variables persist until console_reset.",
 		tools.TierExec,
 		func(ctx context.Context, in consoleInput) (any, error) {
 			return nil, tools.NewToolError("console requires call context")
@@ -75,9 +76,9 @@ func (t *consoleTool) Execute(ctx context.Context, arguments json.RawMessage) (a
 	timeout := time.Duration(in.TimeoutMs) * time.Millisecond
 	runtime, err := t.manager.sessionRuntime(t.sessionID, t.projectID, t.cwd)
 	if err == nil {
-		// The run's mode can change between turns; the ceiling is always the
-		// current one.
-		runtime.SetCeiling(t.mode)
+		// The mode can change within a turn, when the user approves Full
+		// Access, so it is read on every call.
+		runtime.SetCeiling(t.mode())
 	}
 	if err != nil {
 		return nil, tools.NewToolError("console kernel unavailable: %v", err)

@@ -4,9 +4,11 @@ pub mod element;
 pub mod history;
 pub mod ime;
 pub use console_shared::composer::mentions;
+use console_shared::composer::paste::is_large_paste;
 pub mod native_menu;
 pub mod text_runs;
 
+use std::collections::HashMap;
 use std::ops::Range;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -170,29 +172,6 @@ pub struct ComposerLargePaste {
     pub range: Range<usize>,
 }
 
-/// Paste sizes that collapse into a chip instead of filling the composer.
-/// A 5,000-line log is far over both; ordinary code snippets fit under both.
-pub(crate) const LARGE_PASTE_MAX_LINES: usize = 25;
-pub(crate) const LARGE_PASTE_MAX_BYTES: usize = 4 * 1024;
-
-/// True when `text` would fill the composer as an inline paste.
-///
-/// Line count matches a text editor: a trailing newline closes the last
-/// line rather than opening an empty one.
-pub fn is_large_paste(text: &str) -> bool {
-    if text.len() > LARGE_PASTE_MAX_BYTES {
-        return true;
-    }
-    let trailing_newline = std::str::from_utf8(text.as_bytes())
-        .map(|t| t.ends_with('\n'))
-        .unwrap_or(false);
-    let mut lines: usize = text.bytes().filter(|b| *b == b'\n').count() + 1;
-    if trailing_newline {
-        lines -= 1;
-    }
-    lines > LARGE_PASTE_MAX_LINES
-}
-
 /// Thousands-grouped number for chip labels: `5214` → `5,214`, `273` → `273`.
 /// The first group is 1–3 digits — exactly `len % 3` when that is nonzero,
 /// otherwise a full three.
@@ -267,6 +246,9 @@ pub struct ComposerInput {
     /// the pasted text entirely. Only chat composers turn it on.
     pub(crate) large_paste_chip: bool,
     pub(crate) read_only: bool,
+    /// Paints one `*` per byte of content and refuses copy and cut. One star
+    /// per byte keeps every offset into the content valid in the painted text.
+    pub(crate) masked: bool,
     /// Tallest this composer-mode field grows before its text scrolls under an
     /// overlay scrollbar. Defaults to [`COMPOSER_MAX_HEIGHT`]; a surface may
     /// lower it (the floating composer caps its prompt at ten lines).
@@ -343,6 +325,9 @@ pub struct ComposerInput {
     pub(crate) external_context_menu_focus_holds: usize,
     pub(crate) context_menu: ContextMenuHandle,
     pub(crate) mentions: Vec<ComposerMention>,
+    /// Chips whose uploads are in flight or failed, keyed by the mention's
+    /// placeholder path. They paint differently and stay out of submissions.
+    pub(crate) mention_statuses: HashMap<String, MentionChipStatus>,
     pub(crate) context_files: Vec<String>,
     /// The owner's staged images, so a hovered image chip can show its picture.
     pub(crate) image_attachments: Rc<[console_core::ImageAttachment]>,
@@ -384,6 +369,7 @@ impl ComposerInput {
             mode: FieldMode::Composer,
             large_paste_chip: false,
             read_only: false,
+            masked: false,
             composer_max_height: COMPOSER_MAX_HEIGHT,
             select_all_on_focus_click: false,
             focus_click_select_all: false,
@@ -432,6 +418,7 @@ impl ComposerInput {
                 })
             },
             mentions: Vec::new(),
+            mention_statuses: HashMap::new(),
             context_files: Vec::new(),
             image_attachments: Rc::from([]),
             pending_removed_images: Vec::new(),
@@ -572,6 +559,19 @@ impl ComposerInput {
     }
 
     /// Reject edits while still allowing selection and copy.
+    /// Hide the text, for passwords. Copy and cut are refused.
+    pub fn masked(mut self, masked: bool) -> Self {
+        self.masked = masked;
+        self
+    }
+
+    pub fn set_masked(&mut self, masked: bool, cx: &mut Context<Self>) {
+        if self.masked != masked {
+            self.masked = masked;
+            cx.notify();
+        }
+    }
+
     pub fn read_only(mut self, read_only: bool) -> Self {
         self.read_only = read_only;
         self
@@ -729,6 +729,158 @@ impl ComposerInput {
         self.insert_mention_chip(caret..caret, label, path.to_string(), cx);
     }
 
+    /// Mark a chip as an upload in flight or failed. The chip keeps its
+    /// placeholder path until [`Self::rename_mention_path`] lands the server
+    /// path, so status is keyed by that placeholder.
+    pub fn set_mention_status(
+        &mut self,
+        path: &str,
+        status: Option<MentionChipStatus>,
+        cx: &mut Context<Self>,
+    ) {
+        match status {
+            Some(status) => {
+                self.mention_statuses.insert(path.to_string(), status);
+            }
+            None => {
+                self.mention_statuses.remove(path);
+            }
+        }
+        cx.notify();
+    }
+
+    /// Point an in-flight chip at the server path its upload landed on. The
+    /// chip's label text stays as-is; the path is what the prompt sends.
+    pub fn rename_mention_path(&mut self, from: &str, to: String, cx: &mut Context<Self>) {
+        for mention in &mut self.mentions {
+            if mention.path == from {
+                mention.path = to.clone();
+            }
+        }
+        self.mention_statuses.remove(from);
+        cx.notify();
+    }
+
+    /// The paths ready to ride a prompt: chips still uploading or failed hold
+    /// placeholder paths that name no server file, so they stay out.
+    pub fn ready_mention_paths(&self) -> Vec<String> {
+        self.mentions
+            .iter()
+            .filter(|mention| !self.mention_statuses.contains_key(&mention.path))
+            .map(|mention| mention.path.clone())
+            .collect()
+    }
+
+    /// True while any chip is still uploading or failed: the prompt must not
+    /// submit placeholder paths, and the send button says so.
+    pub fn has_pending_uploads(&self) -> bool {
+        self.mentions
+            .iter()
+            .any(|mention| self.mention_statuses.contains_key(&mention.path))
+    }
+
+    /// Hold a chip's text for its hover card, so it shows without a fetch.
+    pub fn preload_hover(&mut self, path: &str, text: &str, cx: &mut Context<Self>) {
+        self.text_hover
+            .update(cx, |hover, _| hover.preload(path, text));
+    }
+
+    /// Swap one chip for plain text, for an upload that falls back to inline.
+    pub fn replace_mention_with_text(&mut self, path: &str, text: &str, cx: &mut Context<Self>) {
+        self.mention_statuses.remove(path);
+        let range = self
+            .mentions
+            .iter()
+            .find(|mention| mention.path == path)
+            .map(|mention| mention.range.clone());
+        if let Some(range) = range {
+            self.replace_range(range, text, cx);
+        }
+    }
+
+    /// Show an upload's progress inside its chip: the label becomes
+    /// `file · 42%`. Call again with a new percent; clear with
+    /// [`Self::clear_mention_progress`].
+    pub fn set_mention_progress(&mut self, path: &str, percent: u64, cx: &mut Context<Self>) {
+        self.with_mention_label(path, |base| Some(format!("{base} · {percent}%")), cx);
+    }
+
+    /// Restore a chip's label to the bare filename once its upload resolves.
+    pub fn clear_mention_progress(&mut self, path: &str, cx: &mut Context<Self>) {
+        self.with_mention_label(path, |_| None, cx);
+    }
+
+    /// Rewrite one mention's label text in the buffer. `edit` returns the new
+    /// label, or `None` to restore the base filename (strip a ` · N%` tail).
+    fn with_mention_label(
+        &mut self,
+        path: &str,
+        edit: impl Fn(&str) -> Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        let found = self
+            .mentions
+            .iter()
+            .find(|mention| mention.path == path)
+            .map(|mention| (mention.range.clone(), mention.label.clone()));
+        let Some((range, label)) = found else {
+            return;
+        };
+        let base = label
+            .split_once(" · ")
+            .map_or(label.as_str(), |(base, _)| base)
+            .to_string();
+        let Some(new_label) = edit(&base) else {
+            if label != base {
+                self.replace_label_at(&range, path, &base, cx);
+            }
+            return;
+        };
+        if new_label != label {
+            self.replace_label_at(&range, path, &new_label, cx);
+        }
+    }
+
+    /// Swap one mention's label text in the buffer and keep its record in
+    /// step: the splice drops any mention it overlaps (including this one),
+    /// so the rewritten mention is re-recorded over the new text.
+    fn replace_label_at(
+        &mut self,
+        range: &Range<usize>,
+        path: &str,
+        new_label: &str,
+        cx: &mut Context<Self>,
+    ) {
+        self.apply_text_splice(range, new_label);
+        self.mentions.push(ComposerMention {
+            range: range.start..(range.start + new_label.len()),
+            path: path.to_string(),
+            label: new_label.to_string(),
+        });
+        self.reconcile_mentions();
+        cx.notify();
+    }
+
+    /// Chip color overrides by placeholder path: an uploading chip reads as
+    /// in-progress (muted), a failed chip as an error (danger).
+    pub(crate) fn mention_styles(
+        &self,
+        theme: &Theme,
+    ) -> HashMap<String, (gpui::Hsla, gpui::Hsla)> {
+        self.mention_statuses
+            .iter()
+            .map(|(path, status)| {
+                let colors = match status {
+                    MentionChipStatus::Uploading => {
+                        (theme.text_secondary, theme.text_secondary.opacity(0.10))
+                    }
+                    MentionChipStatus::Failed => (theme.danger, theme.danger_soft),
+                };
+                (path.clone(), colors)
+            })
+            .collect()
+    }
+
     /// Shared body of the chip inserts: reserves room for the icon, writes
     /// the label, and records the mention so edits keep it in step.
     fn insert_mention_chip(
@@ -738,7 +890,30 @@ impl ComposerInput {
         path: String,
         cx: &mut Context<Self>,
     ) {
-        let start = range.start.min(self.content.len());
+        // Caret offsets from selection state are char counts while `content`
+        // is indexed by bytes; a multibyte char before the caret would land
+        // the slice inside it, so clamp down to the nearest boundary.
+        let clamp = |mut at: usize| {
+            at = at.min(self.content.len());
+            while at > 0 && !self.content.is_char_boundary(at) {
+                at -= 1;
+            }
+            at
+        };
+        let start = clamp(range.start);
+        let end = clamp(range.end).max(start);
+        // A caret that lands inside another chip's text (its label or the
+        // ` · N%` progress suffix) would split that chip apart; insert
+        // just after it instead.
+        if let Some(hit) = self
+            .mentions
+            .iter()
+            .find(|m| m.range.start < start && start < m.range.end)
+            .cloned()
+        {
+            let at = hit.range.end.min(self.content.len());
+            return self.insert_mention_chip(at..at, label, path, cx);
+        }
         // The pill background extends ~17px left of the label to house the
         // 11px file icon, which consumes ~4 spaces worth of width. A single
         // visible space gap needs ~6 spaces of total separation between the
@@ -765,7 +940,7 @@ impl ComposerInput {
         let insert_text = format!("{prefix}{label}  ");
         let lead = prefix.len();
         let mention_len = label.len();
-        self.replace_range(range, &insert_text, cx);
+        self.replace_range(start..end, &insert_text, cx);
         let mention_range = (start + lead)..(start + lead + mention_len);
         self.mentions
             .retain(|m| m.range.end <= start || m.range.start >= start + insert_text.len());
@@ -1023,6 +1198,10 @@ impl ComposerInput {
         }
         let value = self.content.trim().to_owned();
         if value.is_empty() && !self.allow_empty_submit {
+            return;
+        }
+        // Submitting now would send a placeholder path and clear the chip.
+        if self.has_pending_uploads() {
             return;
         }
         let context_files: Vec<String> = self.mentions.iter().map(|m| m.path.clone()).collect();
@@ -1673,6 +1852,9 @@ impl ComposerInput {
     }
 
     fn copy(&mut self, _: &Copy, _: &mut Window, cx: &mut Context<Self>) {
+        if self.masked {
+            return;
+        }
         if self.selected_range.is_empty() {
             // Nothing here to copy. The composer holds focus almost all the
             // time, so propagating lets an outer handler — the transcript's
@@ -1686,6 +1868,9 @@ impl ComposerInput {
     }
 
     fn cut(&mut self, _: &Cut, window: &mut Window, cx: &mut Context<Self>) {
+        if self.masked {
+            return;
+        }
         if !self.selected_range.is_empty() {
             cx.write_to_clipboard(ClipboardItem::new_string(
                 self.content[self.selected_range.clone()].to_string(),
@@ -1879,7 +2064,7 @@ impl ComposerInput {
         }
         window.focus(&self.focus_handle, cx);
 
-        let has_selection = !self.selected_range.is_empty();
+        let has_selection = !self.selected_range.is_empty() && !self.masked;
         let selected_text = if has_selection {
             Some(self.content[self.selected_range.clone()].to_string())
         } else {
@@ -1901,7 +2086,11 @@ impl ComposerInput {
             can_copy: has_selection,
             can_paste: can_paste && !self.read_only,
             can_select_all: has_content && !all_selected,
-            total_text: self.content.to_string(),
+            total_text: if self.masked {
+                String::new()
+            } else {
+                self.content.to_string()
+            },
         };
 
         // Only the cheap half runs here. Showing the menu blocks inside AppKit's

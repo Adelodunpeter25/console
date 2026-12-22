@@ -18,6 +18,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -98,39 +99,47 @@ private fun SearchHeader(
                     .padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            HeaderIconButton(
-                icon = TablerIcons.Outline.ArrowLeft,
-                contentDescription = "Close search",
-                onClick = onClose,
-                modifier = Modifier.padding(end = 8.dp),
-            )
-            BasicTextField(
-                value = query,
-                onValueChange = onQueryChange,
-                singleLine = true,
-                textStyle = TextStyle(color = NewTheme.TextPrimary, fontSize = 16.sp),
-                cursorBrush = SolidColor(NewTheme.Accent),
-                modifier = Modifier.weight(1f).focusRequester(focusRequester),
-                decorationBox = { innerTextField ->
-                    Box(contentAlignment = Alignment.CenterStart) {
-                        if (query.isEmpty()) {
-                            Text(placeholder, color = NewTheme.TextMuted, fontSize = 16.sp, maxLines = 1)
+            CompositionLocalProvider(LocalHeaderButtonMode provides HeaderButtonMode.Round) {
+                HeaderIconButton(
+                    icon = TablerIcons.Outline.ArrowLeft,
+                    contentDescription = "Close search",
+                    onClick = onClose,
+                    modifier = Modifier.padding(end = 8.dp),
+                )
+            }
+            Row(
+                modifier =
+                    Modifier
+                        .weight(1f)
+                        .height(42.dp)
+                        .clip(CircleShape)
+                        .background(NewTheme.SurfaceContainerHighest)
+                        .padding(horizontal = 18.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                BasicTextField(
+                    value = query,
+                    onValueChange = onQueryChange,
+                    singleLine = true,
+                    textStyle = TextStyle(color = NewTheme.TextPrimary, fontSize = 16.sp),
+                    cursorBrush = SolidColor(NewTheme.Accent),
+                    modifier = Modifier.weight(1f).focusRequester(focusRequester),
+                    decorationBox = { innerTextField ->
+                        Box(contentAlignment = Alignment.CenterStart) {
+                            if (query.isEmpty()) {
+                                Text(placeholder, color = NewTheme.TextMuted, fontSize = 16.sp, maxLines = 1)
+                            }
+                            innerTextField()
                         }
-                        innerTextField()
+                    },
+                )
+                if (query.isNotEmpty()) {
+                    Box(
+                        modifier = Modifier.size(28.dp).clip(CircleShape).clickable(onClickLabel = "Clear") { onQueryChange("") },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(TablerIcons.Outline.X, contentDescription = "Clear", tint = NewTheme.TextSecondary, modifier = Modifier.size(16.dp))
                     }
-                },
-            )
-            if (query.isNotEmpty()) {
-                Box(
-                    modifier = Modifier.size(28.dp).clip(CircleShape).clickable(onClickLabel = "Clear") { onQueryChange("") },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        TablerIcons.Outline.X,
-                        contentDescription = "Clear",
-                        tint = NewTheme.TextSecondary,
-                        modifier = Modifier.size(16.dp),
-                    )
                 }
             }
         }

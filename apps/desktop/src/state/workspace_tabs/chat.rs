@@ -48,7 +48,7 @@ impl ConsoleDesktopApp {
         let model_menu = ContextMenuHandle::new(cx).on_toggle({
             let entity = entity.clone();
             let search = model_search.clone();
-            let pane_id_owned = pane_id_owned.clone();
+            let pane_id_owned = pane_id_owned;
             move |open, window, cx| {
                 if open {
                     if let Some(app) = entity.upgrade() {
@@ -124,7 +124,7 @@ impl ConsoleDesktopApp {
         let automations_menu = ContextMenuHandle::new(cx);
         let usage_pane_id = pane_id.to_string();
         let usage_menu = ContextMenuHandle::new(cx).on_toggle({
-            let entity = entity.clone();
+            let entity = entity;
             move |open, _window, cx| {
                 if open && let Some(app) = entity.upgrade() {
                     let pane_id = usage_pane_id.clone();

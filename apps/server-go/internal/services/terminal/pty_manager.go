@@ -17,6 +17,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	boxsvc "github.com/Adelodunpeter25/console/apps/server-go/internal/box"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/providers/github"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/ptyx"
@@ -92,7 +93,7 @@ var (
 
 func baseEnv() []string {
 	cachedBaseEnvOnce.Do(func() {
-		cachedBaseEnv = os.Environ()
+		cachedBaseEnv = utils.WithoutDaemonEnv(os.Environ())
 	})
 	return cachedBaseEnv
 }
@@ -516,9 +517,13 @@ func (m *PtyManager) Spawn(params types.TerminalSpawnParams) (*PtySession, error
 	env = github.AppendToEnv(integrationssvc.EnsureUserBinDir(env))
 	args, env := configureShell(shell, env)
 
-	cmd := exec.Command(shell, args...)
+	cmd, err := boxsvc.CommandFor(append([]string{shell}, args...), params.Cwd)
+	if err != nil {
+		m.unchargeSpawn(now)
+		return nil, err
+	}
 	cmd.Dir = params.Cwd
-	cmd.Env = env
+	cmd.Env = boxsvc.WithBoxEnv(env, params.Cwd)
 
 	term, err := ptyx.StartWithSize(cmd, &ptyx.Winsize{Cols: uint16(cols), Rows: uint16(rows)})
 	if err != nil {

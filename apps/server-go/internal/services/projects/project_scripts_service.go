@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	boxsvc "github.com/Adelodunpeter25/console/apps/server-go/internal/box"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/providers/github"
 	gitsvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/git"
@@ -112,7 +113,7 @@ func BuildScriptEnv() []string {
 		if idx := strings.IndexByte(kv, '='); idx >= 0 {
 			key = kv[:idx]
 		}
-		if key == "PORT" || key == "HOST" || key == "CONSOLE_DAEMON" {
+		if key == "PORT" || key == "HOST" || key == "CONSOLE_DAEMON" || key == "CONSOLE_SERVE" {
 			continue
 		}
 		out = append(out, kv)
@@ -273,9 +274,12 @@ func (s *ProjectScriptsService) RunIn(projectID, scriptID, cwd string) (types.Sc
 		}
 	}
 
-	cmd := exec.Command(shellArgvFor(script.Command)[0], shellArgvFor(script.Command)[1:]...)
+	cmd, err := boxsvc.CommandFor(shellArgvFor(script.Command), root)
+	if err != nil {
+		return types.ScriptRun{}, err
+	}
 	cmd.Dir = root
-	cmd.Env = BuildScriptEnv()
+	cmd.Env = boxsvc.WithBoxEnv(BuildScriptEnv(), root)
 	cmd.Stdin = nil
 	sysproc.OwnGroup(cmd) // own process group
 	stdout, err := cmd.StdoutPipe()
@@ -484,6 +488,22 @@ func (s *ProjectScriptsService) Stop(projectID, runID string) bool {
 		s.ports.RemoveOwner(terminalsvc.PortOwner{Kind: "job", ID: runID})
 	}
 	return true
+}
+
+// AnyRunning reports whether a managed script is still running.
+func (s *ProjectScriptsService) AnyRunning() bool {
+	s.mu.Lock()
+	runs := make([]*managedRun, 0, len(s.runs))
+	for _, run := range s.runs {
+		runs = append(runs, run)
+	}
+	s.mu.Unlock()
+	for _, run := range runs {
+		if run.snapshot().Status == "running" {
+			return true
+		}
+	}
+	return false
 }
 
 // StopAll terminates every running managed script (server shutdown).

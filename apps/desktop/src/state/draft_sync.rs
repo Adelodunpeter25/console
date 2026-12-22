@@ -26,12 +26,17 @@ const SHUTDOWN_DRAFT_FLUSH_TIMEOUT: Duration = Duration::from_millis(1500);
 
 impl ConsoleDesktopApp {
     fn draft_push_generation(&self, session_id: &str) -> u64 {
-        self.draft_push_generations.get(session_id).copied().unwrap_or(0)
+        self.draft_push_generations
+            .get(session_id)
+            .copied()
+            .unwrap_or(0)
     }
 
     pub(crate) fn schedule_draft_push(&mut self, session_id: String, cx: &mut Context<Self>) {
         let generation = {
-            let next = self.draft_push_generation(session_id.as_str()).wrapping_add(1);
+            let next = self
+                .draft_push_generation(session_id.as_str())
+                .wrapping_add(1);
             self.draft_push_generations.insert(session_id.clone(), next);
             next
         };
@@ -41,9 +46,9 @@ impl ConsoleDesktopApp {
             // Trailing debounce: a newer edit restarted the window (generation
             // moved on), so this task stands down and the newest one pushes.
             let superseded = cx.update(|cx| {
-                entity
-                    .upgrade()
-                    .is_some_and(|app| app.read(cx).draft_push_generation(session_id.as_str()) != generation)
+                entity.upgrade().is_some_and(|app| {
+                    app.read(cx).draft_push_generation(session_id.as_str()) != generation
+                })
             });
             if superseded {
                 return;
@@ -149,8 +154,28 @@ impl ConsoleDesktopApp {
     /// it, so every configured server gets one and the next open cannot pull
     /// the sent prompt back.
     pub(crate) fn clear_floating_draft(&mut self, cx: &mut Context<Self>) {
+        // The sent prompt's picks stay: only the text is dropped, so the next
+        // card still opens on the same project/model. Keeping the choices in
+        // the tombstone also stops this device re-adopting its own sent text
+        // from a stale server copy as fresh choices.
+        let choices = self
+            .drafts
+            .get(FLOATING_KEY)
+            .and_then(|draft| draft.floating.clone());
         self.drafts.remove(FLOATING_KEY);
         self.sidebar_draft_ids.remove(FLOATING_KEY);
+        // Stand down any debounced push armed by the last keystrokes: it
+        // rebuilds its draft (and timestamp) when it fires, so without this
+        // it would land after the tombstone and resurrect the sent prompt.
+        let generation = self
+            .draft_push_generations
+            .get(FLOATING_KEY)
+            .copied()
+            .unwrap_or(0)
+            .wrapping_add(1);
+        self.draft_push_generations
+            .insert(FLOATING_KEY.to_string(), generation);
+        self.drafts_push_pending.remove(FLOATING_KEY);
         let mut clients: Vec<_> = self
             .environments
             .iter()
@@ -170,11 +195,26 @@ impl ConsoleDesktopApp {
             mentions: Vec::new(),
             comments: Vec::new(),
             updated_at: chrono::Utc::now().timestamp_millis(),
-            floating: None,
+            floating: choices,
         };
         cx.spawn(async move |_, _| {
             for client in clients {
-                let _ = client.drafts.put(&draft).await;
+                // One failed put used to leave the sent prompt on that server
+                // forever, where the next open pulled it straight back.
+                for attempt in 0..3 {
+                    match client.drafts.put(&draft).await {
+                        Ok(_) => break,
+                        Err(error) => {
+                            log::warn!(
+                                "Clearing the sent floating draft failed (attempt {}): {error:#}",
+                                attempt + 1
+                            );
+                            if attempt < 2 {
+                                tokio::time::sleep(Duration::from_millis(300)).await;
+                            }
+                        }
+                    }
+                }
             }
         })
         .detach();
@@ -360,6 +400,28 @@ impl ConsoleDesktopApp {
         .detach();
     }
 
+    /// Refetch one chat's draft after another device changed it. A chat with
+    /// no stored draft is left alone; a cleared one arrives as an empty draft.
+    pub(crate) fn pull_remote_draft(&mut self, session_id: &str, cx: &mut Context<Self>) {
+        let Some(client) = self.client_for_draft_key(session_id) else {
+            return;
+        };
+        let session_id = session_id.to_string();
+        cx.spawn(async move |entity, cx| {
+            if let Ok(Some(remote)) = client.drafts.get(&session_id).await {
+                cx.update(|cx| {
+                    if let Some(app) = entity.upgrade() {
+                        app.update(cx, |this, cx| {
+                            this.adopt_remote_draft(remote, cx);
+                            this.refresh_draft_session_ids(cx);
+                        });
+                    }
+                });
+            }
+        })
+        .detach();
+    }
+
     /// Fetch the chats that have non-empty drafts, from every server, so the
     /// sidebar pencil shows for a chat on any of them. A server that does not
     /// answer is skipped and keeps its last marks out of this round only.
@@ -375,10 +437,10 @@ impl ConsoleDesktopApp {
             .collect();
         cx.spawn(async move |entity, cx| {
             let mut all = std::collections::HashSet::new();
-            for client in clients {
-                if let Ok(ids) = client.drafts.list().await {
-                    all.extend(ids);
-                }
+            let lists =
+                futures::future::join_all(clients.iter().map(|client| client.drafts.list())).await;
+            for ids in lists.into_iter().flatten() {
+                all.extend(ids);
             }
             cx.update(|cx| {
                 if let Some(app) = entity.upgrade() {

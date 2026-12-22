@@ -86,6 +86,8 @@ pub struct ReviewTab {
     /// scroll — so it is what drives paging (see [`ReviewTab::load_more`]).
     commit_list_state: ListState,
     loading: bool,
+    /// The file list itself has not arrived yet.
+    rows_loading: bool,
     /// Shown instead of the clean-tree line when the list could not be read.
     empty_message: Option<String>,
     expanded: std::collections::HashSet<String>,
@@ -148,6 +150,7 @@ impl ReviewTab {
             search,
             menu,
             loading,
+            rows_loading: false,
             empty_message: None,
             expanded,
             on_toggle_collapsed,
@@ -157,6 +160,11 @@ impl ReviewTab {
             list_state: None,
             commit_list_state: ListState::new(0, gpui::ListAlignment::Top, px(0.0)),
         }
+    }
+
+    pub fn rows_loading(mut self, loading: bool) -> Self {
+        self.rows_loading = loading;
+        self
     }
 
     pub fn empty_message(mut self, message: Option<String>) -> Self {
@@ -252,7 +260,14 @@ impl RenderOnce for ReviewTab {
                             }),
                     ),
             )
-            .child(if rows.is_empty() {
+            .child(if rows.is_empty() && self.rows_loading {
+                div()
+                    .id("changes-review-scroll")
+                    .flex_1()
+                    .min_h_0()
+                    .child(patch_skeleton(theme))
+                    .into_any_element()
+            } else if rows.is_empty() {
                 let empty_text = self.empty_message.clone().unwrap_or_else(|| {
                     if is_worktree {
                         "No uncommitted changes".to_string()
@@ -288,7 +303,7 @@ impl RenderOnce for ReviewTab {
                     .min_h_0()
                     .size_full()
                     .child({
-                        let list_state = list_state.clone();
+                        let list_state = list_state;
                         list(list_state.clone(), move |ix, window, cx| {
                             let entry = &rows[ix];
                             let is_collapsed = !expanded.contains(&entry.path);
@@ -876,7 +891,7 @@ pub fn render_review_entry(
                                         .text_size(px(12.0))
                                         .font_weight(FontWeight::MEDIUM)
                                         .text_color(theme.text)
-                                        .child(file_name.to_string()),
+                                        .child(file_name),
                                 )
                                 .when(!short_dir.is_empty(), |el| {
                                     el.child(

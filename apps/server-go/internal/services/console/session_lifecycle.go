@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"github.com/MoeForge/moego/json"
 
+	boxsvc "github.com/Adelodunpeter25/console/apps/server-go/internal/box"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/jskernel"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/session"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/types"
@@ -147,9 +149,40 @@ func (r *Runtime) sessionsCreate(ctx context.Context, args map[string]any) (*jsk
 		worktree.Branch, _ = raw["branch"].(string)
 		worktree.BaseBranch, _ = raw["base_branch"].(string)
 	}
+	boxRequested, err := optionalBool(args, "box", false)
+	if err != nil {
+		return nil, err
+	}
+	if boxRequested {
+		if worktree != nil {
+			return nil, fmt.Errorf("box and worktree are mutually exclusive")
+		}
+		if cwd == "" {
+			return nil, fmt.Errorf("Box sessions need a source directory: pass cwd or project_id.")
+		}
+		if !boxsvc.Supported() {
+			return nil, fmt.Errorf("%s", boxsvc.ErrUnsupported.Error())
+		}
+		if r.boxProvision == nil {
+			return nil, fmt.Errorf("box provisioning is unavailable")
+		}
+	}
 	header, err := r.sessions.Create(types.CreateSessionOptions{Title: "", Cwd: cwd, ProjectID: projectPtr, ModelID: model, Provider: provider, ApprovalMode: approval, ThinkingLevel: thinkingPtr, Worktree: worktree})
 	if err != nil {
 		return nil, err
+	}
+	if boxRequested {
+		// The run service owns the shared box flow: copy in the background,
+		// then run the prompt when the copy lands. Its launch state shows up
+		// on the session header like any UI-launched box.
+		r.boxProvision(header.ID, cwd, services.LaunchPrompt{
+			Text: prompt, ModelID: model, Provider: provider, ApprovalMode: approval, Thinking: thinking,
+		})
+		started := prompt != ""
+		return marshalResult(map[string]any{
+			"session": header, "prompt": prompt, "approval_mode": approval,
+			"started": started, "provisioning": true,
+		})
 	}
 	if prompt != "" && r.start != nil {
 		src, srcProvider := r.callerIdentity()
@@ -163,6 +196,11 @@ func (r *Runtime) sessionsCreate(ctx context.Context, args map[string]any) (*jsk
 	started := prompt != "" && r.start != nil
 	if started {
 		header.Status = "working"
+		// Watch the new run for its creator: the creator's own turn may end
+		// long before this run does, and it should still get the result.
+		if r.sessionID != "" {
+			_, _ = r.startBackgroundWait(sessionWait{r: r, ids: []string{header.ID}, mode: "all"}, waitBackgroundMax)
+		}
 	}
 	out := map[string]any{"session": header, "prompt": prompt, "approval_mode": approval, "started": started}
 	if clampNote != "" {
@@ -190,4 +228,46 @@ func (r *Runtime) sessionsDelete(_ context.Context, args map[string]any) (*jsker
 		return nil, fmt.Errorf("session %q not found", id)
 	}
 	return &jskernel.Result{StructuredContent: json.RawMessage(`{"deleted":true}`)}, nil
+}
+
+func (r *Runtime) sessionsSettle(_ context.Context, args map[string]any) (*jskernel.Result, error) {
+	if err := r.requireSessions(); err != nil {
+		return nil, err
+	}
+	id, err := stringArg(args, "session_id")
+	if err != nil {
+		return nil, err
+	}
+	if id == r.sessionID {
+		return nil, fmt.Errorf("cannot settle the current session %q from inside it", id)
+	}
+	settled, err := r.sessions.Settle(id)
+	if err != nil {
+		return nil, err
+	}
+	if !settled {
+		return nil, fmt.Errorf("session %q not found", id)
+	}
+	if r.settled != nil {
+		r.settled(id)
+	}
+	return marshalResult(map[string]any{"settled": true, "session_id": id})
+}
+
+func (r *Runtime) sessionsUnsettle(_ context.Context, args map[string]any) (*jskernel.Result, error) {
+	if err := r.requireSessions(); err != nil {
+		return nil, err
+	}
+	id, err := stringArg(args, "session_id")
+	if err != nil {
+		return nil, err
+	}
+	found, err := r.sessions.Unsettle(id)
+	if err != nil {
+		return nil, err
+	}
+	if !found {
+		return nil, fmt.Errorf("session %q not found", id)
+	}
+	return marshalResult(map[string]any{"settled": false, "session_id": id})
 }

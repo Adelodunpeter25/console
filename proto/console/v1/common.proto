@@ -19,4 +19,7 @@ message GetApiVersionRequest {}
 
 message GetApiVersionResponse {
   uint32 api_version = 1;
+  // Additions that need no version bump. A client checks before relying on
+  // one, because an older server silently ignores what it does not know.
+  repeated string features = 2;
 }

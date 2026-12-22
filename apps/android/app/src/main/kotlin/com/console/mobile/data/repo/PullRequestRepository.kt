@@ -59,12 +59,21 @@ class PullRequestRepository(
         MutableStateFlow<Map<SessionKey, List<console.v1.LinkedPullRequest>>>(emptyMap())
     val sessionPullRequests = _sessionPullRequests.asStateFlow()
 
-    fun linkedFor(serverId: String?, sessionId: String?): List<console.v1.LinkedPullRequest> =
-        if (serverId == null || sessionId == null) emptyList()
-        else _sessionPullRequests.value[SessionKey(serverId, sessionId)] ?: emptyList()
+    fun linkedFor(
+        serverId: String?,
+        sessionId: String?,
+    ): List<console.v1.LinkedPullRequest> =
+        if (serverId == null || sessionId == null) {
+            emptyList()
+        } else {
+            _sessionPullRequests.value[SessionKey(serverId, sessionId)] ?: emptyList()
+        }
 
     /** Apply a link-change event from the bus by refetching this session's PRs. */
-    fun refreshSessionPullRequests(serverId: String, sessionId: String) {
+    fun refreshSessionPullRequests(
+        serverId: String,
+        sessionId: String,
+    ) {
         scope.launch {
             sessionPullRequests(serverId, sessionId)
                 .onSuccess { result ->
@@ -137,11 +146,15 @@ class PullRequestRepository(
                             val known = held.mapTo(HashSet()) { rowId(it) }
                             ListPages(held + page.pull_requests.filter { rowId(it) !in known }, next)
                         }
+
                         !replace && cached != null && cached.rows.size > page.pull_requests.size -> {
                             val fresh = page.pull_requests.mapTo(HashSet()) { rowId(it) }
                             ListPages(page.pull_requests + cached.rows.filter { rowId(it) !in fresh }, cached.cursor)
                         }
-                        else -> ListPages(page.pull_requests, next)
+
+                        else -> {
+                            ListPages(page.pull_requests, next)
+                        }
                     }
                 lists[key] = merged
                 merged
@@ -209,7 +222,10 @@ class PullRequestRepository(
             }
 
     /** Pull requests linked to a session, with live summaries from the server. */
-    suspend fun sessionPullRequests(serverId: String, sessionId: String): Result<SessionPullRequestsResponse> =
+    suspend fun sessionPullRequests(
+        serverId: String,
+        sessionId: String,
+    ): Result<SessionPullRequestsResponse> =
         call { servers.requireApi(serverId).getSessionPullRequests(sessionId) }
             .also { result ->
                 result.onSuccess { response ->
@@ -225,8 +241,7 @@ class PullRequestRepository(
         owner: String,
         repo: String,
         number: Int,
-    ): Result<UnlinkPullRequestResponse> =
-        call { servers.requireApi(serverId).unlinkPullRequest(sessionId, owner, repo, number) }
+    ): Result<UnlinkPullRequestResponse> = call { servers.requireApi(serverId).unlinkPullRequest(sessionId, owner, repo, number) }
 
     private suspend fun <T> call(block: suspend () -> T): Result<T> =
         withContext(Dispatchers.IO) {

@@ -93,6 +93,27 @@ fn decodes_golden_visual_toolresult_fixture() {
 }
 
 #[test]
+fn decodes_golden_mcp_app_toolresult_fixture() {
+    let msg: AgentMessage = serde_json::from_str(fixture("toolresult_mcp_app.json").trim())
+        .expect("decode mcp app toolresult");
+    match msg.message {
+        Some(MessageEvent::ToolResult(t)) => {
+            let app = t.results[0].mcp_app.as_ref().expect("mcp app part");
+            assert_eq!(app.server_id, "weather");
+            assert_eq!(app.tool_name, "get_forecast");
+            assert_eq!(app.resource_uri, "ui://weather/forecast");
+            let input: serde_json::Value =
+                serde_json::from_slice(&app.tool_input).expect("tool input json");
+            assert_eq!(input["city"], "Lagos");
+            let result: serde_json::Value =
+                serde_json::from_slice(&app.tool_result).expect("tool result json");
+            assert_eq!(result["structuredContent"]["tempC"], 24);
+        }
+        _ => panic!("wrong variant"),
+    }
+}
+
+#[test]
 fn ignores_unknown_fields() {
     let msg: AgentMessage = serde_json::from_str(
         r#"{"user":{"content":"x","annotations":[{"id":"a"}]},"futureField":1}"#,

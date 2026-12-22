@@ -954,7 +954,7 @@ impl RenderOnce for ToolCalls {
                 0
             };
             let show_all_action = self.on_action.clone();
-            let show_all_run_id = run_id.clone();
+            let show_all_run_id = run_id;
             container = container.child(
                 div()
                     .overflow_hidden()

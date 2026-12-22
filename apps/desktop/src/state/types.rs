@@ -144,6 +144,7 @@ pub struct ConsoleDesktopApp {
     /// Session currently being renamed inline in the sidebar.
     pub(crate) session_rename_id: Option<String>,
     pub(crate) session_rename_input: Entity<ComposerInput>,
+    pub(crate) snooze_custom_panel: Entity<crate::state::snooze_custom::SnoozeCustomPanel>,
     pub sidebar_search_active: bool,
     pub sidebar_search_query: String,
     pub(crate) sidebar_search_input: Entity<ComposerInput>,
@@ -318,6 +319,16 @@ pub struct ConsoleDesktopApp {
     /// from it (`?since=`) instead of replaying the whole buffer; the server
     /// answers a cursor that fell out of its buffer with a reset frame.
     pub run_last_seq: std::collections::HashMap<String, u64>,
+    /// The last prompt of each chat that failed to send, so sending it again
+    /// unchanged reuses its id and the server can tell it is the same one.
+    pub(crate) unsent_prompts: std::collections::HashMap<String, console_core::RunPromptDto>,
+    /// Chats whose finished run is being brought in line with the server.
+    pub(crate) settling_runs: std::collections::HashSet<String>,
+    /// Pictures being uploaded ahead of the prompt that will name them.
+    pub(crate) image_uploads: std::collections::HashMap<u64, super::attachments::ImageUpload>,
+    /// Contents of the floating card's finished uploads, by server path.
+    pub(crate) floating_uploads:
+        std::collections::HashMap<String, super::floating_uploads::FloatingUpload>,
     /// A stream burst can contain many provider chunks. The render loop uses
     /// this latch to publish at most one transcript repaint per cadence window.
     pub(crate) stream_render_pending: std::collections::HashMap<String, bool>,
@@ -342,6 +353,18 @@ pub struct ConsoleDesktopApp {
     /// a view.
     pub device_views: std::collections::HashMap<String, gpui::Entity<console_ui::DeviceViewer>>,
     pub computer_views: std::collections::HashMap<String, gpui::Entity<console_ui::ComputerViewer>>,
+    /// One live agent-browser surface per watched chat, keyed by tab id
+    /// (`agentBrowser:<server>:<session>`).
+    pub agent_browser_views:
+        std::collections::HashMap<String, gpui::Entity<console_ui::AgentBrowserViewer>>,
+    /// Active agent browser tab per session, as last reported by the server.
+    /// Its presence is what shows the Watch-live pill.
+    pub agent_browser_tabs: std::collections::HashMap<String, Vec<console_core::AgentBrowserTab>>,
+    pub agent_browser_tabs_fetched_at: std::collections::HashMap<String, std::time::Instant>,
+    /// Each chat's floating browser card. A closed one is kept, so it stays
+    /// closed for that chat.
+    pub agent_browser_previews:
+        std::collections::HashMap<String, gpui::Entity<console_ui::AgentBrowserPreview>>,
     /// Ports forwarded from each server, by server id.
     pub forwarded_ports_by_server:
         std::collections::HashMap<String, Rc<[console_core::ForwardedPort]>>,
@@ -359,6 +382,12 @@ pub struct ConsoleDesktopApp {
     /// The `+` dropdown's open state, one per workspace pane.
     pub(crate) new_tab_menus: std::collections::HashMap<String, console_ui::ContextMenuHandle>,
     pub file_tree_nodes: Rc<[console_ui::FileTreeNode]>,
+    /// The directory listing request is in flight; the Files tab shows a
+    /// spinner until it lands, rather than claiming there are no files.
+    pub file_tree_loading: bool,
+    /// Generation of the in-flight directory listing. An older fetch landing
+    /// late must not clear the spinner for a newer one.
+    pub(crate) file_tree_fetch_generation: u64,
     /// Server preview kinds from the filesystem listing, by path. File tabs
     /// opened from links or restored tabs fall back to the local extension map.
     pub file_preview_kinds: std::collections::HashMap<String, String>,
@@ -378,6 +407,14 @@ pub struct ConsoleDesktopApp {
         std::collections::HashMap<String, Vec<console_core::WebhookSubscription>>,
     /// Trailing-debounce latch so bursts of fs events fetch the tree once.
     pub(crate) fs_tree_fetch_pending: bool,
+    /// The folder being listed now, and whether it was asked for again since.
+    pub(crate) file_tree_fetch_inflight: Option<String>,
+    pub(crate) file_tree_fetch_queued: bool,
+    pub(crate) file_tree_fetched_at: Option<std::time::Instant>,
+    /// Folder and content hash of the listing on screen.
+    pub(crate) file_tree_signature: Option<(String, u64)>,
+    /// The file watch stream is connected right now.
+    pub(crate) file_tree_fs_live: bool,
     /// Fetched file list for each open "View all" review tab, keyed by the tab
     /// id (`changesReview:<sessionId>:<commit|worktree>`). Git supplies the rows
     /// (status numstat, or `git show --numstat` for a commit); diffs are fetched
@@ -396,6 +433,8 @@ pub struct ConsoleDesktopApp {
     /// Kept apart from the cache: an in-flight row must stay patchless so the
     /// review row renders its skeleton instead of an empty diff viewer.
     pub(crate) changes_review_diff_loading: std::collections::HashSet<String>,
+    /// Commit file lists in flight, so an empty tab reads as loading rather than clean.
+    pub(crate) changes_review_rows_loading: std::collections::HashSet<String>,
     /// Commit history per repository, newest page first. Shared by every review
     /// tab reading that checkout.
     pub(crate) changes_review_commits:
@@ -450,6 +489,8 @@ pub struct ConsoleDesktopApp {
         std::collections::HashMap<String, std::collections::HashSet<String>>,
     pub(crate) file_tree_scrolls: std::collections::HashMap<String, gpui::ScrollHandle>,
     pub file_tree_selected_path: Option<String>,
+    /// One-shot path to scroll into view in the Files tree.
+    pub file_tree_reveal_path: Option<String>,
     pub session_subagents:
         std::collections::HashMap<String, Rc<[console_core::types::SubagentInfo]>>,
     /// Pull requests linked to each session, used by the composer PR chips.
@@ -610,9 +651,10 @@ pub struct ConsoleDesktopApp {
     /// list is ready by the second open without a boot-time request that
     /// would race the environment's base URL.
     pub github_repos_loaded: bool,
-    /// The repo a task (clone + open or clone + select) is cloning right
-    /// now, so the footer chip and the floating card can show "Cloning
-    /// <name>…" and a second tap waits instead of firing a duplicate clone.
+    /// The status line of the clone a repo task (clone + open or clone +
+    /// select) is waiting on, like "Cloning console… 45%". The footer chip and
+    /// the floating card show it, and a second tap waits instead of firing a
+    /// duplicate clone.
     pub repo_task_cloning: Option<String>,
     /// Pasted provider API keys. See state/provider_credentials.rs.
     pub provider_credentials: Entity<super::provider_credentials::ProviderCredentialSettings>,
@@ -625,6 +667,9 @@ pub struct ConsoleDesktopApp {
     pub stt_recorder: Option<crate::recording::Recorder>,
     /// The pane the take will be dictated into when it is transcribed.
     pub stt_recording_pane: Option<String>,
+    /// The chat that pane showed when the take started. The transcript belongs
+    /// to it even if the pane has moved on.
+    pub stt_recording_session: Option<String>,
     /// When the current take started, for the elapsed-time display.
     pub stt_recording_started_at: Option<std::time::Instant>,
     /// Elapsed seconds of the current take, ticked by a spawn loop so the
@@ -639,24 +684,18 @@ pub struct ConsoleDesktopApp {
     pub stt_waveform_level: f32,
     /// True while a finished take is being transcribed.
     pub stt_transcribing: bool,
-    /// Failure text for the recording flow, shown by the composer. Cleared
-    /// on any new action.
+    /// Failure text for the recording flow, shown by the composer. Auto-
+    /// dismisses after a few seconds like other banners (see state/errors.rs);
+    /// the generation guards against a stale timer clearing a newer error.
     pub stt_mic_error: Option<String>,
+    pub stt_mic_error_generation: u64,
     /// Device pairing state for the Servers settings page. See
     /// state/server_auth.rs.
     pub server_auth: Entity<super::server_auth::ServerAuthSettings>,
-    /// Server ids whose first-run setup panel was dismissed. Read from the
-    /// local store at boot; see state/onboarding.rs for why nothing about
-    /// server setup is kept here.
-    /// True once the setup panel has been skipped. It never comes back —
-    /// not on this server, not on one added later.
-    pub onboarding_seen: bool,
-    /// The server whose setup panel is currently open, if any.
-    pub onboarding_env_id: Option<String>,
-    /// Live setup status for the panel's steps. Never persisted.
-    pub setup_status: super::onboarding::SetupStatus,
-    /// True while the panel's three checks are in flight.
-    pub setup_status_loading: bool,
+    /// The Console account: sign-in, server list and approvals. See
+    /// state/account.rs.
+    pub account: Entity<super::account::AccountState>,
+    pub login_inputs: super::account::LoginInputs,
     /// Binary integration rows for the Integrations page. See
     /// state/integrations.rs.
     pub integrations: Entity<super::integrations::IntegrationSettings>,
@@ -687,6 +726,8 @@ pub struct ConsoleDesktopApp {
     pub last_chat_server_id: Option<String>,
     /// The server picked on the pull requests page, remembered between launches.
     pub pull_requests_server_id: Option<String>,
+    /// The filters of the pull requests page, remembered between launches.
+    pub pull_requests_filters: Option<console_ui::PullRequestFilters>,
     /// The project the last new chat was launched in, remembered between launches.
     pub last_chat_project_id: Option<String>,
     /// One server-wide event stream per server, keyed like the notification
@@ -718,6 +759,19 @@ pub struct ConsoleDesktopApp {
     /// not one each.
     pub(crate) session_reload_inflight: std::collections::HashSet<String>,
     pub(crate) session_reload_queued: std::collections::HashSet<String>,
+    /// Servers whose chat list failed to load and is about to be tried again.
+    pub(crate) session_reload_retry: std::collections::HashSet<String>,
+    /// Header fetches under way, by (server, chat); true when the chat changed
+    /// again since the request left.
+    pub(crate) session_header_refresh: std::collections::HashMap<(String, String), bool>,
+    /// Servers seen to send a chat's header along with its bus events.
+    pub(crate) bus_header_servers: std::collections::HashSet<String>,
+    /// Servers whose lists changed since they were last saved to disk.
+    pub(crate) list_save_pending: std::collections::HashSet<String>,
+    /// The server the first screen reads from, until its first list lands.
+    pub(crate) boot_server_id: Option<String>,
+    /// A chat this window was opened for, until some list names it.
+    pub(crate) open_when_listed: Option<String>,
     /// Open chats whose transcript is being refreshed from a bus event, and
     /// those asked again while it was: a burst of messages costs one request.
     pub(crate) transcript_refresh_inflight: std::collections::HashSet<String>,
@@ -733,6 +787,10 @@ pub struct ConsoleDesktopApp {
     pub session_layouts_cache:
         std::collections::HashMap<(String, String), crate::persistence::PersistedWorkspace>,
     pub deleted_sessions: Vec<SessionListItem>,
+    /// A restore or delete of the whole trash is running on the server.
+    pub emptying_trash: bool,
+    /// Why the last restore or delete in the trash failed.
+    pub trash_error: Option<String>,
     /// The settings view. One per window, reused across openings, so a
     /// half-filled form keeps what was typed into it.
     pub settings_view: Option<gpui::Entity<crate::settings_window::SettingsWindow>>,

@@ -3,6 +3,7 @@ package codemode
 import (
 	"fmt"
 	"github.com/MoeForge/moego/json"
+	"slices"
 	"sort"
 	"strings"
 
@@ -24,22 +25,21 @@ type builtinDoc struct {
 // the bridge namespaces (mcp, tools, console, browser). Group is the
 // namespace help({group}) filters on.
 var builtinCatalog = []builtinDoc{
-	{name: "$", group: "shell", signature: "$`cmd` | $(\"cmd\") | $({cwd:\"dir\", background:true})`cmd`", doc: "Run a shell command. For dev servers and long builds use $({background:true})`cmd`: it returns the job text (with a jobId) immediately and you are notified when the job finishes; never start them with & or nohup. In the tagged form, ${values} are shell-quoted (arrays become space-separated words) and backslashes pass through untouched; use $(\"...\") to splice raw shell. Returns {code, exitCode, stdout, stderr, ok, durationMs, text(), json()}. Throws on non-zero exit unless .nothrow() is called: (await $`git status`).nothrow()"},
+	{name: "$", group: "shell", signature: "$`cmd` | $(\"cmd\") | $({cwd:\"dir\", env, timeoutMs, background:true})`cmd`", doc: "Run a shell command. For dev servers and long builds use $({background:true})`cmd`: it returns the job text (with a jobId) immediately and you are notified when the job finishes; never start them with & or nohup. In the tagged form, ${values} are shell-quoted (arrays become space-separated words) and backslashes pass through untouched; use $(\"...\") to splice raw shell. Returns {code, exitCode, stdout, stderr, ok, truncated, durationMs, text(), json()} with the whole output, minus one trailing newline. Throws on non-zero exit unless .nothrow() is called: await $`npm test`.nothrow(). A command still running after timeoutMs (default 30000) moves to the background and the call throws, .nothrow() included, because there is no result yet: pass $({timeoutMs: 600000})`cmd` to wait longer"},
 
 	{name: "bashJob", group: "shell", signature: "bashJob(action, [jobId], [opts])", doc: "Manage background jobs started with $({background:true}). action is output (peek at partial output; opts {cursor, limit}), kill, or list. Returns text."},
 
 	{name: "file", group: "files", signature: "file(path, [startLine], [endLine]) | file(path, {startLine, endLine})", doc: "Read a file FOR DISPLAY: the result has a 'File:/Showing:/Size:' header and 'N: ' line-number prefixes, so NEVER pass it to write()/edit(); use fileRaw() for that. Default cap is 300 lines, so pass a 1-based inclusive range to page through larger files. Relative to the session project directory or absolute. Aliases: readFile."},
-	{name: "fileRaw", group: "files", signature: "fileRaw(path, [{startLine, endLine}])", doc: "Read a file's exact bytes: no header, no line numbers, no JSON parsing. The only safe read for read-modify-write (await write(p, (await fileRaw(p)).replace(...))). Errors instead of truncating when the file is over 512KB. Aliases: readRaw."},
-	{name: "write", group: "files", signature: "write(path, content)", doc: "Write/overwrite a file, creating parent directories. Aliases: writeFile."},
-	{name: "edit", group: "files", signature: "edit(path, oldStr, newStr)", doc: "Exact string replacement in a file; throws if oldStr is missing or not unique. Aliases: editFile."},
-	{name: "glob", group: "files", signature: "glob(pattern, [root]) | glob(pattern, {root, maxResults})", doc: "Find file paths matching a glob pattern. Default 200 results; raise maxResults for more."},
-	{name: "grep", group: "files", signature: "grep(pattern, [options])", doc: "Search file contents. Options: root, include, maxResults, mode (regex|plain|fuzzy), caseMode (smart|sensitive|insensitive), wholeWord, contextLines."},
-	{name: "list", group: "files", signature: "list(path, [{showHidden}])", doc: "List directory entries; a relative path is relative to the session project directory. Pass {showHidden:true} for dotfiles. Aliases: listDir."},
+	{name: "fileRaw", group: "files", signature: "fileRaw(path, [{startLine, endLine}])", doc: "Read a file's exact bytes: no header, no line numbers, no JSON parsing. The only safe read for read-modify-write: await write(p, (await fileRaw(p)).replace(old, () => newText)) — the function replacer keeps dollar patterns ($&, $$, $1) in newText literal instead of expanding them. Errors instead of truncating when the file is over 512KB. Aliases: readRaw."},
+	{name: "write", group: "files", signature: "write(path, content)", doc: "Write/overwrite a file, creating parent directories. Content is the JS string value: escape backticks and dollar-brace sequences and double every backslash (so a regex backslash-s stays backslash-s), or build content from single-quoted lines joined with newline. Throws if content is undefined or null instead of writing the text undefined. Aliases: writeFile."},
+	{name: "edit", group: "files", signature: "edit(path, oldStr, newStr)", doc: "Exact string replacement in a file; throws if oldStr is missing or not unique, or if oldStr/newStr is undefined or null. Same JS escaping rules as write: escape backticks and dollar-brace, double every backslash, or build from single-quoted lines joined with newline. Aliases: editFile."},
+	{name: "glob", group: "files", signature: "glob(pattern, [root]) | glob(pattern, {root, maxResults})", doc: "Array of every file path matching a glob pattern, relative to root. Throws above 20000 matches; with maxResults it returns at most that many and sets .truncated on the array."},
+	{name: "grep", group: "files", signature: "grep(pattern, [options])", doc: "Search file contents. Returns text to read, first 50 matches. In a script pass {data:true} for an array of {path, line, text, before?, after?} instead: up to 5000 matches, with .truncated set when there are more. Paths are relative to root. Options: root, include (*.go, or src/**/*.ts), maxResults, mode (regex|plain|fuzzy), caseMode (smart|sensitive|insensitive), wholeWord, contextLines (default 0), data."},
+	{name: "list", group: "files", signature: "list(path, [{showHidden, data}])", doc: "List directory entries as text, or as an array of {name, dir, size} with {data:true}. A relative path is relative to the session project directory. Pass {showHidden:true} for dotfiles. Aliases: listDir."},
 
-	{name: "batchWrite", group: "files", signature: "batchWrite(files, [{stopOnError}])", doc: "Write many files at once; files is [{path, content}, ...]."},
-	{name: "memory", group: "session", signature: "memory(op, [opts])", doc: "Store and recall durable notes. op is store|recall|list|edit|delete; opts {content, tags, scope, query, id}."},
+	{name: "batchWrite", group: "files", signature: "batchWrite(files, [{stopOnError}])", doc: "Write many files at once; files is [{path, content}, ...]. Throws if any path/content is undefined or null; same JS escaping rules as write."},
 
-	{name: "fetch", group: "web", signature: "fetch(url, [options])", doc: "Fetch a web page as markdown or text. Aliases: webFetch."},
+	{name: "fetch", group: "web", signature: "fetch(url, [options])", doc: "Fetch a web page as text to read. The result is a string, not a Response: for an API or an exact body pass {data:true} and get {status, ok, headers, truncated, text(), json()}, which does not throw on an error status. Network failures always throw. Other options: timeoutMs, maxBytes. Aliases: webFetch."},
 	{name: "webSearch", group: "web", signature: "webSearch(query, [options])", doc: "Search the web (DuckDuckGo/Brave)."},
 
 	{name: "ask", group: "user", signature: "ask(question, [options], [isMultiSelect]) | ask({question, options, isMultiSelect, skippable})", doc: "Ask the user a clarifying question; returns their answer. Pass skippable:false for a required question."},
@@ -48,7 +48,8 @@ var builtinCatalog = []builtinDoc{
 	{name: "createArtifact", group: "artifacts", signature: "createArtifact({title, kind?, html|markdown, note?})", doc: "Create a persistent, revisable artifact: kind html (prototype, dashboard) or kind markdown (plan, report). Returns its slug and revision."},
 	{name: "updateArtifact", group: "artifacts", signature: "updateArtifact({slug, edits|html|markdown, baseRevision?, note?})", doc: "Update an existing artifact in place: exact old/new text replacements, or a full rewrite matching its kind."},
 	{name: "readArtifact", group: "artifacts", signature: "readArtifact(slug)", doc: "Read an artifact's current content and revision history."},
-	{name: "renderImage", group: "artifacts", signature: "renderImage(path, [{title}]) | renderImage({path, title?})", doc: "Render an image (workspace path, http(s):// URL, or data: URI) inline in the chat. Aliases: showImage."},
+	{name: "showMedia", group: "artifacts", signature: "showMedia(path, [{title}]) | showMedia({path, title?})", doc: "Show an image, PDF, audio file, or video inline in the chat. Use this when the user asks to see or show a file; reading it only puts it in your own context. Aliases: renderImage, showImage."},
+	{name: "viewMedia", group: "artifacts", signature: "viewMedia({path, objective?, startSeconds?, endSeconds?, fps?, crop?, page?, pages?})", doc: "Inspect a media file so you can answer about it. Sends PDFs, audio, and video natively when the model supports them, otherwise extracts text, transcripts, or frames."},
 	{name: "renderPreview", group: "artifacts", signature: "renderPreview({html|path, appearance?, click?, type?})", doc: "Verify an HTML page in the desktop browser and return a screenshot + console errors."},
 	{name: "readChat", group: "artifacts", signature: "readChat(ref, [limit]) | readChat(ref, {limit, before})", doc: "Read a previous chat transcript, most recent first; pass the returned cursor as before to read older messages."},
 	{name: "readSkill", group: "skills", signature: "readSkill([name], [{cwd}])", doc: "Read a skill's full instructions before first use; cwd sets where project-level skills are discovered (default: the session project directory)."},
@@ -57,12 +58,15 @@ var builtinCatalog = []builtinDoc{
 
 	{name: "browser", group: "browser", signature: "browser.open({url}) | browser.snapshot() | browser(code)", doc: "Drive the built-in browser: navigate, observe, extract, and clean up. Also browser.tabs(), browser.close({tabId})."},
 
-	{name: "github", group: "github", signature: "github.<method>(args)", doc: "Operate GitHub pull requests, Actions CI (ci.runs/ci.jobs), issues (issues.list/read/create/comment), branches (branch) and PR files/diffs. Use github.help({query}) and github.describe({name}) to discover methods and arguments."},
+	{name: "github", group: "github", signature: "github.<method>(args)", doc: "Operate GitHub pull requests, Actions CI (ci.runs/ci.jobs/ci.watch), issues (issues.list/read/create/comment), branches (branch) and PR files/diffs. Use this instead of gh or the GitHub API. Use github.help({query}) and github.describe({name}) to discover methods and arguments."},
 
-	{name: "console", group: "console", signature: "console.<method>(args)", doc: "Operate the app: ports (listening dev servers are forwarded to the user automatically; port.forward fixes a missed one), scripts, sessions, projects, MCP servers. Discover methods with console.help({query}) and console.describe({name}). console.log/print still work for narration."},
+	{name: "sim", group: "sim", signature: "sim.<method>(args)", doc: "Drive iOS simulators and Android emulators: sim.devices(), sim.boot(), sim.snapshot() (accessibility tree with refs), sim.tap({ref}), sim.fill, sim.press, sim.screenshot(), sim.launch. Use sim.help({query}) and sim.describe({name}) to discover methods."},
+	{name: "console", group: "console", signature: "console.<method>(args)", doc: "Operate the app: sessions (create, prompt, wait, read, fork), ports (listening dev servers are forwarded automatically; port.forward fixes a missed one), scripts, projects, boxes (isolated project copies: box.status), automations, webhooks, models and approval modes. Discover methods with console.help() or console.help({query}), and arguments with console.describe({name}). console.log/print still work for narration."},
+
+	{name: "cua", group: "computer", signature: "cua.<method>(args) | cua(code)", doc: "Drive the computer: read app windows and operate them with keyboard and mouse. Needs the computer-use skill switched on; read it first with readSkill(\"computer-use\"). Use cua.help({query}) and cua.describe({name}) to discover methods."},
 
 	{name: "mcp.servers", group: "mcp", signature: "mcp.servers() | mcp.list()", doc: "List configured MCP servers with status."},
-	{name: "mcp.tools", group: "mcp", signature: "mcp.tools({id})", doc: "Discover an MCP server's tools."},
+	{name: "mcp.tools", group: "mcp", signature: "mcp.tools({id})", doc: "Discover an MCP server's tools. A tool with uiResourceUri renders its mcp.call results as an MCP App card."},
 	{name: "mcp.call", group: "mcp", signature: "mcp.call({id, tool, args})", doc: "Call an MCP tool directly. Do NOT use fetch/webSearch for configured MCP services."},
 	{name: "mcp.connect", group: "mcp", signature: "mcp.connect({id})", doc: "Connect an MCP server and report when it is ready or needs user sign-in."},
 	{name: "mcp.add", group: "mcp", signature: "mcp.add({id, transport, ...})", doc: "Register an MCP server. Needs full-access; tokens are managed in Settings, never passed here."},
@@ -73,16 +77,16 @@ var builtinCatalog = []builtinDoc{
 
 	{name: "tools", group: "tools", signature: "tools.<name>(input)", doc: "Invoke any registered harness tool directly; results with JSON text are auto-parsed."},
 	{name: "listTools", group: "tools", signature: "listTools()", doc: "List all registered harness and MCP tools with summaries."},
-	{name: "searchTools", group: "tools", signature: "searchTools(query)", doc: "Find tools by keyword."},
-	{name: "describeTool", group: "tools", signature: "describeTool(name)", doc: "Inspect one tool's full schema."},
+	{name: "searchTools", group: "tools", signature: "searchTools(query)", doc: "Find tools by keyword; help({query}) searches these and everything else.", omitFromSummary: true},
+	{name: "describeTool", group: "tools", signature: "describeTool(name)", doc: "Inspect one tool's full schema; describe(name) does the same.", omitFromSummary: true},
 	{name: "tools.loadTools", group: "tools", signature: "tools.loadTools({group:\"mcp:<id>\"})", doc: "Load a configured MCP server's tools into tools.* (group \"mcp:<id>\"); fallback when mcp.* is unavailable."},
 
-	{name: "store", group: "session", signature: "store(key, value)", doc: "Persist a value in the session store across evaluations."},
-	{name: "load", group: "session", signature: "load(key)", doc: "Read a value from the session store."},
+	{name: "store", group: "session", signature: "store(key, value)", doc: "Keep a value for later calls. Like a variable, it lasts only as long as this REPL."},
+	{name: "load", group: "session", signature: "load(key)", doc: "Read a value kept with store()."},
 	{name: "log", group: "session", signature: "log(...args)", doc: "Output narration / intermediate text."},
-	{name: "spawnContext", group: "subagents", signature: "spawnContext({prompt, role})", doc: "Run a subagent."},
-	{name: "help", group: "core", signature: "help([query]) | help({query, group})", doc: "Search builtin docs by keyword, or list a group's builtins. help() lists everything."},
-	{name: "describe", group: "core", signature: "describe(name | {name})", doc: "Full documentation for one builtin."},
+	{name: "spawnContext", group: "subagents", signature: "spawnContext({prompt, name, role, background?, model?})", doc: "Start an isolated subagent. It runs in the background by default and returns immediately; you are notified automatically with a summary when it finishes, so do not poll or wait — keep working or end your turn. Set background:false only when you need its result inline before continuing."},
+	{name: "help", group: "core", signature: "help([query]) | help({query, group})", doc: "Search builtins, tools and their methods by keyword, or document a whole group. help() lists every name by group."},
+	{name: "describe", group: "core", signature: "describe(name | {name})", doc: "Full documentation for one builtin, alias, tool or method, e.g. describe(\"showImage\") or describe(\"github.pr.list\")."},
 }
 
 // catalogGroups returns advertised groups in first-appearance order, so adding
@@ -173,6 +177,9 @@ func builtinEntry(d builtinDoc) map[string]any {
 // direct call that can never work.
 func helpHandler(args map[string]any, registered []registeredTool) (*jskernel.Result, error) {
 	query, group := helpArgs(args)
+	if query == "" && group == "" {
+		return marshalDocs(helpIndex(registered))
+	}
 	var matches []builtinDoc
 	for _, d := range builtinCatalog {
 		if group != "" && d.group != group {
@@ -194,6 +201,7 @@ func helpHandler(args map[string]any, registered []registeredTool) (*jskernel.Re
 		out = append(out, builtinEntry(d))
 	}
 	out = append(out, harness...)
+	out = append(out, matchMethods(registered, query, group)...)
 	if len(out) == 0 {
 		return marshalDocs(map[string]any{
 			"matches": []any{},
@@ -203,11 +211,57 @@ func helpHandler(args map[string]any, registered []registeredTool) (*jskernel.Re
 	return marshalDocs(map[string]any{"matches": out})
 }
 
+// helpIndex lists every name by group. The docs of all of them together would
+// be longer than most tasks need.
+func helpIndex(registered []registeredTool) map[string]any {
+	groups := map[string][]string{}
+	for _, d := range builtinCatalog {
+		groups[d.group] = append(groups[d.group], d.name)
+	}
+	names := make([]string, 0, len(registered))
+	for _, t := range registered {
+		names = append(names, t.Name)
+	}
+	return map[string]any{
+		"groups": groups,
+		"tools":  names,
+		"next":   "describe(name) documents one name, help({query}) searches, help({group}) documents a group. The names under tools are called as tools.<name>({...}).",
+	}
+}
+
+// maxMethodMatches keeps a broad query from listing whole method catalogs.
+const maxMethodMatches = 15
+
+// matchMethods searches the methods of tools that carry their own object, such
+// as github.pr.list, which no other catalog lists.
+func matchMethods(registered []registeredTool, query, group string) []map[string]any {
+	words := strings.Fields(strings.ToLower(query))
+	if len(words) == 0 {
+		return nil
+	}
+	var out []map[string]any
+	for _, t := range registered {
+		if group != "" && group != t.Name {
+			continue
+		}
+		for _, signature := range t.Methods {
+			hay := strings.ToLower(signature)
+			missing := slices.ContainsFunc(words, func(w string) bool { return !strings.Contains(hay, w) })
+			if !missing && len(out) < maxMethodMatches {
+				out = append(out, methodEntry(t.Name, signature))
+			}
+		}
+	}
+	return out
+}
+
 // registeredTool is one harness tool the run's registry exposes, reduced to the
 // fields a discovery answer needs.
 type registeredTool struct {
 	Name        string
 	Description string
+	// Methods are the signatures callable on the tool's own object.
+	Methods []string
 }
 
 // matchRegistered filters registered harness tools by the same query/group
@@ -242,46 +296,41 @@ func matchRegistered(registered []registeredTool, query, group string) []map[str
 	return out
 }
 
-// describeHandler implements describe(name) in the REPL.
-func describeHandler(args map[string]any, registered []registeredTool) (*jskernel.Result, error) {
-	name, _ := args["name"].(string)
-	if name == "" {
-		return nil, fmt.Errorf("describe needs a name, e.g. describe(\"edit\"); call help() to list builtins and harness tools")
+// findBuiltin looks a builtin up by its name or one of its aliases.
+func findBuiltin(name string) (builtinDoc, bool) {
+	// console.log and console.print are the plain ones, not session control.
+	if name == "print" || name == "console.log" || name == "console.print" {
+		name = "log"
 	}
-	name = strings.TrimPrefix(strings.TrimSpace(name), "console.")
 	for _, d := range builtinCatalog {
 		if d.name == name {
-			return marshalDocs(builtinEntry(d))
+			return d, true
 		}
 	}
-	for _, t := range registered {
-		if t.Name == name {
-			return marshalDocs(map[string]any{
-				"name":      t.Name,
-				"group":     "tools",
-				"signature": "tools." + t.Name + "(input)",
-				"doc":       t.Description,
-			})
+	for _, d := range builtinCatalog {
+		_, aliases, _ := strings.Cut(d.doc, "Aliases: ")
+		for _, alias := range strings.Split(strings.TrimSuffix(aliases, "."), ", ") {
+			if alias == name {
+				return d, true
+			}
 		}
 	}
-	if hint := nearMatch(name, registered); hint != "" {
-		return nil, fmt.Errorf("unknown builtin %q; did you mean tools.%s? A harness tool is not a builtin: call tools.%s({...}), and describeTool(%q) for its full schema", name, hint, hint, hint)
-	}
-	return nil, fmt.Errorf("unknown builtin %q; call help({query: %q}) to find it", name, name)
+	return builtinDoc{}, false
 }
 
-// nearMatch finds a registered tool whose name contains, or is contained by,
-// the unknown name, so a wrong guess answers with the right call instead of a
-// bare failure.
-func nearMatch(name string, registered []registeredTool) string {
-	want := strings.ToLower(name)
-	for _, t := range registered {
-		got := strings.ToLower(t.Name)
-		if strings.Contains(got, want) || strings.Contains(want, got) {
-			return t.Name
-		}
+// methodName is the callable name in a signature such as "github.pr.list(…)".
+func methodName(signature string) string {
+	name, _, _ := strings.Cut(signature, "(")
+	return name
+}
+
+func methodEntry(tool, signature string) map[string]any {
+	name := methodName(signature)
+	entry := map[string]any{"name": name, "group": tool, "signature": signature}
+	if root, method, ok := strings.Cut(name, "."); ok {
+		entry["doc"] = fmt.Sprintf("Argument docs and an example: %s.describe({name: %q})", root, method)
 	}
-	return ""
+	return entry
 }
 
 func marshalDocs(v any) (*jskernel.Result, error) {

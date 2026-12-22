@@ -209,7 +209,6 @@ fun UsageSettings(onBack: (() -> Unit)? = null) {
                             icon = TablerIcons.Outline.Adjustments,
                             contentDescription = "Switch server",
                             onClick = { serverPickerOpen = true },
-                            tint = NewTheme.Accent,
                         )
                     }
                 },
@@ -291,6 +290,7 @@ private fun UsageProviderCard(
                 SectionDivider()
                 Note(if (usesApiKey) "Add an API key under Providers to see quota." else "Sign in under Providers to see quota.")
             }
+
             report == null -> {
                 SectionDivider()
                 Row(
@@ -315,6 +315,7 @@ private fun UsageProviderCard(
                     )
                 }
             }
+
             report.limits.isEmpty() -> {
                 SectionDivider()
                 InlineEmptyState(
@@ -323,11 +324,13 @@ private fun UsageProviderCard(
                     icon = TablerIcons.Outline.ChartBar,
                 )
             }
-            else ->
+
+            else -> {
                 report.limits.forEach { limit ->
                     SectionDivider()
                     UsageLimitRow(limit)
                 }
+            }
         }
     }
 }

@@ -21,6 +21,11 @@ type SessionHeader struct {
 	// SettledAt is non-nil when the chat is settled: finished enough to sit
 	// in the collapsed Settled section, but never touched by any purge.
 	SettledAt *int64 `json:"settledAt,omitempty"`
+	// SnoozedUntil is the epoch-millis deadline while the chat is snoozed:
+	// it sits in the Snoozed section and stays quiet (no unread, no banners)
+	// until the deadline passes or a prompt is sent to it. An expired value
+	// reads as not snoozed; the sweep just clears the column.
+	SnoozedUntil *int64 `json:"snoozedUntil,omitempty"`
 	// LastActivityAt is when a run last finished or stopped to ask the user
 	// something; LastReadAt is when a client last showed the chat. Unread is
 	// derived from the two and is the only thing clients receive.
@@ -30,6 +35,8 @@ type SessionHeader struct {
 	Unread bool `json:"unread,omitempty"`
 	// Worktree is non-nil when the session lives in its own git worktree.
 	Worktree *SessionWorktree `json:"worktree,omitempty"`
+	// Box is non-nil when the session runs in its own copy of a project folder.
+	Box *SessionBox `json:"box,omitempty"`
 }
 
 // SessionWorktree records the worktree a session owns.
@@ -37,6 +44,13 @@ type SessionWorktree struct {
 	Path   string `json:"path"`
 	Branch string `json:"branch"`
 	Repo   string `json:"repo"`
+}
+
+// SessionBox records the private folder copy a session owns.
+type SessionBox struct {
+	Path   string `json:"path"`
+	Source string `json:"source"`
+	Name   string `json:"name"`
 }
 
 type CreateSessionOptions struct {
@@ -58,6 +72,10 @@ type CreateSessionOptions struct {
 	// ResolvedWorktree carries the provisioned worktree into Create. Set by
 	// the service facade after WorktreeAdd succeeds — never by clients.
 	ResolvedWorktree *SessionWorktree `json:"-"`
+	// Box asks for a private folder copy. Boxes and worktrees cannot combine.
+	Box bool `json:"box,omitempty"`
+	// ResolvedBox carries a provisioning result into Create — never by clients.
+	ResolvedBox *SessionBox `json:"-"`
 }
 
 // CreateWorktreeSpec is the client-facing worktree request.

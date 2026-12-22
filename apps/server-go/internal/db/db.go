@@ -72,7 +72,7 @@ func Open(opts OpenOptions) (*DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := InitGlobalDB(global, globalPath); err != nil {
+	if err := InitGlobalDB(global); err != nil {
 		global.Close()
 		return nil, fmt.Errorf("init global db: %w", err)
 	}
@@ -86,7 +86,10 @@ func Open(opts OpenOptions) (*DB, error) {
 }
 
 func openConnector(path string) (*sql.DB, error) {
-	dsn := "file:" + path + "?_pragma=busy_timeout(5000)"
+	// WAL + NORMAL keeps consistency across crashes without a WAL sync on
+	// every message commit. Journal mode is persistent; the other pragmas are
+	// applied on every connection this driver opens.
+	dsn := "file:" + path + "?_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=synchronous(NORMAL)&_pragma=journal_mode(WAL)"
 	conn, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err
@@ -210,7 +213,7 @@ func (d *DB) Session(sessionID, projectID string) (*sql.DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := InitSessionDB(conn, path); err != nil {
+	if err := InitSessionDB(conn); err != nil {
 		conn.Close()
 		return nil, fmt.Errorf("init session db %s: %w", sessionID, err)
 	}

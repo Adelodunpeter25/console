@@ -16,7 +16,7 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services"
 	consoletypes "github.com/Adelodunpeter25/console/apps/server-go/internal/types"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 
 	consolev1 "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1"
 )
@@ -26,7 +26,7 @@ import (
 func RegisterDebugRoutes(app *fiber.App, notifications *notification.Service, sessions *services.SessionService) {
 	h := app.Group("/api/debug")
 
-	h.Get("/stats", func(c *fiber.Ctx) error {
+	h.Get("/stats", func(c fiber.Ctx) error {
 		var mem runtime.MemStats
 		runtime.ReadMemStats(&mem)
 		return c.JSON(fiber.Map{"success": true, "data": fiber.Map{
@@ -37,12 +37,12 @@ func RegisterDebugRoutes(app *fiber.App, notifications *notification.Service, se
 		}})
 	})
 
-	h.Post("/seed/messages", func(c *fiber.Ctx) error {
+	h.Post("/seed/messages", func(c fiber.Ctx) error {
 		var req struct {
 			SessionID string                      `json:"sessionId"`
 			Messages  []consoletypes.AgentMessage `json:"messages"`
 		}
-		if err := c.BodyParser(&req); err != nil {
+		if err := c.Bind().Body(&req); err != nil {
 			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"success": false, "error": "Invalid request body."})
 		}
 		if req.SessionID == "" {
@@ -54,14 +54,14 @@ func RegisterDebugRoutes(app *fiber.App, notifications *notification.Service, se
 		return c.JSON(fiber.Map{"success": true})
 	})
 
-	h.Post("/notify", func(c *fiber.Ctx) error {
+	h.Post("/notify", func(c fiber.Ctx) error {
 		var req struct {
 			Kind     string `json:"kind"`
 			Title    string `json:"title"`
 			Subtitle string `json:"subtitle"`
 		}
 		if len(c.Body()) > 0 {
-			if err := c.BodyParser(&req); err != nil {
+			if err := c.Bind().Body(&req); err != nil {
 				return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"success": false, "error": "Invalid request body."})
 			}
 		}

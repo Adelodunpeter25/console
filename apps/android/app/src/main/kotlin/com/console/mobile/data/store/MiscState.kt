@@ -168,6 +168,7 @@ class UsageStateHolder {
 data class McpState(
     val servers: List<McpServerEntry> = emptyList(),
     val loading: Boolean = false,
+    val loaded: Boolean = false,
     val busyServerIds: Set<String> = emptySet(),
     val error: String? = null,
 )
@@ -349,6 +350,7 @@ class EnvironmentsStateHolder(
 data class IntegrationsState(
     val integrations: List<console.v1.IntegrationStatus> = emptyList(),
     val loading: Boolean = false,
+    val loaded: Boolean = false,
     val error: String? = null,
 )
 

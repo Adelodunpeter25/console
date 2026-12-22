@@ -13,6 +13,8 @@ internal object ScrollMemory {
         val offset: Int,
         /** Whether the list was at its end, so new content keeps following it. */
         val atEnd: Boolean = false,
+        /** Key of the first visible row; unlike [index] it survives the page size changing. */
+        val anchorKey: String? = null,
     )
 
     private val positions = ConcurrentHashMap<String, Position>()
@@ -24,7 +26,8 @@ internal object ScrollMemory {
         index: Int,
         offset: Int,
         atEnd: Boolean = false,
+        anchorKey: String? = null,
     ) {
-        positions[key] = Position(index, offset, atEnd)
+        positions[key] = Position(index, offset, atEnd, anchorKey)
     }
 }

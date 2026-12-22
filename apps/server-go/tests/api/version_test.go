@@ -8,10 +8,12 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 	"google.golang.org/protobuf/encoding/protojson"
+	"time"
 
 	consolev1 "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/routes"
@@ -22,7 +24,7 @@ func TestVersionEndpointMatchesFixture(t *testing.T) {
 	routes.RegisterVersionRoutes(app)
 
 	req := httptest.NewRequest("GET", "/api/version", nil)
-	resp, err := app.Test(req, 10000)
+	resp, err := app.Test(req, fiber.TestConfig{Timeout: 10000 * time.Millisecond})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +58,7 @@ func TestVersionEndpointMatchesFixture(t *testing.T) {
 		t.Fatalf("shape drift: got %v want %v", actual, want)
 	}
 	for k, v := range want {
-		if actual[k] != v {
+		if !reflect.DeepEqual(actual[k], v) {
 			t.Fatalf("field %s: got %v want %v", k, actual[k], v)
 		}
 	}

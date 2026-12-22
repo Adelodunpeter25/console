@@ -10,13 +10,13 @@ package routes
 import (
 	"github.com/MoeForge/moego/json"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/providers/usage"
 )
 
 func RegisterUsageRoutes(app *fiber.App, svc *usage.Service) {
-	app.Get("/api/usage", func(c *fiber.Ctx) error {
+	app.Get("/api/usage", func(c fiber.Ctx) error {
 		all := svc.GetAllUsage(c.Context())
 		data := make(map[string]json.RawMessage, len(all))
 		for provider, v := range all {
@@ -29,7 +29,7 @@ func RegisterUsageRoutes(app *fiber.App, svc *usage.Service) {
 		return c.JSON(fiber.Map{"success": true, "data": data})
 	})
 
-	app.Get("/api/providers/:id/usage", func(c *fiber.Ctx) error {
+	app.Get("/api/providers/:id/usage", func(c fiber.Ctx) error {
 		report, err := svc.GetUsage(c.Context(), c.Params("id"))
 		if err != nil {
 			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"success": false, "error": err.Error()})

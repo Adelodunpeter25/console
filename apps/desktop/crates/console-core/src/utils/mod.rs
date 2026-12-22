@@ -55,7 +55,9 @@ mod page_title;
 pub mod server_auth_store;
 pub mod sse_reader;
 
-pub use desktop_paths::{downloads_dir, home_dir, log_directory, storage_directory, unix_folder_name};
+pub use desktop_paths::{
+    downloads_dir, home_dir, log_directory, storage_directory, unix_folder_name,
+};
 pub use diff::{DiffLine, DiffLineKind, DiffResult, FileDiff};
 
 /// Convert a server-parsed diff (console.v1.ParsedDiff) into the shared
@@ -80,7 +82,10 @@ pub fn diff_result_from_proto(parsed: &console_proto::ParsedDiff) -> DiffResult 
         removed: parsed.removed as usize,
     }
 }
-pub use http_transport::{HttpTransport, decode_json_bytes, fetch_url_bytes, probe_backend};
+pub use http_transport::{
+    HttpTransport, decode_json_bytes, fetch_url_bytes, http_status, never_sent, probe_backend,
+    reply_was_lost,
+};
 pub use page_title::{extract_html_title, fetch_page_title};
 pub use pairing_url::{PairingUrl, host_port, parse_pairing_url, split_pairing_line};
 pub use server_auth_store::StoredServerAuth;

@@ -40,59 +40,67 @@ import io.github.lyxnx.compose.ui.tablericons.outline.MessageChatbot
 import io.github.lyxnx.compose.ui.tablericons.outline.Package
 import io.github.lyxnx.compose.ui.tablericons.outline.PlugConnected
 import io.github.lyxnx.compose.ui.tablericons.outline.Trash
+import io.github.lyxnx.compose.ui.tablericons.outline.User
 import io.github.lyxnx.compose.ui.tablericons.outline.UserCircle
 import io.github.lyxnx.compose.ui.tablericons.outline.Wifi
 
-enum class SettingsSection { Servers, Providers, Models, Integrations, Projects, DeletedChats, Mcp, Prompts }
+enum class SettingsSection { Account, Providers, Models, Integrations, Projects, DeletedChats, Mcp, Prompts }
 
 /**
  * Port of screens/settings/settings-screen.tsx.
  * Landing list → sub-screen. Back returns to list, then to home via onBackToHome.
  *
- * [startSection] and [openedFromSetup] exist because setup is a *caller*, not
- * just another destination. Arriving from the first-run panel means back should
- * return to that panel; arriving from Settings' own entry point means back
- * returns to the landing list. Without the distinction, back out of Providers
- * landed on the Settings landing with no route back to the panel that sent you
- * there — Settings' internal section stack swallowed the press.
+ * [startSection] exists because some flows land straight on a section.
  */
 @Composable
 fun SettingsScreen(
     onBackToHome: () -> Unit,
     onAddProject: (String?) -> Unit,
     startSection: SettingsSection? = null,
-    openedFromSetup: Boolean = false,
 ) {
     var section by rememberSaveable { mutableStateOf<SettingsSection?>(startSection) }
-    // From setup there is no landing list to fall back to, so back leaves
-    // Settings entirely rather than unwinding an internal section.
-    BackHandler(enabled = section != null && !openedFromSetup) { section = null }
+    BackHandler(enabled = section != null) { section = null }
     val appState by AppContainer.appStateHolder.state.collectAsStateWithLifecycle()
-
-    // Env switcher "Add" flow jumps straight into Servers.
-    LaunchedEffect(appState.pendingServersSection) {
-        if (appState.pendingServersSection) {
-            section = SettingsSection.Servers
-            AppContainer.appStateHolder.setPendingServersSection(false)
-        }
-    }
 
     Column(modifier = Modifier.fillMaxSize().background(NewTheme.Background)) {
         when (val s = section) {
-            null -> SettingsLanding(onBack = onBackToHome, onOpen = { section = it })
-            SettingsSection.Servers -> ServersSettings(onBack = { section = null })
-            SettingsSection.Providers ->
+            null -> {
+                SettingsLanding(onBack = onBackToHome, onOpen = { section = it })
+            }
+
+            SettingsSection.Account -> {
+                AccountSettings(onBack = { section = null })
+            }
+
+            SettingsSection.Providers -> {
                 ProvidersSettings(onBack = {
-                    // Leaving Providers from setup goes back to setup; elsewhere it
-                    // returns to the Settings landing list.
-                    if (openedFromSetup) onBackToHome() else section = null
+                    section = null
                 })
-            SettingsSection.Models -> ModelsSettings(onBack = { section = null })
-            SettingsSection.Integrations -> IntegrationsSettings(onBack = { section = null })
-            SettingsSection.Projects -> ProjectsSettings(onBack = { section = null }, onAddProject = onAddProject)
-            SettingsSection.Mcp -> McpSettings(onBack = { section = null })
-            SettingsSection.Prompts -> PromptsSettings(onBack = { section = null })
-            SettingsSection.DeletedChats -> DeletedChatsSettings(onBack = { section = null })
+            }
+
+            SettingsSection.Models -> {
+                ModelsSettings(onBack = { section = null })
+            }
+
+            SettingsSection.Integrations -> {
+                IntegrationsSettings(onBack = { section = null })
+            }
+
+            SettingsSection.Projects -> {
+                ProjectsSettings(onBack = { section = null }, onAddProject = onAddProject)
+            }
+
+            SettingsSection.Mcp -> {
+                McpSettings(onBack = { section = null })
+            }
+
+            SettingsSection.Prompts -> {
+                PromptsSettings(onBack = { section = null })
+            }
+
+            SettingsSection.DeletedChats -> {
+                DeletedChatsSettings(onBack = { section = null })
+            }
         }
     }
 }
@@ -121,8 +129,10 @@ private fun SettingsLanding(
                         .padding(horizontal = 16.dp)
                         .padding(top = PageHeaderHeight, bottom = PageBottomPadding),
             ) {
+                Section("Account") {
+                    NavRow(icon = TablerIcons.Outline.User, title = "Account") { onOpen(SettingsSection.Account) }
+                }
                 Section("Connections") {
-                    NavRow(icon = TablerIcons.Outline.Wifi, title = "Servers") { onOpen(SettingsSection.Servers) }
                     NavRow(icon = TablerIcons.Outline.UserCircle, title = "Providers") { onOpen(SettingsSection.Providers) }
                 }
                 Section("AI & tools") {
@@ -148,7 +158,6 @@ private fun SettingsLanding(
                             icon = TablerIcons.Outline.Adjustments,
                             contentDescription = "Switch server",
                             onClick = { serverPickerOpen = true },
-                            tint = NewTheme.Accent,
                         )
                     }
                 },

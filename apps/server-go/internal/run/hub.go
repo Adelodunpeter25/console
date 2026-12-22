@@ -34,6 +34,7 @@ type Frame struct {
 type Hub struct {
 	mu     sync.Mutex
 	seq    int64
+	base   int64 // seq before the first frame
 	buf    []Frame
 	subs   map[string]*subscriber
 	closed bool
@@ -45,7 +46,10 @@ type Hub struct {
 	lastAt time.Time
 }
 
-const hubBuffer = 500
+// hubBuffer covers a few minutes of model deltas, so a client that was offline
+// for that long resumes instead of reloading the chat. Frames point at data the
+// run already holds, and replayed deltas are merged before they are sent.
+const hubBuffer = 4000
 
 // subMaxBacklog bounds one subscriber's pending queue. Far above any
 // legitimate burst; reaching it means the client stopped reading.
@@ -148,7 +152,11 @@ func (s *subscriber) pump() {
 
 // NewHub creates a broadcast hub (exported for tests and attach flows).
 func NewHub() *Hub {
-	return &Hub{subs: map[string]*subscriber{}, done: make(chan struct{}), lastAt: time.Now()}
+	// Numbering starts at the wall clock, not at one: a cursor kept from an
+	// earlier run is then always below this run's first frame and is answered
+	// with a reset, instead of silently skipping that many frames.
+	base := time.Now().UnixMicro()
+	return &Hub{subs: map[string]*subscriber{}, done: make(chan struct{}), lastAt: time.Now(), seq: base, base: base}
 }
 
 // Broadcast assigns the next sequence number and delivers to subscribers.
@@ -179,38 +187,35 @@ func (h *Hub) Broadcast(event loop.Event) {
 	h.mu.Unlock()
 }
 
-// BufferedFrom reports the oldest frame the ring still holds. A client
-// resuming from an older seq missed frames the hub can no longer replay, so
-// the pump can tell it to refetch instead of silently showing a hole.
-func (h *Hub) BufferedFrom() (int64, bool) {
+// CanReplay reports whether the ring still holds every frame after since. Zero
+// means from the run's start. Otherwise a cursor the ring cannot serve (frames
+// evicted, or left over from another run) must be answered with a refetch
+// instead of a silent hole.
+func (h *Hub) CanReplay(since int64) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if len(h.buf) == 0 {
-		return 0, false
+	if since == 0 {
+		since = h.base
 	}
-	return h.buf[0].Seq, true
+	if since < h.base || since > h.seq {
+		return false
+	}
+	return len(h.buf) == 0 || since >= h.buf[0].Seq-1
 }
 
-// LatestSeq reports the highest assigned sequence. A client cursor above it
-// came from a previous run's hub (each run numbers from one), so replaying
-// nothing would look like "no events yet" when the run is already underway.
-func (h *Hub) LatestSeq() int64 {
+// HasAfter reports whether a frame newer than since was broadcast.
+func (h *Hub) HasAfter(since int64) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return h.seq
+	return h.seq > since
 }
 
 // Subscribe registers a live subscriber. When since != nil the buffered
-// frames newer than since are returned for replay first.
+// frames newer than since are returned for replay first. On a closed hub a
+// cursor still gets its replay, with a channel that is already closed.
 func (h *Hub) Subscribe(since *int64) (id string, ch <-chan Frame, replay []Frame) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if h.closed {
-		return "", nil, nil
-	}
-	id = newSubID()
-	sub := newSubscriber()
-	h.subs[id] = sub
 	if since != nil {
 		for _, f := range h.buf {
 			if f.Seq > *since {
@@ -218,6 +223,17 @@ func (h *Hub) Subscribe(since *int64) (id string, ch <-chan Frame, replay []Fram
 			}
 		}
 	}
+	if h.closed {
+		if since == nil {
+			return "", nil, nil
+		}
+		over := make(chan Frame)
+		close(over)
+		return "", over, replay
+	}
+	id = newSubID()
+	sub := newSubscriber()
+	h.subs[id] = sub
 	return id, sub.out, replay
 }
 

@@ -32,11 +32,13 @@ func (s *Service) stage(sessionID string, dto Prompt, front bool) (*types.Queued
 	}
 	// A queued prompt is a send too: it unsettles (and Steer inherits this).
 	s.unsettleOnSend(sessionID)
+	utils.MarkHeldFilesSent(sessionID, dto.ContextFiles)
 	qp := &types.QueuedPrompt{
 		ID: utils.RandomID(), SessionID: sessionID, Prompt: dto.Text, ContextFiles: dto.ContextFiles,
 		Annotations: dto.Annotations,
 		ModelID:     dto.ModelID, Provider: dto.Provider, ApprovalMode: dto.ApprovalMode,
 		Source: dto.Source, SourceProvider: dto.SourceProvider, CreatedAt: time.Now().UTC().Format(time.RFC3339),
+		ClientMessageID: dto.ClientMessageID,
 	}
 	for _, a := range dto.Attachments {
 		qp.Attachments = append(qp.Attachments, types.QueuedAttachment{Data: a.Data, MimeType: a.MimeType})
@@ -107,6 +109,7 @@ func (s *Service) EditQueuedPrompt(sessionID string, dto Prompt) (*types.QueuedP
 	}
 	existing.Prompt = dto.Text
 	existing.ContextFiles = dto.ContextFiles
+	utils.MarkHeldFilesSent(sessionID, dto.ContextFiles)
 	existing.Annotations = dto.Annotations
 	existing.ModelID = dto.ModelID
 	existing.Provider = dto.Provider
@@ -121,6 +124,7 @@ func (s *Service) EditQueuedPrompt(sessionID string, dto Prompt) (*types.QueuedP
 		return nil, err
 	}
 	s.mu.Lock()
+	dto.ClientMessageID = existing.ClientMessageID
 	s.pending[existing.ID] = dto
 	s.mu.Unlock()
 	s.broadcastQueue(sessionID, false)
@@ -283,6 +287,7 @@ func storedToPrompt(qp *types.QueuedPrompt) Prompt {
 		Text: qp.Prompt, ContextFiles: qp.ContextFiles, Annotations: qp.Annotations,
 		ModelID: qp.ModelID, Provider: qp.Provider,
 		ApprovalMode: qp.ApprovalMode, Source: qp.Source, SourceProvider: qp.SourceProvider,
+		ClientMessageID: qp.ClientMessageID,
 	}
 	for _, a := range qp.Attachments {
 		out.Attachments = append(out.Attachments, Attachment{Data: a.Data, MimeType: a.MimeType})

@@ -81,3 +81,12 @@ console-server-*
 # Agent harness runtime state
 .console-harness/
 .console-harness-e2e/
+
+# Node dependencies
+node_modules/
+
+# Local toolchains (e.g. a newer Node for the control plane)
+.tools/
+
+# Box-local caches
+.box-cache/

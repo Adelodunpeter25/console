@@ -52,7 +52,9 @@ func New() *Service {
 
 // Subscribe attaches a viewer to receive desktop video frames and clipboard text.
 // If the capture session is not active, it initializes the display and starts voxl.
-func (s *Service) Subscribe(ctx context.Context, handler FrameHandler, clip ClipboardHandler) (func(), error) {
+// saver asks for a low bitrate for a metered or slow connection. All viewers
+// share one capture, so the first one to connect decides.
+func (s *Service) Subscribe(ctx context.Context, handler FrameHandler, clip ClipboardHandler, saver bool) (func(), error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -62,14 +64,18 @@ func (s *Service) Subscribe(ctx context.Context, handler FrameHandler, clip Clip
 			return nil, fmt.Errorf("computer: failed to prepare display: %w", err)
 		}
 
-		sess, err := newVoxlSession(voxlConfig{
+		cfg := voxlConfig{
 			Display:      display,
 			Preset:       "ultrafast",
 			FPS:          60,
 			MaxKbps:      30000,
 			MinKbps:      2000,
 			EnableResize: true,
-		})
+		}
+		if saver {
+			cfg.FPS, cfg.MaxKbps, cfg.MinKbps = 15, 1500, 300
+		}
+		sess, err := newVoxlSession(cfg)
 		if err != nil {
 			return nil, fmt.Errorf("computer: failed to create voxl session: %w", err)
 		}

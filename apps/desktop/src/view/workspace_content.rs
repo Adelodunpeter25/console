@@ -8,8 +8,8 @@ use console_ui::{
     notice_banner, queued_prompts_stack,
 };
 use gpui::{
-    App, AppContext, Context, InteractiveElement, IntoElement, ParentElement,
-    StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder, px,
+    App, AppContext, Context, IntoElement, ParentElement, Styled, Window, div,
+    prelude::FluentBuilder, px,
 };
 use std::rc::Rc;
 
@@ -167,6 +167,17 @@ impl ConsoleDesktopApp {
             return div().size_full().child(computer).into_any_element();
         }
 
+        if let Some(console_core::WorkspaceTabConfig::AgentBrowser {
+            session_id,
+            server_id,
+            ..
+        }) = active_tab
+        {
+            self.refresh_stale_agent_browser_tabs(session_id, cx);
+            let view = self.agent_browser_view(session_id, server_id.as_deref(), cx);
+            return div().size_full().child(view).into_any_element();
+        }
+
         if let Some(console_core::WorkspaceTabConfig::PullRequest {
             server_id,
             owner,
@@ -196,12 +207,14 @@ impl ConsoleDesktopApp {
                     view
                 }
             };
-            view.update(cx, |view, _cx| {
+            let fresh_client = self.client_for_server(server_id);
+            view.update(cx, |view, cx| {
                 view.set_on_open_session(std::rc::Rc::new(move |session_id, _window, cx| {
                     if let Some(app) = app_entity.upgrade() {
                         app.update(cx, |this, cx| this.select_and_open_session(session_id, cx));
                     }
                 }));
+                view.set_detail_client(fresh_client, cx);
             });
             return div().size_full().child(view).into_any_element();
         }
@@ -447,9 +460,6 @@ impl ConsoleDesktopApp {
                         .size_bytes
                         .map(console_ui::format_bytes)
                         .unwrap_or_else(|| "Unknown".to_string());
-                    let open_path = path.clone();
-                    let reveal_path = path.clone();
-                    let entity = cx.entity().downgrade();
                     return div()
                         .size_full()
                         .flex()
@@ -484,56 +494,6 @@ impl ConsoleDesktopApp {
                                         .text_color(theme.text_secondary)
                                         .child(details.mime_label)
                                         .child(size_label),
-                                )
-                                .child(
-                                    div()
-                                        .flex()
-                                        .gap(px(8.0))
-                                        .mt(px(6.0))
-                                        .child(
-                                            div()
-                                                .id("details-open-external")
-                                                .px(px(14.0))
-                                                .py(px(6.0))
-                                                .rounded(px(6.0))
-                                                .bg(theme.inverse)
-                                                .text_color(theme.on_inverse)
-                                                .text_size(px(12.0))
-                                                .font_weight(gpui::FontWeight::MEDIUM)
-                                                .cursor_pointer()
-                                                .hover(|s| s.opacity(0.9))
-                                                .on_click({
-                                                    move |_, _window, cx| {
-                                                        if let Some(app) = entity.upgrade() {
-                                                            app.update(cx, |this, cx| {
-                                                                this.open_file_externally(
-                                                                    &open_path, cx,
-                                                                );
-                                                            });
-                                                        }
-                                                    }
-                                                })
-                                                .child("Open externally"),
-                                        )
-                                        .child(
-                                            div()
-                                                .id("details-reveal")
-                                                .px(px(14.0))
-                                                .py(px(6.0))
-                                                .rounded(px(6.0))
-                                                .border_1()
-                                                .border_color(theme.border)
-                                                .text_color(theme.text)
-                                                .text_size(px(12.0))
-                                                .cursor_pointer()
-                                                .hover(|s| s.bg(theme.overlay))
-                                                .on_click(move |_event, _window, cx| {
-                                                    cx.reveal_path(std::path::Path::new(
-                                                        &reveal_path,
-                                                    ));
-                                                })
-                                                .child("Reveal in Finder"),
-                                        ),
                                 ),
                         )
                         .into_any_element();
@@ -584,6 +544,8 @@ impl ConsoleDesktopApp {
         cx.spawn(async move |_, cx| {
             let token = client.transport().auth_token().await;
             let url = client.fs.media_url(&file_path, token.as_deref()).await;
+            // An unaddressed client builds a host-less URL the player cannot load.
+            let url = url.starts_with("http").then_some(url);
             let _ = cx.update(|cx| {
                 let _ = window_handle.update(cx, |_, window, cx| {
                     if let Some(app) = entity.upgrade() {
@@ -593,6 +555,14 @@ impl ConsoleDesktopApp {
                             if !this.file_media_views.contains_key(&file_path)
                                 && this.file_path_is_open(&file_path)
                             {
+                                let Some(url) = url else {
+                                    this.set_error(
+                                        "Couldn't reach the server that owns this file."
+                                            .to_string(),
+                                        cx,
+                                    );
+                                    return;
+                                };
                                 let view = cx.new(|cx| {
                                     console_ui::FileMediaView::new(
                                         file_path.clone(),
@@ -612,12 +582,6 @@ impl ConsoleDesktopApp {
             });
         })
         .detach();
-    }
-
-    /// Open a file with the OS default handler (details card's
-    /// "Open externally").
-    pub(crate) fn open_file_externally(&mut self, path: &str, cx: &mut Context<Self>) {
-        cx.open_with_system(std::path::Path::new(path));
     }
 
     /// Fetch-on-demand the decoded image for `path`, answering the current
@@ -854,6 +818,8 @@ impl ConsoleDesktopApp {
             .get(&tab_id)
             .cloned()
             .unwrap_or_default();
+        // One-shot: scroll to the revealed row on the next painted frame.
+        let reveal_path = self.file_tree_reveal_path.take();
         let entity = cx.entity().downgrade();
         let entity_for_select = entity.clone();
         let on_toggle_folder: Rc<dyn Fn(String, &mut Window, &mut App)> = {
@@ -890,20 +856,14 @@ impl ConsoleDesktopApp {
                     app.update(cx, |this, cx| this.download_file_tree_file(path, cx));
                 }
             });
-        let entity_delete = entity.clone();
+        let entity_delete = entity;
         let on_delete: Rc<dyn Fn(String, bool, &mut Window, &mut App)> =
             Rc::new(move |path, is_dir, _w, cx| {
                 if let Some(app) = entity_delete.upgrade() {
-                    app.update(cx, |this, cx| {
-                        this.delete_file_tree_entry(path, is_dir, cx)
-                    });
+                    app.update(cx, |this, cx| this.delete_file_tree_entry(path, is_dir, cx));
                 }
             });
-        let scroll_handle = self
-            .file_tree_scrolls
-            .entry(tab_id.clone())
-            .or_default()
-            .clone();
+        let scroll_handle = self.file_tree_scrolls.entry(tab_id).or_default().clone();
         div()
             .size_full()
             .min_h_0()
@@ -923,6 +883,8 @@ impl ConsoleDesktopApp {
                     .on_open_browser(Some(on_open_browser))
                     .on_download(Some(on_download))
                     .on_delete(Some(on_delete))
+                    .loading(self.file_tree_loading)
+                    .reveal_path(reveal_path)
                     .track_scroll(scroll_handle),
                 ),
             )
@@ -969,6 +931,7 @@ impl ConsoleDesktopApp {
             if !self.changes_review_data.contains_key(&rows_key) {
                 self.changes_review_data
                     .insert(rows_key.clone(), Rc::from([]));
+                self.changes_review_rows_loading.insert(rows_key.clone());
                 self.fetch_changes_review_data(
                     &tab_id,
                     server_id.as_deref(),
@@ -1019,7 +982,7 @@ impl ConsoleDesktopApp {
                 self.fetch_changes_review_commits(
                     server_id.as_deref(),
                     repo_path.clone(),
-                    query.clone(),
+                    query,
                     cx,
                 );
             }
@@ -1031,6 +994,13 @@ impl ConsoleDesktopApp {
             .cloned()
             .unwrap_or_else(|| Rc::from([]));
         let changes_error = self.changes_review_errors.get(&checkout_key).cloned();
+        let rows_loading = if commit.is_some() {
+            self.changes_review_rows_loading.contains(&rows_key)
+        } else {
+            !repo_path.is_empty()
+                && changes_error.is_none()
+                && !self.changes_review_status.contains_key(&checkout_key)
+        };
         let expanded = self
             .changes_review_expanded
             .get(&tab_id)
@@ -1142,7 +1112,7 @@ impl ConsoleDesktopApp {
         // tab holds, not something that opens another tab.
         let on_pick_commit: console_ui::viewer::review_tab::ReviewPickCommitHandler = {
             let entity = entity.clone();
-            let session_id = session_id.clone();
+            let session_id = session_id;
             Rc::new(
                 move |sha: Option<String>, _window: &mut Window, cx: &mut gpui::App| {
                     if let Some(app) = entity.upgrade() {
@@ -1155,7 +1125,7 @@ impl ConsoleDesktopApp {
         };
         // Scrolling to the end of the loaded history asks for the next page.
         let on_load_more: console_ui::viewer::review_tab::ReviewLoadMoreHandler = {
-            let entity = entity.clone();
+            let entity = entity;
             let repo_path = repo_path.clone();
             let server_id = server_id.clone();
             let checkout_key = checkout_key.clone();
@@ -1302,7 +1272,7 @@ impl ConsoleDesktopApp {
         let commit_list_new = !self.changes_review_commit_list.contains_key(&checkout_key);
         let commit_list_state = self
             .changes_review_commit_list
-            .entry(checkout_key.clone())
+            .entry(checkout_key)
             .or_insert_with(|| gpui::ListState::new(0, gpui::ListAlignment::Top, px(0.0)))
             .clone();
 
@@ -1332,8 +1302,9 @@ impl ConsoleDesktopApp {
             on_pick_commit,
         )
         .list_state(list_state)
-        .commit_list_state(commit_list_state.clone())
-        .empty_message(changes_error);
+        .commit_list_state(commit_list_state)
+        .empty_message(changes_error)
+        .rows_loading(rows_loading);
         // The scroll listener is installed on the row list itself, and only
         // when that list is new: it cannot be replaced from a render, and
         // re-registering every frame would drop the handler that is mid-scroll.
@@ -1367,6 +1338,7 @@ impl ConsoleDesktopApp {
         // path, this is the floor under a missed event.
         if let Some(session_id) = snapshot.session_id.as_deref() {
             self.refresh_stale_session_pull_requests(session_id, cx);
+            self.refresh_stale_agent_browser_tabs(session_id, cx);
         }
 
         let pane_session_id = snapshot.session_id.clone();
@@ -1584,9 +1556,29 @@ impl ConsoleDesktopApp {
                 }
             })
             .collect();
+        let watch_live_pill = pane_session_id.as_ref().and_then(|session_id| {
+            let tabs = self.agent_browser_tabs.get(session_id)?;
+            if tabs.is_empty() {
+                return None;
+            }
+            let entity = entity.clone();
+            let session_id = session_id.clone();
+            Some(Rc::new(move |_window: &mut Window, cx: &mut App| {
+                if let Some(app) = entity.upgrade() {
+                    app.update(cx, |this, cx| {
+                        this.watch_agent_browser(&session_id, cx);
+                    });
+                }
+            })
+                as Rc<dyn Fn(&mut Window, &mut App) + 'static>)
+        });
+        let browser_preview = pane_session_id
+            .as_deref()
+            .and_then(|session_id| self.agent_browser_preview(session_id, cx));
         let pills_key = format!("composer-pills-{pane_id}");
         let composer_pills_row = composer_pills(
             &pills_key,
+            watch_live_pill,
             subagents_pill,
             shells_pill,
             automations_pill,
@@ -1622,6 +1614,10 @@ impl ConsoleDesktopApp {
                     // once during app initialization, not mutated from this
                     // render path.
                     .child(pane_transcript)
+                    // Before the pills, so their popovers open over it.
+                    .when_some(browser_preview, |el, preview| {
+                        el.child(gpui::deferred(preview))
+                    })
                     // Status pills float over the transcript's bottom edge rather
                     // than occupying a band of their own; the transcript keeps a
                     // matching bottom inset so the last row can scroll clear.
@@ -1652,10 +1648,14 @@ impl ConsoleDesktopApp {
                             }
                         })),
                         // Retry/Discard only make sense on a persistent error
-                        // (the failed worktree launch), not on every
+                        // (the failed box or worktree launch), not on every
                         // transient one.
                         if error_persistent {
-                            Self::worktree_launch_actions(pane_session_id.clone(), cx)
+                            Self::provisioned_launch_actions(
+                                pane_session_id.clone(),
+                                snapshot.launch_kind.as_deref() == Some("box"),
+                                cx,
+                            )
                         } else {
                             Vec::new()
                         },
@@ -1666,8 +1666,13 @@ impl ConsoleDesktopApp {
             .when(
                 snapshot.launch_state.as_deref() == Some("provisioning"),
                 |el| {
-                    // The server is cutting the worktree for this brand-new chat;
+                    // The server is provisioning this brand-new chat's folder;
                     // the prompt auto-runs the moment it exists.
+                    let label = if snapshot.launch_kind.as_deref() == Some("box") {
+                        "Creating box…"
+                    } else {
+                        "Creating worktree…"
+                    };
                     el.child(centered_stripe(
                         div()
                             .w_full()
@@ -1680,7 +1685,7 @@ impl ConsoleDesktopApp {
                             .border_color(theme.border)
                             .text_size(px(11.5))
                             .text_color(theme.text_secondary)
-                            .child("Creating worktree…"),
+                            .child(label),
                         6.0,
                     ))
                 },
@@ -1947,10 +1952,11 @@ impl ConsoleDesktopApp {
         })
     }
 
-    /// The Retry/Discard pair a persistent (failed worktree launch) banner
-    /// carries; empty for transient errors.
-    fn worktree_launch_actions(
+    /// The Retry/Discard pair a persistent (failed box or worktree launch)
+    /// banner carries; empty for transient errors.
+    fn provisioned_launch_actions(
         session_id: Option<String>,
+        box_launch: bool,
         cx: &Context<Self>,
     ) -> Vec<console_ui::common::BannerAction> {
         let session_id = session_id.unwrap_or_default();
@@ -1965,7 +1971,7 @@ impl ConsoleDesktopApp {
                 on_click: Rc::new(move |cx: &mut App| {
                     if let Some(app) = retry_entity.upgrade() {
                         app.update(cx, |this, cx| {
-                            this.retry_worktree_launch(retry_session.clone(), cx);
+                            this.retry_provisioned_launch(retry_session.clone(), box_launch, cx);
                         });
                     }
                 }),
@@ -1975,7 +1981,7 @@ impl ConsoleDesktopApp {
                 on_click: Rc::new(move |cx: &mut App| {
                     if let Some(app) = discard_entity.upgrade() {
                         app.update(cx, |this, cx| {
-                            this.discard_worktree_launch(discard_session.clone(), cx);
+                            this.discard_provisioned_launch(discard_session.clone(), cx);
                         });
                     }
                 }),
@@ -2119,12 +2125,17 @@ impl ConsoleDesktopApp {
                             if prompt.trim().is_empty() {
                                 return;
                             }
+                            let composer = this.composer_for_pane(&pane_id);
+                            if composer.read(cx).has_pending_uploads() {
+                                this.set_error(
+                                    "Hold on — a file is still uploading. Send again once its chip finishes.",
+                                    cx,
+                                );
+                                return;
+                            }
                             let attachments = this.attachments_for_pane(&pane_id).to_vec();
                             let annotations = this.annotations_for_pane(&pane_id).to_vec();
-                            let context_files =
-                                console_shared::composer::mentions::submitted_mention_paths(
-                                    this.composer_for_pane(&pane_id).read(cx).mentions(),
-                                );
+                            let context_files = composer.read(cx).ready_mention_paths();
                             if this.is_active_session_running_for_pane(&pane_id) {
                                 this.queue_prompt_for_pane(
                                     pane_id.clone(),
@@ -2214,12 +2225,17 @@ impl ConsoleDesktopApp {
                         if prompt.trim().is_empty() {
                             return;
                         }
+                        let composer = this.composer_for_pane(&pane_id);
+                        if composer.read(cx).has_pending_uploads() {
+                            this.set_error(
+                                "Hold on — a file is still uploading. Send again once its chip finishes.",
+                                cx,
+                            );
+                            return;
+                        }
                         let attachments = this.attachments_for_pane(&pane_id).to_vec();
                         let annotations = this.annotations_for_pane(&pane_id).to_vec();
-                        let context_files =
-                            console_shared::composer::mentions::submitted_mention_paths(
-                                this.composer_for_pane(&pane_id).read(cx).mentions(),
-                            );
+                        let context_files = composer.read(cx).ready_mention_paths();
                         this.queue_prompt_for_pane(
                             pane_id.clone(),
                             prompt,
@@ -2312,6 +2328,26 @@ impl ConsoleDesktopApp {
                 if let Some(app) = entity.upgrade() {
                     app.update(cx, |this, cx| {
                         this.toggle_stt_recording(pane_id.clone(), cx);
+                    });
+                }
+            }
+        })
+        .on_mic_cancel({
+            let entity = entity.clone();
+            move |_w, cx| {
+                if let Some(app) = entity.upgrade() {
+                    app.update(cx, |this, cx| {
+                        this.cancel_speech_recording(cx);
+                    });
+                }
+            }
+        })
+        .on_mic_error_dismiss({
+            let entity = entity.clone();
+            move |_w, cx| {
+                if let Some(app) = entity.upgrade() {
+                    app.update(cx, |this, cx| {
+                        this.clear_mic_error(cx);
                     });
                 }
             }

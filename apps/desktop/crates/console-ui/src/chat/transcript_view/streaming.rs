@@ -35,6 +35,29 @@ impl TranscriptView {
         }
     }
 
+    /// The run stops for a question but is not finished: keep its activity
+    /// open and freeze the header time at the moment it paused.
+    pub fn pause_run_for_question(&mut self, cx: &mut Context<Self>) {
+        let now = chrono::Utc::now().timestamp();
+        let streaming_started_at = self.streaming_started_at;
+        let Some(turn) = self.turns.last_mut() else {
+            return;
+        };
+        let created_at = turn.created_at;
+        let Some(run) = turn.run.as_mut() else {
+            return;
+        };
+        if let Some(started_at) = run.started_at.or(streaming_started_at).or(created_at) {
+            run.elapsed_ms = (now - started_at).max(0) * 1000;
+        }
+        let mut state = self.tool_calls_state.borrow_mut();
+        state.collapsed_runs.remove(&run.run_id);
+        state.expanded_runs.insert(run.run_id.clone());
+        drop(state);
+        self.remeasure_active_run_owner();
+        cx.notify();
+    }
+
     pub fn finish_streaming(&mut self, cx: &mut Context<Self>) {
         let fallback_started_at = self.streaming_started_at;
         self.is_streaming = false;
@@ -130,6 +153,20 @@ impl TranscriptView {
         cx: &mut Context<Self>,
     ) {
         self.live.clear();
+        // Frames replayed after a reconnect can repeat a reply the reloaded
+        // transcript already holds.
+        let already_shown = message.id.is_some()
+            && self
+                .turns
+                .iter()
+                .flat_map(|turn| &turn.responses)
+                .any(|response| {
+                    matches!(response, AgentMessage::Assistant { id, .. } if *id == message.id)
+                });
+        if already_shown {
+            self.flush_stream_render(cx);
+            return;
+        }
         let has_tool_call = message
             .content
             .iter()
@@ -137,7 +174,28 @@ impl TranscriptView {
         if has_tool_call {
             let mut pending_results = std::mem::take(&mut self.pending_results);
             let run = self.ensure_tail_run();
+            let replayed = message.content.iter().any(|part| {
+                matches!(part, AssistantContentPart::ToolCall { call }
+                if run.events.iter().any(|event| {
+                    matches!(event, ActivityEvent::ToolCall(e) if e.call.id == call.id)
+                }))
+            });
             for part in message.content {
+                if replayed
+                    && run.events.iter().any(|event| match (event, &part) {
+                        (
+                            ActivityEvent::Thinking { text: shown, .. },
+                            AssistantContentPart::Thinking { text },
+                        ) => shown == text,
+                        (
+                            ActivityEvent::Text { text: shown, .. },
+                            AssistantContentPart::Text { text, .. },
+                        ) => shown == text,
+                        _ => false,
+                    })
+                {
+                    continue;
+                }
                 match part {
                     AssistantContentPart::Thinking { text } if !text.trim().is_empty() => {
                         let id = format!("{}-thinking-{}", run.run_id, run.events.len());

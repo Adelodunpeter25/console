@@ -7,7 +7,7 @@ import (
 	"github.com/MoeForge/moego/json"
 	"strings"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/accounts"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/auth"
@@ -21,7 +21,7 @@ import (
 func RegisterAuthRoutes(app *fiber.App, authSvc *auth.AuthService) {
 	h := app.Group("/api/auth")
 
-	h.Get("/status", func(c *fiber.Ctx) error {
+	h.Get("/status", func(c fiber.Ctx) error {
 		raw, err := protoMarshal.Marshal(authStatusToProto(authSvc.GetStatus()))
 		if err != nil {
 			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"success": false, "error": "encode failed"})
@@ -29,11 +29,11 @@ func RegisterAuthRoutes(app *fiber.App, authSvc *auth.AuthService) {
 		return c.JSON(fiber.Map{"success": true, "data": json.RawMessage(raw)})
 	})
 
-	h.Post("/login/url", func(c *fiber.Ctx) error {
+	h.Post("/login/url", func(c fiber.Ctx) error {
 		var req struct {
 			Provider string `json:"provider"`
 		}
-		if err := c.BodyParser(&req); err != nil {
+		if err := c.Bind().Body(&req); err != nil {
 			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"success": false, "error": "Invalid request body."})
 		}
 		if req.Provider == "" {
@@ -55,13 +55,13 @@ func RegisterAuthRoutes(app *fiber.App, authSvc *auth.AuthService) {
 		}
 	})
 
-	h.Post("/login/callback", func(c *fiber.Ctx) error {
+	h.Post("/login/callback", func(c fiber.Ctx) error {
 		var req struct {
 			Provider string `json:"provider"`
 			Code     string `json:"code"`
 			State    string `json:"state"`
 		}
-		if err := c.BodyParser(&req); err != nil {
+		if err := c.Bind().Body(&req); err != nil {
 			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"success": false, "error": "Invalid request body."})
 		}
 		if req.Provider == "" {
@@ -86,7 +86,7 @@ func RegisterAuthRoutes(app *fiber.App, authSvc *auth.AuthService) {
 		}
 	})
 
-	h.Get("/project-id/:provider", func(c *fiber.Ctx) error {
+	h.Get("/project-id/:provider", func(c fiber.Ctx) error {
 		provider := c.Params("provider")
 		if provider != "antigravity" {
 			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"success": false, "error": "Invalid provider."})
@@ -102,12 +102,12 @@ func RegisterAuthRoutes(app *fiber.App, authSvc *auth.AuthService) {
 		return c.JSON(fiber.Map{"success": true, "data": json.RawMessage(raw)})
 	})
 
-	h.Post("/project-id", func(c *fiber.Ctx) error {
+	h.Post("/project-id", func(c fiber.Ctx) error {
 		var req struct {
 			Provider  string  `json:"provider"`
 			ProjectID *string `json:"projectId"`
 		}
-		if err := c.BodyParser(&req); err != nil {
+		if err := c.Bind().Body(&req); err != nil {
 			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"success": false, "error": "Invalid request body."})
 		}
 		if req.Provider != "antigravity" {
@@ -131,7 +131,7 @@ func RegisterAuthRoutes(app *fiber.App, authSvc *auth.AuthService) {
 		return c.JSON(fiber.Map{"success": true, "data": json.RawMessage(raw)})
 	})
 
-	h.Patch("/accounts/:provider/:id", func(c *fiber.Ctx) error {
+	h.Patch("/accounts/:provider/:id", func(c fiber.Ctx) error {
 		provider, id := c.Params("provider"), c.Params("id")
 		if !accountProviderSupported(provider) {
 			return accountProviderUnsupported(c, provider)
@@ -140,7 +140,7 @@ func RegisterAuthRoutes(app *fiber.App, authSvc *auth.AuthService) {
 			Active *bool   `json:"active"`
 			Label  *string `json:"label"`
 		}
-		if err := c.BodyParser(&req); err != nil {
+		if err := c.Bind().Body(&req); err != nil {
 			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"success": false, "error": "Invalid request body."})
 		}
 		if req.Active == nil && req.Label == nil {
@@ -150,7 +150,7 @@ func RegisterAuthRoutes(app *fiber.App, authSvc *auth.AuthService) {
 		return accountMutationResponse(c, provider, status, err)
 	})
 
-	h.Delete("/accounts/:provider/:id", func(c *fiber.Ctx) error {
+	h.Delete("/accounts/:provider/:id", func(c fiber.Ctx) error {
 		provider, id := c.Params("provider"), c.Params("id")
 		if !accountProviderSupported(provider) {
 			return accountProviderUnsupported(c, provider)
@@ -175,13 +175,13 @@ func accountProviderSupported(provider string) bool {
 
 // accountProviderUnsupported answers for providers without accounts:
 // anything outside the supported set is a bad request.
-func accountProviderUnsupported(c *fiber.Ctx, provider string) error {
+func accountProviderUnsupported(c fiber.Ctx, provider string) error {
 	return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"success": false, "error": "Invalid OAuth provider."})
 }
 
 // accountMutationResponse renders the post-mutation status, mapping the
 // shared error sentinels to their HTTP codes. err==nil is the success path.
-func accountMutationResponse(c *fiber.Ctx, provider string, status auth.ProviderAuthStatus, err error) error {
+func accountMutationResponse(c fiber.Ctx, provider string, status auth.ProviderAuthStatus, err error) error {
 	if err != nil {
 		switch {
 		case errors.Is(err, accounts.ErrNotFound):
@@ -211,11 +211,11 @@ func accountMutationResponse(c *fiber.Ctx, provider string, status auth.Provider
 // The token itself never crosses this boundary — the response carries only
 // the cached username and scopes.
 func registerGitHubAuthRoutes(h fiber.Router, authSvc *auth.AuthService) {
-	h.Post("/github/pat", func(c *fiber.Ctx) error {
+	h.Post("/github/pat", func(c fiber.Ctx) error {
 		var req struct {
 			Token string `json:"token"`
 		}
-		if err := c.BodyParser(&req); err != nil {
+		if err := c.Bind().Body(&req); err != nil {
 			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"success": false, "error": "Invalid request body."})
 		}
 		if strings.TrimSpace(req.Token) == "" {
@@ -244,7 +244,7 @@ func registerGitHubAuthRoutes(h fiber.Router, authSvc *auth.AuthService) {
 		return c.JSON(fiber.Map{"success": true, "data": json.RawMessage(raw)})
 	})
 
-	h.Get("/github/status", func(c *fiber.Ctx) error {
+	h.Get("/github/status", func(c fiber.Ctx) error {
 		raw, err := protoMarshal.Marshal(githubStatusToProto(auth.GitHubStatus()))
 		if err != nil {
 			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"success": false, "error": "encode failed"})
@@ -252,7 +252,7 @@ func registerGitHubAuthRoutes(h fiber.Router, authSvc *auth.AuthService) {
 		return c.JSON(fiber.Map{"success": true, "data": json.RawMessage(raw)})
 	})
 
-	h.Post("/github/logout", func(c *fiber.Ctx) error {
+	h.Post("/github/logout", func(c fiber.Ctx) error {
 		if err := authSvc.DisconnectGitHub(); err != nil {
 			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"success": false, "error": err.Error()})
 		}

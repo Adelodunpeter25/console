@@ -12,11 +12,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -89,16 +89,23 @@ fun ToolCallRow(
         mutableStateOf<List<SharedNative.FileDiff>>(emptyList())
     }
     var diffsLoading by remember(call.id, matchedChanges) { mutableStateOf(false) }
+    // Also when a result lands in a row that is already open. A body the server
+    // is still saving fails to load; opening the row again asks once more.
+    LaunchedEffect(open, call.id, result?.resultMessageId) {
+        val messageId = result?.resultMessageId
+        if (open && messageId != null && result.omittedSize > 0) onExpandToolCall(messageId, call.id)
+    }
     LaunchedEffect(open, matchedChanges, sessionId) {
         if (!open || matchedChanges.isEmpty() || diffs.isNotEmpty() || diffsLoading) {
             return@LaunchedEffect
         }
         diffsLoading = true
         try {
-            diffs = matchedChanges.map { change ->
-                val d = AppContainer.sessionRepository.loadChangeDiff(sessionId, change.path, change.turn_index)
-                SharedNative.FileDiff(change.path, SharedNative.diffFromParsed(d?.parsed_diff))
-            }
+            diffs =
+                matchedChanges.map { change ->
+                    val d = AppContainer.sessionRepository.loadChangeDiff(sessionId, change.path, change.turn_index)
+                    SharedNative.FileDiff(change.path, SharedNative.diffFromParsed(d?.parsed_diff))
+                }
         } catch (_: Exception) {
             // Keep the row counts; the diff area stays empty on failure.
         } finally {
@@ -113,13 +120,8 @@ fun ToolCallRow(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .clickable {
-                        val next = !open
-                        open = next
-                        if (next && result != null && result.omittedSize > 0 && result.resultMessageId != null) {
-                            onExpandToolCall(result.resultMessageId, call.id)
-                        }
-                    }.padding(horizontal = 2.dp, vertical = 6.dp),
+                    .clickable { open = !open }
+                    .padding(horizontal = 2.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (call.isFileTarget && filePath != null) {
@@ -155,7 +157,7 @@ fun ToolCallRow(
                 Spacer(Modifier.width(6.dp))
             }
             if (result == null) {
-                CircularProgressIndicator(color = NewTheme.TextMuted, strokeWidth = 2.dp, modifier = Modifier.size(15.dp))
+                LoadingIndicator(color = NewTheme.TextMuted, modifier = Modifier.size(15.dp))
             } else if (result.isError) {
                 Icon(TablerIcons.Outline.AlertTriangle, contentDescription = null, tint = NewTheme.Danger, modifier = Modifier.size(15.dp))
             } else {
@@ -343,6 +345,7 @@ private fun appendPretty(
             }
             out.append(pad).append("}")
         }
+
         is kotlinx.serialization.json.JsonArray -> {
             if (element.isEmpty()) {
                 out.append("[]")
@@ -357,7 +360,9 @@ private fun appendPretty(
             }
             out.append(pad).append("]")
         }
-        is kotlinx.serialization.json.JsonPrimitive ->
+
+        is kotlinx.serialization.json.JsonPrimitive -> {
             out.append(if (element.isString) "\"" + element.content.replace("\\", "\\\\").replace("\"", "\\\"") + "\"" else element.content)
+        }
     }
 }

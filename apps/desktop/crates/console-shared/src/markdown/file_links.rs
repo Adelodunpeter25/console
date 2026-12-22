@@ -26,6 +26,36 @@ pub fn is_web_url(link: &str) -> bool {
     is_http_url(link) || starts("ws://") || starts("wss://")
 }
 
+/// False for an `http(s)`/`ws(s)` address whose host cannot exist, such as the
+/// abbreviated `https://p-…`. Other links have no host to judge and pass.
+pub fn has_valid_web_host(link: &str) -> bool {
+    if !is_web_url(link) {
+        return true;
+    }
+    let Some((_, rest)) = link.trim().split_once("://") else {
+        return false;
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    let authority = authority.rsplit('@').next().unwrap_or(authority);
+    if let Some(ipv6) = authority.strip_prefix('[') {
+        return ipv6.contains(']');
+    }
+    let host = authority
+        .split_once(':')
+        .map_or(authority, |(host, _)| host);
+    let host = host.strip_suffix('.').unwrap_or(host);
+    host.split('.').all(|label| {
+        !label.is_empty()
+            && label.chars().all(|c| {
+                c.is_ascii_alphanumeric()
+                    || matches!(c, '-' | '_')
+                    || (!c.is_ascii()
+                        && !c.is_whitespace()
+                        && !matches!(c, '\u{2024}'..='\u{2026}'))
+            })
+    })
+}
+
 /// True when `link` targets an HTML file (`.html` or `.htm`).
 pub fn is_html_link(link: &str) -> bool {
     let path = strip_line_suffix(link.trim());
@@ -86,7 +116,7 @@ fn has_authority_prefix(link: &str) -> bool {
     !host.is_empty()
         && !host.starts_with('.')
         && (host.contains('.') || host.chars().all(|c| c.is_ascii_digit()))
-        && host.split('.').last().is_some_and(|label| {
+        && host.split('.').next_back().is_some_and(|label| {
             !label.is_empty() && label.chars().all(|c| c.is_ascii_alphanumeric())
         })
 }

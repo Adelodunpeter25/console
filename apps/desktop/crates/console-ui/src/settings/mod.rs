@@ -1,5 +1,6 @@
 //! Shared settings view-models and UI components.
 
+pub mod account_page;
 pub mod api_key_section;
 pub mod browser_page;
 pub mod deleted_chats_page;
@@ -13,14 +14,13 @@ pub mod models_page;
 pub mod projects_page;
 pub mod prompts_page;
 pub mod providers_page;
-pub mod server_modal;
-pub mod servers_page;
 pub mod settings_shell;
 pub mod stt_section;
 pub mod updates_page;
 pub mod usage_page;
 pub mod usage_stats_view;
 
+pub use account_page::*;
 pub use api_key_section::*;
 pub use browser_page::*;
 pub use deleted_chats_page::*;
@@ -34,8 +34,6 @@ pub use models_page::*;
 pub use projects_page::*;
 pub use prompts_page::*;
 pub use providers_page::*;
-pub use server_modal::*;
-pub use servers_page::*;
 pub use settings_shell::*;
 pub use stt_section::*;
 pub use updates_page::*;
@@ -48,7 +46,7 @@ use serde::{Deserialize, Serialize};
 pub enum SettingsTab {
     #[default]
     Providers,
-    Servers,
+    Account,
     Usage,
     Projects,
     Models,
@@ -69,7 +67,7 @@ impl SettingsTab {
     pub fn title(&self) -> &'static str {
         match self {
             Self::Providers => "Providers",
-            Self::Servers => "Servers",
+            Self::Account => "Account",
             Self::Usage => "Usage",
             Self::Projects => "Projects",
             Self::Models => "Models",
@@ -86,7 +84,7 @@ impl SettingsTab {
     pub fn as_str(&self) -> &'static str {
         match self {
             Self::Providers => "providers",
-            Self::Servers => "servers",
+            Self::Account => "account",
             Self::Usage => "usage",
             Self::Projects => "projects",
             Self::Models => "models",
@@ -103,7 +101,7 @@ impl SettingsTab {
     pub fn from_id(id: &str) -> Option<Self> {
         match id {
             "providers" => Some(Self::Providers),
-            "servers" => Some(Self::Servers),
+            "account" => Some(Self::Account),
             "usage" => Some(Self::Usage),
             "projects" => Some(Self::Projects),
             "models" => Some(Self::Models),
@@ -128,6 +126,8 @@ pub enum ProbeState {
     Ok,
     /// The connection dropped and is retrying; not a confirmed outage.
     Reconnecting,
+    /// The server answered but has not paired this device.
+    NotPaired,
     Failed,
 }
 

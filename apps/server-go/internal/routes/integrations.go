@@ -4,12 +4,14 @@
 package routes
 
 import (
+	"context"
 	"errors"
 	"github.com/MoeForge/moego/json"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/integrations"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/jobs"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 
 	consolev1 "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1"
 )
@@ -18,7 +20,7 @@ import (
 // Exported so route tests can build a Fiber app with only these routes,
 // mirroring RegisterAuthRoutes.
 func RegisterIntegrationRoutes(app *fiber.App) {
-	app.Get("/api/integrations", func(c *fiber.Ctx) error {
+	app.Get("/api/integrations", func(c fiber.Ctx) error {
 		raw, err := marshalIntegrations()
 		if err != nil {
 			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"success": false, "error": "encode failed"})
@@ -32,51 +34,79 @@ func RegisterIntegrationRoutes(app *fiber.App) {
 	// state. Failures are 502 with the reason verbatim (unreachable
 	// github.com, checksum mismatch) or 400 for an unsupported platform —
 	// never silent, since a quiet button is worse than none.
-	app.Post("/api/integrations/gh/install", func(c *fiber.Ctx) error {
+	app.Post("/api/integrations/gh/install", func(c fiber.Ctx) error {
 		return installIntegration(c, "gh")
 	})
 
 	// Install the Linux desktop stack (Xvfb + XFCE) the Computer tab
 	// streams. Same response shape and error mapping as the gh route.
-	app.Post("/api/integrations/desktop/install", func(c *fiber.Ctx) error {
+	app.Post("/api/integrations/agent-browser/install", func(c fiber.Ctx) error {
+		return installIntegration(c, "agent-browser")
+	})
+
+	app.Post("/api/integrations/desktop/install", func(c fiber.Ctx) error {
 		return installIntegration(c, "desktop")
+	})
+
+	// Update an outdated gh / Agent Browser to the latest release. Only
+	// offered when the row reports update_available; the handlers re-check
+	// and no-op to current status when already current.
+	app.Post("/api/integrations/gh/update", func(c fiber.Ctx) error {
+		return updateIntegration(c, "gh")
+	})
+
+	app.Post("/api/integrations/agent-browser/update", func(c fiber.Ctx) error {
+		return updateIntegration(c, "agent-browser")
 	})
 
 	// Install Firefox so the desktop's Web Browser menu opens a graphical
 	// browser instead of the terminal fallback.
-	app.Post("/api/integrations/browser/install", func(c *fiber.Ctx) error {
+	app.Post("/api/integrations/browser/install", func(c fiber.Ctx) error {
 		return installIntegration(c, "browser")
 	})
 }
 
-// installIntegration dispatches one install request and answers the full row
-// list, so clients replace state instead of patching a single row.
-func installIntegration(c *fiber.Ctx, id string) error {
-	var err error
-	switch id {
-	case "gh":
-		_, err = integrations.InstallGhCLI(c.Context())
-	case "desktop":
-		_, err = integrations.InstallDesktop(c.Context())
-	case "browser":
-		_, err = integrations.InstallBrowser(c.Context())
-	default:
-		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"success": false, "error": "unknown integration"})
-	}
-	if err != nil {
-		status := fiber.StatusBadGateway
-		if errors.Is(err, integrations.ErrGhPlatformUnsupported) ||
-			errors.Is(err, integrations.ErrDesktopPlatformUnsupported) ||
-			errors.Is(err, integrations.ErrBrowserPlatformUnsupported) {
-			status = fiber.StatusBadRequest
+var integrationInstalls = map[string]func(context.Context) (integrations.IntegrationInfo, error){
+	"gh":            integrations.InstallGhCLI,
+	"agent-browser": integrations.InstallAgentBrowser,
+	"desktop":       integrations.InstallDesktop,
+	"browser":       integrations.InstallBrowser,
+}
+
+var integrationUpdates = map[string]func(context.Context) (integrations.IntegrationInfo, error){
+	"gh":            integrations.UpdateGhCLI,
+	"agent-browser": integrations.UpdateAgentBrowser,
+}
+
+func installIntegration(c fiber.Ctx, id string) error {
+	return runIntegration(c, id, integrationInstalls[id])
+}
+
+func updateIntegration(c fiber.Ctx, id string) error {
+	return runIntegration(c, id, integrationUpdates[id])
+}
+
+// runIntegration runs one install or update and answers the full row list, so
+// clients replace state instead of patching a single row. A package manager
+// can take minutes; the shared key makes a second tap join the first.
+func runIntegration(c fiber.Ctx, id string, apply func(context.Context) (integrations.IntegrationInfo, error)) error {
+	return runOrStart(c, "integration", id, func(jobs.Report) jobs.Outcome {
+		if _, err := apply(context.Background()); err != nil {
+			status := fiber.StatusBadGateway
+			if errors.Is(err, integrations.ErrGhPlatformUnsupported) ||
+				errors.Is(err, integrations.ErrAgentBrowserPlatformUnsupported) ||
+				errors.Is(err, integrations.ErrDesktopPlatformUnsupported) ||
+				errors.Is(err, integrations.ErrBrowserPlatformUnsupported) {
+				status = fiber.StatusBadRequest
+			}
+			return jobFailed(status, err)
 		}
-		return c.Status(status).JSON(fiber.Map{"success": false, "error": err.Error()})
-	}
-	raw, err := marshalIntegrations()
-	if err != nil {
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"success": false, "error": "encode failed"})
-	}
-	return c.JSON(fiber.Map{"success": true, "data": json.RawMessage(raw)})
+		raw, err := marshalIntegrations()
+		if err != nil {
+			return jobFailed(fiber.StatusInternalServerError, errors.New("encode failed"))
+		}
+		return jobOK(json.RawMessage(raw))
+	})
 }
 
 func marshalIntegrations() (json.RawMessage, error) {
@@ -108,6 +138,10 @@ func integrationToProto(info integrations.IntegrationInfo) *consolev1.Integratio
 	}
 	if info.Path != "" {
 		out.BinaryPath = &info.Path
+	}
+	if info.LatestVersion != "" {
+		out.LatestVersion = &info.LatestVersion
+		out.UpdateAvailable = &info.UpdateAvailable
 	}
 	return out
 }

@@ -133,6 +133,10 @@ data class AgentSessionEvent(
     // decoded with Moshi in ChatEvents.
     val context: JsonElement? = null,
     val result: JsonElement? = null,
+    // toolExecutionResult: where the whole body is, and its size in bytes. A
+    // large body arrives as a preview only; both are absent from an older server.
+    val resultMessageId: String? = null,
+    val resultSize: Long? = null,
     val results: List<JsonElement>? = null,
     // backgroundWorkContinue label ("Bash tool completed, continuing agent").
     val message: String? = null,
@@ -175,19 +179,23 @@ data class AgentSessionEvent(
     val work: BackgroundWork?
         get() =
             when (val el = workElement) {
-                is JsonObject ->
+                is JsonObject -> {
                     try {
                         ConsoleJson.decodeFromJsonElement(BackgroundWork.serializer(), el)
                     } catch (_: Exception) {
                         null
                     }
-                else -> null
+                }
+
+                else -> {
+                    null
+                }
             }
 
     val works: List<BackgroundWork>
         get() =
             when (val el = workElement) {
-                is JsonArray ->
+                is JsonArray -> {
                     try {
                         ConsoleJson.decodeFromJsonElement(
                             ListSerializer(BackgroundWork.serializer()),
@@ -196,8 +204,15 @@ data class AgentSessionEvent(
                     } catch (_: Exception) {
                         emptyList()
                     }
-                is JsonObject -> listOfNotNull(work)
-                else -> emptyList()
+                }
+
+                is JsonObject -> {
+                    listOfNotNull(work)
+                }
+
+                else -> {
+                    emptyList()
+                }
             }
 }
 

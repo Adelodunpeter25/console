@@ -1,7 +1,35 @@
 //! The list's filter choices. Scope, state and draft are sent to the server;
 //! checks and review narrow what came back.
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+use serde::{Deserialize, Serialize};
+
+/// What the page keeps between launches, saved as one JSON value so a new
+/// filter is one more field rather than one more storage key.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PullRequestFilters {
+    pub scope: Scope,
+    pub state: StateFilter,
+    pub draft: DraftFilter,
+    pub checks: ChecksFilter,
+    pub review: ReviewFilter,
+    pub project_id: Option<String>,
+}
+
+impl Default for PullRequestFilters {
+    fn default() -> Self {
+        Self {
+            scope: Scope::Mine,
+            state: StateFilter::Open,
+            draft: DraftFilter::All,
+            checks: ChecksFilter::Any,
+            review: ReviewFilter::Any,
+            project_id: None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum Scope {
     Mine,
     Review,
@@ -28,7 +56,7 @@ impl Scope {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum StateFilter {
     Open,
     Closed,
@@ -55,7 +83,7 @@ impl StateFilter {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum DraftFilter {
     All,
     Drafts,
@@ -82,7 +110,7 @@ impl DraftFilter {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum ChecksFilter {
     Any,
     Passing,
@@ -117,7 +145,7 @@ impl ChecksFilter {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum ReviewFilter {
     Any,
     Approved,

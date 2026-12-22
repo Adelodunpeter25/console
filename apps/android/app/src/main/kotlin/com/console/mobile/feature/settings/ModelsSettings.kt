@@ -12,14 +12,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,6 +41,7 @@ import com.console.mobile.ui.components.common.new.PageHeaderHeight
 import com.console.mobile.ui.components.common.new.ProvideHazeState
 import com.console.mobile.ui.components.common.new.Section
 import com.console.mobile.ui.components.common.new.SectionDivider
+import com.console.mobile.ui.components.common.new.TonalIconButton
 import com.console.mobile.ui.components.picker.ModelPickerSheet
 import com.console.mobile.ui.theme.NewTheme
 import dev.chrisbanes.haze.hazeSource
@@ -75,7 +74,6 @@ fun ModelsSettings(onBack: () -> Unit) {
         com.console.mobile.data.store
             .settingsServerId(AppContainer.settingsSelection, envState)
     val providerState by AppContainer.providerStateHolder.slices.collectFor(serverId)
-    val scope = rememberCoroutineScope()
     // Pending edits, keyed by role. Null means "unset" — distinct from absent
     // (not yet loaded), so a load never clobbers a choice made before it lands.
     var pending by remember(serverId) { mutableStateOf<Map<String, String?>?>(null) }
@@ -117,7 +115,7 @@ fun ModelsSettings(onBack: () -> Unit) {
                     modifier = Modifier.padding(horizontal = 12.dp).padding(top = 8.dp),
                 )
 
-                if (providerState.loadingRoles && loaded.isEmpty()) {
+                if (!providerState.rolesLoaded && loaded.isEmpty() && providerState.rolesError == null) {
                     LoadingState()
                     return@Column
                 }
@@ -139,7 +137,7 @@ fun ModelsSettings(onBack: () -> Unit) {
                     enabled = dirty && !providerState.savingRoles,
                     loading = providerState.savingRoles,
                     onClick = {
-                        scope.launch {
+                        AppContainer.actionScope.launch {
                             val saved =
                                 AppContainer.providerRepository.saveModelRoles(
                                     serverId ?: return@launch,
@@ -224,7 +222,7 @@ private fun RolePickerRow(
             }
         }
         if (ref != null) {
-            IconButton(onClick = onClear, modifier = Modifier.size(36.dp)) {
+            TonalIconButton(onClick = onClear, modifier = Modifier.size(36.dp)) {
                 Icon(
                     TablerIcons.Outline.X,
                     contentDescription = "Clear ${spec.label}",

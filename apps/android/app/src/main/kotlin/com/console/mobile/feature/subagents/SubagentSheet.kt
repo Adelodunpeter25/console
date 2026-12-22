@@ -62,7 +62,7 @@ fun SubagentDetailsSheet(
 ) {
     BaseSheet(
         onDismiss = onDismiss,
-        title = subagent.name.ifBlank { subagent.role.ifBlank { "Subagent" } },
+        title = subagent.name.ifBlank { "Subagent" },
     ) {
         SubagentDetailsBody(subagent = subagent)
     }
@@ -149,15 +149,6 @@ private fun SubagentDetailsBody(
         }
         if (!subagent.error.isNullOrBlank()) {
             Banner(subagent.error, modifier = Modifier.padding(top = 16.dp))
-        }
-        if (subagent.activities.isNotEmpty()) {
-            Section("Activity (${subagent.activities.size})") {
-                val groups = groupActivities(subagent.activities)
-                groups.forEachIndexed { index, g ->
-                    ActivityGroupRow(group = g)
-                    if (index < groups.lastIndex) SectionDivider()
-                }
-            }
         }
     }
 }

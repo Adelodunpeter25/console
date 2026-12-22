@@ -48,6 +48,7 @@ import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -57,11 +58,11 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.console.mobile.SharedNative
-import com.console.mobile.feature.files.rememberFilePreviewContext
 import com.console.mobile.core.util.BARE_FILE_PATH_REGEX
 import com.console.mobile.core.util.BARE_FILE_URL_REGEX
 import com.console.mobile.core.util.FILE_LINK_PREFIX
@@ -69,6 +70,7 @@ import com.console.mobile.core.util.PageTitles
 import com.console.mobile.core.util.bareWebUrls
 import com.console.mobile.core.util.faviconHostOrNull
 import com.console.mobile.core.util.fileLinkTarget
+import com.console.mobile.core.util.filePathFromLink
 import com.console.mobile.core.util.filePathOrNull
 import com.console.mobile.core.util.isBareFilePathMatch
 import com.console.mobile.core.util.stripLineSuffix
@@ -76,11 +78,13 @@ import com.console.mobile.core.util.withLineSuffix
 import com.console.mobile.data.repo.ChatImageLoader
 import com.console.mobile.feature.chat.visual.ChatImageSlot
 import com.console.mobile.feature.chat.visual.ImageLoad
+import com.console.mobile.feature.files.rememberFilePreviewContext
 import com.console.mobile.ui.code.highlightCode
 import com.console.mobile.ui.components.Favicon
 import com.console.mobile.ui.components.FileIcon
 import com.console.mobile.ui.components.ImagePreviewDialog
 import com.console.mobile.ui.theme.ConsoleMonoFamily
+import com.console.mobile.ui.theme.Geist
 import com.console.mobile.ui.theme.NewTheme
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.Check
@@ -114,6 +118,8 @@ fun CustomMarkdown(
     selectable: Boolean = true,
     onReply: ((String) -> Unit)? = null,
     color: Color? = null,
+    /** When set, long-pressing a file path link opens this Open/Download menu. */
+    fileLinkActions: FileLinkActions? = null,
 ) {
     if (content.isBlank()) return
     val view = LocalView.current
@@ -146,7 +152,7 @@ fun CustomMarkdown(
             }
         }
         Column(Modifier.fillMaxWidth()) {
-            MdBlocks(blocks, color ?: NewTheme.TextPrimary, 15.sp, 22.sp, 6.dp, streaming)
+            MdBlocks(blocks, color ?: NewTheme.TextPrimary, 16.sp, 22.sp, 6.dp, streaming)
             // The cursor rides the last text-like block; only a non-text tail
             // (table, image, quote) needs the standalone caret below it.
             if (streaming && !blocks.lastOrNull().takesStreamingCursor()) {
@@ -155,14 +161,16 @@ fun CustomMarkdown(
         }
     }
 
-    if (selectable) {
-        CompositionLocalProvider(LocalTextToolbar provides toolbar) {
-            SelectionContainer(modifier = modifier) { body() }
-        }
-    } else {
-        CompositionLocalProvider(LocalTextToolbar provides toolbar) {
-            androidx.compose.foundation.layout
-                .Box(modifier) { body() }
+    CompositionLocalProvider(LocalFileLinkLongPress provides fileLinkActions) {
+        if (selectable) {
+            CompositionLocalProvider(LocalTextToolbar provides toolbar) {
+                SelectionContainer(modifier = modifier) { body() }
+            }
+        } else {
+            CompositionLocalProvider(LocalTextToolbar provides toolbar) {
+                androidx.compose.foundation.layout
+                    .Box(modifier) { body() }
+            }
         }
     }
 }
@@ -218,36 +226,52 @@ private fun MdBlockView(
     // blocks fall back to the standalone caret CustomMarkdown renders.
     val cursor = streaming && isLast
     when (block) {
-        is MdBlock.Code -> CodeBlock(block.language, block.code, cursor, streaming)
-        is MdBlock.Image -> MarkdownImage(block.url, block.alt)
-        is MdBlock.Math -> Latex(block.expression, block.display)
-        is MdBlock.Heading ->
-            Text(
-                if (cursor) block.text + AnnotatedString("▍") else block.text,
-                inlineContent = rememberInlineContent(block.text),
-                color = NewTheme.TextPrimary,
-                fontSize =
-                    when (block.level) {
-                        1 -> 22.sp
-                        2 -> 19.sp
-                        3 -> 17.sp
-                        4 -> 16.sp
-                        5 -> 15.sp
-                        else -> 14.sp
-                    },
-                lineHeight =
-                    when (block.level) {
-                        1 -> 28.sp
-                        2 -> 25.sp
-                        3 -> 23.sp
-                        4 -> 22.sp
-                        5 -> 21.sp
-                        else -> 20.sp
-                    },
-                fontWeight = if (block.level <= 2) FontWeight.Bold else FontWeight.SemiBold,
-                modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
-            )
-        is MdBlock.Quote ->
+        is MdBlock.Code -> {
+            CodeBlock(block.language, block.code, cursor, streaming)
+        }
+
+        is MdBlock.Image -> {
+            MarkdownImage(block.url, block.alt)
+        }
+
+        is MdBlock.Math -> {
+            Latex(block.expression, block.display)
+        }
+
+        is MdBlock.Heading -> {
+            val shown = if (cursor) block.text + AnnotatedString("▍") else block.text
+            LinkMenus(shown) { linkModifier, onLayout ->
+                Text(
+                    shown,
+                    inlineContent = rememberInlineContent(block.text),
+                    color = NewTheme.TextPrimary,
+                    fontFamily = Geist,
+                    fontSize =
+                        when (block.level) {
+                            1 -> 22.sp
+                            2 -> 19.sp
+                            3 -> 17.sp
+                            4 -> 16.sp
+                            5 -> 15.sp
+                            else -> 14.sp
+                        },
+                    lineHeight =
+                        when (block.level) {
+                            1 -> 28.sp
+                            2 -> 25.sp
+                            3 -> 23.sp
+                            4 -> 22.sp
+                            5 -> 21.sp
+                            else -> 20.sp
+                        },
+                    fontWeight = if (block.level <= 2) FontWeight.Bold else FontWeight.SemiBold,
+                    onTextLayout = onLayout,
+                    modifier = Modifier.padding(top = 8.dp, bottom = 4.dp).then(linkModifier),
+                )
+            }
+        }
+
+        is MdBlock.Quote -> {
             Row(
                 Modifier.fillMaxWidth().padding(vertical = 6.dp),
                 verticalAlignment = Alignment.Top,
@@ -257,7 +281,9 @@ private fun MdBlockView(
                     MdBlocks(block.blocks, NewTheme.TextSecondary, 14.sp, TextUnit.Unspecified, 4.dp)
                 }
             }
-        MdBlock.Rule ->
+        }
+
+        MdBlock.Rule -> {
             Box(
                 Modifier
                     .fillMaxWidth()
@@ -265,9 +291,19 @@ private fun MdBlockView(
                     .background(NewTheme.Divider)
                     .height(1.dp),
             )
-        is MdBlock.ListBlock -> ListView(block, color)
-        is MdBlock.Table -> TableView(block)
-        is MdBlock.Paragraph -> MarkdownTextBlock(block.text, color, size, lineHeight, gap, cursor)
+        }
+
+        is MdBlock.ListBlock -> {
+            ListView(block, color)
+        }
+
+        is MdBlock.Table -> {
+            TableView(block)
+        }
+
+        is MdBlock.Paragraph -> {
+            MarkdownTextBlock(block.text, color, size, lineHeight, gap, cursor)
+        }
     }
 }
 
@@ -281,14 +317,57 @@ private fun MarkdownTextBlock(
     cursor: Boolean = false,
 ) {
     val inlineContent = rememberInlineContent(text)
-    Text(
-        text = if (cursor) text + AnnotatedString("▍") else text,
-        color = color,
-        fontSize = size,
-        lineHeight = lineHeight,
-        inlineContent = inlineContent,
-        modifier = Modifier.fillMaxWidth().padding(bottom = gap),
-    )
+    val shown = if (cursor) text + AnnotatedString("▍") else text
+    LinkMenus(shown) { linkModifier, onLayout ->
+        Text(
+            text = shown,
+            color = color,
+            fontFamily = Geist,
+            fontSize = size,
+            lineHeight = lineHeight,
+            inlineContent = inlineContent,
+            onTextLayout = onLayout,
+            modifier = Modifier.fillMaxWidth().padding(bottom = gap).then(linkModifier),
+        )
+    }
+}
+
+/**
+ * Long-press menus for the links in [text]: Copy URL / Open in browser on web
+ * links everywhere, and Open / Reveal / Download on file links where the host
+ * registered [LocalFileLinkLongPress]. A quick tap still opens the link.
+ */
+@Composable
+private fun LinkMenus(
+    text: AnnotatedString,
+    content: @Composable (Modifier, (TextLayoutResult) -> Unit) -> Unit,
+) {
+    if (!text.hasLinkAnnotations(0, text.length)) {
+        content(Modifier) {}
+        return
+    }
+    val files = LocalFileLinkLongPress.current
+    val state = rememberFileLinkMenuState()
+    var pressed by remember { mutableStateOf<String?>(null) }
+    val modifier =
+        Modifier.linkLongPress(
+            state,
+            text,
+            accepts = { url -> isWebLink(url) || (files != null && filePathFromLink(url) != null) },
+        ) { url -> pressed = url }
+    content(modifier) { result -> state.record(result) }
+    val path = pressed?.let(::filePathFromLink)
+    if (files != null && path != null) {
+        FileLinkSheet(
+            path = path,
+            onDismiss = { pressed = null },
+            onOpen = files.open,
+            onDownload = files.download,
+            onReveal = files.reveal,
+        )
+    } else {
+        WebLinkSheet(url = pressed?.takeIf(::isWebLink), onDismiss = { pressed = null })
+    }
 }
 
 /** Inline placeholders (latex, file icons, favicons) referenced by [text]. */
@@ -448,26 +527,30 @@ private fun TableRowView(
     Row(Modifier.height(IntrinsicSize.Min).background(if (header) NewTheme.Raised else Color.Transparent)) {
         widths.forEachIndexed { c, width ->
             val cell = cells.getOrNull(c) ?: AnnotatedString("")
-            Text(
-                cell,
-                inlineContent = rememberInlineContent(cell),
-                color = NewTheme.TextPrimary,
-                fontSize = 13.sp,
-                fontWeight = if (header) FontWeight.SemiBold else null,
-                textAlign =
-                    when (align.getOrNull(c)) {
-                        TableAlign.CENTER -> TextAlign.Center
-                        TableAlign.RIGHT -> TextAlign.End
-                        else -> TextAlign.Start
-                    },
-                modifier =
-                    Modifier
-                        .width(
-                            width,
-                        ).fillMaxHeight()
-                        .border(0.5.dp, NewTheme.Divider)
-                        .padding(horizontal = 10.dp, vertical = 7.dp),
-            )
+            LinkMenus(cell) { linkModifier, onLayout ->
+                Text(
+                    cell,
+                    inlineContent = rememberInlineContent(cell),
+                    color = NewTheme.TextPrimary,
+                    fontSize = 13.sp,
+                    fontWeight = if (header) FontWeight.SemiBold else null,
+                    onTextLayout = onLayout,
+                    textAlign =
+                        when (align.getOrNull(c)) {
+                            TableAlign.CENTER -> TextAlign.Center
+                            TableAlign.RIGHT -> TextAlign.End
+                            else -> TextAlign.Start
+                        },
+                    modifier =
+                        Modifier
+                            .width(
+                                width,
+                            ).fillMaxHeight()
+                            .border(0.5.dp, NewTheme.Divider)
+                            .padding(horizontal = 10.dp, vertical = 7.dp)
+                            .then(linkModifier),
+                )
+            }
         }
     }
 }
@@ -619,6 +702,8 @@ private class StreamingMarkdownParser {
     private var source = ""
     private var blocks: List<MdBlock> = emptyList()
     private var renderedStreaming = false
+    private var prefixBoundary = 0
+    private var prefixBlocks: List<MdBlock> = emptyList()
 
     private var titleVersion = 0
     private var fileStatusVersionSeen = 0
@@ -633,6 +718,8 @@ private class StreamingMarkdownParser {
             titleVersion = titles
             fileStatusVersionSeen = fileStatusVersion
             source = ""
+            prefixBoundary = 0
+            prefixBlocks = emptyList()
         }
         if (next == source && streaming == renderedStreaming) return blocks
         if (next == source && !streaming && renderedStreaming) {
@@ -643,6 +730,8 @@ private class StreamingMarkdownParser {
         val appendOnly = streaming && next.startsWith(source) && !hasLinkDefinition(next)
         if (!appendOnly || source.isEmpty()) {
             source = next
+            prefixBoundary = 0
+            prefixBlocks = emptyList()
             blocks = parseBlocks(next)
             renderedStreaming = streaming
             return blocks
@@ -650,7 +739,11 @@ private class StreamingMarkdownParser {
         // Markdown block structure can only change in the final block while a
         // response is appended. Preserve the settled prefix and parse its tail.
         val boundary = source.lastIndexOf("\n\n").let { if (it < 0) 0 else it + 2 }
-        val prefix = if (boundary == 0) emptyList() else parseBlocks(source.substring(0, boundary))
+        if (boundary != prefixBoundary) {
+            prefixBlocks = if (boundary == 0) emptyList() else parseBlocks(source.substring(0, boundary))
+            prefixBoundary = boundary
+        }
+        val prefix = prefixBlocks
         source = next
         // Parse a synthetic, closed display tail so emphasis and links do not
         // flicker while their closing characters are still arriving. The
@@ -727,18 +820,45 @@ private fun blocksOf(
                     }
                 }
             }
+
             MarkdownElementTypes.ATX_1, MarkdownElementTypes.ATX_2, MarkdownElementTypes.ATX_3,
             MarkdownElementTypes.ATX_4, MarkdownElementTypes.ATX_5, MarkdownElementTypes.ATX_6,
-            ->
+            -> {
                 headingBlock(n, MarkdownTokenTypes.ATX_CONTENT, ATX_LEVELS.getValue(n.type), src, refs)?.let { out += it }
-            MarkdownElementTypes.SETEXT_1 -> headingBlock(n, MarkdownTokenTypes.SETEXT_CONTENT, 1, src, refs)?.let { out += it }
-            MarkdownElementTypes.SETEXT_2 -> headingBlock(n, MarkdownTokenTypes.SETEXT_CONTENT, 2, src, refs)?.let { out += it }
-            MarkdownElementTypes.CODE_FENCE -> out += fenceBlock(n, src)
-            MarkdownElementTypes.CODE_BLOCK -> out += indentedCodeBlock(n, src)
-            MarkdownElementTypes.BLOCK_QUOTE -> out += MdBlock.Quote(blocksOf(n.children, src, refs))
-            MarkdownElementTypes.UNORDERED_LIST, MarkdownElementTypes.ORDERED_LIST -> out += listBlock(n, src, refs)
-            MarkdownTokenTypes.HORIZONTAL_RULE -> out += MdBlock.Rule
-            GFMElementTypes.TABLE -> out += tableBlock(n, src, refs)
+            }
+
+            MarkdownElementTypes.SETEXT_1 -> {
+                headingBlock(n, MarkdownTokenTypes.SETEXT_CONTENT, 1, src, refs)?.let { out += it }
+            }
+
+            MarkdownElementTypes.SETEXT_2 -> {
+                headingBlock(n, MarkdownTokenTypes.SETEXT_CONTENT, 2, src, refs)?.let { out += it }
+            }
+
+            MarkdownElementTypes.CODE_FENCE -> {
+                out += fenceBlock(n, src)
+            }
+
+            MarkdownElementTypes.CODE_BLOCK -> {
+                out += indentedCodeBlock(n, src)
+            }
+
+            MarkdownElementTypes.BLOCK_QUOTE -> {
+                out += MdBlock.Quote(blocksOf(n.children, src, refs))
+            }
+
+            MarkdownElementTypes.UNORDERED_LIST, MarkdownElementTypes.ORDERED_LIST -> {
+                out += listBlock(n, src, refs)
+            }
+
+            MarkdownTokenTypes.HORIZONTAL_RULE -> {
+                out += MdBlock.Rule
+            }
+
+            GFMElementTypes.TABLE -> {
+                out += tableBlock(n, src, refs)
+            }
+
             MarkdownElementTypes.HTML_BLOCK -> {
                 val clean = cleanHtml(n.text(src)).trim()
                 if (clean.isNotEmpty()) out += MdBlock.Paragraph(AnnotatedString(clean))
@@ -773,9 +893,18 @@ private fun fenceBlock(
                 val t = c.text(src)
                 indent = t.length - t.trimStart().length
             }
-            MarkdownTokenTypes.FENCE_LANG -> lang = c.text(src).trim().substringBefore(' ')
-            MarkdownTokenTypes.EOL -> if (openerEolSeen) sb.append('\n') else openerEolSeen = true
-            MarkdownTokenTypes.CODE_FENCE_CONTENT -> sb.append(stripIndent(c.text(src), indent))
+
+            MarkdownTokenTypes.FENCE_LANG -> {
+                lang = c.text(src).trim().substringBefore(' ')
+            }
+
+            MarkdownTokenTypes.EOL -> {
+                if (openerEolSeen) sb.append('\n') else openerEolSeen = true
+            }
+
+            MarkdownTokenTypes.CODE_FENCE_CONTENT -> {
+                sb.append(stripIndent(c.text(src), indent))
+            }
         }
     }
     return MdBlock.Code(lang, sb.toString())
@@ -852,7 +981,10 @@ private fun tableBlock(
                         ?.let(::parseAlignments)
                         .orEmpty()
             }
-            GFMElementTypes.ROW -> rows += tableCells(c, src, refs)
+
+            GFMElementTypes.ROW -> {
+                rows += tableCells(c, src, refs)
+            }
         }
     }
     return MdBlock.Table(header, rows, align)
@@ -934,13 +1066,18 @@ private inline fun AnnotatedString.Builder.link(
             block()
             pop()
         }
+
         path != null && FileLinkStatus.isFound(path) -> {
             appendIcon("file", stripLineSuffix(path))
             pushLink(LinkAnnotation.Url(FILE_LINK_PREFIX + path, LINK_STYLES))
             block()
             pop()
         }
-        path != null -> styled(MUTED_SPAN) { block() }
+
+        path != null -> {
+            styled(MUTED_SPAN) { block() }
+        }
+
         else -> {
             pushLink(LinkAnnotation.Url(url, LINK_STYLES))
             block()
@@ -963,9 +1100,15 @@ private fun AnnotatedString.Builder.appendInline(
 ) {
     for (n in nodes) {
         when (n.type) {
-            MarkdownTokenTypes.WHITE_SPACE -> append(src, n.startOffset, n.endOffset)
-            MarkdownTokenTypes.EOL -> append('\n')
-            MarkdownTokenTypes.TEXT ->
+            MarkdownTokenTypes.WHITE_SPACE -> {
+                append(src, n.startOffset, n.endOffset)
+            }
+
+            MarkdownTokenTypes.EOL -> {
+                append('\n')
+            }
+
+            MarkdownTokenTypes.TEXT -> {
                 if (linked) {
                     appendUnescaped(
                         src,
@@ -975,11 +1118,28 @@ private fun AnnotatedString.Builder.appendInline(
                 } else {
                     appendLinkifiedText(src, n.startOffset, n.endOffset)
                 }
-            MarkdownTokenTypes.HARD_LINE_BREAK -> Unit
-            MarkdownTokenTypes.BLOCK_QUOTE -> Unit
-            MarkdownElementTypes.EMPH -> styled(ITALIC_SPAN) { appendInline(withoutMarkers(n.children), src, refs, linked) }
-            MarkdownElementTypes.STRONG -> styled(BOLD_SPAN) { appendInline(withoutMarkers(n.children), src, refs, linked) }
-            GFMElementTypes.STRIKETHROUGH -> styled(STRIKE_SPAN) { appendInline(withoutMarkers(n.children), src, refs, linked) }
+            }
+
+            MarkdownTokenTypes.HARD_LINE_BREAK -> {
+                Unit
+            }
+
+            MarkdownTokenTypes.BLOCK_QUOTE -> {
+                Unit
+            }
+
+            MarkdownElementTypes.EMPH -> {
+                styled(ITALIC_SPAN) { appendInline(withoutMarkers(n.children), src, refs, linked) }
+            }
+
+            MarkdownElementTypes.STRONG -> {
+                styled(BOLD_SPAN) { appendInline(withoutMarkers(n.children), src, refs, linked) }
+            }
+
+            GFMElementTypes.STRIKETHROUGH -> {
+                styled(STRIKE_SPAN) { appendInline(withoutMarkers(n.children), src, refs, linked) }
+            }
+
             MarkdownElementTypes.CODE_SPAN -> {
                 val code = n.children.filter { it.type != MarkdownTokenTypes.BACKTICK }
                 val codeText = code.joinToString("") { it.text(src) }
@@ -996,8 +1156,12 @@ private fun AnnotatedString.Builder.appendInline(
                     pop()
                 }
             }
-            MarkdownElementTypes.INLINE_LINK -> appendInlineLink(this, n, src, refs, linked)
-            MarkdownElementTypes.FULL_REFERENCE_LINK, MarkdownElementTypes.SHORT_REFERENCE_LINK ->
+
+            MarkdownElementTypes.INLINE_LINK -> {
+                appendInlineLink(this, n, src, refs, linked)
+            }
+
+            MarkdownElementTypes.FULL_REFERENCE_LINK, MarkdownElementTypes.SHORT_REFERENCE_LINK -> {
                 appendReferenceLink(
                     this,
                     n,
@@ -1005,7 +1169,12 @@ private fun AnnotatedString.Builder.appendInline(
                     refs,
                     linked,
                 )
-            MarkdownElementTypes.IMAGE -> imageInfo(n, src, refs)?.second?.let(::append)
+            }
+
+            MarkdownElementTypes.IMAGE -> {
+                imageInfo(n, src, refs)?.second?.let(::append)
+            }
+
             MarkdownElementTypes.AUTOLINK -> {
                 val url = src.substring(n.startOffset + 1, n.endOffset - 1)
                 if (linked) {
@@ -1018,6 +1187,7 @@ private fun AnnotatedString.Builder.appendInline(
                     }
                 }
             }
+
             GFMTokenTypes.GFM_AUTOLINK -> {
                 val shown = n.text(src)
                 val target = if (shown.startsWith("www.")) "https://$shown" else shown
@@ -1027,12 +1197,16 @@ private fun AnnotatedString.Builder.appendInline(
                     )
                 }
             }
+
             GFMElementTypes.INLINE_MATH -> {
                 val expression = n.text(src).removeSurrounding("$").trim()
                 appendInlineContent(expression, " ")
                 addStringAnnotation(TAG_LATEX, expression, length - 1, length)
             }
-            else -> if (n.children.isEmpty()) append(formatMath(cleanHtml(n.text(src)))) else appendInline(n.children, src, refs, linked)
+
+            else -> {
+                if (n.children.isEmpty()) append(formatMath(cleanHtml(n.text(src)))) else appendInline(n.children, src, refs, linked)
+            }
         }
     }
 }
@@ -1208,29 +1382,40 @@ private fun trimmedBareUrl(raw: String): String {
         val last = raw[end - 1]
         val shouldTrim =
             when (last) {
-                '.', ',', ':', ';', '?', '!', '\'', '"' -> true
-                ')' ->
+                '.', ',', ':', ';', '?', '!', '\'', '"' -> {
+                    true
+                }
+
+                ')' -> {
                     if (parens < 0) {
                         parens++
                         true
                     } else {
                         false
                     }
-                ']' ->
+                }
+
+                ']' -> {
                     if (brackets < 0) {
                         brackets++
                         true
                     } else {
                         false
                     }
-                '}' ->
+                }
+
+                '}' -> {
                     if (braces < 0) {
                         braces++
                         true
                     } else {
                         false
                     }
-                else -> false
+                }
+
+                else -> {
+                    false
+                }
             }
         if (!shouldTrim) break
         end--
@@ -1356,4 +1541,4 @@ private fun AnnotatedString.Builder.appendUnescaped(
 
 private fun isAsciiPunctuation(c: Char): Boolean = c in '!'..'/' || c in ':'..'@' || c in '['..'`' || c in '{'..'~'
 
-private fun hasLinkDefinition(text: String): Boolean = text.lines().any { it.trimStart().startsWith("[") && it.contains("]:") }
+private fun hasLinkDefinition(text: String): Boolean = text.contains("]:") && text.lineSequence().any { it.trimStart().startsWith("[") && it.contains("]:") }

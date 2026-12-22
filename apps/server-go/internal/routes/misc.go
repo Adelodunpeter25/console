@@ -2,7 +2,7 @@
 package routes
 
 import (
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 )
 
 var approvalModes = []fiber.Map{
@@ -11,7 +11,7 @@ var approvalModes = []fiber.Map{
 }
 
 func registerMiscRoutes(app *fiber.App) {
-	app.Get("/api/config/approval-modes", func(c *fiber.Ctx) error {
+	app.Get("/api/config/approval-modes", func(c fiber.Ctx) error {
 		return c.JSON(fiber.Map{"success": true, "data": approvalModes})
 	})
 

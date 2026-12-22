@@ -24,11 +24,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -55,6 +54,7 @@ import com.console.mobile.ui.components.common.new.EmptyView
 import com.console.mobile.ui.components.common.new.HeaderIconButton
 import com.console.mobile.ui.components.common.new.PageHeader
 import com.console.mobile.ui.components.common.new.TintPill
+import com.console.mobile.ui.components.common.new.TonalIconButton
 import com.console.mobile.ui.theme.NewTheme
 import console.v1.DeviceDescriptor
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
@@ -290,12 +290,12 @@ fun DevicesScreen(
                 }
             }
 
-            IconButton(
+            TonalIconButton(
                 onClick = { scope.launch { serverId?.let { repo.refreshDevices(it) } } },
                 modifier = Modifier.size(40.dp),
             ) {
                 if (isLoading) {
-                    CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = NewTheme.TextPrimary)
+                    LoadingIndicator(modifier = Modifier.size(14.dp), color = NewTheme.TextPrimary)
                 } else {
                     Icon(
                         TablerIcons.Outline.Refresh,
@@ -307,7 +307,7 @@ fun DevicesScreen(
             }
 
             val canBoot = selectedDevice != null && !selectedDevice!!.isBooted && !isBooting && !isStopping
-            IconButton(
+            TonalIconButton(
                 onClick = {
                     selectedDevice?.let { dev ->
                         isBooting = true
@@ -328,7 +328,7 @@ fun DevicesScreen(
             }
 
             val canStop = selectedDevice != null && selectedDevice!!.isBooted && !isStopping
-            IconButton(
+            TonalIconButton(
                 onClick = {
                     selectedDevice?.let { dev ->
                         isStopping = true
@@ -374,7 +374,10 @@ fun DevicesScreen(
                             // The page is https (secure context, needed for WebCodecs)
                             // but the stream socket is usually plain ws:// on a LAN.
                             settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
-                            setBackgroundColor(com.console.mobile.ui.theme.NewTheme.Background.value.toInt())
+                            setBackgroundColor(
+                                com.console.mobile.ui.theme.NewTheme.Background.value
+                                    .toInt(),
+                            )
                             addJavascriptInterface(
                                 AndroidBridge { s ->
                                     streamStatus = s

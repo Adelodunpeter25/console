@@ -14,9 +14,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -43,6 +45,7 @@ import com.console.mobile.data.model.ToolResult
 import com.console.mobile.feature.chat.markdown.CustomMarkdown
 import com.console.mobile.ui.components.BrainIcon
 import com.console.mobile.ui.components.ToolIcon
+import com.console.mobile.ui.components.common.new.BaseSheet
 import com.console.mobile.ui.theme.NewTheme
 import console.v1.SessionFileChange
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
@@ -74,22 +77,42 @@ internal sealed interface RenderGroup {
 
 internal fun groupEvents(events: List<ActivityEvent>): List<RenderGroup> {
     val groups = mutableListOf<RenderGroup>()
+    var calls: MutableList<ToolCall>? = null
+    var results: MutableList<ToolResult>? = null
+    var toolsId = ""
+
+    fun flushTools() {
+        val c = calls ?: return
+        groups.add(RenderGroup.Tools(toolsId, c, results.orEmpty()))
+        calls = null
+        results = null
+    }
     for (e in events) {
         when (e) {
-            is ActivityEvent.Text -> groups.add(RenderGroup.Text(e.id, e.text))
-            is ActivityEvent.Thinking -> groups.add(RenderGroup.Thinking(e.id, e.text))
+            is ActivityEvent.Text -> {
+                flushTools()
+                groups.add(RenderGroup.Text(e.id, e.text))
+            }
+
+            is ActivityEvent.Thinking -> {
+                flushTools()
+                groups.add(RenderGroup.Thinking(e.id, e.text))
+            }
+
             is ActivityEvent.ToolCallEvent -> {
-                val last = groups.lastOrNull()
-                if (last is RenderGroup.Tools && last.calls.isNotEmpty() && last.calls.last().name == e.call.name) {
-                    val calls = last.calls + e.call
-                    val results = if (e.result != null) last.results + e.result else last.results
-                    groups[groups.lastIndex] = RenderGroup.Tools(last.id, calls, results)
-                } else {
-                    groups.add(RenderGroup.Tools(e.call.id, listOf(e.call), if (e.result != null) listOf(e.result) else emptyList()))
+                val c = calls
+                if (c != null && c.last().name != e.call.name) flushTools()
+                if (calls == null) {
+                    calls = mutableListOf()
+                    results = mutableListOf()
+                    toolsId = e.call.id
                 }
+                calls!!.add(e.call)
+                if (e.result != null) results!!.add(e.result)
             }
         }
     }
+    flushTools()
     return groups
 }
 
@@ -145,12 +168,7 @@ internal fun RunActivityHeader(
         remember(activity.events) {
             activity.events.count { it is ActivityEvent.ToolCallEvent }
         }
-    val summary =
-        when (activity.status) {
-            RunStatus.Aborted -> "Aborted after ${formatDurationMs(activity.elapsedMs)}"
-            RunStatus.Failed -> "Failed after ${formatDurationMs(activity.elapsedMs)}"
-            else -> "Worked for ${formatDurationMs(activity.elapsedMs)}"
-        }
+    val summary = runSummary(activity)
     Row(
         modifier = Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(vertical = 5.dp, horizontal = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -173,6 +191,48 @@ internal fun RunActivityHeader(
     }
 }
 
+internal fun runSummary(activity: RunActivityState): String =
+    when (activity.status) {
+        RunStatus.Aborted -> "Aborted after ${formatDurationMs(activity.elapsedMs)}"
+        RunStatus.Failed -> "Failed after ${formatDurationMs(activity.elapsedMs)}"
+        else -> "Worked for ${formatDurationMs(activity.elapsedMs)}"
+    }
+
+/**
+ * Full-height sheet for a finished run. Opened from the collapsed header so the
+ * long activity log does not push the transcript around. Tool rows still expand
+ * in place inside the sheet, so no second sheet is stacked on top of this one.
+ */
+@Composable
+internal fun RunActivitySheet(
+    activity: RunActivityState,
+    sessionId: String,
+    groups: List<RenderGroup>,
+    fileChanges: List<SessionFileChange>,
+    cwd: String?,
+    onExpandToolCall: (messageId: String, callId: String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    BaseSheet(
+        onDismiss = onDismiss,
+        title = runSummary(activity),
+        scrollable = false,
+        skipPartiallyExpanded = true,
+    ) {
+        LazyColumn(modifier = Modifier.weight(1f, fill = false)) {
+            items(groups, key = { it.id }) { group ->
+                RunActivityGroupItem(
+                    group = group,
+                    sessionId = sessionId,
+                    fileChanges = fileChanges,
+                    cwd = cwd,
+                    onExpandToolCall = onExpandToolCall,
+                )
+            }
+        }
+    }
+}
+
 @Composable
 internal fun RunActivityGroupItem(
     group: RenderGroup,
@@ -182,13 +242,18 @@ internal fun RunActivityGroupItem(
     onExpandToolCall: (messageId: String, callId: String) -> Unit,
 ) {
     when (group) {
-        is RenderGroup.Thinking -> CollapsibleThinking(text = group.text)
-        is RenderGroup.Text ->
+        is RenderGroup.Thinking -> {
+            CollapsibleThinking(text = group.text)
+        }
+
+        is RenderGroup.Text -> {
             CustomMarkdown(
                 content = group.text,
                 modifier = Modifier.padding(start = 4.dp, bottom = 8.dp),
                 selectable = false,
             )
+        }
+
         is RenderGroup.Tools -> {
             val byId = remember(group.results) { group.results.associateBy { it.toolCallId } }
             if (group.calls.size == 1) {
@@ -222,6 +287,7 @@ internal fun RunActivityGroupItem(
 fun WorkingFooterRow(
     startedAt: Long?,
     toolCount: Int,
+    reconnecting: Boolean = false,
 ) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(startedAt) {
@@ -255,7 +321,7 @@ fun WorkingFooterRow(
         )
         Spacer(Modifier.width(8.dp))
         Text(
-            "Working for ${formatDurationMs(elapsed)}",
+            if (reconnecting) "Reconnecting… still working" else "Working for ${formatDurationMs(elapsed)}",
             color = NewTheme.TextPrimary,
             fontSize = 12.5.sp,
             fontWeight = FontWeight.SemiBold,
@@ -325,9 +391,8 @@ fun ToolGroupRow(
                     modifier = Modifier.size(15.dp),
                 )
             } else if (anyRunning) {
-                CircularProgressIndicator(
+                LoadingIndicator(
                     color = NewTheme.TextMuted,
-                    strokeWidth = 2.dp,
                     modifier = Modifier.size(15.dp),
                 )
             } else {
@@ -441,6 +506,17 @@ fun RunVisuals(
                     expandedHtml = expandedHtml,
                     onOpenPreview = onOpenHtmlPreview,
                     onOpenEditor = onOpenHtmlEditor,
+                )
+            }
+            e.result?.mcpApp?.let {
+                com.console.mobile.feature.chat.mcpapp.McpAppCard(
+                    artifact = it,
+                    cardKey = "mcp-app:${e.call.id}",
+                    sessionId = sessionId,
+                    live = live,
+                    expandedCards = expandedHtml,
+                    callId = e.call.id,
+                    resultMessageId = e.result?.resultMessageId,
                 )
             }
         }

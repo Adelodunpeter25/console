@@ -186,6 +186,21 @@ message HtmlPart {
   optional bytes snapshot = 4;
 }
 
+// McpAppPart marks a tool result an MCP App renders: the HTML view its MCP
+// server declared for the tool (a ui:// resource). Clients load the view from
+// /api/mcp/apps/view and hand it tool_input and tool_result over the MCP Apps
+// bridge. Like HtmlPart it never reaches a model provider.
+message McpAppPart {
+  string server_id = 1;
+  // The tool's own name on its MCP server, not the mcp__ harness name.
+  string tool_name = 2;
+  string resource_uri = 3;
+  // JSON object of the call's arguments.
+  bytes tool_input = 4;
+  // JSON CallToolResult as the MCP server returned it.
+  bytes tool_result = 5;
+}
+
 message InnerCall {
   // Canonical tool name, and the server-built "name [key=value, ...]" row.
   string tool = 1;
@@ -205,6 +220,7 @@ message ToolResult {
   repeated InnerCall calls = 7;
   reserved 8;
   reserved "display_text";
+  optional McpAppPart mcp_app = 9;
   // Note: the loop's echoed call args are dropped here — they already live
   // in the assistant turn's toolCall part, and no client reads them.
 }

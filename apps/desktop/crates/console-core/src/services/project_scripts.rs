@@ -96,7 +96,7 @@ impl ProjectScriptsService {
             .await;
         let response = self
             .transport
-            .client()
+            .slow_client()
             .post(url)
             .headers(self.transport.build_headers().await)
             .send()
@@ -194,7 +194,7 @@ impl ProjectScriptsService {
             .await;
         let response = self
             .transport
-            .client()
+            .slow_client()
             .post(url)
             .headers(self.transport.build_headers().await)
             .send()
@@ -233,7 +233,7 @@ impl ProjectScriptsService {
             .await;
         let response = self
             .transport
-            .client()
+            .slow_client()
             .get(url)
             .headers(self.transport.build_headers().await)
             .send()

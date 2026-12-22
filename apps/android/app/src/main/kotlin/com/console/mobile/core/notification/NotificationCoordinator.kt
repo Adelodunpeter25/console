@@ -1,6 +1,7 @@
 package com.console.mobile.core.notification
 
 import android.content.Context
+import android.widget.Toast
 import com.console.mobile.data.repo.ChatRepository
 import com.console.mobile.data.repo.ChatServerRouter
 import com.console.mobile.data.repo.SessionRepository
@@ -30,6 +31,8 @@ class NotificationCoordinator(
     internal fun handle(
         serverId: String,
         event: console.v1.NotificationEvent,
+        /** This server's session events already bring the changed header. */
+        headersPushed: Boolean = false,
     ) {
         router.noteOwner(event.session_id, serverId)
         if (event.kind == "suggestions") {
@@ -61,16 +64,23 @@ class NotificationCoordinator(
             sessionRepository.onSessionDeletedRemotely(event.session_id)
             return
         }
+        if (event.kind == "server_updating") {
+            // In-app only: the server is restarting on a new build, so the
+            // reconnect that follows is expected. No system notification.
+            scope.launch { Toast.makeText(context, event.body, Toast.LENGTH_LONG).show() }
+            return
+        }
+        if (event.kind == "browser_tabs") {
+            // Silent: the chat's agent browser tabs changed. Bump the tick so
+            // the chat screen refetches once instead of polling.
+            chatRepository.bumpAgentBrowserTabs()
+            return
+        }
         if (event.kind == "background_work") {
             // Silent: detached shell started, stopped or finished in the background.
             chatRepository.loadBackgroundWork(event.session_id)
             return
         }
-        if (event.kind == "done") {
-            // Refresh sessions so the unread dot appears on Home immediately.
-            refreshLists(serverId)
-        }
-
         // Notifications post when the app is in the background or when
         // the user is looking at a different session/tab.
         val isForeground = AppForegroundTracker.isForeground.value
@@ -80,6 +90,9 @@ class NotificationCoordinator(
                 appStateHolder.state.value.selectedSessionId == event.session_id
 
         if (!viewingSameChat) {
+            // So the unread dot appears on Home at once. A chat on screen gets its
+            // header back when it reports itself read.
+            if (event.kind == "done" && !headersPushed) refreshHeader(serverId, event.session_id)
             LocalNotificationPresenter.showNotification(
                 context,
                 event.title,
@@ -89,10 +102,6 @@ class NotificationCoordinator(
                 serverId,
             )
         }
-    }
-
-    private fun refreshLists(serverId: String) {
-        sessionRepository.loadServer(serverId)
     }
 
     /** One chat's header, not the whole list: a read only changes that chat. */
@@ -107,7 +116,8 @@ class NotificationCoordinator(
                 sessionRepository.applyRemoteSessionHeader(header)
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
-                refreshLists(serverId)
+                // The server answered but not with a header: it may predate the route.
+                if (e is com.console.mobile.data.api.ApiException) sessionRepository.loadServer(serverId)
             }
         }
     }

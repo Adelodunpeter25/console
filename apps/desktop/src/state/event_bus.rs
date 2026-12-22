@@ -10,6 +10,7 @@
 use std::collections::HashSet;
 use std::time::Duration;
 
+use console_core::signals;
 use console_core::types::session::session_list_item_from_header;
 use console_core::{
     AutomationEvent, BusEvent, BusFrame, NotificationEvent, Prompt, ServerStatus,
@@ -17,10 +18,9 @@ use console_core::{
     WebhookEvent,
 };
 use console_shared::realtime::{
-    BUS_IDLE_TIMEOUT_MS, accept_version, is_own_origin, message_session_id, next_retry_delay_ms,
+    accept_version, is_own_origin, message_session_id, next_retry_delay_ms,
 };
 use futures_util::StreamExt;
-use futures_util::future::{Either, select};
 use gpui::{Context, Task};
 use std::rc::Rc;
 
@@ -29,9 +29,8 @@ use super::ConsoleDesktopApp;
 /// The desktop can afford a lazier first retry than the phone; the doubling
 /// and ceiling come from `console_shared::realtime`.
 const BUS_RECONNECT_BASE: Duration = Duration::from_secs(3);
-/// The server pings every 15 s; three missed pings mean the connection is dead
-/// even though the socket still looks open.
-const BUS_IDLE_TIMEOUT: Duration = Duration::from_millis(BUS_IDLE_TIMEOUT_MS);
+/// A run touches its chat many times a second; one fetch covers the burst.
+const HEADER_REFRESH_DELAY: Duration = Duration::from_millis(400);
 
 impl ConsoleDesktopApp {
     /// Keep one bus stream open per saved server. A stream starts as soon as
@@ -40,6 +39,23 @@ impl ConsoleDesktopApp {
     /// and fetches its lists from there. A stream is replaced when the
     /// address changes and dropped when the server is removed.
     pub(crate) fn sync_bus_streams(&mut self, cx: &mut Context<Self>) {
+        // The first reconcile waits for the minimal startup fetch, so the
+        // first stream connect carries a token instead of flashing
+        // Unauthorized. Mirrors the Android event-bus gate.
+        if !super::account::startup_is_ready() {
+            cx.spawn(async move |entity, cx| {
+                super::account::await_startup_ready().await;
+                let _ = cx.update(|cx| {
+                    if let Some(app) = entity.upgrade() {
+                        app.update(cx, |this, cx| {
+                            this.sync_bus_streams(cx);
+                        });
+                    }
+                });
+            })
+            .detach();
+            return;
+        }
         let wanted: std::collections::HashMap<String, String> = self
             .environments
             .iter()
@@ -108,7 +124,10 @@ impl ConsoleDesktopApp {
                                     // Fetch it now; the stream is already open
                                     // from here on, so nothing after this is
                                     // missed.
-                                    if !this.bus_cursors.contains_key(&env_id) {
+                                    // One already on its way counts too.
+                                    if !this.bus_cursors.contains_key(&env_id)
+                                        && !this.session_reload_inflight.contains(&env_id)
+                                    {
                                         this.load_environment_sessions(env_id.clone(), cx);
                                     }
                                     // The probe state may have just flipped to
@@ -117,22 +136,16 @@ impl ConsoleDesktopApp {
                                 });
                             }
                         });
-                        loop {
-                            let frame = match select(
-                                stream.next(),
-                                cx.background_executor().timer(BUS_IDLE_TIMEOUT),
-                            )
-                            .await
-                            {
-                                Either::Left((Some(frame), _)) => frame,
-                                Either::Left((None, _)) => break,
-                                Either::Right(_) => {
-                                    log::debug!(
-                                        "Event stream for {env_id} went quiet; reconnecting"
-                                    );
-                                    break;
-                                }
-                            };
+                        // Asked while the connection is good: it decides later
+                        // whether a prompt lost on a bad one may be resent.
+                        let runs = client.runs.clone();
+                        cx.spawn(async move |_| {
+                            let _ = runs.supports_resend().await;
+                        })
+                        .detach();
+                        // A connection that dies quietly ends the stream with
+                        // an error: the reader counts the server's pings.
+                        while let Some(frame) = stream.next().await {
                             match frame {
                                 Ok(BusFrame::Event(event)) => {
                                     // Our own write already showed locally; skip
@@ -244,18 +257,28 @@ impl ConsoleDesktopApp {
         self.advance_bus_cursor(env_id, event.seq);
         let id = event.id.clone();
         match event.entity.as_str() {
+            "job" => signals::changed(signals::job(&id)),
+            "mcp_server" => signals::changed(signals::mcp_server(&id)),
             "session" => {
+                signals::changed(signals::session(&id));
                 if !self.accept_bus_version(env_id, "session", &id, event.version) {
                     return;
                 }
                 if event.op == "deleted" {
                     self.remove_session_from_server(env_id, &id, cx);
-                } else {
-                    self.refresh_session_header(env_id, &id, cx);
-                    // A session touch is a cheap hint the PR chips may be
-                    // stale: merged or closed outside a transcript refresh,
-                    // they would otherwise sit unchanged forever.
-                    self.load_session_pull_requests(id.to_string(), cx);
+                    return;
+                }
+                let header = event
+                    .data
+                    .as_deref()
+                    .and_then(|data| serde_json::from_str::<SessionHeader>(data).ok())
+                    .filter(|header| header.id == id);
+                match header {
+                    Some(header) => {
+                        self.bus_header_servers.insert(env_id.to_string());
+                        self.apply_changed_header(env_id, header, cx);
+                    }
+                    None => self.refresh_session_header(env_id, &id, cx),
                 }
             }
             "session_pull_requests" => {
@@ -276,7 +299,9 @@ impl ConsoleDesktopApp {
                 // payload. Only an open chat is reloaded, and only while this
                 // client is not streaming it, so a burst collapses into one
                 // request and local streaming is never clobbered.
-                if let Some(session_id) = event.data.as_deref().and_then(message_session_id) {
+                if let Some(session_id) = event.data.as_deref().and_then(message_session_id)
+                    && !self.settling_runs.contains(&session_id)
+                {
                     self.refresh_open_session_transcript(&session_id, cx);
                 }
             }
@@ -293,6 +318,11 @@ impl ConsoleDesktopApp {
                         }
                         Err(err) => log::debug!("Bad notification payload: {err}"),
                     }
+                }
+            }
+            "draft" => {
+                if self.accept_bus_version(env_id, "draft", &id, event.version) {
+                    self.pull_remote_draft(&id, cx);
                 }
             }
             "port" => self.fetch_forwarded_ports_for_server(env_id, cx),
@@ -380,10 +410,7 @@ impl ConsoleDesktopApp {
                 client.webhooks.list(None),
                 client.ports.list(None)
             );
-            let mapped = match ports {
-                Ok(ports) => Some(super::port_forward::map_ports(&client, &ports).await),
-                Err(_) => None,
-            };
+            let mapped = ports.ok();
             let _ = cx.update(|cx| {
                 if let Some(app) = entity.upgrade() {
                     app.update(cx, |this, cx| {
@@ -572,37 +599,83 @@ impl ConsoleDesktopApp {
         cx.notify();
     }
 
-    fn refresh_session_header(&mut self, env_id: &str, session_id: &str, cx: &mut Context<Self>) {
+    /// Fetch one chat's header. A burst of changes to the same chat costs one
+    /// request, and one more when it changed again meanwhile.
+    pub(crate) fn refresh_session_header(
+        &mut self,
+        env_id: &str,
+        session_id: &str,
+        cx: &mut Context<Self>,
+    ) {
         let Some(url) = self.env_url(env_id) else {
             return;
         };
-        let env_id = env_id.to_string();
-        let session_id = session_id.to_string();
+        let key = (env_id.to_string(), session_id.to_string());
+        if let Some(changed_again) = self.session_header_refresh.get_mut(&key) {
+            *changed_again = true;
+            return;
+        }
+        self.session_header_refresh.insert(key.clone(), false);
         let request_url = url.clone();
         cx.spawn(async move |entity, cx| {
-            let client = super::environments::client_for_env(&env_id, &request_url).await;
-            match client.sessions.header(&session_id).await {
-                Ok(header) => {
-                    let _ = cx.update(|cx| {
-                        if let Some(app) = entity.upgrade() {
-                            app.update(cx, |this, cx| {
-                                // Removed or re-pointed while the fetch was in
-                                // flight.
-                                if this.env_url(&env_id).as_deref() != Some(url.as_str()) {
-                                    return;
-                                }
-                                this.upsert_session_header(&env_id, header, cx);
-                            });
-                        }
+            cx.background_executor().timer(HEADER_REFRESH_DELAY).await;
+            // The request about to leave covers every change up to here.
+            cx.update(|cx| {
+                if let Some(app) = entity.upgrade() {
+                    app.update(cx, |this, _| {
+                        this.session_header_refresh.insert(key.clone(), false);
                     });
                 }
-                Err(err) => log::debug!("Failed to refresh session {session_id}: {err:#}"),
-            }
+            });
+            let (env_id, session_id) = &key;
+            let client = super::environments::client_for_env(env_id, &request_url).await;
+            let header = client.sessions.header(session_id).await;
+            cx.update(|cx| {
+                let Some(app) = entity.upgrade() else { return };
+                app.update(cx, |this, cx| {
+                    let changed_again = this.session_header_refresh.remove(&key).unwrap_or(false);
+                    // Removed or re-pointed while the fetch was in flight.
+                    if this.env_url(env_id).as_deref() != Some(url.as_str()) {
+                        return;
+                    }
+                    match header {
+                        Ok(header) => this.apply_changed_header(env_id, header, cx),
+                        Err(err) => log::debug!("Failed to refresh session {session_id}: {err:#}"),
+                    }
+                    if changed_again {
+                        this.refresh_session_header(env_id, session_id, cx);
+                    }
+                });
+            });
         })
         .detach();
     }
 
-    fn upsert_session_header(
+    /// Adopt a header that changed on the server. A chat that became unread
+    /// while the user is looking at it is reported read at once.
+    fn apply_changed_header(
+        &mut self,
+        env_id: &str,
+        header: SessionHeader,
+        cx: &mut Context<Self>,
+    ) {
+        let session_id = header.id.clone();
+        let seen_now = header.unread
+            && header.status != "working"
+            && self.is_window_active
+            && self
+                .active_pane_id
+                .as_deref()
+                .and_then(|pane| self.active_session_for_pane(pane))
+                .as_deref()
+                == Some(session_id.as_str());
+        self.upsert_session_header(env_id, header, cx);
+        if seen_now {
+            self.force_session_read(&session_id, cx);
+        }
+    }
+
+    pub(crate) fn upsert_session_header(
         &mut self,
         env_id: &str,
         header: SessionHeader,
@@ -630,6 +703,15 @@ impl ConsoleDesktopApp {
             self.persist_workspaces();
         }
         self.refresh_dock_badge();
+        self.schedule_list_save(env_id, cx);
+        // A question answered from another device resolves on a run stream
+        // this client may not be attached to, so the header leaving
+        // needs_attention is the only signal that the card is stale.
+        if header.status != "needs_attention" && self.pending_questions.contains_key(&header.id) {
+            self.set_pending_question_for_session(&header.id, None);
+            self.clear_question_selected_for_session(&header.id);
+            self.clear_question_inputs_for_session(&header.id, cx);
+        }
         // A chat already on screen that just started working elsewhere should
         // (re)attach to the run stream, not wait for a reopen.
         if header.status == "working" {
@@ -648,6 +730,9 @@ impl ConsoleDesktopApp {
         // A run started moments ago may not have reached the server yet, so a
         // "not working" header can be the previous run's late end event.
         const MIN_RUN_AGE_SECS: i64 = 10;
+        // The run stream is its own connection and usually brings the end
+        // itself, just behind this header.
+        const STREAM_GRACE: Duration = Duration::from_secs(5);
         let Some(started_at) = self.running_sessions.get(session_id).copied() else {
             return;
         };
@@ -663,21 +748,37 @@ impl ConsoleDesktopApp {
         let client = self.client_for_session(session_id);
         let session_id = session_id.to_string();
         cx.spawn(async move |entity, cx| {
-            let detail = client
-                .sessions
-                .get(
-                    &session_id,
-                    Some(SessionPageOptions {
-                        limit: Some(20),
-                        before: None,
-                    }),
-                )
-                .await;
+            cx.background_executor().timer(STREAM_GRACE).await;
+            let stale = cx.update(|cx| {
+                entity.upgrade().is_some_and(|app| {
+                    let app = app.read(cx);
+                    app.is_session_running(&session_id)
+                        && app.current_run_token_for_session(&session_id) == run_token
+                })
+            });
+            let detail = if stale {
+                client
+                    .sessions
+                    .get(
+                        &session_id,
+                        Some(SessionPageOptions {
+                            limit: Some(20),
+                            before: None,
+                        }),
+                    )
+                    .await
+                    .ok()
+            } else {
+                None
+            };
             let _ = cx.update(|cx| {
                 if let Some(app) = entity.upgrade() {
                     app.update(cx, |this, cx| {
                         this.transcript_refresh_inflight.remove(&session_id);
-                        let Ok(detail) = detail else {
+                        if this.transcript_refresh_queued.remove(&session_id) {
+                            this.refresh_open_session_transcript(&session_id, cx);
+                        }
+                        let Some(detail) = detail else {
                             return;
                         };
                         if detail.header.status == "working"
@@ -705,6 +806,7 @@ impl ConsoleDesktopApp {
     ) {
         self.edit_server_sessions(env_id, |list| list.retain(|s| s.id != session_id));
         self.forget_session_caches(env_id, session_id);
+        self.schedule_list_save(env_id, cx);
         self.sweep_dead_workspaces(cx);
         self.refresh_dock_badge();
         cx.notify();

@@ -36,12 +36,16 @@ type IntegrationInfo struct {
 	Path        string
 	InstallURL  string
 	InstallHint string
+	// LatestVersion/UpdateAvailable are filled from the cached update
+	// check (see update.go); zero values until a check has succeeded.
+	LatestVersion   string
+	UpdateAvailable bool
 }
 
 // ListIntegrations reports every known binary integration. gh is universal;
 // the Linux desktop row only exists where the Computer tab needs it.
 func ListIntegrations() []IntegrationInfo {
-	items := []IntegrationInfo{CheckGhCLI()}
+	items := []IntegrationInfo{CheckGhCLI(), CheckAgentBrowser()}
 	if runtime.GOOS == "linux" {
 		items = append(items, CheckDesktop(), CheckBrowser())
 	}
@@ -79,6 +83,7 @@ func CheckGhCLI() IntegrationInfo {
 	if v, err := ghVersion(path); err == nil {
 		info.Version = v
 	}
+	applyLatestVersion(&info, ghLatestVersion)
 	// A version probe failure keeps installed=true: the binary resolves and
 	// runs, which is the actual requirement. An empty version simply reads
 	// as absent on the wire.

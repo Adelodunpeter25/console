@@ -22,22 +22,32 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.console.mobile.AppContainer
 import com.console.mobile.core.chat.ChatSessionState
 import com.console.mobile.core.chat.PromptChip
 import com.console.mobile.core.chat.createChatSessionState
 import com.console.mobile.core.chat.projectForSession
 import com.console.mobile.core.chat.runningBackgroundShells
+import com.console.mobile.core.net.NetworkMonitor
 import com.console.mobile.core.util.fileChangeTotals
 import com.console.mobile.data.model.SessionStatus
 import com.console.mobile.data.repo.PullRequestRepository
 import com.console.mobile.data.store.MobileTab
 import com.console.mobile.data.store.collectFor
+import com.console.mobile.feature.browser.AgentBrowserCard
+import com.console.mobile.feature.browser.AgentBrowserSheet
+import com.console.mobile.feature.browser.BrowserCardMode
+import com.console.mobile.feature.browser.BrowserCards
+import com.console.mobile.feature.browser.shownBrowserTab
 import com.console.mobile.feature.files.FilePreviewSheet
 import com.console.mobile.feature.scripts.ScriptsSheet
 import com.console.mobile.feature.subagents.SubagentDetailsSheet
@@ -48,6 +58,7 @@ import com.console.mobile.ui.components.common.new.PageHeader
 import com.console.mobile.ui.components.common.new.PageHeaderHeight
 import com.console.mobile.ui.components.common.new.ProvideHazeState
 import com.console.mobile.ui.components.common.new.ScrollThumb
+import com.console.mobile.ui.components.confirmAlert
 import com.console.mobile.ui.theme.NewTheme
 import console.v1.GitFileEntry
 import console.v1.SessionFileChange
@@ -82,6 +93,7 @@ fun ChatScreen(
     onOpenUrl: (String) -> Unit,
     onOpenHtmlPreview: (com.console.mobile.data.model.HtmlArtifact) -> Unit = {},
     onOpenPullRequest: (String, String, String, Int) -> Unit = { _, _, _, _ -> },
+    onOpenAgentBrowser: (String) -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     val appState by AppContainer.appStateHolder.state.collectAsStateWithLifecycle()
@@ -131,14 +143,15 @@ fun ChatScreen(
     }
 
     val chat: ChatSessionState = chatSessions[sessionId] ?: createChatSessionState()
-    // The instant worktree launch's live state rides on the header.
+    // The instant box/worktree launch's live state rides on the header.
     val launchHeader =
         com.console.mobile.data.repo
             .findSessionHeader(sessionId, projectState.sessionsByServer)
-    val worktreeLaunchState = launchHeader?.launch_state
+    val launchState = launchHeader?.launch_state
+    val launchKind = launchHeader?.launch_kind
     // The chat's launch error only lives on the full detail header; the list
     // row carries launch_state alone.
-    val worktreeLaunchError = sessionViews[sessionId]?.launchError
+    val launchError = sessionViews[sessionId]?.launchError
     // The session-detail request owns the initial transcript load. Auxiliary
     // requests may update the surrounding UI, but must not decide when the
     // initial skeleton is replaced.
@@ -150,6 +163,7 @@ fun ChatScreen(
     var selectedSubagentId by remember(sessionId) { mutableStateOf<String?>(null) }
     var shellSheet by remember { mutableStateOf(false) }
     var automationsSheet by remember { mutableStateOf(false) }
+    var agentBrowserSheet by remember { mutableStateOf(false) }
     val allAutomations by AppContainer.automationsRepository.automations.collectAsStateWithLifecycle()
     val allWebhooks by AppContainer.automationsRepository.webhooks.collectAsStateWithLifecycle()
     val sessionAutomations =
@@ -165,16 +179,50 @@ fun ChatScreen(
     // event bus, so links made mid-run appear without reopening the chat.
     val chatServerId = AppContainer.chatServerRouter.serverOrDefault(sessionId)
     val sessionPullRequestRows by AppContainer.pullRequestRepository.sessionPullRequests.collectAsStateWithLifecycle()
-    val linkedPullRequests = remember(sessionPullRequestRows, chatServerId, sessionId) {
-        val serverId = chatServerId
-        val currentSessionId = sessionId
-        if (serverId == null || currentSessionId == null) emptyList()
-        else sessionPullRequestRows[PullRequestRepository.SessionKey(serverId, currentSessionId)] ?: emptyList()
-    }
+    val linkedPullRequests =
+        remember(sessionPullRequestRows, chatServerId, sessionId) {
+            val serverId = chatServerId
+            val currentSessionId = sessionId
+            if (serverId == null || currentSessionId == null) {
+                emptyList()
+            } else {
+                sessionPullRequestRows[PullRequestRepository.SessionKey(serverId, currentSessionId)] ?: emptyList()
+            }
+        }
     LaunchedEffect(sessionId) {
-        if (sessionId == null || com.console.mobile.core.chat.isNewChatId(sessionId)) return@LaunchedEffect
+        if (sessionId == null ||
+            com.console.mobile.core.chat
+                .isNewChatId(sessionId)
+        ) {
+            return@LaunchedEffect
+        }
         val serverId = AppContainer.chatServerRouter.serverOrDefault(sessionId) ?: return@LaunchedEffect
         AppContainer.pullRequestRepository.sessionPullRequests(serverId, sessionId)
+    }
+    // Agent browser tabs on the server: its presence shows the Watch
+    // Browser pill. Fetched once when the chat opens; the server pushes a
+    // browser_tabs signal whenever the tab set changes.
+    var agentBrowserTabs by remember(sessionId) { mutableStateOf<List<com.console.mobile.data.model.AgentBrowserTab>>(emptyList()) }
+    val browserTabsTick by AppContainer.chatStateHolder.agentBrowserTabsTick.collectAsStateWithLifecycle()
+    LaunchedEffect(sessionId, browserTabsTick) {
+        if (sessionId == null ||
+            com.console.mobile.core.chat
+                .isNewChatId(sessionId)
+        ) {
+            return@LaunchedEffect
+        }
+        val tabs =
+            runCatching {
+                AppContainer.chatServerRouter.awaitApiFor(sessionId)?.getAgentBrowserTabs(sessionId)
+            }.getOrNull()
+        if (tabs != null) agentBrowserTabs = tabs
+    }
+    // The card appears by itself once the agent browses during a run. Tabs left
+    // over from an earlier run only show the pill.
+    LaunchedEffect(sessionId, agentBrowserTabs.isNotEmpty(), chat.running) {
+        if (agentBrowserTabs.isNotEmpty() && chat.running && sessionId !in BrowserCards.modes) {
+            BrowserCards.modes[sessionId] = BrowserCardMode.Open
+        }
     }
     // Leaving the chat pushes the draft right away instead of waiting out the debounce.
     DisposableEffect(sessionId) {
@@ -201,6 +249,9 @@ fun ChatScreen(
         } else if (wasRunning) {
             wasRunning = false
             delay(600)
+            // The run's stream carries neither of these.
+            AppContainer.sessionRepository.loadSessionChanges(sessionId)
+            AppContainer.chatRepository.loadBackgroundWork(sessionId)
             AppContainer.sessionRepository.markSessionRead(sessionId, force = true)
             val serverId = AppContainer.chatServerRouter.serverOrDefault(sessionId)
             if (serverId != null) {
@@ -211,8 +262,15 @@ fun ChatScreen(
 
     // Load detail + hydrate subagents/changes on entry; attach to server run if working.
     LaunchedEffect(sessionId, loadAttempt) {
+        // Loaded at launch and kept current by the event stream; only a miss is made up for.
         AppContainer.chatServerRouter.serverOrDefault(sessionId)?.let {
-            AppContainer.promptsRepository.loadPrompts(it)
+            if (AppContainer.promptsStateHolder
+                    .stateOf(it)
+                    .prompts
+                    .isEmpty()
+            ) {
+                AppContainer.promptsRepository.loadPrompts(it)
+            }
         }
         loadingMessages = true
         loadFailed = false
@@ -221,6 +279,8 @@ fun ChatScreen(
             loadingMessages = false
             return@LaunchedEffect
         }
+        // The copy from last time shows at once; what follows replaces it.
+        if (AppContainer.sessionRepository.showSavedChat(sessionId)) sessionDetailLoaded = true
         val header =
             coroutineScope {
                 // Subagents are not in the bootstrap response, so they stay a separate call.
@@ -242,15 +302,22 @@ fun ChatScreen(
         loadingMessages = false
         loadFailed = header == null
         if (header?.status == "working") {
-            AppContainer.chatRepository.attachServerRun(sessionId)
+            // A stream kept from an earlier visit may have died silently.
+            if (AppContainer.chatRepository.isRunning(sessionId)) {
+                AppContainer.chatRepository.reattachRun(sessionId)
+            } else {
+                AppContainer.chatRepository.attachServerRun(sessionId)
+            }
         }
-    }
-
-    // Refresh file changes and background work when an active run settles.
-    LaunchedEffect(chat.running) {
-        if (!chat.running && !isNewChat) {
-            AppContainer.sessionRepository.loadSessionChanges(sessionId)
-            AppContainer.chatRepository.loadBackgroundWork(sessionId)
+        // A saved copy leaves no "Retry" on screen, so keep trying behind it.
+        if (header == null &&
+            AppContainer.chatStateHolder
+                .get(sessionId)
+                .turns
+                .isNotEmpty()
+        ) {
+            NetworkMonitor.waitForRetry((5_000L shl loadAttempt.coerceAtMost(3)).coerceAtMost(30_000L))
+            loadAttempt++
         }
     }
 
@@ -283,16 +350,19 @@ fun ChatScreen(
     val hasMessages = turns.isNotEmpty()
 
     val subagents = chat.subagents
-    val liveShells = runningBackgroundShells(chat.backgroundWork)
+    val liveShells = remember(chat.backgroundWork) { runningBackgroundShells(chat.backgroundWork) }
     val hasLiveShells = liveShells.isNotEmpty()
 
     // A detached shell outlives its run, so no SSE stream is attached while it
-    // keeps running. Poll only while shells are live to keep the chip honest.
-    LaunchedEffect(sessionId, hasLiveShells) {
+    // keeps running. Poll only while shells are live and the app is on screen.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(sessionId, hasLiveShells, lifecycleOwner) {
         if (!hasLiveShells || isNewChat) return@LaunchedEffect
-        while (isActive) {
-            delay(5_000)
-            AppContainer.chatRepository.loadBackgroundWork(sessionId)
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (isActive) {
+                delay(5_000)
+                AppContainer.chatRepository.loadBackgroundWork(sessionId)
+            }
         }
     }
 
@@ -327,9 +397,10 @@ fun ChatScreen(
         mutableStateOf<List<GitFileEntry>>(emptyList())
     }
     var changeSummary by remember(cwd, selectedCommit) { mutableStateOf<console.v1.GitStatusSummary?>(null) }
-    val changeTotals = remember(selectedFiles, changeSummary) {
-        if (selectedCommit == null && changeSummary != null) fileChangeTotals(changeSummary) else fileChangeTotals(selectedFiles)
-    }
+    val changeTotals =
+        remember(selectedFiles, changeSummary) {
+            if (selectedCommit == null && changeSummary != null) fileChangeTotals(changeSummary) else fileChangeTotals(selectedFiles)
+        }
 
     // Track the selected list. The working tree is watched (the server pushes a
     // snapshot on subscribe and on every change); a commit is fixed, so it is
@@ -368,7 +439,13 @@ fun ChatScreen(
     val chatServer =
         com.console.mobile.ui.components.common.new
             .rememberChatServer()
-    val headerSubtitle = listOfNotNull(scriptProject?.name, chatServer.name).filter { it.isNotBlank() }.joinToString(" · ").ifEmpty { null }
+    // The header subtitle stays project + server like every other chat; the
+    // box lives in the chat details screen instead.
+    val headerSubtitle =
+        listOfNotNull(scriptProject?.name, chatServer.name)
+            .filter { it.isNotBlank() }
+            .joinToString(" · ")
+            .ifEmpty { null }
 
     // Prompt list for the pill's sheet: the server's full list, cached per chat
     // and refetched only when a new prompt changes the newest user message.
@@ -381,7 +458,7 @@ fun ChatScreen(
     LaunchedEffect(promptsSheet, sessionId, latestUserId) {
         if (promptsSheet) AppContainer.sessionRepository.ensurePrompts(sessionId, latestUserId)
     }
-    val latestTurns by rememberUpdatedState(turns)
+    val userRows = remember { mutableListOf<Int>() }
 
     fun jumpToProjectTab(tab: MobileTab) {
         if (cwd != null) {
@@ -398,7 +475,7 @@ fun ChatScreen(
     val transcriptScroll =
         rememberChatTranscriptScroll(
             sessionId = sessionId,
-            sessionReady = sessionDetailLoaded,
+            turns = turns,
             messagesLoaded = sessionDetailLoaded && chat.turns.isNotEmpty(),
             displaySize = displaySize,
             hasMoreMessages = chat.hasMoreMessages,
@@ -433,12 +510,8 @@ fun ChatScreen(
             if (!AppContainer.sessionRepository.loadUntilUserMessages(sessionId, fromEnd + 1)) return@launch
             // The loaded messages reach the list a frame or two later.
             repeat(10) { _ ->
-                val userIndexes =
-                    latestTurns.indices.filter {
-                        latestTurns[it].userMessage != null
-                    }
-                val index = userIndexes.getOrNull(userIndexes.size - 1 - fromEnd) ?: -1
-                if (index >= 0 && userIndexes.size > fromEnd) {
+                val index = userRows.getOrNull(userRows.size - 1 - fromEnd)
+                if (index != null) {
                     try {
                         transcriptScroll.listState.scrollToItem(index)
                     } catch (_: Exception) {
@@ -459,8 +532,11 @@ fun ChatScreen(
                 // composer, so the newest message stays visible while typing.
                 Box(modifier = Modifier.fillMaxSize().imePadding().hazeSource(state = hazeState)) {
                     when {
-                        loadingMessages && !hasMessages -> ChatLoadingSkeleton(modifier = Modifier.padding(top = PageHeaderHeight))
-                        loadFailed && !hasMessages ->
+                        loadingMessages && !hasMessages -> {
+                            ChatLoadingSkeleton(modifier = Modifier.padding(top = PageHeaderHeight))
+                        }
+
+                        loadFailed && !hasMessages -> {
                             EmptyView(
                                 title = "Couldn't load this chat",
                                 description = "Check the connection and try again.",
@@ -471,49 +547,65 @@ fun ChatScreen(
                                     ActionButton(text = "Retry", onClick = { loadAttempt++ })
                                 },
                             )
-                        !hasMessages && !isStreaming ->
+                        }
+
+                        !hasMessages && !isStreaming -> {
                             EmptyView(
                                 title = "Start the conversation",
                                 description = "Ask anything about your project.",
                                 icon = TablerIcons.Outline.Message,
                                 modifier = Modifier.fillMaxSize().padding(top = PageHeaderHeight, bottom = 80.dp),
                             )
+                        }
+
                         else -> {
-                            ChatTranscript(
-                                sessionId = sessionId,
-                                turns = turns,
-                                listState = transcriptScroll.listState,
-                                turnChanges = turnChanges,
-                                sessionChanges = sessionChanges,
-                                running = chat.running,
-                                isStreaming = isStreaming,
-                                streamingText = chat.streamingText,
-                                streamingThinking = chat.streamingThinking,
-                                cwd = cwd,
-                                onOpenChange = { inspectingChange = it },
-                                onFork = { messageId ->
-                                    scope.launch {
-                                        try {
-                                            val forked = AppContainer.sessionRepository.forkSession(sessionId, messageId)
-                                            AppContainer.appStateHolder.setSelectedSessionId(forked.id)
-                                        } catch (_: Exception) {
+                            // Stay invisible until the restored position is in place, so the
+                            // list never shows a frame at the wrong scroll offset.
+                            Box(modifier = Modifier.fillMaxSize().graphicsLayer { alpha = if (transcriptScroll.settledInitialPage || displaySize == 0) 1f else 0f }) {
+                                ChatTranscript(
+                                    sessionId = sessionId,
+                                    turns = turns,
+                                    listState = transcriptScroll.listState,
+                                    turnChanges = turnChanges,
+                                    sessionChanges = sessionChanges,
+                                    running = chat.running,
+                                    awaitingAnswer = chat.pendingQuestions.isNotEmpty(),
+                                    sendingMessageId = chat.sendingMessageId,
+                                    reconnecting = chat.reconnecting,
+                                    isStreaming = isStreaming,
+                                    streamingText = chat.streamingText,
+                                    streamingThinking = chat.streamingThinking,
+                                    cwd = cwd,
+                                    onOpenChange = { inspectingChange = it },
+                                    onFork = { messageId ->
+                                        AppContainer.actionScope.launch {
+                                            try {
+                                                val forked = AppContainer.sessionRepository.forkSession(sessionId, messageId)
+                                                if (scope.isActive) AppContainer.appStateHolder.setSelectedSessionId(forked.id)
+                                            } catch (e: Exception) {
+                                                confirmAlert("Couldn't fork the chat", e.message ?: "Try again.")
+                                            }
                                         }
-                                    }
-                                },
-                                onReply = onReply,
-                                onOpenHtmlPreview = onOpenHtmlPreview,
-                                onOpenHtmlEditor = { path ->
-                                    AppContainer.appStateHolder.openFile(path, forceEditor = true)
-                                    onOpenTab(MobileTab.Files)
-                                },
-                                // The measured chrome already includes the keyboard inset it
-                                // lifts itself by, and the transcript is padded by that same
-                                // inset, so only the chrome's own height is added back.
-                                bottomClearance = (bottomChromeHeight - imeInset).coerceAtLeast(1.dp) + 16.dp,
-                                onExpandToolCall = { messageId, callId ->
-                                    AppContainer.chatRepository.fetchToolResult(sessionId, messageId, callId)
-                                },
-                            )
+                                    },
+                                    onReply = onReply,
+                                    onOpenHtmlPreview = onOpenHtmlPreview,
+                                    onOpenHtmlEditor = { path ->
+                                        AppContainer.appStateHolder.openFile(path, forceEditor = true)
+                                        onOpenTab(MobileTab.Files)
+                                    },
+                                    // The measured chrome already includes the keyboard inset it
+                                    // lifts itself by, and the transcript is padded by that same
+                                    // inset, so only the chrome's own height is added back.
+                                    onUserRows = { rows ->
+                                        userRows.clear()
+                                        userRows.addAll(rows)
+                                    },
+                                    bottomClearance = (bottomChromeHeight - imeInset).coerceAtLeast(1.dp) + 16.dp,
+                                    onExpandToolCall = { messageId, callId ->
+                                        AppContainer.chatRepository.fetchToolResult(sessionId, messageId, callId)
+                                    },
+                                )
+                            }
                             ScrollThumb(
                                 state = transcriptScroll.listState,
                                 modifier = Modifier.align(Alignment.CenterEnd).padding(end = 2.dp, top = PageHeaderHeight, bottom = 80.dp),
@@ -537,6 +629,21 @@ fun ChatScreen(
                     onOpenTerminal = { jumpToProjectTab(MobileTab.Terminal) },
                     modifier = Modifier.align(Alignment.TopCenter),
                 )
+
+                val cardTab = shownBrowserTab(agentBrowserTabs)
+                val cardMode = BrowserCards.modes[sessionId]
+                if (cardTab != null && cardMode != null) {
+                    AgentBrowserCard(
+                        sessionId = sessionId,
+                        tab = cardTab,
+                        working = chat.running,
+                        topInset = PageHeaderHeight + 8.dp,
+                        bottomInset = bottomChromeHeight + 8.dp,
+                        // The sheet shows the same stream, so the card steps aside for it.
+                        hidden = cardMode == BrowserCardMode.Closed || agentBrowserSheet,
+                        onOpen = { agentBrowserSheet = true },
+                    )
+                }
 
                 Box(
                     modifier =
@@ -576,6 +683,16 @@ fun ChatScreen(
                                 sessionAutomations.any { it.status == "active" } || sessionWebhooks.any { it.status == "active" },
                             changes = changeTotals,
                             pullRequests = linkedPullRequests,
+                            hasAgentBrowser = agentBrowserTabs.isNotEmpty(),
+                            // The pill brings a hidden card back, and opens the full view
+                            // once the card is already there.
+                            onWatchLive = {
+                                if (BrowserCards.modes[sessionId] == BrowserCardMode.Open) {
+                                    agentBrowserSheet = true
+                                } else {
+                                    BrowserCards.modes[sessionId] = BrowserCardMode.Open
+                                }
+                            },
                             onOpenPullRequest = { pr ->
                                 onOpenPullRequest(AppContainer.chatServerRouter.serverOrDefault(sessionId).orEmpty(), pr.repo_owner, pr.repo_name, pr.number)
                             },
@@ -622,16 +739,27 @@ fun ChatScreen(
                                 onAddProject = onAddProject,
                                 onConnectGithub = onConnectGithub,
                                 topBanner =
-                                    worktreeLaunchState?.let { state ->
+                                    launchState?.let { state ->
                                         {
-                                            WorktreeLaunchBanner(
+                                            SessionLaunchBanner(
                                                 state = state,
-                                                error = worktreeLaunchError,
-                                                onRetry = { AppContainer.sessionRepository.retryWorktreeLaunch(sessionId) },
+                                                kind = launchKind,
+                                                error = launchError,
+                                                onRetry = {
+                                                    if (launchKind == "box") {
+                                                        AppContainer.sessionRepository.retryBoxLaunch(sessionId)
+                                                    } else {
+                                                        AppContainer.sessionRepository.retryWorktreeLaunch(sessionId)
+                                                    }
+                                                },
                                                 onDiscard = {
-                                                    scope.launch {
-                                                        AppContainer.sessionRepository.deleteSession(sessionId)
-                                                        leave()
+                                                    AppContainer.actionScope.launch {
+                                                        try {
+                                                            AppContainer.sessionRepository.deleteSession(sessionId)
+                                                            if (scope.isActive) leave()
+                                                        } catch (e: Exception) {
+                                                            confirmAlert("Couldn't discard the chat", e.message ?: "Try again.")
+                                                        }
                                                     }
                                                 },
                                             )
@@ -643,20 +771,23 @@ fun ChatScreen(
                                     if (isNewChat) {
                                         if (!sending) {
                                             sending = true
-                                            scope.launch {
+                                            // The app's scope: leaving right after Send must
+                                            // not stop between creating the chat and its prompt.
+                                            AppContainer.actionScope.launch {
                                                 try {
                                                     val result = AppContainer.sessionRepository.commitNewChat(sessionId)
-                                                    AppContainer.appStateHolder.setSelectedSessionId(result.sessionId)
-                                                    // A worktree launch runs the prompt server-side
-                                                    // once the worktree exists; only a plain chat
-                                                    // sends its message from here.
-                                                    if (!result.worktreeLaunched) {
-                                                        AppContainer.chatRepository.sendMessage(result.sessionId)
+                                                    if (scope.isActive) AppContainer.appStateHolder.setSelectedSessionId(result.sessionId)
+                                                    // A box/worktree launch runs the prompt
+                                                    // server-side once its folder exists; only
+                                                    // a plain chat sends its message from here.
+                                                    if (!result.serverLaunched && result.prompt.isNotBlank()) {
+                                                        AppContainer.chatRepository.sendMessage(result.sessionId, promptOverride = result.prompt)
                                                     }
-                                                } catch (_: Exception) {
-                                                    com.console.mobile.ui.components.confirmAlert(
+                                                } catch (e: Exception) {
+                                                    confirmAlert(
                                                         "Unable to start chat",
-                                                        "Check the backend connection and try again.",
+                                                        e.message?.takeIf { it.isNotBlank() }
+                                                            ?: "Check the backend connection and try again.",
                                                     )
                                                 } finally {
                                                     sending = false
@@ -696,6 +827,13 @@ fun ChatScreen(
                     works = liveShells,
                     onCancel = { workId -> AppContainer.chatRepository.cancelBackgroundWork(sessionId, workId) },
                     onDismiss = { shellSheet = false },
+                )
+            }
+            if (agentBrowserSheet) {
+                AgentBrowserSheet(
+                    sessionId = sessionId,
+                    tabs = agentBrowserTabs,
+                    onDismiss = { agentBrowserSheet = false },
                 )
             }
             if (automationsSheet) {

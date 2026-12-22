@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/auth"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/db"
@@ -20,6 +20,7 @@ import (
 
 type authManager interface {
 	Authenticate(string) (auth.Claims, error)
+	AuthenticateStream(string) (auth.Claims, error)
 	Pair(string, string, string) (auth.PairedDevice, error)
 	CreateDeviceGrant(string, string, string) (string, int64, error)
 	RevokeDevice(string) error
@@ -29,7 +30,7 @@ type authManager interface {
 	ServerInfo() auth.ServerIdentity
 }
 
-func bearer(c *fiber.Ctx) string {
+func bearer(c fiber.Ctx) string {
 	scheme, value, ok := strings.Cut(strings.TrimSpace(c.Get("Authorization")), " ")
 	if !ok || !strings.EqualFold(scheme, "bearer") {
 		return ""
@@ -41,28 +42,39 @@ func bearer(c *fiber.Ctx) string {
 // websocket a player page opens on the device's behalf.
 func deviceStreamPath(path string) bool {
 	return (strings.HasPrefix(path, "/api/devices/") && strings.HasSuffix(path, "/stream")) ||
-		path == "/api/computer/ws"
+		path == "/api/computer/ws" ||
+		(strings.HasPrefix(path, "/api/sessions/") && strings.HasSuffix(path, "/browser/ws"))
+}
+
+func browserPlayerPath(path string) bool {
+	return strings.HasPrefix(path, "/api/sessions/") && strings.HasSuffix(path, "/browser/player")
 }
 
 // mediaFilePath reports whether path is the media endpoint, the one ordinary
 // HTTP route where a query-string token is accepted (media players and
 // embedded webviews cannot always send an Authorization header).
-func mediaFilePath(c *fiber.Ctx) bool {
-	return c.Method() == fiber.MethodGet && (c.Path() == "/api/fs/file/media" || c.Path() == "/api/fs/file/html")
+func mediaFilePath(c fiber.Ctx) bool {
+	return c.Method() == fiber.MethodGet && (c.Path() == "/api/fs/file/media" || c.Path() == "/api/fs/file/pdf-page" || c.Path() == "/api/fs/file/html")
 }
 
 // isWebSocketUpgrade mirrors the handshake test the upgrader performs. Browser
 // scripting cannot set an Authorization header on a WebSocket handshake.
-func isWebSocketUpgrade(c *fiber.Ctx) bool {
+func isWebSocketUpgrade(c fiber.Ctx) bool {
 	return strings.EqualFold(c.Get("Upgrade"), "websocket") &&
 		strings.Contains(strings.ToLower(c.Get("Connection")), "upgrade")
 }
 
 func RequireDeviceToken(manager authManager) fiber.Handler {
-	return func(c *fiber.Ctx) error {
+	return func(c fiber.Ctx) error {
 		// The player page is inert HTML with no data or secrets, and a webview
 		// navigation cannot carry an Authorization header.
-		if c.Method() == fiber.MethodGet && (c.Path() == "/api/devices/player" || c.Path() == "/api/computer/player") {
+		if c.Method() == fiber.MethodGet && (c.Path() == "/api/devices/player" || c.Path() == "/api/computer/player" || browserPlayerPath(c.Path())) {
+			return c.Next()
+		}
+		if c.Method() == fiber.MethodGet && c.Path() == htmlPreviewPath && c.Query("ticket") != "" {
+			if !redeemHTMLTicket(c.Query("ticket"), c.Query("path")) {
+				return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{"success": false, "error": "Preview link expired. Reopen the preview."})
+			}
 			return c.Next()
 		}
 		credential := bearer(c)
@@ -84,6 +96,11 @@ func RequireDeviceToken(manager authManager) fiber.Handler {
 			return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{"success": false, "error": "Authentication required."})
 		}
 		c.Locals("authenticatedDeviceID", claims.Device)
+		// Scripts in a previewed page can read their own URL, so swap the
+		// long-lived token for a single-use ticket before the page loads.
+		if c.Path() == htmlPreviewPath && c.Query("token") != "" {
+			return c.Redirect().Status(fiber.StatusFound).To(htmlTicketURL(c))
+		}
 		return c.Next()
 	}
 }
@@ -97,7 +114,7 @@ func RegisterPairingRoutes(app *fiber.App, manager authManager) {
 	// instead of 404ing. It shows only the server's public identity — the
 	// grant lives in the URL fragment, which the browser never sends, so
 	// this endpoint cannot leak it.
-	app.Get("/console/pair", func(c *fiber.Ctx) error {
+	app.Get("/console/pair", func(c fiber.Ctx) error {
 		info := manager.ServerInfo()
 		return c.Type("html").SendString(fmt.Sprintf(
 			`<!doctype html><html><head><meta charset="utf-8">`+
@@ -112,7 +129,7 @@ func RegisterPairingRoutes(app *fiber.App, manager authManager) {
 		))
 	})
 
-	h.Post("/pair", func(c *fiber.Ctx) error {
+	h.Post("/pair", func(c fiber.Ctx) error {
 		var req consolev1.PairDeviceRequest
 		if err := protoUnmarshal.Unmarshal(c.Body(), &req); err != nil {
 			return c.Status(400).JSON(fiber.Map{"success": false, "error": "Invalid request body."})
@@ -182,7 +199,7 @@ func qrBaseURL(requested string) string {
 func RegisterDeviceRoutes(app *fiber.App, manager authManager) {
 	h := app.Group("/api/auth")
 
-	h.Post("/pairing-grants", func(c *fiber.Ctx) error {
+	h.Post("/pairing-grants", func(c fiber.Ctx) error {
 		var req consolev1.PairingGrantRequest
 		if err := protoUnmarshal.Unmarshal(c.Body(), &req); err != nil {
 			return c.Status(400).JSON(fiber.Map{"success": false, "error": "Invalid request body."})
@@ -208,7 +225,7 @@ func RegisterDeviceRoutes(app *fiber.App, manager authManager) {
 		return c.JSON(fiber.Map{"success": true, "data": json.RawMessage(raw)})
 	})
 
-	h.Get("/devices", func(c *fiber.Ctx) error {
+	h.Get("/devices", func(c fiber.Ctx) error {
 		devices, err := manager.Devices()
 		if err != nil {
 			return c.Status(500).JSON(fiber.Map{"success": false, "error": "Could not list devices."})
@@ -231,7 +248,7 @@ func RegisterDeviceRoutes(app *fiber.App, manager authManager) {
 		return c.JSON(fiber.Map{"success": true, "data": json.RawMessage(raw)})
 	})
 
-	h.Delete("/devices/:id", func(c *fiber.Ctx) error {
+	h.Delete("/devices/:id", func(c fiber.Ctx) error {
 		if err := manager.RevokeDevice(c.Params("id")); err != nil {
 			return c.Status(500).JSON(fiber.Map{"success": false, "error": "Could not revoke device."})
 		}
@@ -240,7 +257,7 @@ func RegisterDeviceRoutes(app *fiber.App, manager authManager) {
 
 	// Revoke every device except the caller's. The caller's own credential
 	// keeps working — the point is to sign out everything else.
-	h.Post("/devices/revoke-others", func(c *fiber.Ctx) error {
+	h.Post("/devices/revoke-others", func(c fiber.Ctx) error {
 		caller, _ := c.Locals("authenticatedDeviceID").(string)
 		count, err := manager.RevokeOtherDevices(caller)
 		if err != nil {
@@ -256,7 +273,7 @@ func RegisterDeviceRoutes(app *fiber.App, manager authManager) {
 	// Rename the caller's own device. There is no id in the request: the
 	// server renames whoever is authenticated, so a device cannot rename
 	// another one.
-	h.Post("/devices/rename", func(c *fiber.Ctx) error {
+	h.Post("/devices/rename", func(c fiber.Ctx) error {
 		var req consolev1.RenameDeviceRequest
 		if err := protoUnmarshal.Unmarshal(c.Body(), &req); err != nil {
 			return c.Status(400).JSON(fiber.Map{"success": false, "error": "Invalid request body."})

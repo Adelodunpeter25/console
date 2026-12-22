@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 	"google.golang.org/protobuf/proto"
 
 	consolev1 "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1"
@@ -54,7 +54,7 @@ func providerEntryToProto(e types.ProviderEntry) *consolev1.ProviderCatalogEntry
 
 // encodeModelsResponse serves the {provider, models} payload shared by
 // every dynamic provider route.
-func encodeModelsResponse(c *fiber.Ctx, provider string, models []types.Model) error {
+func encodeModelsResponse(c fiber.Ctx, provider string, models []types.Model) error {
 	raw, err := protoMarshal.Marshal(&consolev1.ProviderModelsResponse{
 		Provider: provider, Models: modelsToProto(models),
 	})
@@ -66,7 +66,7 @@ func encodeModelsResponse(c *fiber.Ctx, provider string, models []types.Model) e
 
 func registerProviderRoutes(app *fiber.App, favorites *favorite.Service) {
 	RegisterProviderCredentialRoutes(app)
-	app.Get("/api/providers", func(c *fiber.Ctx) error {
+	app.Get("/api/providers", func(c fiber.Ctx) error {
 		entries := providers.ListProvidersWithContext(c.Context())
 		favs, err := favorites.List()
 		if err == nil {
@@ -85,7 +85,7 @@ func registerProviderRoutes(app *fiber.App, favorites *favorite.Service) {
 		return c.JSON(fiber.Map{"success": true, "data": data})
 	})
 
-	app.Get("/api/providers/:id/models", func(c *fiber.Ctx) error {
+	app.Get("/api/providers/:id/models", func(c fiber.Ctx) error {
 		id := c.Params("id")
 		switch id {
 		case "codex":
@@ -125,7 +125,7 @@ func registerProviderRoutes(app *fiber.App, favorites *favorite.Service) {
 // client that needs to know whether a credential exists asks status; a client
 // that wants to change it sends a new one.
 func RegisterProviderCredentialRoutes(app *fiber.App) {
-	app.Get("/api/providers/credentials", func(c *fiber.Ctx) error {
+	app.Get("/api/providers/credentials", func(c fiber.Ctx) error {
 		statuses := map[string]*consolev1.ProviderCredentialStatus{}
 		for _, entry := range providers.ListProviders() {
 			if entry.AuthMethod != providers.AuthMethodAPIKey {
@@ -140,7 +140,7 @@ func RegisterProviderCredentialRoutes(app *fiber.App) {
 		return c.JSON(fiber.Map{"success": true, "data": json.RawMessage(raw)})
 	})
 
-	app.Put("/api/providers/:id/credential", func(c *fiber.Ctx) error {
+	app.Put("/api/providers/:id/credential", func(c fiber.Ctx) error {
 		id := c.Params("id")
 		if !providers.SupportsAPIKey(id) {
 			return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"success": false, "error": "Provider '" + id + "' does not accept an API key."})
@@ -148,7 +148,7 @@ func RegisterProviderCredentialRoutes(app *fiber.App) {
 		var req struct {
 			APIKey string `json:"apiKey"`
 		}
-		if err := c.BodyParser(&req); err != nil {
+		if err := c.Bind().Body(&req); err != nil {
 			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"success": false, "error": "Invalid request body."})
 		}
 		if err := apikeys.Set(id, req.APIKey); err != nil {
@@ -164,7 +164,7 @@ func RegisterProviderCredentialRoutes(app *fiber.App) {
 		return respondProviderCredential(c, id, false)
 	})
 
-	app.Delete("/api/providers/:id/credential", func(c *fiber.Ctx) error {
+	app.Delete("/api/providers/:id/credential", func(c fiber.Ctx) error {
 		id := c.Params("id")
 		if !providers.SupportsAPIKey(id) {
 			return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"success": false, "error": "Provider '" + id + "' does not accept an API key."})
@@ -204,7 +204,7 @@ func providerCredentialStatus(provider string) *consolev1.ProviderCredentialStat
 }
 
 // respondProviderCredential answers a write with the provider's new state.
-func respondProviderCredential(c *fiber.Ctx, provider string, removed bool) error {
+func respondProviderCredential(c fiber.Ctx, provider string, removed bool) error {
 	status := providerCredentialStatus(provider)
 	raw, err := protoMarshal.Marshal(&consolev1.SetProviderCredentialResponse{
 		Provider:   provider,

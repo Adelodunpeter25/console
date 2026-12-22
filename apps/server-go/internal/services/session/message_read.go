@@ -26,7 +26,7 @@ type storedRow struct {
 // materialize returns the JSON of each row, rebuilt from its skeleton and
 // parts. A row that cannot be rebuilt is returned empty, so callers leave that
 // message out; each such row is logged.
-func (s *Service) materialize(sessionID, projectID string, conn *sql.DB, rows []storedRow) []string {
+func (s *Service) materialize(sessionID, projectID string, conn *sql.DB, rows []storedRow, hydrateImages bool) []string {
 	out := make([]string, len(rows))
 	var need []string
 	for _, r := range rows {
@@ -51,12 +51,17 @@ func (s *Service) materialize(sessionID, projectID string, conn *sql.DB, rows []
 				"session", sessionID, "message", r.id, "state", r.state)
 			continue
 		}
-		// Image bodies live in files; fetch them before rebuilding. A missing
-		// or damaged file fails the rebuild below, which logs it.
-		if err := images.hydrate(parts[r.id]); err != nil {
-			slog.Error("message's image files could not be read; skipping it",
-				"session", sessionID, "message", r.id, "error", err)
-			continue
+		// Transcript and prompt reads never display the image bytes, so keep
+		// their file refs instead of reading and discarding the files. A row
+		// copied into a new session does need the real bytes.
+		if hydrateImages {
+			if err := images.hydrate(parts[r.id]); err != nil {
+				slog.Error("message's image files could not be read; skipping it",
+					"session", sessionID, "message", r.id, "error", err)
+				continue
+			}
+		} else {
+			refOnlyImages(parts[r.id])
 		}
 		back, err := msgparts.Assemble([]byte(r.skeleton.String), parts[r.id])
 		if err != nil {

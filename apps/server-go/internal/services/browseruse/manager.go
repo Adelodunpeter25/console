@@ -78,6 +78,16 @@ func (m *Manager) ownTab(sessionID, tabID string) error {
 	return nil
 }
 
+// adoptTab records a tab as owned without the cap, for tabs a page opened.
+func (m *Manager) adoptTab(sessionID, tabID string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.owned[sessionID] == nil {
+		m.owned[sessionID] = map[string]bool{}
+	}
+	m.owned[sessionID][tabID] = true
+}
+
 // isOwned reports whether the session's kernel owns the tab.
 func (m *Manager) isOwned(sessionID, tabID string) bool {
 	m.mu.Lock()

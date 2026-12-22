@@ -23,7 +23,10 @@ fn ignores_unknown_fields() {
 
 #[test]
 fn serializes_camel_case() {
-    let msg = GetApiVersionResponse { api_version: 1 };
+    let msg = GetApiVersionResponse {
+        api_version: 1,
+        ..Default::default()
+    };
     let raw = serde_json::to_string(&msg).expect("encode version");
     assert!(raw.contains("apiVersion"), "unexpected encoding: {raw}");
 }

@@ -174,6 +174,20 @@ func Execute() {
 	upgradeCmd.Flags().BoolVar(&upgradeForce, "force", false, "Re-download even when this build already matches the published commit")
 	root.AddCommand(upgradeCmd)
 
+	var superviseBin, supervisePrev, superviseCommit string
+	superviseCmd := &cobra.Command{
+		Use:    "auto-restart",
+		Short:  "Internal: restart after an auto-update and roll back if the new build fails",
+		Hidden: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return commands.SuperviseRestart(superviseBin, supervisePrev, superviseCommit)
+		},
+	}
+	superviseCmd.Flags().StringVar(&superviseBin, "bin", "", "Installed binary")
+	superviseCmd.Flags().StringVar(&supervisePrev, "prev", "", "Previous binary to roll back to")
+	superviseCmd.Flags().StringVar(&superviseCommit, "commit", "", "Commit being installed")
+	root.AddCommand(superviseCmd)
+
 	restartPort := ""
 	restartHost := ""
 	restartDev := false
@@ -190,6 +204,28 @@ func Execute() {
 	restartCmd.Flags().StringVar(&restartHost, "host", "", "Host to bind to (omit to reuse saved host)")
 	restartCmd.Flags().BoolVar(&restartDev, "dev", false, "Use dev storage (~/.console-dev) instead of production (~/.console)")
 	root.AddCommand(restartCmd)
+
+	loginEmail, loginCode, loginName, loginAPI := "", "", "", ""
+	loginCmd := &cobra.Command{
+		Use:   "login",
+		Short: "Link this server to your Console account",
+		Long: "Ask your Console account to add this server. Without flags you are asked for the\n" +
+			"account email and approve the request in the app (Account page). With --code, use a\n" +
+			"one-time code created in the app. This is separate from provider logins.",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return commands.AccountLogin(commands.LoginOptions{Email: loginEmail, Code: loginCode, Name: loginName, API: loginAPI})
+		},
+	}
+	loginCmd.Flags().StringVar(&loginEmail, "email", "", "Account email (asked for when omitted)")
+	loginCmd.Flags().StringVar(&loginCode, "code", "", "One-time code created in the app")
+	loginCmd.Flags().StringVar(&loginName, "name", "", "Name for this server (defaults to the hostname)")
+	loginCmd.Flags().StringVar(&loginAPI, "api", "", "Control plane address (CONSOLE_CONTROL_PLANE also works)")
+	root.AddCommand(loginCmd)
+	root.AddCommand(&cobra.Command{
+		Use:   "logout",
+		Short: "Unlink this server from your Console account",
+		RunE:  func(cmd *cobra.Command, args []string) error { return commands.AccountLogout() },
+	})
 
 	envCmd := &cobra.Command{
 		Use:   "env [KEY=VALUE...]",
@@ -221,6 +257,7 @@ func Execute() {
 	root.AddCommand(envCmd)
 
 	root.AddCommand(commands.ComputerUseCommand())
+	root.AddCommand(commands.EgressCommand())
 
 	// Hidden third role of the multi-call binary. git does NOT reach this:
 	// it invokes `!CONSOLE_GIT_CREDENTIAL_HELPER=1 <console>` with no

@@ -10,10 +10,12 @@ import (
 	"fmt"
 	"strconv"
 	"sync"
+	"time"
 
 	"github.com/MoeForge/moego/json"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/slowpath"
+	"github.com/gofiber/fiber/v3"
 )
 
 // closing is closed once, when the server begins shutting down. Every stream
@@ -40,8 +42,15 @@ func closeStreams() {
 }
 
 type sseStream struct {
-	w   *bufio.Writer
-	enc *json.Encoder
+	w     *bufio.Writer
+	enc   *json.Encoder
+	watch *slowpath.Watch
+}
+
+func (s *sseStream) frame() {
+	if s.watch != nil {
+		s.watch.Frame()
+	}
 }
 
 // Send writes one frame and flushes it immediately. Low-rate streams
@@ -52,7 +61,8 @@ func (s *sseStream) Send(event, data string) error {
 	if err != nil {
 		return err
 	}
-	return s.w.Flush()
+	s.frame()
+	return s.Flush()
 }
 
 // SendJSON encodes v straight into the stream buffer without flushing and
@@ -69,8 +79,11 @@ func (s *sseStream) SendJSON(event string, v any) error {
 	if err := s.enc.Encode(v); err != nil {
 		return err
 	}
-	_, err := s.w.WriteString("\n")
-	return err
+	if _, err := s.w.WriteString("\n"); err != nil {
+		return err
+	}
+	s.frame()
+	return nil
 }
 
 // SendSeqJSON is SendJSON preceded by an SSE `id:` line carrying the hub
@@ -89,12 +102,20 @@ func (s *sseStream) SendSeqJSON(event string, seq int64, v any) error {
 	if err := s.enc.Encode(v); err != nil {
 		return err
 	}
-	_, err := s.w.WriteString("\n")
-	return err
+	if _, err := s.w.WriteString("\n"); err != nil {
+		return err
+	}
+	s.frame()
+	return nil
 }
 
 func (s *sseStream) Flush() error {
-	return s.w.Flush()
+	start := time.Now()
+	err := s.w.Flush()
+	if s.watch != nil {
+		s.watch.Write(time.Since(start))
+	}
+	return err
 }
 
 // Done is closed when the server starts shutting down; stream loops select on
@@ -105,23 +126,31 @@ func (s *sseStream) Done() <-chan struct{} { return closing }
 // helpers that take a context rather than a channel.
 func (s *sseStream) Context() context.Context { return closingCtx }
 
-// Ping writes an SSE comment heartbeat and flushes it.
+// Ping writes an SSE comment heartbeat and flushes it. Heartbeats are not
+// data frames; counting them made idle streams look slow.
 func (s *sseStream) Ping() error {
 	if _, err := s.w.WriteString(": ping\n\n"); err != nil {
 		return err
 	}
-	return s.w.Flush()
+	return s.Flush()
 }
 
 // streamSSE sets SSE headers and runs fn inside the response stream writer;
 // fn must exit when Send reports an error (client gone).
-func streamSSE(c *fiber.Ctx, fn func(*sseStream)) error {
+func streamSSE(c fiber.Ctx, fn func(*sseStream)) error {
+	return streamSSEFrom(c, slowpath.SourceOutbound, fn)
+}
+
+// streamSSEFrom tags a stream with a fixed source for slow-path reports.
+func streamSSEFrom(c fiber.Ctx, source slowpath.Source, fn func(*sseStream)) error {
 	c.Set("Content-Type", "text/event-stream")
 	c.Set("Cache-Control", "no-cache")
 	c.Set("Connection", "keep-alive")
 	c.Set("X-Accel-Buffering", "no")
-	c.Context().SetBodyStreamWriter(func(w *bufio.Writer) {
-		fn(&sseStream{w: w, enc: json.NewEncoder(w)})
+	c.RequestCtx().SetBodyStreamWriter(func(w *bufio.Writer) {
+		watch := slowpath.Begin()
+		defer watch.Finish(source, "outbound-stream")
+		fn(&sseStream{w: w, enc: json.NewEncoder(w), watch: watch})
 	})
 	return nil
 }

@@ -86,6 +86,34 @@ class MessagesFixtureTest {
     }
 
     @Test
+    fun decodesGoldenMcpAppToolResultFixture() {
+        val ui = messageAdapter.fromJson(fixture("toolresult_mcp_app.json"))!!.toUi()!!
+        check(ui is com.console.mobile.data.model.ToolResultMessage)
+        val app = ui.results[0].mcpApp!!
+        assertEquals("weather", app.serverId)
+        assertEquals("get_forecast", app.tool)
+        assertEquals("ui://weather/forecast", app.resourceUri)
+        assertEquals(
+            "Lagos",
+            app.toolInput
+                ?.jsonObject
+                ?.get("city")
+                ?.jsonPrimitive
+                ?.content,
+        )
+        assertEquals(
+            "24",
+            app.toolResult
+                ?.jsonObject
+                ?.get("structuredContent")
+                ?.jsonObject
+                ?.get("tempC")
+                ?.jsonPrimitive
+                ?.content,
+        )
+    }
+
+    @Test
     fun decodesAnnotationsAndIgnoresUnknownFields() {
         val ui =
             messageAdapter

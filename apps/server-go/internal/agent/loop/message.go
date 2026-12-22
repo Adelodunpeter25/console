@@ -3,8 +3,10 @@
 package loop
 
 import (
-	"github.com/MoeForge/moego/json"
+	"path/filepath"
 	"strings"
+
+	"github.com/MoeForge/moego/json"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/tools"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/types"
@@ -156,8 +158,21 @@ func contextFileRefs(paths []string) []string {
 			continue
 		}
 		refs = append(refs, "   "+path+" ")
+		if needsViewMedia(path) {
+			refs = append(refs, " (Call viewMedia on this path to inspect it; the path alone has no media content.)")
+		}
 	}
 	return refs
+}
+
+func needsViewMedia(path string) bool {
+	ext := strings.ToLower(filepath.Ext(path))
+	switch ext {
+	case ".pdf", ".mp3", ".wav", ".flac", ".ogg", ".m4a", ".aac", ".mp4", ".mov", ".avi", ".mkv", ".webm":
+		return true
+	default:
+		return false
+	}
 }
 
 // MaterializeHistory returns the agent-facing copy of stored history. The

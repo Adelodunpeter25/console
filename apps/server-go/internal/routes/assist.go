@@ -9,7 +9,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 
 	consolev1 "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/run"
@@ -19,7 +19,7 @@ import (
 )
 
 func registerAssistRoutes(app *fiber.App, sessions *services.SessionService, fs *fssvc.FsService, skills *skills.Service) {
-	handleCommands := func(c *fiber.Ctx) error {
+	handleCommands := func(c fiber.Ctx) error {
 		cwd := resolveSessionCwd(c, sessions)
 		commands := []*consolev1.SlashCommandInfo{}
 		for _, c := range run.CapabilityDescriptions() {
@@ -37,7 +37,7 @@ func registerAssistRoutes(app *fiber.App, sessions *services.SessionService, fs 
 		return c.JSON(fiber.Map{"success": true, "data": data})
 	}
 
-	handleSearch := func(c *fiber.Ctx) error {
+	handleSearch := func(c fiber.Ctx) error {
 		query := strings.TrimSpace(c.Query("q"))
 		if query == "" {
 			query = strings.TrimSpace(c.Query("query"))
@@ -95,7 +95,7 @@ func RegisterAssistRoutes(app *fiber.App, sessions *services.SessionService, fs 
 
 // resolveSessionCwd returns the cwd of the session named by the sessionId
 // param or query, else the server cwd.
-func resolveSessionCwd(c *fiber.Ctx, sessions *services.SessionService) string {
+func resolveSessionCwd(c fiber.Ctx, sessions *services.SessionService) string {
 	sessionID := c.Params("sessionId")
 	if sessionID == "" {
 		sessionID = c.Query("sessionId")

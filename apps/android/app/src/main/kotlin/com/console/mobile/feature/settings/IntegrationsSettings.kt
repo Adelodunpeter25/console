@@ -12,7 +12,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
@@ -31,6 +30,7 @@ import com.console.mobile.ui.components.common.new.ActionButton
 import com.console.mobile.ui.components.common.new.ActionButtonKind
 import com.console.mobile.ui.components.common.new.Banner
 import com.console.mobile.ui.components.common.new.InlineEmptyState
+import com.console.mobile.ui.components.common.new.LoadingState
 import com.console.mobile.ui.components.common.new.Note
 import com.console.mobile.ui.components.common.new.PageBottomPadding
 import com.console.mobile.ui.components.common.new.PageHeader
@@ -40,6 +40,7 @@ import com.console.mobile.ui.components.common.new.Section
 import com.console.mobile.ui.components.common.new.SectionDivider
 import com.console.mobile.ui.components.common.new.SectionSkeleton
 import com.console.mobile.ui.components.common.new.SkeletonLoader
+import com.console.mobile.ui.components.common.new.TonalIconButton
 import com.console.mobile.ui.theme.NewTheme
 import console.v1.IntegrationStatus
 import dev.chrisbanes.haze.hazeSource
@@ -63,19 +64,11 @@ fun IntegrationsSettings(onBack: () -> Unit) {
 
     LaunchedEffect(serverId) { serverId?.let { AppContainer.integrationsRepository.loadIntegrations(it) } }
 
-    val isLoading = integrationsState.loading && integrationsState.integrations.isEmpty()
+    val isLoading = !integrationsState.loaded && integrationsState.integrations.isEmpty() && integrationsState.error == null
 
     ProvideHazeState { hazeState ->
         Box(modifier = Modifier.fillMaxSize().background(NewTheme.Background)) {
-            SkeletonLoader(
-                loading = isLoading,
-                modifier = Modifier.fillMaxSize().hazeSource(state = hazeState),
-                skeleton = {
-                    Column(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp).padding(top = PageHeaderHeight)) {
-                        SectionSkeleton(rows = 2)
-                    }
-                },
-            ) {
+            Box(modifier = Modifier.fillMaxSize().hazeSource(state = hazeState)) {
                 PullToRefreshBox(
                     isRefreshing = integrationsState.loading && integrationsState.integrations.isNotEmpty(),
                     onRefresh = {
@@ -99,7 +92,9 @@ fun IntegrationsSettings(onBack: () -> Unit) {
                             modifier = Modifier.padding(horizontal = 12.dp).padding(top = 8.dp),
                         )
                         integrationsState.error?.let { Banner(it, modifier = Modifier.padding(horizontal = 16.dp).padding(top = 12.dp)) }
-                        if (integrationsState.integrations.isEmpty() && !isLoading) {
+                        if (isLoading) {
+                            LoadingState()
+                        } else if (integrationsState.integrations.isEmpty()) {
                             InlineEmptyState(
                                 title = "No integrations",
                                 description = "This server reported no helper tools.",
@@ -114,19 +109,6 @@ fun IntegrationsSettings(onBack: () -> Unit) {
                 title = "Integrations",
                 blurred = true,
                 onBack = onBack,
-                actions = {
-                    IconButton(
-                        onClick = { serverId?.let { AppContainer.integrationsRepository.loadIntegrations(it) } },
-                        modifier = Modifier.size(36.dp),
-                    ) {
-                        Icon(
-                            TablerIcons.Outline.Refresh,
-                            contentDescription = "Refresh",
-                            tint = NewTheme.TextPrimary,
-                            modifier = Modifier.size(16.dp),
-                        )
-                    }
-                },
                 modifier = Modifier.align(Alignment.TopCenter),
             )
         }
@@ -142,6 +124,7 @@ private fun IntegrationCard(
     // `installed` has explicit presence on the wire: absent reads as not
     // installed, matching the GitHub `connected` idiom.
     val installed = row.installed == true
+    val updateAvailable = row.update_available == true
     Section(row.name) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
@@ -149,8 +132,21 @@ private fun IntegrationCard(
         ) {
             Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                 Text(
-                    if (installed) "Installed" else "Not installed",
-                    color = if (installed) NewTheme.Success else NewTheme.TextMuted,
+                    if (!installed) {
+                        "Not installed"
+                    } else if (updateAvailable) {
+                        "Update available"
+                    } else {
+                        "Installed"
+                    },
+                    color =
+                        if (!installed) {
+                            NewTheme.TextMuted
+                        } else if (updateAvailable) {
+                            NewTheme.Warning
+                        } else {
+                            NewTheme.Success
+                        },
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
@@ -159,10 +155,12 @@ private fun IntegrationCard(
                 Text(row.description, color = NewTheme.TextSecondary, fontSize = 13.sp, modifier = Modifier.padding(top = 2.dp))
                 // Version and path are optional on the wire: a binary that
                 // resolves but whose probe fails still reads installed, just
-                // without details.
+                // without details. The latest version joins the same line
+                // when the server knows a newer one exists.
                 val details =
                     listOfNotNull(
                         row.version?.takeIf { it.isNotBlank() }?.let { "v$it" },
+                        row.latest_version?.takeIf { updateAvailable && it.isNotBlank() }?.let { "v$it available" },
                         row.binary_path?.takeIf { it.isNotBlank() },
                     ).joinToString(" · ")
                 if (installed && details.isNotEmpty()) {
@@ -191,6 +189,16 @@ private fun IntegrationCard(
             ActionButton(
                 text = "Install",
                 onClick = { serverId?.let { AppContainer.integrationsRepository.installIntegration(it, row.id) } },
+                kind = ActionButtonKind.Primary,
+                loading = busy,
+                compact = true,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp).padding(top = 12.dp, bottom = 16.dp),
+            )
+        } else if (updateAvailable) {
+            SectionDivider()
+            ActionButton(
+                text = "Update",
+                onClick = { serverId?.let { AppContainer.integrationsRepository.updateIntegration(it, row.id) } },
                 kind = ActionButtonKind.Primary,
                 loading = busy,
                 compact = true,

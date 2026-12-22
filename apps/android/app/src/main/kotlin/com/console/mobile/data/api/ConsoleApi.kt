@@ -1,5 +1,6 @@
 package com.console.mobile.data.api
 
+import com.console.mobile.data.model.AgentBrowserTab
 import com.console.mobile.data.model.AnswerQuestionDto
 import com.console.mobile.data.model.ApprovalModeOption
 import com.console.mobile.data.model.Automation
@@ -12,8 +13,8 @@ import com.console.mobile.data.model.OAuthCallbackDto
 import com.console.mobile.data.model.OAuthLoginUrlDto
 import com.console.mobile.data.model.PromptUpdate
 import com.console.mobile.data.model.RunPromptDto
-import com.console.mobile.data.model.UploadResult
 import com.console.mobile.data.model.SessionDetailResponse
+import com.console.mobile.data.model.UploadResult
 import com.console.mobile.data.model.WebhookSubscription
 import console.v1.ChatDraft
 import console.v1.ConsoleSettings
@@ -41,9 +42,11 @@ import console.v1.ScriptRun
 import console.v1.SessionFileChange
 import console.v1.SessionHeader
 import console.v1.SessionSettleResponse
+import console.v1.SessionSnoozeResponse
 import console.v1.SubagentInfo
 import console.v1.UsageReport
 import console.v1.UsageStats
+import kotlinx.serialization.json.JsonElement
 
 fun getRunStreamPath(
     sessionId: String,
@@ -52,6 +55,25 @@ fun getRunStreamPath(
     val base = "/api/sessions/$sessionId/run/stream"
     return if (since != null) "$base?since=$since" else base
 }
+
+/** `state` is disabled, unknown, up_to_date, available, updating or failed. */
+data class ServerUpdate(
+    val state: String,
+    val latest: String = "",
+)
+
+data class EgressPeer(
+    val id: String,
+    val name: String,
+    val share: Boolean,
+)
+
+/** Whose internet connection a server's agent browser uses; an empty [via] is direct. */
+data class EgressStatus(
+    val share: Boolean,
+    val via: String,
+    val peers: List<EgressPeer>,
+)
 
 interface ConsoleApi {
     suspend fun getSessions(
@@ -66,7 +88,12 @@ interface ConsoleApi {
         cwd: String? = null,
         projectId: String? = null,
         query: String? = null,
+        /** Handed the reply as it came, for the copy kept on the phone. */
+        onRaw: (String) -> Unit = {},
     ): com.console.mobile.data.api.SessionListWithCursor
+
+    /** Rebuild a list saved from [getSessionsWithCursor]. */
+    fun decodeSessionList(raw: String): List<console.v1.SessionListItem>
 
     suspend fun getSessionHeader(id: String): SessionHeader
 
@@ -83,7 +110,34 @@ interface ConsoleApi {
     ): com.console.mobile.data.model.ToolResult
 
     /** Header, first message page and every side panel in one request. */
-    suspend fun getSessionBootstrap(id: String): com.console.mobile.data.model.SessionBootstrapResponse
+    suspend fun getSessionBootstrap(
+        id: String,
+        /** Handed the content type and body as they came, for the copy kept on the phone. */
+        onRaw: (String, ByteArray) -> Unit = { _, _ -> },
+    ): com.console.mobile.data.model.SessionBootstrapResponse
+
+    /** Rebuild a chat saved from [getSessionBootstrap]. */
+    fun decodeSessionBootstrap(
+        contentType: String,
+        bytes: ByteArray,
+    ): com.console.mobile.data.model.SessionBootstrapResponse
+
+    /** What this server can do beyond the base API; empty from a server that does not say. */
+    suspend fun getServerFeatures(): Set<String>
+
+    /** This server's build state; [apply] asks it to update. */
+    suspend fun serverUpdate(apply: Boolean): ServerUpdate
+
+    suspend fun egressStatus(): EgressStatus
+
+    /** Replaces only the settings given. */
+    suspend fun updateEgress(
+        share: Boolean? = null,
+        via: String? = null,
+    ): EgressStatus
+
+    /** The address websites see from this server's agent browser. */
+    suspend fun testEgress(): String
 
     /** Bytes for a transcript image whose inline data was replaced by a ref marker. */
     suspend fun getSessionImage(
@@ -96,6 +150,16 @@ interface ConsoleApi {
     suspend fun createSession(payload: CreateSessionDto): SessionHeader
 
     /**
+     * POST /api/sessions/with-prompt — create chat [id] and start its first run
+     * in one request. Null when the server predates the endpoint.
+     */
+    suspend fun launchPromptSession(
+        id: String,
+        payload: CreateSessionDto,
+        prompt: com.console.mobile.data.model.RunPromptDto,
+    ): SessionHeader?
+
+    /**
      * POST /api/sessions/with-worktree — instant launch: the session header
      * returns immediately, the worktree provisions and the prompt runs in the
      * background (header launchState tracks it).
@@ -104,6 +168,15 @@ interface ConsoleApi {
 
     /** POST /api/sessions/:id/with-worktree/retry — re-run a failed launch. */
     suspend fun retryWorktreeLaunch(id: String)
+
+    /**
+     * POST /api/sessions/with-box — instant launch into a private copy of the
+     * project folder. The header carries the box and launch state.
+     */
+    suspend fun launchBoxSession(payload: com.console.mobile.data.model.LaunchBoxDto): SessionHeader
+
+    /** POST /api/sessions/:id/with-box/retry — re-run a failed box launch. */
+    suspend fun retryBoxLaunch(id: String)
 
     suspend fun updateSession(
         id: String,
@@ -114,17 +187,32 @@ interface ConsoleApi {
 
     suspend fun restoreSession(id: String)
 
+    /** POST /api/sessions/trash/restore-all — the server works through the list on its own. */
+    suspend fun restoreSessions(ids: List<String>)
+
+    /** POST /api/sessions/trash/delete-all — the server works through the list on its own. */
+    suspend fun permanentlyDeleteSessions(ids: List<String>)
+
     /** POST /api/sessions/:id/settle — refused while a run is active or a prompt is queued. */
     suspend fun settleSession(id: String): SessionSettleResponse
 
     /** POST /api/sessions/:id/read — this chat was shown. Idempotent; clears a seen needs-attention. */
-    suspend fun markSessionRead(id: String)
+    suspend fun markSessionRead(id: String): SessionHeader?
 
     /** POST /api/sessions/:id/unread — make a read chat unread; refused while running or settled. */
     suspend fun markSessionUnread(id: String)
 
     /** POST /api/sessions/:id/unsettle — bring a settled chat back to active. */
     suspend fun unsettleSession(id: String): SessionSettleResponse
+
+    /** POST /api/sessions/:id/snooze — park until an epoch-millis deadline; refused while running/queued/settled. */
+    suspend fun snoozeSession(
+        id: String,
+        untilMs: Long,
+    ): SessionSnoozeResponse
+
+    /** POST /api/sessions/:id/unsnooze — bring a snoozed chat back now. */
+    suspend fun unsnoozeSession(id: String): SessionSnoozeResponse
 
     suspend fun permanentlyDeleteSession(id: String)
 
@@ -199,7 +287,20 @@ interface ConsoleApi {
         fileName: String,
         bytes: ByteArray,
         contentType: String,
+        onProgress: ((Int) -> Unit)? = null,
     ): UploadResult
+
+    /** POST /api/sessions/:id/pastes — store a large pasted block as a session file; returns its path. */
+    suspend fun createPaste(
+        id: String,
+        text: String,
+    ): UploadResult
+
+    /** DELETE /api/sessions/:id/uploads — drop one uploaded file by the path its upload returned. */
+    suspend fun deleteUpload(
+        id: String,
+        path: String,
+    )
 
     /** Steer a staged prompt by id; the server pops it itself. */
     suspend fun steerQueued(
@@ -209,12 +310,18 @@ interface ConsoleApi {
 
     suspend fun abortRun(sessionId: String)
 
+    /** POST /api/sessions/:id/compact — shrink the history now. */
+    suspend fun compactSession(sessionId: String)
+
     suspend fun answerQuestion(
         sessionId: String,
         payload: AnswerQuestionDto,
     )
 
-    suspend fun getProjects(): List<ProjectInfo>
+    suspend fun getProjects(onRaw: (String) -> Unit = {}): List<ProjectInfo>
+
+    /** Rebuild a list saved from [getProjects]. */
+    fun decodeProjects(raw: String): List<ProjectInfo>
 
     suspend fun addProject(path: String): ProjectInfo
 
@@ -246,8 +353,17 @@ interface ConsoleApi {
 
     suspend fun readFileRaw(path: String): ByteArray
 
-    /** Raw bytes of any single file, for saving to the device's Downloads. */
-    suspend fun downloadFile(path: String): ByteArray
+    /** Any single file, written to [target] as it arrives. */
+    suspend fun downloadFile(
+        path: String,
+        target: java.io.File,
+    )
+
+    /** [readFileRaw] written to [target] as it arrives. */
+    suspend fun readFileRawTo(
+        path: String,
+        target: java.io.File,
+    )
 
     /** Authenticated `/api/fs/file/media` URL for video/audio playback (token in query). */
     fun fsMediaUrl(path: String): String
@@ -358,6 +474,7 @@ interface ConsoleApi {
         url: String,
         parentDir: String = "",
         name: String? = null,
+        onProgress: (JobProgress) -> Unit = {},
     ): ProjectInfo
 
     // provider API keys (generic, /api/providers/:id/credential). The key is
@@ -401,6 +518,9 @@ interface ConsoleApi {
 
     // install one integration the official way for the server's platform; answers the full list
     suspend fun installIntegration(id: String): console.v1.IntegrationsResponse
+
+    // update one outdated integration (gh, Agent Browser) to its latest release; answers the full list
+    suspend fun updateIntegration(id: String): console.v1.IntegrationsResponse
 
     suspend fun saveProjectId(
         provider: String,
@@ -459,6 +579,12 @@ interface ConsoleApi {
         id: String,
         payload: McpOAuthCallbackPayload,
     )
+
+    /** Host page that frames one MCP App view (`POST /api/mcp/apps/view`), as HTML. */
+    suspend fun mcpAppView(requestJson: String): String
+
+    /** Forwards a view's `tools/call` or `resources/read` to its own server. */
+    suspend fun mcpAppRpc(requestJson: String): JsonElement?
 
     // chat drafts (synced composer text; see proto/console/v1/draft.proto)
     suspend fun getDraft(sessionId: String): ChatDraft?
@@ -598,6 +724,8 @@ interface ConsoleApi {
         repo: String,
         number: Int,
     )
+
+    suspend fun getAgentBrowserTabs(sessionId: String): List<AgentBrowserTab>
 
     suspend fun getSessionPullRequests(sessionId: String): console.v1.SessionPullRequestsResponse
 

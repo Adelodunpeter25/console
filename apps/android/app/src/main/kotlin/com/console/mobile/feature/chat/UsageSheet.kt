@@ -27,6 +27,7 @@ import com.console.mobile.core.util.limitTone
 import com.console.mobile.core.util.usageResetLabel
 import com.console.mobile.core.util.usedPercent
 import com.console.mobile.data.store.collectFor
+import com.console.mobile.ui.components.common.new.ActionButton
 import com.console.mobile.ui.components.common.new.BaseSheet
 import com.console.mobile.ui.components.common.new.InlineEmptyState
 import com.console.mobile.ui.components.common.new.MeterBar
@@ -62,6 +63,9 @@ fun UsageSheet(
     LaunchedEffect(sessionId) { AppContainer.chatRepository.loadContext(sessionId) }
 
     val snapshot = chatSessions[sessionId]?.context
+    val running = chatSessions[sessionId]?.running == true
+    val compacting = chatSessions[sessionId]?.compacting == true
+    val compactError = chatSessions[sessionId]?.compactError
     val report = provider?.let { usage.reports[it] }
     val loading = provider != null && usage.loadingByProvider[provider] == true
 
@@ -91,7 +95,6 @@ fun UsageSheet(
                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
             )
         }
-
         Text(
             "Usage limits",
             color = NewTheme.Accent,
@@ -100,20 +103,27 @@ fun UsageSheet(
             modifier = Modifier.padding(horizontal = 4.dp).padding(top = 22.dp, bottom = 8.dp),
         )
         when {
-            loading && report == null -> Note("Loading usage data…")
-            report == null ->
+            loading && report == null -> {
+                Note("Loading usage data…")
+            }
+
+            report == null -> {
                 InlineEmptyState(
                     title = "No quota limits",
                     description = "This provider does not report any.",
                     icon = TablerIcons.Outline.ChartBar,
                 )
-            report.limits.isEmpty() ->
+            }
+
+            report.limits.isEmpty() -> {
                 InlineEmptyState(
                     title = "No active rate limits",
                     description = "No rate limit windows are in effect.",
                     icon = TablerIcons.Outline.ChartBar,
                 )
-            else ->
+            }
+
+            else -> {
                 report.limits.forEachIndexed { i, limit ->
                     if (i > 0) {
                         Box(
@@ -127,6 +137,24 @@ fun UsageSheet(
                     }
                     LimitRow(limit)
                 }
+            }
+        }
+
+        ActionButton(
+            text = "Compact now",
+            onClick = { AppContainer.chatRepository.compact(sessionId) },
+            enabled = snapshot != null && !running,
+            loading = compacting,
+            modifier = Modifier.fillMaxWidth().padding(top = 22.dp),
+        )
+        val compactNote = compactError ?: if (running) "Wait for the current run to finish." else null
+        if (compactNote != null) {
+            Text(
+                compactNote,
+                color = NewTheme.TextMuted,
+                fontSize = 12.sp,
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
+            )
         }
     }
 }

@@ -359,11 +359,10 @@ func (s *FsService) GetImageMeta(path string) (ImageMeta, error) {
 	return ImageMeta{MimeType: mimeType, SizeBytes: info.Size(), MtimeMs: info.ModTime().UnixMilli()}, nil
 }
 
-// GetMediaMeta validates and describes a video/audio/PDF file for the
-// /api/fs/file/media endpoint. Width/Height are populated for raster images
-// when decode-config succeeds; DurationMs comes from a best-effort ffprobe
-// call and stays nil when ffprobe is unavailable.
-func (s *FsService) GetMediaMeta(path string) (MediaMeta, error) {
+// StatMedia validates a video/audio/PDF file for the /api/fs/file/media
+// endpoint from a single stat. Players hit that endpoint once per Range chunk,
+// so it must not spawn ffprobe or read the file head.
+func (s *FsService) StatMedia(path string) (MediaMeta, error) {
 	path = ResolvePath(path)
 	kind := PreviewKindForPath(path)
 	if kind != PreviewKindVideo && kind != PreviewKindAudio && kind != PreviewKindPdf {
@@ -382,18 +381,25 @@ func (s *FsService) GetMediaMeta(path string) (MediaMeta, error) {
 			Msg:    fmt.Sprintf("%q is %s — media previews are capped at %s.", filepath.Base(path), formatBytes(info.Size()), formatBytes(mediaMaxBytes)),
 			Detail: map[string]any{"sizeBytes": info.Size(), "maxBytes": mediaMaxBytes}}
 	}
-	meta := MediaMeta{
+	return MediaMeta{
 		Kind:      kind,
 		MimeType:  mediaMimeType(strings.ToLower(filepath.Ext(path))),
 		SizeBytes: info.Size(),
 		MtimeMs:   info.ModTime().UnixMilli(),
+	}, nil
+}
+
+// GetMediaMeta is StatMedia plus duration (ffprobe) for video/audio. The
+// probe result is cached per path, size and mtime, so it runs once per file
+// version.
+func (s *FsService) GetMediaMeta(path string) (MediaMeta, error) {
+	meta, err := s.StatMedia(path)
+	if err != nil {
+		return meta, err
 	}
-	switch kind {
+	switch meta.Kind {
 	case PreviewKindVideo, PreviewKindAudio:
-		meta.DurationMs = probeDurationMs(path)
-	}
-	if w, h, ok := imageDimensions(path); ok {
-		meta.Width, meta.Height = &w, &h
+		meta.DurationMs = cachedDurationMs(ResolvePath(path), meta.SizeBytes, meta.MtimeMs)
 	}
 	return meta, nil
 }

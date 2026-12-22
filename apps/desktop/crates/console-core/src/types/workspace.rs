@@ -125,6 +125,25 @@ pub enum WorkspaceTabConfig {
         #[serde(rename = "lastActiveAtMs")]
         last_active_at_ms: Option<i64>,
     },
+    /// The agent browser's live stream for one chat, on the server that chat
+    /// runs on. Keyed by session, unique per chat: one watch tab per chat.
+    #[serde(rename = "agentBrowser")]
+    AgentBrowser {
+        #[serde(rename = "sessionId")]
+        session_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[serde(rename = "serverId")]
+        server_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[serde(rename = "tabId")]
+        tab_id: Option<String>,
+        title: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        project_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[serde(rename = "lastActiveAtMs")]
+        last_active_at_ms: Option<i64>,
+    },
 
     #[serde(rename = "pullRequest")]
     PullRequest {
@@ -182,6 +201,15 @@ impl WorkspaceTabConfig {
             Self::FileTree { .. } => "files".to_string(),
             Self::Device { .. } => "device".to_string(),
             Self::Computer { .. } => "computer".to_string(),
+            Self::AgentBrowser {
+                session_id,
+                server_id,
+                ..
+            } => format!(
+                "agentBrowser:{}:{}",
+                server_id.as_deref().unwrap_or(""),
+                session_id
+            ),
             Self::PullRequest {
                 server_id,
                 owner,
@@ -204,6 +232,7 @@ impl WorkspaceTabConfig {
             | Self::FileTree { title, .. }
             | Self::Device { title, .. }
             | Self::Computer { title, .. }
+            | Self::AgentBrowser { title, .. }
             | Self::PullRequest { title, .. }
             | Self::Settings { title, .. } => title,
         }
@@ -221,6 +250,7 @@ impl WorkspaceTabConfig {
             | Self::FileTree { title: t, .. }
             | Self::Device { title: t, .. }
             | Self::Computer { title: t, .. }
+            | Self::AgentBrowser { title: t, .. }
             | Self::PullRequest { title: t, .. }
             | Self::Settings { title: t, .. } => *t = title,
         }
@@ -236,7 +266,8 @@ impl WorkspaceTabConfig {
             | Self::ChangesReview { project_id, .. }
             | Self::FileTree { project_id, .. }
             | Self::Device { project_id, .. }
-            | Self::Computer { project_id, .. } => project_id.as_deref(),
+            | Self::Computer { project_id, .. }
+            | Self::AgentBrowser { project_id, .. } => project_id.as_deref(),
             Self::PullRequest { project_id, .. } => project_id.as_deref(),
             Self::Settings { .. } => None,
         }
@@ -252,7 +283,8 @@ impl WorkspaceTabConfig {
             | Self::ChangesReview { project_id: p, .. }
             | Self::FileTree { project_id: p, .. }
             | Self::Device { project_id: p, .. }
-            | Self::Computer { project_id: p, .. } => *p = project_id,
+            | Self::Computer { project_id: p, .. }
+            | Self::AgentBrowser { project_id: p, .. } => *p = project_id,
             Self::PullRequest { project_id: p, .. } => *p = project_id,
             Self::Settings { .. } => {}
         }
@@ -285,6 +317,9 @@ impl WorkspaceTabConfig {
                 last_active_at_ms, ..
             }
             | Self::Computer {
+                last_active_at_ms, ..
+            }
+            | Self::AgentBrowser {
                 last_active_at_ms, ..
             }
             | Self::PullRequest {
@@ -323,6 +358,9 @@ impl WorkspaceTabConfig {
                 last_active_at_ms, ..
             }
             | Self::Computer {
+                last_active_at_ms, ..
+            }
+            | Self::AgentBrowser {
                 last_active_at_ms, ..
             }
             | Self::PullRequest {

@@ -50,6 +50,7 @@ func (s *Service) StartAutomationScanner() func() {
 		defer crashreport.Recover()
 		defer close(done)
 		s.fireDueAutomations(time.Now(), failures)
+		s.wakeExpiredSnoozes()
 		ticker := time.NewTicker(AutomationScanInterval)
 		defer ticker.Stop()
 		for {
@@ -58,6 +59,7 @@ func (s *Service) StartAutomationScanner() func() {
 				return
 			case <-ticker.C:
 				s.fireDueAutomations(time.Now(), failures)
+				s.wakeExpiredSnoozes()
 			}
 		}
 	}()

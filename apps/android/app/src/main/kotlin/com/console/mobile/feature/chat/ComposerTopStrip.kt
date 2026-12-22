@@ -8,7 +8,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -17,7 +16,9 @@ import com.console.mobile.AppContainer
 import com.console.mobile.core.chat.projectForSession
 import com.console.mobile.data.model.UpdateSessionDto
 import com.console.mobile.data.model.toList
+import com.console.mobile.ui.components.common.new.BoxIconVector
 import com.console.mobile.ui.components.common.new.ServerIconVector
+import com.console.mobile.ui.components.confirmAlert
 import com.console.mobile.ui.components.picker.BranchPickerSheet
 import com.console.mobile.ui.components.picker.PickerChip
 import com.console.mobile.ui.components.picker.ProjectPickerSheet
@@ -45,7 +46,6 @@ fun ComposerTopStrip(
 ) {
     val projectState by AppContainer.projectStateHolder.state.collectAsStateWithLifecycle()
     val sessionViews by AppContainer.sessionStateHolder.views.collectAsStateWithLifecycle()
-    val scope = rememberCoroutineScope()
     val view = sessionViews[sessionId]
     val cwd = view?.sessionCwd
     val projects = projectState.projectsForChat(sessionId, AppContainer.chatServerRouter.serverOrDefault(sessionId))
@@ -104,6 +104,7 @@ fun ComposerTopStrip(
     val currentBranch = worktreeBranch ?: branches?.firstOrNull { it.current }?.name
     val hasMessages = projectLocked
     val worktreePending = view?.worktreePending == true
+    val boxPending = view?.boxPending == true
 
     LazyRow(modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
         // The server comes first: the project list below is that server's. It is only
@@ -129,7 +130,18 @@ fun ComposerTopStrip(
                 }
             }
         }
-        if (isRepo == true && currentBranch != null) {
+        if (isNewChat && selectedProject != null && !projectLocked) {
+            item {
+                PickerChip(
+                    icon = BoxIconVector,
+                    label = if (boxPending) "✓ Box on" else "Own box",
+                    modifier = Modifier.padding(end = 8.dp),
+                ) {
+                    AppContainer.sessionRepository.setNewChatBox(sessionId, !boxPending)
+                }
+            }
+        }
+        if (isRepo == true && currentBranch != null && !boxPending) {
             item {
                 PickerChip(icon = TablerIcons.Outline.GitBranch, label = currentBranch, modifier = Modifier.padding(end = 8.dp)) {
                     reloadTick++
@@ -180,19 +192,13 @@ fun ComposerTopStrip(
                 // can't show a stale name while the new project's loads.
                 branches = null
                 isRepo = null
-                scope.launch {
-                    AppContainer.sessionRepository.updateSession(sessionId, UpdateSessionDto(cwd = proj.path, projectId = proj.id))
-                    AppContainer.sessionRepository.refreshHeader(sessionId)
-                }
+                savePick(sessionId, UpdateSessionDto(cwd = proj.path, projectId = proj.id))
             },
             onSelectNone = {
                 projectSheet = false
                 branches = null
                 isRepo = null
-                scope.launch {
-                    AppContainer.sessionRepository.updateSession(sessionId, UpdateSessionDto(clearProject = true))
-                    AppContainer.sessionRepository.refreshHeader(sessionId)
-                }
+                savePick(sessionId, UpdateSessionDto(clearProject = true))
             },
             onAddProject = {
                 projectSheet = false
@@ -241,7 +247,7 @@ fun ComposerTopStrip(
             loading = loadingBranches,
             locked = reason != null,
             lockedReason = reason,
-            canStartWorktree = !hasMessages,
+            canStartWorktree = !hasMessages && !boxPending,
             worktreeBranch = if (worktreePending) null else worktreeBranch,
             selectedName = if (worktreePending) "" else null,
             switchingTo = switchingTo,
@@ -262,7 +268,7 @@ fun ComposerTopStrip(
                 if (switchingTo == null && name != currentBranch) {
                     switchError = null
                     switchingTo = name
-                    scope.launch {
+                    AppContainer.actionScope.launch {
                         try {
                             AppContainer.gitRepository.checkoutBranch(cwd, name, sessionId, chatServerId)
                             // Reflect the switch immediately; the reload below confirms it.
@@ -287,13 +293,14 @@ fun ComposerTopStrip(
                 ) {
                     AppContainer.sessionRepository.requestNewChatWorktree(sessionId)
                 } else {
-                    scope.launch {
+                    AppContainer.actionScope.launch {
                         try {
                             val header = AppContainer.sessionRepository.attachWorktree(sessionId)
                             // The Home list reads its own copy of the header; without this it
                             // keeps showing the project's branch until the list reloads.
                             AppContainer.projectStateHolder.patchSession(sessionId, header.toList())
-                        } catch (_: Exception) {
+                        } catch (e: Exception) {
+                            confirmAlert("Couldn't create the worktree", e.message ?: "Try again.")
                         }
                     }
                 }

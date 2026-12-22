@@ -15,19 +15,35 @@ pub use console_proto::agent_message::Message as ProtoMessageEvent;
 pub use console_proto::assistant_content_part::Part as ProtoPartEvent;
 pub use console_proto::{
     AgentAssistantMessage as ProtoAssistantMessage, AgentMessage as ProtoAgentMessage,
-    AgentUserMessage as ProtoAgentUserMessage,
-    AskQuestionRequest as ProtoAskQuestionRequest, AssistantContentPart as ProtoContentPart,
-    BrowserAnnotation as ProtoBrowserAnnotation,
+    AgentUserMessage as ProtoAgentUserMessage, AskQuestionRequest as ProtoAskQuestionRequest,
+    AssistantContentPart as ProtoContentPart, BrowserAnnotation as ProtoBrowserAnnotation,
     BrowserAnnotationRect as ProtoBrowserAnnotationRect, ErrorPayload as ProtoErrorPayload,
     ImageAttachment as ProtoImageAttachment, ToolCall as ProtoToolCall,
     ToolResult as ProtoToolResult,
 };
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ImageAttachment {
     pub data: String,
     pub mime_type: String,
+    /// Server path once the composer has uploaded the image. `data` stays for
+    /// local rendering; requests carry only the path.
+    #[serde(default)]
+    pub path: Option<String>,
+}
+
+impl Serialize for ImageAttachment {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct;
+        let mut out = serializer.serialize_struct("ImageAttachment", 2)?;
+        match &self.path {
+            Some(path) => out.serialize_field("path", path)?,
+            None => out.serialize_field("data", &self.data)?,
+        }
+        out.serialize_field("mimeType", &self.mime_type)?;
+        out.end()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -129,6 +145,7 @@ impl AgentMessage {
                         .map(|a| ImageAttachment {
                             data: a.data.clone(),
                             mime_type: a.mime_type.clone(),
+                            path: None,
                         })
                         .collect(),
                 )
@@ -195,6 +212,7 @@ impl AgentMessage {
                             .map(|a| ImageAttachment {
                                 data: a.data.clone(),
                                 mime_type: a.mime_type.clone(),
+                                path: None,
                             })
                             .collect(),
                     )
@@ -510,6 +528,9 @@ pub struct ToolResult {
     /// Client-rendered HTML page artifact. Never sent to a model provider.
     #[serde(default)]
     pub html: Option<HtmlArtifact>,
+    /// MCP App view the result renders in. Never sent to a model provider.
+    #[serde(default)]
+    pub mcp_app: Option<McpAppArtifact>,
     /// Length of a body the server left out of a history page; 0 when the
     /// content is inline.
     #[serde(default)]
@@ -593,6 +614,34 @@ pub struct HtmlArtifact {
     pub snapshot: Option<Vec<u8>>,
 }
 
+/// An MCP App attached to a tool result: the `ui://` view its MCP server
+/// declared for the tool, plus the call's input and result the view is handed.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct McpAppArtifact {
+    pub server_id: String,
+    pub tool: String,
+    pub resource_uri: String,
+    #[serde(default)]
+    pub tool_input: serde_json::Value,
+    #[serde(default)]
+    pub tool_result: serde_json::Value,
+}
+
+fn mcp_app_from_proto(msg: &ProtoToolResult) -> Option<McpAppArtifact> {
+    let a = msg.mcp_app.as_ref()?;
+    if a.server_id.is_empty() || a.resource_uri.is_empty() {
+        return None;
+    }
+    Some(McpAppArtifact {
+        server_id: a.server_id.clone(),
+        tool: a.tool_name.clone(),
+        resource_uri: a.resource_uri.clone(),
+        tool_input: serde_json::from_slice(&a.tool_input).unwrap_or(serde_json::Value::Null),
+        tool_result: serde_json::from_slice(&a.tool_result).unwrap_or(serde_json::Value::Null),
+    })
+}
+
 fn visual_from_proto(msg: &ProtoToolResult) -> Option<VisualArtifact> {
     let v = msg.visual.as_ref()?;
     let spec: serde_json::Value = serde_json::from_slice(&v.spec).ok()?;
@@ -623,6 +672,7 @@ impl ToolResult {
             is_error: msg.is_error,
             visual: visual_from_proto(msg),
             html: html_from_proto(msg),
+            mcp_app: mcp_app_from_proto(msg),
             omitted_size: 0,
             result_message_id: None,
             calls: msg.calls.clone(),
@@ -714,6 +764,7 @@ pub fn queued_attachments_from_proto(
                 .map(|a| ImageAttachment {
                     data: a.data.clone(),
                     mime_type: a.mime_type.clone(),
+                    path: None,
                 })
                 .collect(),
         )

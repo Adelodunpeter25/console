@@ -5,13 +5,20 @@ package shared
 import (
 	"bufio"
 	"context"
-	"github.com/MoeForge/moego/json"
 	"io"
 	"strings"
+	"time"
+
+	"github.com/MoeForge/moego/json"
+
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/slowpath"
 )
 
 // ParseSSE yields JSON objects from data: lines, skipping [DONE]/blanks.
-func ParseSSE(ctx context.Context, r io.Reader, handle func(map[string]any) error) error {
+func ParseSSE(ctx context.Context, r io.Reader, source slowpath.Source, handle func(map[string]any) error) error {
+	watch := slowpath.Begin()
+	defer watch.Finish(source, "provider-stream")
+
 	scanner := bufio.NewScanner(r)
 	scanner.Buffer(make([]byte, 64*1024), 1024*1024)
 	for scanner.Scan() {
@@ -28,13 +35,17 @@ func ParseSSE(ctx context.Context, r io.Reader, handle func(map[string]any) erro
 		if payload == "" || payload == "[DONE]" {
 			continue
 		}
+		decodeStart := time.Now()
 		var event map[string]any
-		if err := json.Unmarshal([]byte(payload), &event); err != nil {
+		decodeErr := json.Unmarshal([]byte(payload), &event)
+		watch.Decode(time.Since(decodeStart))
+		if decodeErr != nil {
 			continue
 		}
 		if err := handle(event); err != nil {
 			return err
 		}
+		watch.Frame()
 	}
 	return scanner.Err()
 }

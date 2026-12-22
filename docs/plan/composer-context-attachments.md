@@ -2,9 +2,13 @@
 
 Adds two Conductor-style composer attachments, sequenced: `add directory` (link an external folder read-only) ships first; `terminal` (attach the current terminal) is deferred until the `shell.read` tool exists. Both surface as pinned items at the top of the desktop `@` autocomplete, above file results.
 
-**An attachment is a pointer, never payload.** Attaching a terminal does *not* paste terminal output into the conversation, the setup message, or the system prompt. It records a *handle* (`term_abc123`), and the agent pulls content on demand with `shell.read`. This is exactly how file attachments already behave today: the desktop resolves `@path` client-side, the server appends a bare path to the message (`contextFileRefs`, `internal/agent/loop/message.go:115`), and the agent calls `read_file`. Terminals join that same model instead of introducing a second, prompt-polluting one.
+## Status (2026-12-21)
 
-Target: `session.header.extraDirs`, `internal/agent/loop/message.go`, `internal/agent/tools/shell_read_tool.go`, `internal/services/pty_manager.go`, desktop `src/state/attachments.rs`.
+Not started. No `extraDirs`, linked-dir, `shell.read`, attachment-union or pinned-`@` code exists in the server, desktop or Android apps. One prerequisite has landed on its own: script runs now have cursor-paginated output (`ProjectScriptsService.ReadOutput` in `apps/server-go/internal/services/projects/project_scripts_service.go`, exposed to the agent as the console runtime's `script.output` method in `internal/services/console/scripts.go`), so the `scriptRun` gap in §3 is closed. Everything else below is still to do. Paths and line numbers in this document were re-checked against the code on this date.
+
+**An attachment is a pointer, never payload.** Attaching a terminal does *not* paste terminal output into the conversation, the setup message, or the system prompt. It records a *handle* (`term_abc123`), and the agent pulls content on demand with `shell.read`. This is exactly how file attachments already behave today: the desktop resolves `@path` client-side, the server appends a bare path to the message (`contextFileRefs`, `internal/agent/loop/message.go:152`, appended in `materializeUserMessage` at `:132`), and the agent calls `read_file`. Terminals join that same model instead of introducing a second, prompt-polluting one.
+
+Target: `session.header.extraDirs`, `internal/agent/loop/message.go`, `internal/agent/tools/shell_read_tool.go` (new), `internal/services/terminal/pty_manager.go`, desktop `apps/desktop/src/state/attachments.rs`.
 
 ---
 
@@ -32,14 +36,14 @@ Target: `session.header.extraDirs`, `internal/agent/loop/message.go`, `internal/
 3. **Structure yes, content no.** A linked dir contributes its *shallow tree* (depth 2) to setup — that is structure, it is small, and it is cache-stable. It never contributes file contents. A terminal contributes *no* structure at all, only a handle plus a label the user sees on the chip.
 4. **Keep `StableSystem` byte-stable.** `harness-token-efficiency.md` (Phase 2) splits the prompt so `StableSystem` holds no per-session values and the provider's prompt cache survives across turns. Per-turn attachment context belongs in `Setup` (the leading user message) or in tool results — never in the system prompt. This is the reason principle 2 is a correctness rule and not a preference.
 5. **Directories first, terminal later — but `shell.read` lands first.** Phase 0 is `shell.read`. The terminal *attachment* (Phase 4) is a chip over a handle that Phase 0 already provides; without Phase 0 the chip points at nothing.
-6. **Attachments ride a widened message shape.** `loop.ImageAttachment` is image-only today — `{Data, MimeType}`, no `kind` discriminator — and every provider adapter converts it to a native image block (`providers/claude/convert.go:174`, `providers/codex/stream.go:65`, `providers/antigravity/convert.go:111`, `providers/opencode/messages.go:224`). New kinds therefore need a real union, not a new field on `ImageAttachment` (see §2).
+6. **Attachments ride a widened message shape.** `loop.ImageAttachment` is image-only today — `{Data, MimeType}`, no `kind` discriminator — and every provider adapter converts it to a native image block (`providers/claude/convert.go:174`, `providers/codex/stream.go:79`, `providers/antigravity/convert.go:145`, `providers/opencode/messages.go:273`). New kinds therefore need a real union, not a new field on `ImageAttachment` (see §2).
 7. **Fail loud.** Unknown dir, path escape, dead terminal handle → `isError: true` with a specific message, never a silent empty result.
 
 ---
 
 ## 2. Data Model
 
-The old draft proposed adding `Kind string` to `ImageAttachment`. That is wrong: every adapter branches on `MimeType` to emit an image content block, so a non-image payload would either be dropped or sent as a broken image. Widen the union instead, keeping the image variant byte-identical so existing provider paths and token accounting (`agent/compaction/tokens.go:36`) keep working.
+The old draft proposed adding `Kind string` to `ImageAttachment`. That is wrong: every adapter branches on `MimeType` to emit an image content block, so a non-image payload would either be dropped or sent as a broken image. Widen the union instead, keeping the image variant byte-identical so existing provider paths and token accounting (`agent/compaction/tokens.go:61`) keep working.
 
 ```go
 // internal/agent/loop/message.go (extend)
@@ -85,7 +89,7 @@ type UserMessage struct {
 }
 ```
 
-Wire/DTO mirrors to keep in step: `proto/console/v1/message.proto` (`ImageAttachment` → `Attachment`), `internal/run/service.go` (`run.Attachment`), `internal/types/queue.go` (`types.QueuedAttachment`), `internal/routes/run.go` (`runPromptBody`), and the desktop DTO `RunPromptDto.attachments` in `apps/desktop/crates/console-core/src/types/events.rs`.
+Wire/DTO mirrors to keep in step: `proto/console/v1/message.proto` (`ImageAttachment` → `Attachment`; also referenced from `session.proto`), `internal/run/service.go` (`run.Attachment`, image normalization in `internal/run/attachments.go`), `internal/types/queue.go` (`types.QueuedAttachment`), `internal/routes/run.go` (`runPromptBody`), and the desktop DTO `RunPromptDto.attachments` in `apps/desktop/crates/console-core/src/types/events.rs`.
 
 ### Rendering (setup message, not system prompt)
 
@@ -120,43 +124,43 @@ type shellReadInput struct {
 
 Result shape mirrors `bashJob`'s existing contract (`renderJobOutputBody`, `bash_job_tool.go:44`) so there is one output format to learn: `cursor → nextCursor`, `truncated`, `stdout`, `stderr`, and a trailing `Poll again with cursor=N`.
 
-Per-source backing store — note that only two of the three exist today:
+Per-source backing store — two of the three exist today:
 
 | Source | Backing store | Status |
 | :--- | :--- | :--- |
-| `bashJob` | `BashJobManager.Output(jobID, session, cursor, limit)` | **Exists.** Already cursor-paginated; `shell.read` delegates verbatim. |
-| `scriptRun` | `ProjectScriptsService` | **Exists, but un-paginated.** `GetRun` returns full `Stdout`/`Stderr`. |
+| `bashJob` | `BashJobManager.Output(jobID, session, cursor, limit)` (`internal/services/terminal/bash_job_manager.go:502`) | **Exists.** Already cursor-paginated; `shell.read` delegates verbatim. |
+| `scriptRun` | `ProjectScriptsService.ReadOutput(projectID, runID, stream, cursor, limit)` (`internal/services/projects/project_scripts_service.go:590`) | **Exists, paginated.** Absolute byte cursors that survive head-trimming, `Truncated` when a cursor fell off the buffer; `shell.read` delegates to it. |
 | `terminal` | `PtySession` | **Does not exist. Must be built.** |
 
-Two gaps to close:
+Gaps:
 
-- **Add cursor pagination to script runs.** `appendOutput`/`capOutput` (`project_scripts_service.go:61-85`) retain only the last `scriptMaxOutput` = 256KB per stream. `project_scripts` `status` dumps all of it every call, so polling a chatty `dev` server re-sends up to 512KB per poll. `shell.read` must add `Cursor`/`NextCursor` over the retained ring before any UI starts polling it.
-- **Add a scrollback ring to `PtySession`.** `PtySession` (`pty_manager.go:87-115`) has only *transient* coalescing buffers — `outputQueue`, `pending`, `pausedBuffer` — which are flushed and dropped. The scrollback exists solely inside the client's xterm.js instance. Server-side retention must be added as a bounded ring (propose 256KB, matching `scriptMaxOutput`) plus a monotonic byte cursor so `shell.read` can page it. This is the single largest piece of Phase 0.
+- ~~**Add cursor pagination to script runs.**~~ Done: `appendOutput`/`capOutput` (`project_scripts_service.go:79-104`) still keep the last `scriptMaxOutput` = 256KB per stream, and `ReadOutput` now pages it by absolute cursor. The old `project_scripts` tool is gone; the agent reaches scripts through the console runtime (`script.status`, `script.output` in `internal/services/console/registry.go`). Only the `shell.read` adapter is left.
+- **Add a scrollback ring to `PtySession`.** `PtySession` (`internal/services/terminal/pty_manager.go:101-138`) has only *transient* coalescing buffers — `outputQueue`, `pending`, `pausedBuffer` — which are flushed and dropped. The scrollback exists solely inside the client's xterm.js instance. Server-side retention must be added as a bounded ring (propose 256KB, matching `scriptMaxOutput`) plus a monotonic byte cursor so `shell.read` can page it. This is the single largest piece of Phase 0.
 
 Guardrails: reads scoped to the owning session (a session must not read another session's terminal), and reads are `TierRead` — `shell.read` never writes to a terminal, never runs a command. Writing to a terminal is a separate, higher-tier concern and is deliberately out of scope here.
 
-- **Verification**: `cd apps/server-go && go test ./tests/tools/ -run TestShellRead -v` — per-source dispatch, cursor round-trip, limit cap, wait timeout, cross-session read denied, unknown ref → clean tool error.
+- **Verification** (server tests live in `tests/api/`): `cd apps/server-go && go test ./tests/api/ -run TestShellRead -v` — per-source dispatch, cursor round-trip, limit cap, wait timeout, cross-session read denied, unknown ref → clean tool error.
 
 ---
 
 ## 4. Phased Implementation
 
 ### Phase 1 — Server: linked dirs (read-only)
-- Add `extraDirs` to session header/schema (`internal/services/session/` ops, `internal/services/session_service.go` facade): `AddLinkedDir(sessionId, path)`, `RemoveLinkedDir`, validate exists + absolute + under allowlist, cap 5.
+- Add `extraDirs` to session header/schema (`proto/console/v1/session.proto` `SessionHeader`, `internal/db/schema.go`, `internal/services/session/` ops, `internal/services/session_service.go` facade): `AddLinkedDir(sessionId, path)`, `RemoveLinkedDir`, validate exists + absolute + under allowlist, cap 5.
 - Add `isPathReadable()` guard; wire into the tool executor (`internal/agent/loop/executor.go`, `internal/agent/tools/registry.go`) — allow reads from `cwd + extraDirs`, deny writes outside `cwd` — and `internal/routes/assist.go` search/files (resolve `@` against all roots).
-- Extend `internal/agent/systemprompt/workspacetree.go` / `builder.go` with a `<linked_dirs>` block listing roots + shallow tree (depth 2). **Setup only, never `StableSystem`** (principle 4).
-- **Verification**: `cd apps/server-go && go test ./tests/sessions/ -run TestLinkedDirs -v` — add/remove validation, read allowed, write denied, escape (`..`) rejected, block present in Setup and absent from `StableSystem`.
+- Add a `<linked_dirs>` section to the Setup part of `internal/agent/systemprompt/builder.go` (Setup sections are added around `:254-258`; there is no `workspacetree.go` and no existing tree renderer, so the depth-2 tree walk is new) listing roots + shallow tree (depth 2). **Setup only, never `StableSystem`** (principle 4).
+- **Verification**: `cd apps/server-go && go test ./tests/api/ -run TestLinkedDirs -v` — add/remove validation, read allowed, write denied, escape (`..`) rejected, block present in Setup and absent from `StableSystem`.
 
 ### Phase 2 — Server: attachment union + terminal handle resolution
 - Widen `loop.UserMessage.Attachments` to `[]Attachment` (oneof), keeping the image variant byte-identical; update the four provider adapters, `agent/loop/proto.go`, `agent/compaction/{tokens,llm}.go`, and the queue DTOs listed in §2.
 - Render the `<attachments>` block into `Setup` from `DirLink`/`Shell` kinds (§2). No content path exists for a shell attachment, so none can leak.
-- Resolve a terminal `Ref` against `PtyManager.Get(id)` at send time; unknown/dead ref → tool error naming the handle, never a silent drop.
-- **Verification**: `cd apps/server-go && go test ./tests/sessions/ -run TestAttachments -v` — image attachments still render as image blocks on every adapter; dir link renders as one line; shell renders handle only; the word "vite" from a fake scrollback must not appear anywhere in prompt or setup.
+- Resolve a terminal `Ref` against `PtyManager.Get(id)` (`internal/services/terminal/pty_manager.go:618`) at send time; unknown/dead ref → tool error naming the handle, never a silent drop.
+- **Verification**: `cd apps/server-go && go test ./tests/api/ -run TestAttachments -v` — image attachments still render as image blocks on every adapter; dir link renders as one line; shell renders handle only; the word "vite" from a fake scrollback must not appear anywhere in prompt or setup.
 
 ### Phase 3 — Desktop: `@` pinned actions + DirLink chips
-- Extend the item model: `AutocompleteItem` currently has only `Command(SlashCommandInfo)` and `File(FileSearchResult)` (`crates/console-ui/src/common/autocomplete.rs:70`) — no pinned/static variant exists. Add `Action(PinnedAction)` and have `filter_items` (same file, `:181`) emit `add directory` then `terminal` ahead of file results for every query, including the empty one.
-- Extend `state/attachments.rs` with a `DirLink(path)` variant alongside images; per-pane staging already exists (`state/types.rs:136`).
-- `add directory` → native folder picker → `addLinkedDir`; render chip + removable; `submit_prompt` sends it with the existing run call (`state/run.rs:319`).
+- Extend the item model: `AutocompleteItem` currently has only `Command(SlashCommandInfo)` and `File(FileSearchResult)` (`crates/console-ui/src/common/autocomplete.rs:74`) — no pinned/static variant exists. Add `Action(PinnedAction)` and have `filter_items` (same file, `:166`) emit `add directory` then `terminal` ahead of file results for every query, including the empty one.
+- Extend `apps/desktop/src/state/attachments.rs` with a `DirLink(path)` variant alongside images; per-pane staging already exists (`apps/desktop/src/state/types.rs:248`, `attachments: HashMap<String, Rc<[ImageAttachment]>>`).
+- `add directory` → native folder picker → `addLinkedDir`; render chip + removable; `submit_prompt_with_context` sends it through the existing run call (`start_prompt_run`, `apps/desktop/src/state/run.rs:487`).
 - **Verification**: manual — `@` with empty query shows `add directory` pinned at top; link an external repo, ask the agent about its files (reads OK, write attempt refused).
 
 ### Phase 4 — Desktop: terminal chip (a pointer, not a paste)
@@ -186,13 +190,13 @@ Guardrails: reads scoped to the owning session (a session must not read another 
 
 | Test Case | Method | Expected Outcome |
 | :--- | :--- | :--- |
-| `shell.read` per source | `go test ./tests/tools/ -run TestShellRead -v` | terminal / scriptRun / bashJob all resolve; unknown ref → clean error |
+| `shell.read` per source | `go test ./tests/api/ -run TestShellRead -v` | terminal / scriptRun / bashJob all resolve; unknown ref → clean error |
 | `shell.read` pagination | same | cursor round-trips; `limit` honored; poll re-sends nothing already seen |
 | Terminal scrollback | same | pane output retained server-side and pageable (new ring) |
 | Cross-session read | same | session A cannot read session B's terminal |
-| Attachment union | `go test ./tests/sessions/ -run TestAttachments -v` | image still an image block on all 4 adapters |
+| Attachment union | `go test ./tests/api/ -run TestAttachments -v` | image still an image block on all 4 adapters |
 | **No content leak** | same | attached terminal text appears in **no** prompt, setup, or message body |
-| Link dir validation | `go test ./tests/sessions/ -run TestLinkedDirs -v` | rejects relative/missing/duplicate/>5 |
+| Link dir validation | `go test ./tests/api/ -run TestLinkedDirs -v` | rejects relative/missing/duplicate/>5 |
 | Read allowed, write denied | same package | grep/read OK in linked dir; edit/write outside cwd errors |
 | Prompt block location | same package | `<linked_dirs>` in `Setup`, absent from `StableSystem` |
 | End-to-end desktop | manual | link + terminal chips reach agent with no paste and no injected content |

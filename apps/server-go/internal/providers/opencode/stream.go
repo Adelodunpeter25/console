@@ -15,6 +15,8 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/stream"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/tools"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/providers/shared"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/slowpath"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/types"
 )
 
 // Provider streams direct OpenCode Zen turns. BaseURL and HTTPClient are
@@ -62,17 +64,33 @@ func (p *Provider) RunTurn(ctx context.Context, req loop.TurnRequest, events *st
 func (p *Provider) ensureModel(ctx context.Context, modelID string) error {
 	preflightCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
+	// This runs before every model step, so a listed model must not cost a
+	// round trip. A model the cache lacks may be new: ask the server then.
+	if p.BaseURL == "" {
+		if cached, err := CachedModels(preflightCtx); err == nil && hasModel(cached, modelID) {
+			return nil
+		}
+	}
 	models, err := FetchModels(preflightCtx, p.httpClient(), p.baseURL())
 	if err != nil {
 		return fmt.Errorf("OpenCode model discovery: %w", err)
 	}
-	for _, model := range models {
-		if model.ID == modelID {
-			return nil
-		}
+	if hasModel(models, modelID) {
+		return nil
 	}
 	return fmt.Errorf("OpenCode model %q is not available in the model list", modelID)
 }
+
+func hasModel(models []types.Model, id string) bool {
+	for _, model := range models {
+		if model.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
+var gzipGate shared.GzipGate
 
 func (p *Provider) postJSON(ctx context.Context, path, conversationID string, body map[string]any) (*http.Response, error) {
 	raw, err := json.Marshal(body)
@@ -80,7 +98,31 @@ func (p *Provider) postJSON(ctx context.Context, path, conversationID string, bo
 		return nil, err
 	}
 	shared.DumpRequest("opencode", conversationID, raw)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, path, bytes.NewReader(raw))
+	wireBody, gzipped := gzipGate.Encode(raw)
+	resp, err := p.post(ctx, path, conversationID, wireBody, gzipped)
+	// Whether every OpenCode backend takes a gzip body is not documented, so a
+	// rejected one is sent again plain. Only a plain success proves gzip was
+	// the problem; a request that is bad either way leaves compression on.
+	if err == nil && gzipped && (resp.StatusCode == http.StatusBadRequest || resp.StatusCode == http.StatusUnsupportedMediaType) {
+		resp.Body.Close()
+		resp, err = p.post(ctx, path, conversationID, raw, false)
+		if err == nil && resp.StatusCode >= 200 && resp.StatusCode < 300 {
+			gzipGate.Disable()
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		err := shared.HTTPError("OpenCode", resp.StatusCode, resp.Status, resp.Body)
+		resp.Body.Close()
+		return nil, err
+	}
+	return resp, nil
+}
+
+func (p *Provider) post(ctx context.Context, path, conversationID string, body []byte, gzipped bool) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, path, bytes.NewReader(body))
 	if err != nil {
 		return nil, err
 	}
@@ -91,16 +133,10 @@ func (p *Provider) postJSON(ctx context.Context, path, conversationID string, bo
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := p.httpClient().Do(req)
-	if err != nil {
-		return nil, err
+	if gzipped {
+		req.Header.Set("Content-Encoding", "gzip")
 	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		err := shared.HTTPError("OpenCode", resp.StatusCode, resp.Status, resp.Body)
-		resp.Body.Close()
-		return nil, err
-	}
-	return resp, nil
+	return p.httpClient().Do(req)
 }
 
 // acceptsImages reports whether one model takes image input, read from the
@@ -113,6 +149,7 @@ func acceptsImages(modelID string) bool {
 }
 
 func (p *Provider) runChat(ctx context.Context, req loop.TurnRequest, events *stream.Stream[loop.Event]) error {
+	EnsureMetadata(ctx, nil)
 	messages := ConvertChatMessages(loop.WithTail(req.Tail, req.Messages), acceptsImages(req.Model))
 	if strings.TrimSpace(req.SystemPrompt) != "" {
 		messages = append([]map[string]any{{"role": "system", "content": req.SystemPrompt}}, messages...)
@@ -143,7 +180,8 @@ func (p *Provider) runChat(ctx context.Context, req loop.TurnRequest, events *st
 
 	calls := newChatCallAccumulator()
 	var usage any
-	parseErr := shared.ParseSSE(ctx, resp.Body, func(event map[string]any) error {
+	var stopReason loop.StopReason
+	parseErr := shared.ParseSSE(ctx, resp.Body, slowpath.SourceOpencode, func(event map[string]any) error {
 		if err := streamError(event); err != nil {
 			return err
 		}
@@ -155,6 +193,9 @@ func (p *Provider) runChat(ctx context.Context, req loop.TurnRequest, events *st
 			return nil
 		}
 		choice, _ := choices[0].(map[string]any)
+		if stringValue(choice["finish_reason"]) == "length" {
+			stopReason = loop.StopMaxTok
+		}
 		delta, _ := choice["delta"].(map[string]any)
 		if delta == nil {
 			return nil
@@ -186,7 +227,7 @@ func (p *Provider) runChat(ctx context.Context, req loop.TurnRequest, events *st
 			Arguments: json.RawMessage(call.arguments),
 		}})
 	}
-	events.Push(loop.Event{Kind: loop.EventUsage, Usage: NormalizeChatUsage(usage)})
+	events.Push(loop.Event{Kind: loop.EventUsage, Usage: NormalizeChatUsage(usage), StopReason: stopReason})
 	if parseErr != nil {
 		return parseErr
 	}
@@ -226,7 +267,7 @@ func (p *Provider) runResponses(ctx context.Context, req loop.TurnRequest, event
 
 	acc := shared.NewAccumulator()
 	var usage any
-	parseErr := shared.ParseSSE(ctx, resp.Body, func(event map[string]any) error {
+	parseErr := shared.ParseSSE(ctx, resp.Body, slowpath.SourceOpencode, func(event map[string]any) error {
 		if err := streamError(event); err != nil {
 			return err
 		}

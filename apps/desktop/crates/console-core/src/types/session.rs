@@ -31,10 +31,13 @@ pub fn session_list_item_from_header(h: &SessionHeader) -> SessionListItem {
         status: h.status.clone(),
         deleted_at: h.deleted_at,
         worktree: h.worktree.clone(),
+        r#box: h.r#box.clone(),
         pinned_at: h.pinned_at,
         settled_at: h.settled_at,
+        snoozed_until: h.snoozed_until,
         unread: h.unread,
         launch_state: h.launch_state.clone(),
+        launch_kind: h.launch_kind.clone(),
         title_pending: h.title_pending,
         row_status: h.row_status.clone(),
         read_action: h.read_action.clone(),
@@ -212,6 +215,9 @@ pub struct CreateSessionDto {
     /// spec (all fields None) lets the server auto-derive the branch name.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub worktree: Option<CreateWorktreeSpec>,
+    /// Opt into a private copy of `cwd`. Mutually exclusive with `worktree`.
+    #[serde(default, rename = "box", skip_serializing_if = "std::ops::Not::not")]
+    pub r#box: bool,
 }
 
 /// Client-facing worktree request for `POST /api/sessions`.
@@ -252,8 +258,31 @@ pub struct LaunchWorktreeDto {
     pub prompt: LaunchPromptDto,
 }
 
-/// The stored first prompt of a worktree launch; the server runs it once the
-/// worktree exists.
+/// Request body for `POST /api/sessions/with-box` — the instant box launch:
+/// the server creates the session immediately, copies `cwd` into a private
+/// folder and runs `prompt` in the background. No worktree key is sent: the
+/// two checkout kinds are mutually exclusive.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LaunchBoxDto {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cwd: Option<String>,
+    pub project_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub provider: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub approval_mode: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub thinking_level: Option<ThinkingLevel>,
+    pub prompt: LaunchPromptDto,
+}
+
+/// The first prompt of a chat launched together with it. For a worktree or box
+/// launch the server stores it and runs it once the checkout exists.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LaunchPromptDto {

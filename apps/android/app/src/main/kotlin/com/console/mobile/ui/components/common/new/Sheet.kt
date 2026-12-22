@@ -14,13 +14,13 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -72,7 +72,7 @@ fun BaseSheet(
     title: String? = null,
     scrollable: Boolean = true,
     skipPartiallyExpanded: Boolean = false,
-    containerColor: Color = NewTheme.Background,
+    containerColor: Color = NewTheme.SurfaceContainerLow,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val sheetState =
@@ -101,7 +101,7 @@ fun BaseSheet(
                 Modifier
                     .statusBarsPadding()
                     .padding(top = 12.dp)
-                    .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                    .clip(RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp))
                     .background(containerColor)
                     .fillMaxWidth()
                     .navigationBarsPadding()
@@ -123,7 +123,7 @@ fun BaseSheet(
                         modifier =
                             Modifier
                                 .background(NewTheme.TextMuted.copy(alpha = 0.4f), RoundedCornerShape(100))
-                                .width(36.dp)
+                                .width(32.dp)
                                 .height(4.dp),
                     )
                 }
@@ -163,7 +163,7 @@ fun OptionRow(
     onClick: () -> Unit,
 ) {
     Row(
-        modifier = modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 18.dp, vertical = 14.dp),
+        modifier = modifier.fillMaxWidth().roundedClickable(onClick).padding(horizontal = 12.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (leading != null) {

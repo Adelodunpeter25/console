@@ -6,34 +6,9 @@ use gpui::Context;
 
 use super::ConsoleDesktopApp;
 
-/// Map a server's reported remote ports to local forwards through that
-/// server's own client.
-pub(crate) async fn map_ports(
-    client: &console_core::ConsoleClient,
-    ports: &[console_core::ForwardedPort],
-) -> Vec<console_core::ForwardedPort> {
-    let remotes: Vec<u16> = ports.iter().map(|port| port.port as u16).collect();
-    let locals = client.local_forwards.ensure(&remotes).await;
-    locals
-        .into_iter()
-        .map(|forward| {
-            let project_id = ports
-                .iter()
-                .find(|p| p.port == forward.remote_port as i32)
-                .and_then(|p| p.project_id.clone());
-            console_core::ForwardedPort {
-                port: forward.remote_port as i32,
-                url: forward.local_url,
-                project_id,
-            }
-        })
-        .collect()
-}
-
 impl ConsoleDesktopApp {
     /// A browser tab hit a refused `localhost:port`. Ask the server to forward
-    /// it (it probes first), refresh the local forwards, and reload the tab on
-    /// the local port the forward landed on.
+    /// it (it probes first) and send the tab to the port's relay URL.
     pub(crate) fn forward_refused_local_port(
         &mut self,
         browser_id: &str,
@@ -49,32 +24,24 @@ impl ConsoleDesktopApp {
         let client = self.client_for_server(&server_id);
         let entity = cx.entity().downgrade();
         cx.spawn(async move |_, cx| {
-            if client.ports.forward(port, None).await.is_err() {
+            let Ok(forwarded) = client.ports.forward(port, None).await else {
                 return;
-            }
+            };
             let Ok(ports) = client.ports.list(None).await else {
                 return;
             };
-            let mapped = map_ports(&client, &ports).await;
-            let local = mapped
-                .iter()
-                .find(|p| p.port == port as i32)
-                .and_then(|p| console_ui::browser::local_url_port(&p.url));
             let _ = cx.update(|cx| {
                 if let Some(app) = entity.upgrade() {
                     app.update(cx, |this, cx| {
                         this.forwarded_ports_by_server
-                            .insert(server_id, Rc::from(mapped));
+                            .insert(server_id, Rc::from(ports));
                         cx.notify();
                     });
                 }
-                let Some(local) = local else { return };
-                view.update(cx, |view, cx| {
-                    if let Some(url) = view.current_url() {
-                        let url = url.replacen(&format!(":{port}"), &format!(":{local}"), 1);
-                        view.navigate_to_url(url, cx);
-                    }
-                });
+                if forwarded.url.is_empty() {
+                    return;
+                }
+                view.update(cx, |view, cx| view.navigate_to_url(forwarded.url, cx));
             });
         })
         .detach();
@@ -105,8 +72,7 @@ impl ConsoleDesktopApp {
         let client = self.client_for_server(&server_id);
         let entity = cx.entity().downgrade();
         cx.spawn(async move |_, cx| {
-            if let Ok(ports) = client.ports.list(None).await {
-                let mapped = map_ports(&client, &ports).await;
+            if let Ok(mapped) = client.ports.list(None).await {
                 let _ = cx.update(|cx| {
                     if let Some(app) = entity.upgrade() {
                         app.update(cx, |this, cx| {
@@ -136,9 +102,6 @@ impl ConsoleDesktopApp {
         let entity = cx.entity().downgrade();
         cx.spawn(async move |_, cx| {
             if let Ok(()) = client.ports.unforward(port, None).await {
-                // Drop the local listener immediately; the next stream/list
-                // reconciles anything left.
-                client.local_forwards.remove(port).await;
                 let _ = cx.update(|cx| {
                     if let Some(app) = entity.upgrade() {
                         app.update(cx, |this, cx| {
