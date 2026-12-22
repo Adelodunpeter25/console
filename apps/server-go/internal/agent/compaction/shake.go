@@ -16,8 +16,8 @@ const EmergencyChars = 2000
 const shakenMarker = "\n[…tool output shaken for context space…]"
 
 // ShakeConversation truncates oversized tool results outside the
-// protected suffix (or everywhere when emergency is set). Error results
-// and short outputs pass through untouched. Messages are never mutated in
+// protected suffix (or everywhere when emergency is set). Short outputs
+// pass through untouched, and so do error results outside an emergency. Messages are never mutated in
 // place — truncated turns are copied.
 func ShakeConversation(history []any, maxChars, protectedFrom int, emergency bool) []any {
 	out := make([]any, len(history))
@@ -28,7 +28,7 @@ func ShakeConversation(history []any, maxChars, protectedFrom int, emergency boo
 			out[i] = m
 			continue
 		}
-		shaken, truncated := shakeResults(results, maxChars)
+		shaken, truncated := shakeResults(results, maxChars, emergency)
 		if !truncated {
 			out[i] = m
 			continue
@@ -54,7 +54,7 @@ func toolResultsOf(m any) ([]tools.ToolResult, bool) {
 	return nil, false
 }
 
-func shakeResults(results []tools.ToolResult, maxChars int) ([]tools.ToolResult, bool) {
+func shakeResults(results []tools.ToolResult, maxChars int, emergency bool) ([]tools.ToolResult, bool) {
 	out := make([]tools.ToolResult, len(results))
 	truncated := false
 	for i, r := range results {
@@ -66,7 +66,7 @@ func shakeResults(results []tools.ToolResult, maxChars int) ([]tools.ToolResult,
 			out[i].Content = loop.StripImagePayloads(r.Content)
 			truncated = true
 		}
-		if r.IsError {
+		if r.IsError && !emergency {
 			continue
 		}
 		if content, cut := shakeContent(out[i].Content, maxChars); cut {

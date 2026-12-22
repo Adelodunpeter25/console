@@ -491,6 +491,9 @@ func (s *Service) StartRun(sessionID string, dto Prompt) (*Hub, error) {
 	}
 	s.active[sessionID] = &activeRun{runID: runID, hub: hub, cancel: cancel, done: done}
 	s.mu.Unlock()
+	if stop, ok := compacting.Load(sessionID); ok {
+		stop.(context.CancelFunc)()
+	}
 
 	go func() {
 		defer crashreport.Recover()

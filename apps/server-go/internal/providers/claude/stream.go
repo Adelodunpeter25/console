@@ -549,7 +549,7 @@ func (p *Provider) RunTurn(ctx context.Context, req loop.TurnRequest, events *st
 		return err
 	}
 	if notice := cutOffNotice(stopReason); notice != "" && len(calls) == 0 {
-		events.Push(loop.Event{Kind: loop.EventText, Text: notice})
+		events.Push(loop.Event{Kind: loop.EventText, Text: notice, StopReason: loop.StopMaxTok})
 	}
 	p.scheduleWarm(req, body, usage)
 	events.Complete()

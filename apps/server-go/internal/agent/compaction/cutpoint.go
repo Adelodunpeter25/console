@@ -89,9 +89,17 @@ func FindCutPoint(history []any, keepRecentTokens, minimumRecentTurns int) CutPo
 	}
 	// Preference 2: the target falls inside a long turn, so cut there rather
 	// than drop the rest of that turn.
-	if targetIndex > 0 {
-		if cut, ok := nextSafeCut(history, targetIndex-1); ok {
-			return cut
+	if accumulated < keepRecentTokens {
+		// Everything fits the budget, so trimming tool output is enough.
+		return CutPointResult{FirstKeptIndex: 0, IsUserBoundary: true}
+	}
+	if cut, ok := nextSafeCut(history, max(targetIndex-1, 0)); ok {
+		return cut
+	}
+	// The newest tool result alone exceeds the budget: keep it with its call.
+	for i := targetIndex; i > 0; i-- {
+		if isAssistantMessage(history[i]) && IsToolCallSafe(history, i) {
+			return CutPointResult{FirstKeptIndex: i, IsUserBoundary: false}
 		}
 	}
 	// Preference 3: the newest safe user turn.

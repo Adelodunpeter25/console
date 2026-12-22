@@ -38,7 +38,7 @@ var structuralSummaryPrefix = "Prior model work/tool state available."
 // carryForward returns an earlier summary trimmed to maxCarryChars, keeping
 // the end (the most recent work).
 func carryForward(content string) string {
-	content = strings.TrimPrefix(content, SummaryHeader)
+	content, _, _ = strings.Cut(strings.TrimPrefix(content, SummaryHeader), summaryEnd)
 	if i := strings.Index(content, "<context>\n"+CarryMarker); i >= 0 {
 		content = strings.TrimRight(content[:i], "\n")
 	}
@@ -50,6 +50,14 @@ func carryForward(content string) string {
 		tail = tail[i+1:]
 	}
 	return "[…earlier part of the previous summary omitted…]\n" + tail
+}
+
+// mergedRequest returns the user message that follows a summary in the same
+// message, without the carry block appended after it.
+func mergedRequest(content string) (string, bool) {
+	_, request, ok := strings.Cut(content, summaryEnd)
+	request, _, _ = strings.Cut(request, "\n\n<context>\n"+CarryMarker)
+	return request, ok
 }
 
 func formatToolArgs(args json.RawMessage) string {
@@ -196,7 +204,7 @@ func BuildStructuralSummary(history []any) string {
 		if user, ok := asUser(m); ok {
 			if isSummaryMessage(user.Content) {
 				earlier = append(earlier, carryForward(user.Content))
-				continue
+				user.Content, _ = mergedRequest(user.Content)
 			}
 			if text := flatLines(user.Content); text != "" {
 				frequency[text]++
@@ -211,7 +219,11 @@ func BuildStructuralSummary(history []any) string {
 		switch msg := asMessage(m); {
 		case msg.isUser:
 			if isSummaryMessage(msg.text) {
-				continue
+				request, ok := mergedRequest(msg.text)
+				if !ok {
+					continue
+				}
+				msg.text = request
 			}
 			userTurnsCount++
 			text := flatLines(msg.text)

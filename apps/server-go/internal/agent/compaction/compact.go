@@ -170,25 +170,72 @@ func tailStart(history []any, limit int) int {
 func retainedEstimate(shaken []any, cut CutPointResult) ([]any, string, int) {
 	older := shaken[:cut.FirstKeptIndex]
 	recent := shaken[cut.FirstKeptIndex:]
-	return buildCompacted(older, recent, cut.IsUserBoundary)
+	return buildCompacted(older, recent)
 }
 
 // buildCompacted assembles summary + retained tail for a structural summary.
-func buildCompacted(older, recent []any, isUserBoundary bool) ([]any, string, int) {
+func buildCompacted(older, recent []any) ([]any, string, int) {
 	summary := BuildStructuralSummary(older)
-	compacted := joinSummary(summary, recent, isUserBoundary)
+	compacted := joinSummary(summary, older, recent)
 	return compacted, summary, EstimateMessageTokens(compacted)
 }
 
 // joinSummary puts a summary in front of the retained tail, merged into the
-// first kept message when that is a user turn.
-func joinSummary(summary string, recent []any, isUserBoundary bool) []any {
-	if isUserBoundary && len(recent) > 0 {
-		if first, ok := withSummaryPrefix(recent[0], summary); ok {
+// first kept message when that is a user turn. When the tail holds no request
+// of its own (the cut fell inside a long turn), the request being worked on is
+// carried over with its attachments and approval mode.
+func joinSummary(summary string, older, recent []any) []any {
+	if !hasRequest(recent) {
+		for i := len(older) - 1; i >= 0; i-- {
+			if request, ok := requestOf(older[i]); ok {
+				request.Content = summary + summaryEnd + clipRequest(request.Content)
+				return append([]any{request}, recent...)
+			}
+		}
+	}
+	if len(recent) > 0 {
+		if first, ok := withSummaryPrefix(recent[0], summary+summaryEnd); ok {
 			return append([]any{first}, recent[1:]...)
 		}
 	}
 	return append([]any{loop.UserMessage{Role: loop.RoleUser, Content: summary}}, recent...)
+}
+
+func hasRequest(history []any) bool {
+	for _, m := range history {
+		if _, ok := requestOf(m); ok {
+			return true
+		}
+	}
+	return false
+}
+
+// requestOf returns the user's own message, without any summary an earlier
+// compaction merged in front of it. Server-injected turns are not requests.
+func requestOf(m any) (loop.UserMessage, bool) {
+	user, ok := asUser(m)
+	if !ok || user.Synthetic {
+		return loop.UserMessage{}, false
+	}
+	if isSummaryMessage(user.Content) {
+		if user.Content, ok = mergedRequest(user.Content); !ok {
+			return loop.UserMessage{}, false
+		}
+	}
+	return user, true
+}
+
+// maxRequestChars bounds a carried request, so a huge paste cannot fill the
+// compacted context on its own.
+const maxRequestChars = 40000
+
+func clipRequest(text string) string {
+	runes := []rune(text)
+	if len(runes) <= maxRequestChars {
+		return text
+	}
+	half := maxRequestChars / 2
+	return string(runes[:half]) + "\n[…middle of the message omitted…]\n" + string(runes[len(runes)-half:])
 }
 
 // OlderThanCut returns the messages a compaction would replace with a
@@ -207,7 +254,10 @@ func OlderThanCut(history []any, options Options) []any {
 // cutting it to one transcript line.
 var SummaryHeader = "[Summary of the earlier conversation, from a previous compaction]\n"
 
-const summaryEnd = "[End of summary. The user's message follows.]"
+// summaryEnd divides a summary from the user message merged after it. Without
+// it the request reads as the summary's last paragraph, and a later compaction
+// could not tell the two apart.
+const summaryEnd = "\n[End of summary. The user's message follows.]\n\n"
 
 // CompactHistory summarizes older turns into a checkpoint, keeping the
 // recent tail intact.
@@ -233,7 +283,7 @@ func CompactHistory(history []any, options Options) Result {
 			TokensAfter:       tokensAfter,
 		}
 	}
-	compacted, summary, tokensAfter := buildCompacted(shaken[:cut.FirstKeptIndex], shaken[cut.FirstKeptIndex:], cut.IsUserBoundary)
+	compacted, summary, tokensAfter := buildCompacted(shaken[:cut.FirstKeptIndex], shaken[cut.FirstKeptIndex:])
 	if tokensAfter >= tokensBefore {
 		shakenTokens := EstimateMessageTokens(shaken)
 		if shakenTokens >= tokensBefore {
@@ -267,12 +317,12 @@ func CompactHistory(history []any, options Options) Result {
 func withSummaryPrefix(m any, summary string) (any, bool) {
 	switch user := m.(type) {
 	case loop.UserMessage:
-		user.Content = summary + "\n\n" + user.Content
+		user.Content = summary + user.Content
 		return user, true
 	case *loop.UserMessage:
 		if user != nil {
 			copy := *user
-			copy.Content = summary + "\n\n" + copy.Content
+			copy.Content = summary + copy.Content
 			return &copy, true
 		}
 	}
@@ -286,13 +336,7 @@ func CompactHistoryWithSummary(history []any, options Options, summary string) R
 	if cut.FirstKeptIndex == 0 || len(history) <= 4 {
 		return CompactHistory(history, options)
 	}
-	content := SummaryHeader + summary
-	if cut.IsUserBoundary {
-		// The kept user message follows in the same turn; without a divider the
-		// request reads as the summary's last paragraph.
-		content += "\n" + summaryEnd
-	}
-	compacted := joinSummary(content, shaken[cut.FirstKeptIndex:], cut.IsUserBoundary)
+	compacted := joinSummary(SummaryHeader+summary, shaken[:cut.FirstKeptIndex], shaken[cut.FirstKeptIndex:])
 	before, after := EstimateMessageTokens(history), EstimateMessageTokens(compacted)
 	if after >= before {
 		return CompactHistory(history, options)
@@ -324,6 +368,9 @@ func IsContextOverflowError(err error) bool {
 		return false
 	}
 	message := strings.ToLower(err.Error())
+	if containsAny(message, "rate limit", "rate_limit", "per minute") {
+		return false
+	}
 	for _, pattern := range overflowPatterns {
 		if strings.Contains(message, pattern) {
 			return true
@@ -334,8 +381,16 @@ func IsContextOverflowError(err error) bool {
 	if !httpCodePattern.MatchString(message) {
 		return false
 	}
-	for _, keyword := range []string{"token", "context", "exceed", "too long", "too large", "maximum", "length", "large", "big"} {
-		if strings.Contains(message, keyword) {
+	// Limits on one field or attachment, which a shorter history cannot fix.
+	if containsAny(message, "image", "max_tokens", "output tokens", "string too long") {
+		return false
+	}
+	return containsAny(message, "token", "context", "exceed", "too long", "too large")
+}
+
+func containsAny(message string, parts ...string) bool {
+	for _, part := range parts {
+		if strings.Contains(message, part) {
 			return true
 		}
 	}

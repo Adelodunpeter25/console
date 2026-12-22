@@ -180,6 +180,7 @@ func (p *Provider) runChat(ctx context.Context, req loop.TurnRequest, events *st
 
 	calls := newChatCallAccumulator()
 	var usage any
+	var stopReason loop.StopReason
 	parseErr := shared.ParseSSE(ctx, resp.Body, slowpath.SourceOpencode, func(event map[string]any) error {
 		if err := streamError(event); err != nil {
 			return err
@@ -192,6 +193,9 @@ func (p *Provider) runChat(ctx context.Context, req loop.TurnRequest, events *st
 			return nil
 		}
 		choice, _ := choices[0].(map[string]any)
+		if stringValue(choice["finish_reason"]) == "length" {
+			stopReason = loop.StopMaxTok
+		}
 		delta, _ := choice["delta"].(map[string]any)
 		if delta == nil {
 			return nil
@@ -223,7 +227,7 @@ func (p *Provider) runChat(ctx context.Context, req loop.TurnRequest, events *st
 			Arguments: json.RawMessage(call.arguments),
 		}})
 	}
-	events.Push(loop.Event{Kind: loop.EventUsage, Usage: NormalizeChatUsage(usage)})
+	events.Push(loop.Event{Kind: loop.EventUsage, Usage: NormalizeChatUsage(usage), StopReason: stopReason})
 	if parseErr != nil {
 		return parseErr
 	}

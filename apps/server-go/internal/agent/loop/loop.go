@@ -198,9 +198,9 @@ type CompactionHooks struct {
 	// IsOverflow reports context-window failures for emergency recovery.
 	IsOverflow func(err error) bool
 	// Emergency returns the shortened history to retry with after an overflow
-	// (single retry). The loop keeps the full history, so the hook must
-	// remember the result for PreTurn to reuse on later turns.
-	Emergency func(history []any) []any
+	// (single retry). The loop keeps the full history, so remember, called only
+	// once the retry succeeded, must save the result for PreTurn to reuse.
+	Emergency func(history []any) (shortened []any, remember func())
 }
 
 // Agent runs the loop for one user prompt: provider turns + tool execution
@@ -388,6 +388,7 @@ func (a *Agent) run(ctx context.Context, sessionID string, history []any, user U
 // failure triggers emergency compaction and exactly one retry.
 func (a *Agent) turn(ctx context.Context, sessionID string, history []any, toolsList []tools.Definition, events *stream.Stream[Event]) (AssistantMessage, error) {
 	var recovered []any
+	var remember func()
 	for {
 		working := history
 		if recovered != nil {
@@ -397,6 +398,9 @@ func (a *Agent) turn(ctx context.Context, sessionID string, history []any, tools
 		}
 		assistant, err := a.turnOnce(ctx, sessionID, working, toolsList, events)
 		if err == nil {
+			if remember != nil && assistant.StopReason != StopError {
+				remember()
+			}
 			return assistant, nil
 		}
 		if recovered != nil || ctx.Err() != nil || a.Compaction == nil ||
@@ -404,7 +408,7 @@ func (a *Agent) turn(ctx context.Context, sessionID string, history []any, tools
 			!a.Compaction.IsOverflow(err) {
 			return assistant, err
 		}
-		recovered = a.Compaction.Emergency(history)
+		recovered, remember = a.Compaction.Emergency(history)
 	}
 }
 

@@ -184,7 +184,7 @@ func (s *Service) roleRef(role string) string {
 // threshold checks with model-written summaries (structural when that fails),
 // and emergency recovery on context overflow.
 func (s *Service) compactionHooks(sessionID string, model types.Model, systemPrompt string, defs []tools.Definition, pins *accountPins, hub *Hub) *loop.CompactionHooks {
-	options := compaction.Options{}
+	options := compactionOptions(model.ContextWindow)
 	return &loop.CompactionHooks{
 		PreTurn: func(ctx context.Context, history []any) []any {
 			checkpoint := s.checkpoint(sessionID)
@@ -207,35 +207,48 @@ func (s *Service) compactionHooks(sessionID string, model types.Model, systemPro
 			return working
 		},
 		IsOverflow: compaction.IsContextOverflowError,
-		Emergency: func(history []any) []any {
+		Emergency: func(history []any) ([]any, func()) {
 			return s.emergencyCompact(sessionID, history, options)
 		},
 	}
 }
 
+// compactionOptions keeps the default sizes, scaled down for windows too small
+// to hold them.
+func compactionOptions(contextWindow int) compaction.Options {
+	options := compaction.Options{KeepRecentTokens: 40_000, MaxCompactedTokens: 50_000}
+	if contextWindow > 0 {
+		options.KeepRecentTokens = min(options.KeepRecentTokens, contextWindow/3)
+		options.MaxCompactedTokens = min(options.MaxCompactedTokens, contextWindow/2)
+	}
+	return options
+}
+
 // emergencyCompact shrinks history after the provider rejected it as too long.
-// The result becomes the checkpoint: the retry's small reported usage hides the
-// real size of the full history, so later turns would not compact it again.
-func (s *Service) emergencyCompact(sessionID string, history []any, options compaction.Options) []any {
+// remember makes the result the checkpoint: the retry's small reported usage
+// hides the real size of the full history, so later turns would not compact it
+// again. It is separate so a retry that fails too does not cost the history.
+func (s *Service) emergencyCompact(sessionID string, history []any, options compaction.Options) (compacted []any, remember func()) {
 	checkpoint := s.checkpoint(sessionID)
 	working, reused := checkpoint.Apply(history)
 	if !reused {
 		working = history
 	}
 	shaken := compaction.ShakeConversation(working, compaction.EmergencyChars, len(working), true)
-	options.KeepRecentTokens = 20000
-	compacted := compaction.CompactHistory(shaken, options).CompactedMessages
+	options.KeepRecentTokens /= 2
+	compacted = compaction.CompactHistory(shaken, options).CompactedMessages
 	before, after := compaction.EstimateMessageTokens(working), compaction.EstimateMessageTokens(compacted)
 	if after >= before {
-		return compacted
+		return compacted, nil
 	}
 	compacted = withCarry(compacted, s.prompts.carryForward(sessionID))
-	checkpoint.Set(history, compacted)
-	s.persistCheckpoint(sessionID, checkpoint)
-	s.invalidateContextCache(sessionID)
-	slog.Info("emergency compaction applied", "session", sessionID, "reused", reused,
-		"messageTokensBefore", before, "messageTokensAfter", after)
-	return compacted
+	return compacted, func() {
+		checkpoint.Set(history, compacted)
+		s.persistCheckpoint(sessionID, checkpoint)
+		s.invalidateContextCache(sessionID)
+		slog.Info("emergency compaction applied", "session", sessionID, "reused", reused,
+			"messageTokensBefore", before, "messageTokensAfter", after)
+	}
 }
 
 // compactHistory rewrites working into a summarized prefix, saves the checkpoint
@@ -250,6 +263,10 @@ func (s *Service) compactHistory(ctx context.Context, sessionID string, model ty
 			result = compaction.CompactHistoryWithSummary(working, options, summary)
 			summaryKind = "llm"
 		}
+	}
+	// Cancelled, not failed: the fallback summary must not replace the history.
+	if ctx.Err() != nil {
+		return nil, false
 	}
 	if result.TokensAfter >= result.TokensBefore {
 		return nil, false
