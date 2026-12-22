@@ -69,7 +69,7 @@ PLAN MODE: you are read-only until the user explicitly asks you to implement. Pl
 - Discovery: help({query}) searches builtins, tools and their methods; describe(name) documents one.
 - Subagents: spawnContext({prompt, name, role}) starts a background agent; you are notified with its summary when it finishes, so do not poll or wait.
 - Harness tools that are not builtins are called as tools.<name>({...}); listTools() shows every one this run has.
-- Images and files that tools return (screenshots, file(), viewMedia) are attached for you to see. Of images the script does not return, only the newest two are. That is model-only: it does not display them in chat. When the user asks to see or show media, end the script with await showMedia(path) or await showImage(path); reading a file never shows it to the user.
+- Images and files that tools return (screenshots, file(), viewMedia) are attached for you to see. Of images the script does not return, only the newest two are. That is model-only: it does not display them in chat. When the user asks to see or show media, end the script with await showMedia(path) or await showImage(path); reading a file never shows it to the user. Call showMedia once per finished file, at the end of the turn; earlier cards stay visible, so re-show only files that changed.
 - MCP: use the mcp group above for configured services; do not use fetch/webSearch for them.
 
 Pattern example:
