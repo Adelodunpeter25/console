@@ -5,8 +5,11 @@ package skills
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
+
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/systemprompt"
 )
 
 var configDirNames = []string{".console", ".agent", ".agents"}
@@ -35,11 +38,12 @@ func (s *Service) Discover(cwd string) []Skill {
 		}
 	}
 
-	// Project ancestors, closest last so it overrides user skills of the
-	// same name (map overwrite).
-	for _, ancestor := range ancestorsOf(cwd) {
+	// Farthest ancestor first, so the closest project dir wins a name clash.
+	ancestors := systemprompt.AncestorDirs(cwd, "")
+	slices.Reverse(ancestors)
+	for _, ancestor := range ancestors {
 		for _, name := range configDirNames {
-			dir := filepath.Join(ancestor, name)
+			dir := filepath.Join(ancestor.Dir, name)
 			if info, err := os.Stat(dir); err == nil && info.IsDir() {
 				for _, skill := range loadSkillsFromDir(dir) {
 					byName[skill.Name] = skill
@@ -53,21 +57,6 @@ func (s *Service) Discover(cwd string) []Skill {
 		out = append(out, skill)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
-	return out
-}
-
-func ancestorsOf(cwd string) []string {
-	abs, err := filepath.Abs(cwd)
-	if err != nil {
-		return nil
-	}
-	out := []string{}
-	for dir := abs; ; dir = filepath.Dir(dir) {
-		out = append(out, dir)
-		if dir == "/" || dir == "." {
-			break
-		}
-	}
 	return out
 }
 
