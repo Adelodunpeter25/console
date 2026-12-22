@@ -136,6 +136,7 @@ async function heartbeat(request: Request): Promise<Response> {
 				node_id: str(b.node_id).slice(0, 200),
 				public_url: str(b.public_url).slice(0, 500),
 				version: str(b.version).slice(0, 40),
+				share_internet: b.share_internet === true,
 			})
 		: null;
 	if (!r) return fail(401, "unauthorized", "Server credentials required.");

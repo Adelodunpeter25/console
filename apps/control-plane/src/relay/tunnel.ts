@@ -101,7 +101,8 @@ export class Tunnel extends DurableObject {
 							},
 						});
 				if (!body) this.pending.delete(f.sid);
-				p.resolve(new Response(body, { status, headers: h }));
+				// The bytes arrive already encoded; "automatic" would encode them again.
+				p.resolve(new Response(body, { status, headers: h, encodeBody: h.has("content-encoding") ? "manual" : "automatic" }));
 				return;
 			}
 			case T.DATA:

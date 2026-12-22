@@ -89,6 +89,7 @@ export class Account extends DurableObject {
 		const cols = this.ctx.storage.sql.exec<{ name: string }>("PRAGMA table_info(servers)").toArray().map((r) => r.name);
 		if (!cols.includes("relay_name")) this.ctx.storage.sql.exec("ALTER TABLE servers ADD COLUMN relay_name TEXT NOT NULL DEFAULT ''");
 		if (!cols.includes("relay_token_hash")) this.ctx.storage.sql.exec("ALTER TABLE servers ADD COLUMN relay_token_hash TEXT NOT NULL DEFAULT ''");
+		if (!cols.includes("share_internet")) this.ctx.storage.sql.exec("ALTER TABLE servers ADD COLUMN share_internet INTEGER NOT NULL DEFAULT 0");
 	}
 
 	private profile(): Profile | undefined {
@@ -275,21 +276,30 @@ export class Account extends DurableObject {
 		return !!row && !row.revoked_at && row.secret_hash === (await sha256Hex(secret));
 	}
 
-	async heartbeat(id: string, secret: string, info: { name: string; node_id: string; public_url: string; version: string }) {
+	async heartbeat(id: string, secret: string, info: { name: string; node_id: string; public_url: string; version: string; share_internet: boolean }) {
 		const row = this.ctx.storage.sql
-			.exec<{ secret_hash: string; revoked_at: number | null; name: string; last_heartbeat_at: number | null; node_id: string; public_url: string; version: string }>(
-				"SELECT secret_hash, revoked_at, name, last_heartbeat_at, node_id, public_url, version FROM servers WHERE id = ?", id)
+			.exec<{ secret_hash: string; revoked_at: number | null; name: string; last_heartbeat_at: number | null; node_id: string; public_url: string; version: string; share_internet: number }>(
+				"SELECT secret_hash, revoked_at, name, last_heartbeat_at, node_id, public_url, version, share_internet FROM servers WHERE id = ?", id)
 			.toArray()[0];
 		if (!row || row.secret_hash !== (await sha256Hex(secret))) return null;
 		const now = Date.now();
-		const changed = row.node_id !== info.node_id || row.public_url !== info.public_url || row.version !== info.version;
+		const changed = row.node_id !== info.node_id || row.public_url !== info.public_url || row.version !== info.version || !!row.share_internet !== info.share_internet;
 		if (!row.revoked_at && (changed || !row.last_heartbeat_at || now - row.last_heartbeat_at >= HEARTBEAT_WRITE_MS)) {
 			this.ctx.storage.sql.exec(
-				"UPDATE servers SET last_heartbeat_at = ?, node_id = ?, public_url = ?, version = ? WHERE id = ?",
-				now, info.node_id, info.public_url, info.version, id,
+				"UPDATE servers SET last_heartbeat_at = ?, node_id = ?, public_url = ?, version = ?, share_internet = ? WHERE id = ?",
+				now, info.node_id, info.public_url, info.version, info.share_internet ? 1 : 0, id,
 			);
 		}
-		return { revoked: !!row.revoked_at, name: row.name, token_version: this.tokenVersion() };
+		return { revoked: !!row.revoked_at, name: row.name, token_version: this.tokenVersion(), peers: row.revoked_at ? [] : this.peersOf(id) };
+	}
+
+	/** The account's other live servers that can be dialled over iroh. */
+	private peersOf(serverId: string) {
+		return this.ctx.storage.sql
+			.exec<{ id: string; name: string; node_id: string; share_internet: number }>(
+				"SELECT id, name, node_id, share_internet FROM servers WHERE revoked_at IS NULL AND node_id != '' AND id != ? ORDER BY created_at", serverId)
+			.toArray()
+			.map((p) => ({ ...p, share_internet: !!p.share_internet }));
 	}
 
 	/** An email-based enrollment request from a machine. Returns the polling token and the check code both sides display. */

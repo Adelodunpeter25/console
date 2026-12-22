@@ -30,7 +30,9 @@ type Manager struct {
 	// OnTabsChanged, when set, fires after a session's tab set or active
 	// tab changes. The run service wires it to a silent browser_tabs
 	// notification so clients refresh once instead of polling.
-	OnTabsChanged  func(sessionID string)
+	OnTabsChanged func(sessionID string)
+	// Proxy, when set, returns the proxy Chromium starts with; empty is direct.
+	Proxy          func() string
 	cdpSeq         int
 	cdpPortValue   int
 	userDataDir    string
@@ -187,6 +189,16 @@ func (m *Manager) ensureBrowser() (context.Context, error) {
 		m.tempProfileDir = profileDir
 	}
 	opts = append(opts, chromedp.UserDataDir(profileDir))
+	if m.Proxy != nil {
+		if proxy := m.Proxy(); proxy != "" {
+			// QUIC and WebRTC use UDP, which would skip the proxy.
+			opts = append(opts,
+				chromedp.ProxyServer(proxy),
+				chromedp.Flag("disable-quic", true),
+				chromedp.Flag("force-webrtc-ip-handling-policy", "disable_non_proxied_udp"),
+			)
+		}
+	}
 	m.cdpPortValue = cdpPort
 	allocCtx, allocCancel := chromedp.NewExecAllocator(context.Background(), opts...)
 	browserCtx, browserStop := chromedp.NewContext(allocCtx)

@@ -30,6 +30,7 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/routes"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/run"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/egress"
 	fssvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/fs"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/terminal"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/usagestats"
@@ -268,9 +269,18 @@ func Run() error {
 		if relay, ok := cfrelay.ReadInfo(filepath.Join(tunnelDir, "relay")); ok {
 			info.PublicURL = relay.URL
 		}
+		if settings, err := egress.LoadSettings(utils.ConsoleStorageDir()); err == nil {
+			info.ShareInternet = settings.Share
+		}
 		return info
 	}}
 	accountService = account
+	egressService = &egress.Service{Dir: utils.ConsoleStorageDir(), Peers: account.Peers, Refresh: account.Sync, OnListen: ports.Reserve}
+	account.OnPeers = func(peers []cloudauth.Peer) {
+		if err := egress.SavePeers(utils.ConsoleStorageDir(), peers); err != nil {
+			slog.Warn("could not save the peer list", "error", err)
+		}
+	}
 	account.Start()
 	defer account.Close()
 	app, runs, shutdownAll := routes.New(routes.Config{
@@ -278,6 +288,7 @@ func Run() error {
 		TokenIssuer: tokenIssuer, Identity: identity,
 		Account: account, StorageDir: utils.ConsoleStorageDir(),
 	})
+	runs.BrowserManager().Proxy = egressService.ProxyURL
 	sessionSvc := services.NewSessionService(manager)
 
 	// Chats settled for 7 days are soft-deleted; deleted chats stay
@@ -409,11 +420,14 @@ func startRemoteAccess(listenAddr string, ports *terminal.PortRegistry) func() {
 	dir := filepath.Join(utils.ConsoleStorageDir(), "tunnel")
 	stopRelay := startPortRelay(dir, ports)
 	if tunnel.IrohSelected() {
-		stopIroh, err := tunnel.StartIroh(dir, target, func(id string) {
+		stopIroh, err := tunnel.StartIroh(dir, target, tunnel.Protocol{ALPN: egress.ALPN, Serve: egressService.ServeStream}, func(id string, open tunnel.Opener) {
+			egressService.SetOpener(open)
 			// Record the backend before announcing readiness, so a pairing
 			// process reads iroh rather than a fallback's stale address.
 			_ = tunnel.SetBackend(dir, tunnel.BackendIroh)
 			slog.Info("remote access ready", "iroh_node_id", id)
+			// The other servers need the node ID to recognise this one.
+			accountService.Refresh()
 		})
 		if err == nil {
 			stopWebhookTunnel := func() {}
@@ -440,6 +454,8 @@ func startRemoteAccess(listenAddr string, ports *terminal.PortRegistry) func() {
 // CONSOLE_RELAY_NAME asks for a name on the first run, and CONSOLE_RELAY_API=off
 // turns it off.
 var accountService *cloudauth.Service
+
+var egressService *egress.Service
 
 func startPortRelay(dir string, ports *terminal.PortRegistry) func() {
 	api := os.Getenv("CONSOLE_RELAY_API")
