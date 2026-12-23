@@ -59,6 +59,10 @@ func (s *Service) PanelProxyURL() (string, error) {
 
 // Start brings the panel proxy back after a restart when it is in use.
 func (s *Service) Start() {
+	go func() {
+		defer crashreport.Recover()
+		s.watch()
+	}()
 	if settings, err := LoadSettings(s.Dir); err == nil && settings.Panel != "" {
 		if _, err := s.PanelProxyURL(); err != nil {
 			slog.Error("egress: cannot start the panel proxy", "error", err)

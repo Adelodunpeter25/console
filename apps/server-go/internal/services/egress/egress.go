@@ -13,7 +13,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/cloudauth"
 )
@@ -106,11 +105,8 @@ type Service struct {
 	routes map[net.Conn]route
 
 	applyMu sync.Mutex
-
-	// openMu makes requests that arrive together find a server offline once.
-	openMu sync.Mutex
-	// down holds the servers found unreachable, by id, with the last check.
-	down map[string]time.Time
+	// health is what is known about lenders, by server id.
+	health map[string]*health
 }
 
 // SetOpener installs the iroh dialer once the endpoint is bound.

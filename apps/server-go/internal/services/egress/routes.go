@@ -115,7 +115,7 @@ func (s *Service) Apply(ctx context.Context, c Change) (Settings, error) {
 		return old, err
 	}
 	if next.Fallback != old.Fallback {
-		s.forgetDown()
+		s.forgetHealth()
 		s.cut(routeAgent)
 		s.cut(routePanel)
 	}
