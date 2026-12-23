@@ -294,7 +294,7 @@ impl ConsoleDesktopApp {
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(gpui::Bounds {
                 origin: point(px(180.0), px(160.0)),
-                size: size(px(620.0), px(490.0)),
+                size: size(px(620.0), px(560.0)),
             })),
             titlebar: Some(crate::window::titlebar_options(Some("New Project".into()))),
             ..Default::default()
@@ -370,7 +370,7 @@ impl ConsoleDesktopApp {
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(gpui::Bounds {
                 origin: point(px(280.0), px(240.0)),
-                size: size(px(520.0), px(540.0)),
+                size: size(px(620.0), px(560.0)),
             })),
             titlebar: Some(crate::window::titlebar_options(Some(
                 "Choose a folder".into(),

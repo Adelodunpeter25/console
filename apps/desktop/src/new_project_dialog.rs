@@ -11,7 +11,8 @@
 
 use crate::state::ConsoleDesktopApp;
 use console_core::{JobProgress, is_github_not_connected};
-use console_ui::input::ComposerInput;
+use console_ui::input::{ComposerEvent, ComposerInput};
+use console_ui::primitives::{IconName, app_icon};
 use console_ui::theme::Theme;
 use gpui::{
     App, AppContext, Context, Entity, FocusHandle, Focusable, InteractiveElement, IntoElement,
@@ -72,6 +73,28 @@ impl NewProjectDialog {
         let focus_handle = cx.focus_handle();
         window.focus(&focus_handle, cx);
 
+        let name_changes = cx.subscribe(&name_input, |_this, _, event: &ComposerEvent, cx| {
+            if matches!(event, ComposerEvent::Edited) {
+                cx.notify();
+            }
+        });
+
+        // Start the location at the server's home.
+        if let Some(app_entity) = app.upgrade() {
+            let client = app_entity.read(cx).client_for_selected_server();
+            cx.spawn(async move |this, cx| {
+                if let Ok(listing) = client.fs.browse(None).await {
+                    let _ = this.update(cx, |this, cx| {
+                        if this.parent_dir.is_empty() {
+                            this.parent_dir = listing.current_path;
+                            cx.notify();
+                        }
+                    });
+                }
+            })
+            .detach();
+        }
+
         Self {
             app,
             focus_handle,
@@ -82,7 +105,7 @@ impl NewProjectDialog {
             busy: false,
             progress: None,
             error: None,
-            _subscriptions: subscription.into_iter().collect(),
+            _subscriptions: subscription.into_iter().chain([name_changes]).collect(),
         }
     }
 
@@ -291,6 +314,15 @@ impl Render for NewProjectDialog {
         let theme = Theme::current(cx);
         let busy = self.busy;
         let mode = self.mode;
+        let name = self.name_input.read(cx).content().trim().to_string();
+        let hint =
+            (mode == NewProjectMode::Blank && !name.is_empty() && !self.parent_dir.is_empty())
+                .then(|| {
+                    format!(
+                        "Creates {}/{name} with a new git repository.",
+                        self.parent_dir.trim_end_matches('/')
+                    )
+                });
         let submit_label = match (&self.progress, busy, mode) {
             (
                 Some(JobProgress {
@@ -352,71 +384,65 @@ impl Render for NewProjectDialog {
                     .px(px(20.0))
                     .pt(px(44.0))
                     .pb(px(14.0))
-                    .border_b_1()
-                    .border_color(theme.border)
                     .flex()
                     .flex_col()
-                    .gap(px(2.0))
+                    .gap(px(3.0))
                     .child(
                         div()
-                            .text_size(px(15.0))
+                            .text_size(px(16.0))
                             .font_weight(gpui::FontWeight::SEMIBOLD)
                             .text_color(theme.text)
-                            .child("New Project"),
+                            .child("New project"),
                     )
                     .child(
                         div()
                             .text_size(px(12.0))
                             .text_color(theme.text_tertiary)
-                            .child("Start from an empty folder or clone a repository."),
+                            .child("Start from an empty folder or a GitHub repository"),
                     ),
             )
             .child(
                 div()
                     .flex_1()
                     .min_h_0()
-                    .p(px(20.0))
+                    .px(px(20.0))
                     .flex()
                     .flex_col()
-                    .gap(px(16.0))
+                    .gap(px(14.0))
                     .child(
                         div()
                             .flex()
-                            .gap(px(10.0))
-                            .child(mode_card(
+                            .gap(px(4.0))
+                            .p(px(3.0))
+                            .rounded(px(9.0))
+                            .bg(theme.surface)
+                            .child(mode_option(
                                 "Blank project",
-                                "Create a folder and start a git repository.",
+                                IconName::FolderNew,
                                 mode == NewProjectMode::Blank,
                                 busy,
                                 blank_pick,
                                 &theme,
                             ))
-                            .child(mode_card(
+                            .child(mode_option(
                                 "Clone from GitHub",
-                                "Copy a repository from GitHub into a new folder.",
+                                IconName::GitBranch,
                                 mode == NewProjectMode::Clone,
                                 busy,
                                 clone_pick,
                                 &theme,
                             )),
                     )
-                    .child(folder_field(
-                        self.parent_dir.clone(),
-                        busy,
-                        cx.entity().downgrade(),
-                        &theme,
-                    ))
-                    // The clone card asks for a URL; the blank card has no
-                    // such field. Only one of these blocks is ever mounted, so
-                    // the blank card cannot be submitted with a stale URL left
-                    // in a hidden input.
+                    // Only one of these blocks is ever mounted, so the blank
+                    // mode cannot be submitted with a stale URL left in a
+                    // hidden input.
                     .child(if mode == NewProjectMode::Blank {
                         field("Name", self.name_input.clone(), &theme)
                     } else {
                         div()
                             .flex()
                             .flex_col()
-                            .gap(px(12.0))
+                            .gap(px(14.0))
                             .child(field("Repository URL", self.url_input.clone(), &theme))
                             .child(field(
                                 "Folder name (optional)",
@@ -424,6 +450,18 @@ impl Render for NewProjectDialog {
                                 &theme,
                             ))
                     })
+                    .child(folder_field(
+                        self.parent_dir.clone(),
+                        busy,
+                        cx.entity().downgrade(),
+                        &theme,
+                    ))
+                    .children(hint.map(|hint| {
+                        div()
+                            .text_size(px(11.5))
+                            .text_color(theme.text_tertiary)
+                            .child(hint)
+                    }))
                     .child(match self.error.clone() {
                         Some((kind, message)) => error_row(kind, &message, &theme, cx),
                         None => div(),
@@ -448,56 +486,48 @@ impl Render for NewProjectDialog {
     }
 }
 
-/// One of the two option cards. Selecting is by click rather than radio so the
-/// whole card is the target, which is easier to hit than a small control.
-fn mode_card(
+fn mode_option(
     title: &'static str,
-    blurb: &'static str,
+    icon: IconName,
     selected: bool,
     busy: bool,
     on_pick: Rc<dyn Fn(&mut Window, &mut App) + 'static>,
     theme: &Theme,
 ) -> impl IntoElement {
-    let card = div()
+    let color = if selected {
+        theme.text
+    } else {
+        theme.text_tertiary
+    };
+    let option = div()
+        .id(gpui::ElementId::from(format!("new-project-mode-{title}")))
         .flex_1()
-        .id(gpui::ElementId::from(format!("new-project-card-{title}")))
-        .p(px(12.0))
-        .rounded(px(8.0))
-        .border_1()
-        .border_color(if selected { theme.accent } else { theme.border })
-        .bg(if selected { theme.overlay } else { theme.menu })
         .flex()
-        .flex_col()
-        .gap(px(4.0))
+        .items_center()
+        .justify_center()
+        .gap(px(8.0))
+        .h(px(30.0))
+        .rounded(px(7.0))
+        .text_size(px(12.5))
+        .text_color(color)
         .opacity(if busy { 0.6 } else { 1.0 })
+        .child(app_icon(icon, 14.0, color))
+        .child(title)
         .on_mouse_down(MouseButton::Left, move |_e, window, cx| {
             if !busy {
                 cx.stop_propagation();
                 on_pick(window, cx);
             }
-        })
-        .child(
-            div()
-                .text_size(px(13.0))
-                .font_weight(gpui::FontWeight::SEMIBOLD)
-                .text_color(theme.text)
-                .child(title),
-        )
-        .child(
-            div()
-                .text_size(px(11.5))
-                .text_color(theme.text_secondary)
-                .child(blurb),
-        );
-    // While a request is in flight the cards are inert, so they neither show
-    // a pointer nor respond to hover — a dimmed-but-clickable card would
-    // imply the mode is switchable mid-request.
-    if busy {
-        card.into_any_element()
+        });
+    let option = if selected {
+        option.bg(theme.raised)
     } else {
-        card.cursor_pointer()
-            .hover(|s| s.opacity(0.9))
-            .into_any_element()
+        option
+    };
+    if busy {
+        option.into_any_element()
+    } else {
+        option.cursor_pointer().into_any_element()
     }
 }
 
@@ -523,19 +553,16 @@ fn field(label: &'static str, input: Entity<ComposerInput>, theme: &Theme) -> gp
                 .border_1()
                 .border_color(theme.border)
                 .bg(theme.surface)
-                .rounded(px(6.0))
-                .px(px(8.0))
-                .py(px(6.0))
+                .rounded(px(8.0))
+                .px(px(10.0))
+                .py(px(7.0))
                 .child(input),
         )
 }
 
-/// Folder field: shows the chosen path and opens the folder chooser.
-///
-/// The path is a summary, not an editable field — it is a path on the
-/// SERVER's filesystem, so typing one by hand would invite the same mistake
-/// the chooser exists to prevent. "Choose folder…" opens the chooser in its
-/// OWN window, which is what puts it in front; this dialog stays open behind.
+/// The whole row opens the folder chooser. The path is not editable: it is a
+/// path on the SERVER's filesystem, so typing one by hand would invite the
+/// mistake the chooser exists to prevent.
 fn folder_field(
     chosen: String,
     disabled: bool,
@@ -543,34 +570,55 @@ fn folder_field(
     theme: &Theme,
 ) -> gpui::Div {
     let unset = chosen.is_empty();
-    let path_label = if unset {
-        "No folder chosen yet".to_string()
-    } else {
-        chosen
-    };
-
-    let button = div()
+    let name = chosen
+        .trim_end_matches('/')
+        .rsplit('/')
+        .next()
+        .unwrap_or_default()
+        .to_string();
+    let row = div()
         .id("new-project-choose-folder")
-        .px(px(10.0))
-        .py(px(5.0))
-        .rounded(px(5.0))
+        .flex()
+        .items_center()
+        .gap(px(10.0))
+        .h(px(50.0))
+        .px(px(12.0))
+        .rounded(px(8.0))
         .border_1()
         .border_color(theme.border)
         .bg(theme.raised)
         .opacity(if disabled { 0.5 } else { 1.0 })
+        .child(app_icon(IconName::Folder, 17.0, theme.accent))
         .child(
             div()
-                .text_size(px(11.5))
-                .font_weight(gpui::FontWeight::MEDIUM)
-                .text_color(theme.text)
-                .child("Choose folder…"),
-        );
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .text_size(px(12.5))
+                        .text_color(theme.text)
+                        .child(if unset {
+                            "Choose a folder".to_string()
+                        } else {
+                            name
+                        }),
+                )
+                .children((!unset).then(|| {
+                    div()
+                        .truncate()
+                        .text_size(px(11.0))
+                        .text_color(theme.text_tertiary)
+                        .child(chosen)
+                })),
+        )
+        .child(app_icon(IconName::ChevronRight, 14.0, theme.text_tertiary));
 
-    let button = if disabled {
-        button.into_any_element()
+    let row = if disabled {
+        row.into_any_element()
     } else {
-        button
-            .cursor_pointer()
+        row.cursor_pointer()
             .on_mouse_down(MouseButton::Left, move |_e, window, cx| {
                 cx.stop_propagation();
                 if let Some(dialog) = dialog.upgrade() {
@@ -589,32 +637,9 @@ fn folder_field(
                 .text_size(px(12.0))
                 .font_weight(gpui::FontWeight::MEDIUM)
                 .text_color(theme.text_secondary)
-                .child("Folder on the server"),
+                .child("Location on server"),
         )
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(8.0))
-                .border_1()
-                .border_color(theme.border)
-                .bg(theme.surface)
-                .rounded(px(6.0))
-                .px(px(8.0))
-                .py(px(6.0))
-                .child(
-                    div()
-                        .flex_1()
-                        .text_size(px(11.5))
-                        .text_color(if unset {
-                            theme.text_ghost
-                        } else {
-                            theme.text_secondary
-                        })
-                        .child(path_label),
-                )
-                .child(button),
-        )
+        .child(row)
 }
 
 /// screen that can actually fix it, because the server's message names
