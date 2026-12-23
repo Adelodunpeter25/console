@@ -1553,7 +1553,14 @@ impl ConsoleDesktopApp {
                 }
             })
             .collect();
+        // Built first: it can open the card that makes the pill redundant.
+        let browser_preview = pane_session_id
+            .as_deref()
+            .and_then(|session_id| self.agent_browser_preview(session_id, cx));
         let watch_live_pill = pane_session_id.as_ref().and_then(|session_id| {
+            if self.agent_browser_on_screen(session_id, cx) {
+                return None;
+            }
             let tabs = self.agent_browser_tabs.get(session_id)?;
             if tabs.is_empty() {
                 return None;
@@ -1569,9 +1576,6 @@ impl ConsoleDesktopApp {
             })
                 as Rc<dyn Fn(&mut Window, &mut App) + 'static>)
         });
-        let browser_preview = pane_session_id
-            .as_deref()
-            .and_then(|session_id| self.agent_browser_preview(session_id, cx));
         let pills_key = format!("composer-pills-{pane_id}");
         let composer_pills_row = composer_pills(
             &pills_key,

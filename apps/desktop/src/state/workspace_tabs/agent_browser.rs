@@ -116,19 +116,18 @@ impl ConsoleDesktopApp {
             .insert(session_id.to_string(), preview);
     }
 
-    /// The Watch Browser pill: brings a hidden card back, and opens the full
-    /// tab once the card is already there.
+    /// The Watch Browser pill: brings a closed or tucked card back.
     pub(crate) fn watch_agent_browser(&mut self, session_id: &str, cx: &mut Context<Self>) {
-        let open = self
-            .agent_browser_previews
+        self.show_agent_browser_preview(session_id, cx);
+        cx.notify();
+    }
+
+    /// Whether the floating card or the full tab already shows this chat's browser.
+    pub(crate) fn agent_browser_on_screen(&self, session_id: &str, cx: &Context<Self>) -> bool {
+        self.agent_browser_previews
             .get(session_id)
-            .is_some_and(|preview| preview.read(cx).mode() == console_ui::PreviewMode::Open);
-        if open || self.agent_browser_tab_visible(session_id) {
-            self.open_agent_browser_tab(session_id, cx);
-        } else {
-            self.show_agent_browser_preview(session_id, cx);
-            cx.notify();
-        }
+            .is_some_and(|preview| preview.read(cx).mode() == console_ui::PreviewMode::Open)
+            || self.agent_browser_tab_visible(session_id)
     }
 
     fn agent_browser_tab_visible(&self, session_id: &str) -> bool {
