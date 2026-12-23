@@ -159,7 +159,7 @@ mod macos_host {
     use objc2::rc::Retained;
     use objc2::runtime::{AnyObject, ProtocolObject};
     use objc2::{DefinedClass, MainThreadOnly, define_class, msg_send};
-    use objc2_app_kit::NSView;
+    use objc2_app_kit::{NSView, NSWindow, NSEvent, NSEventMask};
     use objc2_foundation::{
         MainThreadMarker, NSError, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString,
     };
@@ -374,6 +374,7 @@ mod macos_host {
         visible: Cell<bool>,
         _responder_observer: Option<Retained<ResponderObserver>>,
         _navigation_delegate: Option<Retained<ConsoleNavigationDelegate>>,
+        _wheel_monitor: Option<Retained<AnyObject>>,
     }
 
     impl WebviewHost {
@@ -481,6 +482,7 @@ mod macos_host {
                 visible: Cell::new(false),
                 _responder_observer: responder_observer,
                 _navigation_delegate: Some(navigation_delegate),
+                _wheel_monitor: None,
             }
         }
 
@@ -881,6 +883,67 @@ mod macos_host {
         pub fn can_go_forward(&self) -> bool {
             unsafe { self.wk().canGoForward() }
         }
+
+        /// Installs a local NSEvent monitor that turns scroll-wheel events over
+        /// this webview into `handler(dy)` calls (positive scrolls down) and
+        /// swallows them, so the transcript scrolls instead of the page, whose
+        /// content never uses the wheel. WKWebView consumes wheel events before
+        /// the DOM sees them, so a page-side listener cannot do this.
+        pub fn install_wheel_forwarder(
+            &mut self,
+            handler: std::rc::Rc<dyn Fn(f32)>,
+            async_cx: gpui::AsyncApp,
+        ) {
+            let wk = self.wk.clone();
+            let block = block2::RcBlock::new(
+                move |event: std::ptr::NonNull<NSEvent>| -> *mut NSEvent {
+                    let event = unsafe { event.as_ref() };
+                    let handled = (|| {
+                        // Only forward when the pointer is over this webview.
+                        // Use the screen pointer instead of event.window():
+                        // synthetic events carry no window association, and the
+                        // window-number check works for both.
+                        let Some(mtm) = MainThreadMarker::new() else {
+                            return None;
+                        };
+                        let screen = NSEvent::mouseLocation();
+                        let under = NSWindow::windowNumberAtPoint_belowWindowWithWindowNumber(
+                            screen,
+                            0,
+                            mtm,
+                        );
+                        let host_window = unsafe { wk.window() }?;
+                        let host_number = unsafe { host_window.windowNumber() };
+                        if under != host_number {
+                            return None;
+                        }
+                        let point = host_window.convertPointFromScreen(screen);
+                        unsafe { wk.hitTest(point) }?;
+                        // AppKit scrolls up for positive deltas; the handler
+                        // scrolls down for positive ones.
+                        let dy = -event.scrollingDeltaY();
+                        if dy != 0.0 {
+                            handler(dy as f32);
+                        }
+                        Some(())
+                    })()
+                    .is_some();
+                    if handled {
+                        let mut async_cx = async_cx.clone();
+                        let _ = async_cx.update(|cx| cx.refresh_windows());
+                        std::ptr::null_mut()
+                    } else {
+                        std::ptr::from_ref(event).cast_mut()
+                    }
+                },
+            );
+            self._wheel_monitor = unsafe {
+                NSEvent::addLocalMonitorForEventsMatchingMask_handler(
+                    NSEventMask::ScrollWheel,
+                    &block,
+                )
+            };
+        }
     }
 
     impl Drop for WebviewHost {
@@ -889,6 +952,9 @@ mod macos_host {
                 self.focus_parent();
             }
             unsafe {
+                if let Some(monitor) = self._wheel_monitor.take() {
+                    NSEvent::removeMonitor(&monitor);
+                }
                 self.wk.stopLoading();
                 self.wk.setNavigationDelegate(None);
                 self.ns_view().removeFromSuperview();

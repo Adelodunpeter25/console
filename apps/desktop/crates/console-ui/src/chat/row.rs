@@ -394,6 +394,12 @@ fn render_run_block(
     let wheel_list = view_ref.list_state.clone();
     let on_wheel: crate::chat::html::WheelHandler =
         std::rc::Rc::new(move |dy| wheel_list.scroll_by(px(dy)));
+    let media_wheel_list = view_ref.list_state.clone();
+    let media_on_wheel: crate::chat::html::WheelHandler =
+        std::rc::Rc::new(move |dy| {
+            media_wheel_list.set_follow_mode(gpui::FollowMode::Normal);
+            media_wheel_list.scroll_by(px(dy));
+        });
     let run_id = block.run_id.clone();
     let mut segment = div().w_full().flex().flex_col().gap(px(6.0));
     if let Some(label) = block.divider_label {
@@ -428,6 +434,7 @@ fn render_run_block(
         .children(visuals.into_iter().map(|(call_id, visual)| {
             crate::chat::visual::VisualCard::new(call_id, visual, visual_selection.clone())
                 .session_id(visual_session_id.clone())
+                .on_wheel(Some(media_on_wheel.clone()))
         }))
         .children(htmls.into_iter().map(|(call_id, html)| {
             crate::chat::html::HtmlCard::new(
