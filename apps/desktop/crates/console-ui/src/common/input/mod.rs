@@ -173,8 +173,10 @@ pub struct ComposerLargePaste {
 }
 
 /// Blank space a chip insert reserves around its label: room for the icon on
-/// the left, and a visible gap past the pill's overhang on the right.
-const MENTION_LEAD: &str = "       ";
+/// the left, and a visible gap past the pill's overhang on the right. The lead
+/// is one breakable space plus the bytes [`element::glue_mention_leads`] swaps
+/// for its icon slot.
+const MENTION_LEAD: &str = "          ";
 const MENTION_TRAIL: &str = "  ";
 
 /// Thousands-grouped number for chip labels: `5214` → `5,214`, `273` → `273`.
@@ -595,6 +597,43 @@ impl ComposerInput {
         found
     }
 
+    /// Give every chip its reserved padding back. Sent prompts are trimmed (and
+    /// other clients pad differently), so a recalled one can start with a bare
+    /// label that has no room for its icon.
+    fn restore_mention_padding(&mut self) {
+        for index in (0..self.mentions.len()).rev() {
+            let Range { start, end } = self.mentions[index].range;
+            let before = &self.content[..start];
+            let text_before = before.trim_end_matches(' ');
+            let separator = usize::from(!text_before.is_empty() && !text_before.ends_with('\n'));
+            let lead =
+                (MENTION_LEAD.len() + separator).saturating_sub(before.len() - text_before.len());
+            let after = &self.content[end..];
+            let trail = MENTION_TRAIL
+                .len()
+                .saturating_sub(after.len() - after.trim_start_matches(' ').len());
+            for (at, missing) in [(end, trail), (start, lead)] {
+                self.apply_text_splice(&(at..at), &" ".repeat(missing));
+            }
+        }
+    }
+
+    /// Step the caret over a chip's icon slot, which is blank text only the
+    /// buffer knows about.
+    fn skip_mention_lead(&self, offset: usize, forward: bool) -> usize {
+        self.mentions
+            .iter()
+            .find_map(|m| {
+                let lead = self.mention_atom_range(m).start;
+                (lead < offset && offset < m.range.start).then_some(if forward {
+                    m.range.start
+                } else {
+                    lead
+                })
+            })
+            .unwrap_or(offset)
+    }
+
     /// Turn the field into a search box: Enter submits without clearing, so
     /// "find next" keeps the query, and pasted line breaks become spaces.
     pub fn search_field(mut self) -> Self {
@@ -990,17 +1029,6 @@ impl ComposerInput {
             let at = hit.range.end.min(self.content.len());
             return self.insert_mention_chip(at..at, label, path, cx);
         }
-        // The pill background extends ~17px left of the label to house the
-        // 11px file icon, which consumes ~4 spaces worth of width. A single
-        // visible space gap needs ~6 spaces of total separation between the
-        // preceding word and the label, otherwise the chip visually touches
-        // the text. The normal @ flow already leaves one preceding space
-        // (the trigger requires whitespace before @), so add 5 more; when
-        // inserting directly after non-whitespace add 6. At the start of the
-        // line there is no preceding word, but the pill still overhangs ~17px
-        // left of the label for its icon — with only a 3-space reservation
-        // the pill pokes past the text origin and gets clipped by the card's
-        // rounded border, so reserve 5 spaces there as well.
         let prev_is_whitespace = start > 0
             && self.content[..start]
                 .chars()
@@ -1361,6 +1389,9 @@ impl ComposerInput {
         let mentions = mentions_from_context_files(&content, &context_files);
         self.context_files = context_files;
         self.set_content_with_mentions(content, mentions, cx);
+        self.restore_mention_padding();
+        let offset = self.content.len();
+        self.selected_range = offset..offset;
     }
 
     fn on_focus(&mut self, _: &mut Window, cx: &mut Context<Self>) {
@@ -1398,7 +1429,8 @@ impl ComposerInput {
 
     fn left(&mut self, _: &Left, _: &mut Window, cx: &mut Context<Self>) {
         if self.selected_range.is_empty() {
-            self.move_to(self.previous_boundary(self.cursor_offset()), cx);
+            let offset = self.previous_boundary(self.cursor_offset());
+            self.move_to(self.skip_mention_lead(offset, false), cx);
         } else {
             self.move_to(self.selected_range.start, cx);
         }
@@ -1406,7 +1438,8 @@ impl ComposerInput {
 
     fn right(&mut self, _: &Right, _: &mut Window, cx: &mut Context<Self>) {
         if self.selected_range.is_empty() {
-            self.move_to(self.next_boundary(self.cursor_offset()), cx);
+            let offset = self.next_boundary(self.cursor_offset());
+            self.move_to(self.skip_mention_lead(offset, true), cx);
         } else {
             self.move_to(self.selected_range.end, cx);
         }
@@ -1470,12 +1503,13 @@ impl ComposerInput {
         let is_draft = !self.prompt_history.is_navigating();
         let message_id = entry.message_id.clone();
         self.content = entry.text.into();
+        self.mentions = mentions_from_context_files(&self.content, &entry.context_files);
+        self.restore_mention_padding();
         let offset = self.content.len();
         self.selected_range = offset..offset;
         self.selection_reversed = false;
         self.marked_range = None;
         self.vertical_navigation = None;
-        self.mentions = mentions_from_context_files(&self.content, &entry.context_files);
         self.refresh_highlight();
         self.pause_blink_cursor(cx);
         cx.emit(ComposerEvent::Edited);
@@ -2277,21 +2311,9 @@ impl ComposerInput {
             if mention.range.end > self.content.len() {
                 continue;
             }
-            let rects = crate::markdown::render::range_rects(layout, &mention.range, 3.0, 1.0);
-            for (i, rect) in rects.iter().enumerate() {
-                let mut rect = *rect;
-                let mut cell = None;
-                if i == 0 {
-                    rect.origin.x -= element::MENTION_ICON_CELL;
-                    rect.size.width += element::MENTION_ICON_CELL;
-                    cell = Some(gpui::Bounds::new(
-                        rect.origin,
-                        gpui::size(element::MENTION_ICON_CELL, rect.size.height),
-                    ));
-                }
-                if rect.contains(&position) {
-                    return Some((index, cell.is_some_and(|c| c.contains(&position))));
-                }
+            let (rects, cell) = element::mention_chip_rects(layout, &mention.range);
+            if rects.iter().any(|rect| rect.contains(&position)) {
+                return Some((index, cell.is_some_and(|c| c.contains(&position))));
             }
         }
         None

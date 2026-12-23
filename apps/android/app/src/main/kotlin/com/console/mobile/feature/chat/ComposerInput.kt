@@ -16,11 +16,14 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,6 +36,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -40,6 +44,7 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
@@ -60,6 +65,21 @@ import kotlin.math.roundToInt
 internal val SEND_SIZE = 35.dp
 
 internal val INPUT_LINE_HEIGHT = 19.sp
+
+/** The box a mention covers on each row it touches; a long filename can wrap. */
+private fun TextLayoutResult.mentionRowBoxes(seg: TransformedMention): List<Rect> {
+    if (seg.tEnd > layoutInput.text.length || seg.tSlot >= seg.tEnd) return emptyList()
+    val first = getLineForOffset(seg.tSlot)
+    val last = getLineForOffset(seg.tEnd - 1)
+    return (first..last).map { line ->
+        Rect(
+            left = if (line == first) getBoundingBox(seg.tSlot).left else getLineLeft(line),
+            top = getLineTop(line),
+            right = if (line == last) getBoundingBox(seg.tEnd - 1).right else getLineRight(line),
+            bottom = getLineBottom(line),
+        )
+    }
+}
 
 /** The input bubble: one-line pill when idle, full composer when focused. */
 @Composable
@@ -146,12 +166,27 @@ internal fun ComposerInput(
                 .padding(horizontal = 6.dp, vertical = 6.dp),
     ) {
         Column {
-            var mentionLayout by remember { mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null) }
+            var mentionLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
             var fieldHeightPx by remember { mutableStateOf(0) }
             // The editable field cannot host icon glyphs, so mention icons ride
-            // as an overlay on each collapsed mention's reserved slot. Hidden
-            // while the field scrolls internally (layout taller than the box),
-            // where slot coordinates would no longer line up.
+            // as an overlay on each collapsed mention's reserved slot. The box
+            // scrolls, not the field, so the overlay moves with the text.
+            val fieldScroll = rememberScrollState()
+            LaunchedEffect(fieldValue.selection, mentionLayout, fieldHeightPx) {
+                val layout = mentionLayout ?: return@LaunchedEffect
+                val caret =
+                    mentionVisual.mapping
+                        .originalToTransformed(fieldValue.selection.end)
+                        .coerceIn(0, layout.layoutInput.text.length)
+                val line = layout.getLineForOffset(caret)
+                val top = layout.getLineTop(line).roundToInt()
+                val bottom = layout.getLineBottom(line).roundToInt()
+                if (top < fieldScroll.value) {
+                    fieldScroll.scrollTo(top)
+                } else if (bottom > fieldScroll.value + fieldHeightPx) {
+                    fieldScroll.scrollTo(bottom - fieldHeightPx)
+                }
+            }
             Box(
                 modifier =
                     Modifier
@@ -159,7 +194,8 @@ internal fun ComposerInput(
                         .padding(start = fieldStartPad, end = fieldEndPad, top = fieldVPad, bottom = fieldVPad)
                         .heightIn(min = fieldMinHeight, max = fieldMaxHeight)
                         .onGloballyPositioned { fieldHeightPx = it.size.height }
-                        .clipToBounds(),
+                        .clipToBounds()
+                        .verticalScroll(fieldScroll, enabled = fieldScroll.maxValue > 0),
             ) {
                 BasicTextField(
                     value = fieldValue,
@@ -173,31 +209,28 @@ internal fun ComposerInput(
                         ),
                     cursorBrush = SolidColor(NewTheme.Accent),
                     visualTransformation = mentionVisual.asTransformation(),
-                    maxLines = 6,
                     onTextLayout = { mentionLayout = it },
                     decorationBox = { innerTextField ->
                         Box(contentAlignment = Alignment.TopStart) {
                             val layout = mentionLayout
                             val slots = mentionVisual.segments
-                            if (layout != null && slots.isNotEmpty() && layout.size.height <= fieldHeightPx) {
+                            if (layout != null && slots.isNotEmpty()) {
                                 val density = androidx.compose.ui.platform.LocalDensity.current
+                                val pillHeight = with(density) { 18.dp.toPx() }
                                 slots.forEach { seg ->
-                                    if (seg.tEnd <= layout.layoutInput.text.length && seg.tSlot < seg.tEnd) {
-                                        val startBox = layout.getBoundingBox(seg.tSlot)
-                                        val endBox = layout.getBoundingBox((seg.tEnd - 1).coerceAtLeast(seg.tSlot))
-                                        val pillHeight = with(density) { 18.dp.toPx() }
-                                        val accent =
-                                            if (seg.state == MentionChipState.Failed) NewTheme.Danger else MentionAccent
+                                    val accent =
+                                        if (seg.state == MentionChipState.Failed) NewTheme.Danger else MentionAccent
+                                    layout.mentionRowBoxes(seg).forEach { row ->
                                         Box(
                                             modifier =
                                                 Modifier
                                                     .align(Alignment.TopStart)
                                                     .offset {
                                                         androidx.compose.ui.unit.IntOffset(
-                                                            (startBox.left - with(density) { 2.dp.toPx() }).roundToInt(),
-                                                            (startBox.top + (startBox.height - pillHeight) / 2).roundToInt(),
+                                                            (row.left - 2.dp.toPx()).roundToInt(),
+                                                            (row.top + (row.height - pillHeight) / 2).roundToInt(),
                                                         )
-                                                    }.width(with(density) { (endBox.right - startBox.left + 5.dp.toPx()).toDp() })
+                                                    }.width(with(density) { (row.width + 5.dp.toPx()).toDp() })
                                                     .height(18.dp)
                                                     .clip(RoundedCornerShape(4.dp))
                                                     .background(accent.copy(alpha = 0.12f))
@@ -215,7 +248,7 @@ internal fun ComposerInput(
                 )
                 val layout = mentionLayout
                 val slots = mentionVisual.segments
-                if (layout != null && slots.isNotEmpty() && layout.size.height <= fieldHeightPx) {
+                if (layout != null && slots.isNotEmpty()) {
                     val density = androidx.compose.ui.platform.LocalDensity.current
                     slots.forEach { seg ->
                         if (seg.tEnd <= layout.layoutInput.text.length && seg.tSlot < seg.tEnd) {
