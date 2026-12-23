@@ -183,7 +183,11 @@ impl ConsoleDesktopApp {
         }
         match self.pane_real_project_id(pane_id) {
             Some(project_id) => self.client_for_project(&project_id),
-            None => self.fallback_client(),
+            // A split beside a chat with no project belongs to that chat's server.
+            None => match self.workspace_chat() {
+                Some((_, session_id)) => self.client_for_session(session_id),
+                None => self.fallback_client(),
+            },
         }
     }
 

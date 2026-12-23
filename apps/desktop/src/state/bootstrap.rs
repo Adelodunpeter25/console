@@ -106,10 +106,9 @@ impl ConsoleDesktopApp {
                                 .active_pane_id
                                 .clone()
                                 .unwrap_or_else(|| "pane-main".to_string());
-                            let root = this
-                                .selected_project_for_pane(&source_pane)
-                                .map(|project| project.path);
-                            let Some(root) = root else { return };
+                            let Some(root) = this.pane_folder(&source_pane) else {
+                                return;
+                            };
                             let absolute = console_ui::utils::join_path_lexical(&root, rel_path);
                             let target_pane = this.target_subtab_pane_id();
                             this.open_file_tab_at_line(
