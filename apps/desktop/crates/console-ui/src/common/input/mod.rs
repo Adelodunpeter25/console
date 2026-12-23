@@ -172,6 +172,13 @@ pub struct ComposerLargePaste {
     pub range: Range<usize>,
 }
 
+/// Blank space a chip insert reserves around its label: room for the icon on
+/// the left, and a visible gap past the pill's overhang on the right. The lead
+/// is one breakable space plus the bytes [`element::glue_mention_leads`] swaps
+/// for its icon slot.
+const MENTION_LEAD: &str = "          ";
+const MENTION_TRAIL: &str = "  ";
+
 /// Thousands-grouped number for chip labels: `5214` → `5,214`, `273` → `273`.
 /// The first group is 1–3 digits — exactly `len % 3` when that is nonzero,
 /// otherwise a full three.
@@ -512,26 +519,119 @@ impl ComposerInput {
         self
     }
 
-    /// Delete a mention chip together with the padding its insert added: the
-    /// run of spaces reserved for the icon before the label, and the two
-    /// trailing spaces. Deleting only the label would leave that reservation
-    /// behind as plain blank space.
-    ///
-    /// The preceding run is consumed from all the reserved spaces plus any
-    /// real separator the user already had — removing the chip entirely, so
-    /// neighbors rejoin across the vacated gap. Only the single trailing
-    /// space the insert added is folded in; anything beyond it is the user's
-    /// own spacing.
+    /// A chip's range widened over the blank padding its insert reserved, so
+    /// removing it never strands that padding as plain spaces. Capped at the
+    /// reserved counts: spaces beyond them are the user's own, or belong to a
+    /// neighboring chip.
+    fn mention_atom_range(&self, mention: &ComposerMention) -> Range<usize> {
+        let bytes = self.content.as_bytes();
+        let Range { start, end } = mention.range;
+        let lead = bytes[..start]
+            .iter()
+            .rev()
+            .take(MENTION_LEAD.len())
+            .take_while(|&&b| b == b' ')
+            .count();
+        let trail = bytes[end..]
+            .iter()
+            .take(MENTION_TRAIL.len())
+            .take_while(|&&b| b == b' ')
+            .count();
+        start - lead..end + trail
+    }
+
+    /// Delete a mention chip with its reserved padding. When that would leave
+    /// the user's spaces from both sides touching (or one at the start of a
+    /// line), one goes too, unless it is the next chip's own padding.
     fn remove_mention_atom(&mut self, mention: ComposerMention, cx: &mut Context<Self>) {
-        let mut start = mention.range.start;
-        while start > 0 && self.content.as_bytes()[start - 1] == b' ' {
-            start -= 1;
+        let mut range = self.mention_atom_range(&mention);
+        let after = &self.content[range.end..];
+        let next_text = range.end + (after.len() - after.trim_start_matches(' ').len());
+        let boundary_before = self.content[..range.start]
+            .chars()
+            .next_back()
+            .is_none_or(char::is_whitespace);
+        if boundary_before
+            && next_text > range.end
+            && !self.mentions.iter().any(|m| m.range.start == next_text)
+        {
+            range.end += 1;
         }
-        let mut end = mention.range.end;
-        if self.content[end..].starts_with(' ') {
-            end += 1;
+        self.replace_range(range, "", cx);
+    }
+
+    /// Backspace with the caret on or just past a chip removes the whole chip.
+    fn remove_mention_before_caret(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.mode != FieldMode::Composer || !self.selected_range.is_empty() {
+            return false;
         }
-        self.replace_range(start..end, "", cx);
+        let cursor = self.cursor_offset();
+        let hit = self
+            .mentions
+            .iter()
+            .find(|m| m.range.end <= cursor && cursor <= self.mention_atom_range(m).end)
+            .cloned();
+        let found = hit.is_some();
+        if let Some(mention) = hit {
+            self.remove_mention_atom(mention, cx);
+        }
+        found
+    }
+
+    /// Forward delete with the caret on or just before a chip removes the
+    /// whole chip.
+    fn remove_mention_after_caret(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.mode != FieldMode::Composer || !self.selected_range.is_empty() {
+            return false;
+        }
+        let cursor = self.cursor_offset();
+        let hit = self
+            .mentions
+            .iter()
+            .find(|m| self.mention_atom_range(m).start <= cursor && cursor <= m.range.start)
+            .cloned();
+        let found = hit.is_some();
+        if let Some(mention) = hit {
+            self.remove_mention_atom(mention, cx);
+        }
+        found
+    }
+
+    /// Give every chip its reserved padding back. Sent prompts are trimmed (and
+    /// other clients pad differently), so a recalled one can start with a bare
+    /// label that has no room for its icon.
+    fn restore_mention_padding(&mut self) {
+        for index in (0..self.mentions.len()).rev() {
+            let Range { start, end } = self.mentions[index].range;
+            let before = &self.content[..start];
+            let text_before = before.trim_end_matches(' ');
+            let separator = usize::from(!text_before.is_empty() && !text_before.ends_with('\n'));
+            let lead =
+                (MENTION_LEAD.len() + separator).saturating_sub(before.len() - text_before.len());
+            let after = &self.content[end..];
+            let trail = MENTION_TRAIL
+                .len()
+                .saturating_sub(after.len() - after.trim_start_matches(' ').len());
+            for (at, missing) in [(end, trail), (start, lead)] {
+                self.apply_text_splice(&(at..at), &" ".repeat(missing));
+            }
+        }
+    }
+
+    /// Step the caret over a chip's icon slot, which is blank text only the
+    /// buffer knows about.
+    fn skip_mention_lead(&self, offset: usize, forward: bool) -> usize {
+        self.mentions
+            .iter()
+            .find_map(|m| {
+                let lead = self.mention_atom_range(m).start;
+                (lead < offset && offset < m.range.start).then_some(if forward {
+                    m.range.start
+                } else {
+                    lead
+                })
+            })
+            .unwrap_or(offset)
     }
 
     /// Turn the field into a search box: Enter submits without clearing, so
@@ -757,6 +857,7 @@ impl ComposerInput {
                 mention.path = to.clone();
             }
         }
+        self.history.rename_mention_path(from, &to);
         self.mention_statuses.remove(from);
         cx.notify();
     }
@@ -787,12 +888,14 @@ impl ComposerInput {
 
     /// Swap one chip for plain text, for an upload that falls back to inline.
     pub fn replace_mention_with_text(&mut self, path: &str, text: &str, cx: &mut Context<Self>) {
-        self.mention_statuses.remove(path);
+        // Undo can bring the chip back, and its placeholder must not be sent.
+        self.mention_statuses
+            .insert(path.to_string(), MentionChipStatus::Failed);
         let range = self
             .mentions
             .iter()
             .find(|mention| mention.path == path)
-            .map(|mention| mention.range.clone());
+            .map(|mention| self.mention_atom_range(mention));
         if let Some(range) = range {
             self.replace_range(range, text, cx);
         }
@@ -852,8 +955,23 @@ impl ComposerInput {
         cx: &mut Context<Self>,
     ) {
         self.apply_text_splice(range, new_label);
+        // Progress ticks resize the label under a live caret; left alone it
+        // would drift into the chip and the next keystroke would break it.
+        let new_end = range.start + new_label.len();
+        let shift = |offset: usize| {
+            if offset >= range.end {
+                offset - range.end + new_end
+            } else {
+                offset.min(new_end)
+            }
+        };
+        self.selected_range = shift(self.selected_range.start)..shift(self.selected_range.end);
+        self.marked_range = self
+            .marked_range
+            .take()
+            .map(|marked| shift(marked.start)..shift(marked.end));
         self.mentions.push(ComposerMention {
-            range: range.start..(range.start + new_label.len()),
+            range: range.start..new_end,
             path: path.to_string(),
             label: new_label.to_string(),
         });
@@ -914,30 +1032,20 @@ impl ComposerInput {
             let at = hit.range.end.min(self.content.len());
             return self.insert_mention_chip(at..at, label, path, cx);
         }
-        // The pill background extends ~17px left of the label to house the
-        // 11px file icon, which consumes ~4 spaces worth of width. A single
-        // visible space gap needs ~6 spaces of total separation between the
-        // preceding word and the label, otherwise the chip visually touches
-        // the text. The normal @ flow already leaves one preceding space
-        // (the trigger requires whitespace before @), so add 5 more; when
-        // inserting directly after non-whitespace add 6. At the start of the
-        // line there is no preceding word, but the pill still overhangs ~17px
-        // left of the label for its icon — with only a 3-space reservation
-        // the pill pokes past the text origin and gets clipped by the card's
-        // rounded border, so reserve 5 spaces there as well.
         let prev_is_whitespace = start > 0
             && self.content[..start]
                 .chars()
                 .next_back()
                 .is_some_and(|c| c.is_whitespace());
-        let prefix = if start == 0 || prev_is_whitespace {
-            "       "
+        let separator = if start == 0 || prev_is_whitespace {
+            ""
         } else {
-            "        "
+            " "
         };
+        let prefix = format!("{separator}{MENTION_LEAD}");
         // The pill's wash overhangs the label on the right, so one trailing
         // space leaves no visible gap before the next word; two do.
-        let insert_text = format!("{prefix}{label}  ");
+        let insert_text = format!("{prefix}{label}{MENTION_TRAIL}");
         let lead = prefix.len();
         let mention_len = label.len();
         self.replace_range(start..end, &insert_text, cx);
@@ -1024,6 +1132,10 @@ impl ComposerInput {
     /// remaining chip to its new position so `[Image N]` keeps matching the
     /// Nth attachment.
     pub fn renumber_images(&mut self, removed: &[usize], cx: &mut Context<Self>) {
+        // Undoing past this would bring back a marker whose image is gone.
+        if !removed.is_empty() {
+            self.history = EditHistory::default();
+        }
         // (old range, new label) for every image chip, in text order.
         let mut swaps: Vec<(Range<usize>, String)> = self
             .mentions
@@ -1284,6 +1396,9 @@ impl ComposerInput {
         let mentions = mentions_from_context_files(&content, &context_files);
         self.context_files = context_files;
         self.set_content_with_mentions(content, mentions, cx);
+        self.restore_mention_padding();
+        let offset = self.content.len();
+        self.selected_range = offset..offset;
     }
 
     fn on_focus(&mut self, _: &mut Window, cx: &mut Context<Self>) {
@@ -1321,7 +1436,8 @@ impl ComposerInput {
 
     fn left(&mut self, _: &Left, _: &mut Window, cx: &mut Context<Self>) {
         if self.selected_range.is_empty() {
-            self.move_to(self.previous_boundary(self.cursor_offset()), cx);
+            let offset = self.previous_boundary(self.cursor_offset());
+            self.move_to(self.skip_mention_lead(offset, false), cx);
         } else {
             self.move_to(self.selected_range.start, cx);
         }
@@ -1329,7 +1445,8 @@ impl ComposerInput {
 
     fn right(&mut self, _: &Right, _: &mut Window, cx: &mut Context<Self>) {
         if self.selected_range.is_empty() {
-            self.move_to(self.next_boundary(self.cursor_offset()), cx);
+            let offset = self.next_boundary(self.cursor_offset());
+            self.move_to(self.skip_mention_lead(offset, true), cx);
         } else {
             self.move_to(self.selected_range.end, cx);
         }
@@ -1393,12 +1510,13 @@ impl ComposerInput {
         let is_draft = !self.prompt_history.is_navigating();
         let message_id = entry.message_id.clone();
         self.content = entry.text.into();
+        self.mentions = mentions_from_context_files(&self.content, &entry.context_files);
+        self.restore_mention_padding();
         let offset = self.content.len();
         self.selected_range = offset..offset;
         self.selection_reversed = false;
         self.marked_range = None;
         self.vertical_navigation = None;
-        self.mentions = mentions_from_context_files(&self.content, &entry.context_files);
         self.refresh_highlight();
         self.pause_blink_cursor(cx);
         cx.emit(ComposerEvent::Edited);
@@ -1660,17 +1778,8 @@ impl ComposerInput {
             cx.emit(ComposerEvent::BackspaceOnEmpty);
             return;
         }
-        if matches!(self.mode, FieldMode::Composer) && self.selected_range.is_empty() {
-            let cursor = self.cursor_offset();
-            if let Some(mention) = self
-                .mentions
-                .iter()
-                .find(|m| m.range.end == cursor)
-                .cloned()
-            {
-                self.remove_mention_atom(mention, cx);
-                return;
-            }
+        if self.remove_mention_before_caret(cx) {
+            return;
         }
         if self.selected_range.is_empty() {
             self.select_to(self.previous_boundary(self.cursor_offset()), cx);
@@ -1679,17 +1788,8 @@ impl ComposerInput {
     }
 
     fn delete(&mut self, _: &Delete, window: &mut Window, cx: &mut Context<Self>) {
-        if matches!(self.mode, FieldMode::Composer) && self.selected_range.is_empty() {
-            let cursor = self.cursor_offset();
-            if let Some(mention) = self
-                .mentions
-                .iter()
-                .find(|m| m.range.start == cursor)
-                .cloned()
-            {
-                self.remove_mention_atom(mention, cx);
-                return;
-            }
+        if self.remove_mention_after_caret(cx) {
+            return;
         }
         if self.selected_range.is_empty() {
             self.select_to(self.next_boundary(self.cursor_offset()), cx);
@@ -1717,6 +1817,9 @@ impl ComposerInput {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.remove_mention_before_caret(cx) {
+            return;
+        }
         if self.selected_range.is_empty() {
             self.select_to(
                 previous_word_boundary(&self.content, self.cursor_offset()),
@@ -1732,6 +1835,9 @@ impl ComposerInput {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.remove_mention_after_caret(cx) {
+            return;
+        }
         if self.selected_range.is_empty() {
             self.select_to(next_word_boundary(&self.content, self.cursor_offset()), cx);
         }
@@ -1898,6 +2004,7 @@ impl ComposerInput {
                 new_text,
                 self.selected_range.clone(),
                 self.selection_reversed,
+                &self.mentions,
                 Instant::now(),
             );
         } else {
@@ -1907,6 +2014,7 @@ impl ComposerInput {
                 new_text,
                 self.selected_range.clone(),
                 self.selection_reversed,
+                &self.mentions,
                 Instant::now(),
             );
         }
@@ -1918,22 +2026,26 @@ impl ComposerInput {
         if self.read_only || self.marked_range.is_some() {
             return;
         }
-        let Some((content, selection, selection_reversed)) = self.history.undo(&self.content)
+        let images_before = self.image_numbers();
+        let Some((content, selection, selection_reversed)) =
+            self.history.undo(&self.content, &mut self.mentions)
         else {
             return;
         };
-        self.apply_history_step(content, selection, selection_reversed, cx);
+        self.apply_history_step(content, selection, selection_reversed, images_before, cx);
     }
 
     fn redo(&mut self, _: &Redo, _: &mut Window, cx: &mut Context<Self>) {
         if self.read_only || self.marked_range.is_some() {
             return;
         }
-        let Some((content, selection, selection_reversed)) = self.history.redo(&self.content)
+        let images_before = self.image_numbers();
+        let Some((content, selection, selection_reversed)) =
+            self.history.redo(&self.content, &mut self.mentions)
         else {
             return;
         };
-        self.apply_history_step(content, selection, selection_reversed, cx);
+        self.apply_history_step(content, selection, selection_reversed, images_before, cx);
     }
 
     fn apply_history_step(
@@ -1941,6 +2053,7 @@ impl ComposerInput {
         content: String,
         selection: Range<usize>,
         selection_reversed: bool,
+        images_before: Vec<usize>,
         cx: &mut Context<Self>,
     ) {
         self.content = content.into();
@@ -1949,9 +2062,20 @@ impl ComposerInput {
         self.marked_range = None;
         self.vertical_navigation = None;
         self.refresh_highlight();
-        let images_before = self.image_numbers();
         self.reconcile_mentions();
         self.note_removed_images(images_before);
+        // A chip deleted mid-upload comes back with the percentage it had; the
+        // upload may have finished without it.
+        let settled: Vec<String> = self
+            .mentions
+            .iter()
+            .filter(|m| m.label.contains(" · ") && m.label.ends_with('%'))
+            .filter(|m| self.mention_statuses.get(&m.path) != Some(&MentionChipStatus::Uploading))
+            .map(|m| m.path.clone())
+            .collect();
+        for path in settled {
+            self.clear_mention_progress(&path, cx);
+        }
         self.pause_blink_cursor(cx);
         cx.emit(ComposerEvent::Edited);
         self.flush_removed_images(cx);
@@ -2212,21 +2336,9 @@ impl ComposerInput {
             if mention.range.end > self.content.len() {
                 continue;
             }
-            let rects = crate::markdown::render::range_rects(layout, &mention.range, 3.0, 1.0);
-            for (i, rect) in rects.iter().enumerate() {
-                let mut rect = *rect;
-                let mut cell = None;
-                if i == 0 {
-                    rect.origin.x -= element::MENTION_ICON_CELL;
-                    rect.size.width += element::MENTION_ICON_CELL;
-                    cell = Some(gpui::Bounds::new(
-                        rect.origin,
-                        gpui::size(element::MENTION_ICON_CELL, rect.size.height),
-                    ));
-                }
-                if rect.contains(&position) {
-                    return Some((index, cell.is_some_and(|c| c.contains(&position))));
-                }
+            let (rects, cell) = element::mention_chip_rects(layout, &mention.range);
+            if rects.iter().any(|rect| rect.contains(&position)) {
+                return Some((index, cell.is_some_and(|c| c.contains(&position))));
             }
         }
         None
