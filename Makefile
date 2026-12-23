@@ -34,17 +34,8 @@ VOXL_LIB ?= $(CURDIR)/apps/server-go/third_party/voxl/libvoxl.$(if $(filter Darw
 ## foreground server, not a managed daemon, and it must not refuse to start
 ## because a daemon from another mode is running.
 PORT ?=
-# The server creates its remote tunnel (the permanent public address) a moment
-# after it starts, and on the very first run the pairing block printed above
-# cannot have it yet. This runs in the background, waits for the tunnel, then
-# prints the pairing block again so it carries the `Remote url` line. It exits
-# on its own, and is skipped when CONSOLE_REMOTE turns the tunnel off.
-REMOTE_PAIR = case "$$(echo $$CONSOLE_REMOTE | tr A-Z a-z)" in 0|off|false|no|disabled) ;; *) \
-	( CONSOLE_ENV=dev $(if $(PORT),PORT=$(PORT),) go -C apps/server-go run ./cmd/console pair --dev --wait-remote 60 \
-	| sed 's/^/[remote] /' & ) ;; esac
 dev-server:
-	@CONSOLE_ENV=dev $(if $(PORT),PORT=$(PORT),) go -C apps/server-go run ./cmd/console pair --dev
-	@$(REMOTE_PAIR)
+	@echo "To link this server to your account: CONSOLE_ENV=dev go -C apps/server-go run ./cmd/console login"
 	CONSOLE_ENV=dev VOXL_LIB_PATH=$(VOXL_LIB) $(if $(PORT),PORT=$(PORT),) \
 	go -C apps/server-go run ./cmd/server
 

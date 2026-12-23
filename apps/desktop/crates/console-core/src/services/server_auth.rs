@@ -1,5 +1,5 @@
-//! Client for the server's device-pairing routes (`/api/auth/pair`,
-//! `/api/auth/pairing-grants`, `/api/auth/devices`).
+//! Client for the server's device-pairing route (`/api/auth/pair`), used by
+//! the test harness.
 //!
 //! These authenticate *this app* to a Console server, as opposed to
 //! `services::auth` which authenticates the server to an AI provider. The
@@ -24,23 +24,6 @@ pub struct ServerAuthService {
 impl ServerAuthService {
     pub fn new(transport: HttpTransport) -> Self {
         Self { transport }
-    }
-
-    /// Exchange a one-time pairing grant for this device's credential.
-    pub async fn pair(&self, request: PairingRequest) -> Result<PairingData> {
-        let response = self
-            .transport
-            .client()
-            .post(&self.transport.url("/api/auth/pair").await)
-            .headers(self.transport.build_headers().await)
-            .json(&request)
-            .send()
-            .await
-            .context("Failed to pair with server")?;
-        let data = decode_data(response)
-            .await
-            .context("Failed to pair with server")?;
-        serde_json::from_value(data).context("Failed to parse pairing response")
     }
 
     /// Pair with a server using a host and a pairing code.
@@ -86,35 +69,6 @@ impl ServerAuthService {
         let paired: PairingData =
             serde_json::from_value(data).context("Failed to parse pairing response")?;
         Ok((paired, base_url))
-    }
-
-    /// Create a short-lived, single-use grant another device can redeem.
-    pub async fn create_pairing_grant(
-        &self,
-        request: PairingGrantRequest,
-    ) -> Result<PairingGrantData> {
-        let response = self
-            .transport
-            .client()
-            .post(&self.transport.url("/api/auth/pairing-grants").await)
-            .headers(self.transport.build_headers().await)
-            .json(&request)
-            .send()
-            .await
-            .context("Failed to create pairing grant")?;
-        let data = decode_data(response)
-            .await
-            .context("Failed to create pairing grant")?;
-        serde_json::from_value(data).context("Failed to parse pairing grant response")
-    }
-
-    /// Put a freshly issued device token on the shared transport, so every
-    /// later request is authenticated.
-    pub async fn apply_pairing(&self, data: &PairingData) -> Result<()> {
-        self.transport
-            .set_auth_token(Some(data.token.clone()))
-            .await;
-        Ok(())
     }
 }
 

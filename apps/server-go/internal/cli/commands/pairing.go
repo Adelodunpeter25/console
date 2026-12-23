@@ -1,11 +1,10 @@
 // Pairing output for the CLI.
 //
-// The operator needs one thing they can copy and one thing they can scan.
-// The pairing code is short enough to read out loud and type, and the URL
-// carries the same code so a camera can pick it up instead.
+// Users link a server with `console login`; pairing is what the test harness
+// uses to connect without an account.
 //
 // The grant is minted directly against the database rather than asked of
-// the running server, so `console status` works before the daemon is up,
+// the running server, so `console pair` works before the daemon is up,
 // and so no unauthenticated HTTP endpoint has to exist purely to hand out
 // credentials.
 package commands
@@ -17,12 +16,10 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
-
-	qrcode "github.com/skip2/go-qrcode"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/auth"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/cli/daemon"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/cloudauth"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/db"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/tunnel"
 )
@@ -32,7 +29,6 @@ import (
 type PairingInfo struct {
 	Host        string `json:"host"`
 	Code        string `json:"code"`
-	URL         string `json:"url"`
 	ServerName  string `json:"serverName"`
 	ServerID    string `json:"serverId"`
 	Remote      string `json:"remote"`
@@ -46,30 +42,6 @@ func tunnelDir(dir string) string { return filepath.Join(dir, "tunnel") }
 // remoteInfo reads the tunnel the server created for itself.
 func remoteInfo(dir string) (tunnel.Info, bool) {
 	return tunnel.ReadInfo(tunnelDir(dir))
-}
-
-// WaitForRemote gives a server that is still starting a moment to create its
-// tunnel: the hostname exists as soon as the service answers, well before the
-// certificate is issued.
-func WaitForRemote(dir string, timeout time.Duration) {
-	if remoteOff() {
-		return
-	}
-	deadline := time.Now().Add(timeout)
-	for time.Now().Before(deadline) {
-		if _, ok := remoteInfo(dir); ok {
-			return
-		}
-		time.Sleep(200 * time.Millisecond)
-	}
-}
-
-func remoteOff() bool {
-	switch strings.ToLower(strings.TrimSpace(os.Getenv("CONSOLE_REMOTE"))) {
-	case "0", "off", "false", "no", "disabled":
-		return true
-	}
-	return false
 }
 
 // Pairing mints a one-time pairing code and describes how to use it.
@@ -110,49 +82,19 @@ func Pairing(dir string) (PairingInfo, error) {
 		ServerName: identity.Name,
 		ServerID:   identity.ID,
 	}
-	// A phone off the local network can only use the tunnel, so the pairing
-	// URL (and its QR) carry the remote address whenever there is one.
+	// A device off the local network can only use the tunnel.
 	if remote, ok := remoteInfo(dir); ok && strings.TrimSpace(os.Getenv("CONSOLE_PUBLIC_URL")) == "" {
 		info.Remote, info.RemoteReady = remote.URL, remote.Ready
 		info.NodeID = remote.NodeID
-		base = remote.URL
 		if remote.NodeID != "" {
-			base = auth.IrohBaseURL(remote.NodeID)
-			info.Remote = base
+			info.Remote = auth.IrohBaseURL(remote.NodeID)
 		}
 	}
-	info.URL = auth.PairingURL(base, identity.ID, code)
 	return info, nil
 }
 
-// PrintPairingURL writes just the pairing URL, one line, and nothing else.
-//
-// This is the machine-friendly form: `console status --url` pipes into a
-// clipboard or another script, so stdout stays one bare line. A failure is
-// reported by the caller on stderr and leaves stdout empty, so
-// $(console status --url) is empty rather than a sentence.
-func PrintPairingURL(dir string) error {
-	info, err := Pairing(dir)
-	if err != nil {
-		return err
-	}
-	fmt.Println(info.URL)
-	return nil
-}
-
-// PrintPairing writes the full pairing block: host, remote address, code, URL
-// and a scannable QR.
-//
-// The code is the thing a user types; the URL is the thing a user copies;
-// the QR is the thing a user scans. All three carry the same one-time
-// code, so only one of them is ever needed.
-//
-// The URL comes before the QR on purpose: a QR is a picture, and a user
-// who wants to copy something needs a line of text above it.
-//
 // PrintPairingJSON writes the pairing fields as one JSON object. Unlike the
-// human forms, it never draws a QR or prints prose, so a caller can parse it
-// without guessing where the code begins.
+// human form it prints no prose, so a caller can parse it.
 func PrintPairingJSON(dir string) error {
 	info, err := Pairing(dir)
 	if err != nil {
@@ -161,13 +103,14 @@ func PrintPairingJSON(dir string) error {
 	return json.NewEncoder(os.Stdout).Encode(info)
 }
 
+// PrintPairing writes the host, remote address and one-time code.
 func PrintPairing(dir string) {
 	info, err := Pairing(dir)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Could not create a pairing code: %v\n", err)
 		return
 	}
-	fmt.Printf("Pair this device by pasting the code into the Console app:\n\n")
+	fmt.Printf("One-time pairing code:\n\n")
 	fmt.Printf("  Host: %s\n", info.Host)
 	if info.Remote != "" {
 		note := ""
@@ -176,30 +119,15 @@ func PrintPairing(dir string) {
 		}
 		fmt.Printf("  Remote url : %s%s\n", info.Remote, note)
 	}
-	fmt.Printf("  Code: %s\n\n", info.Code)
-	fmt.Printf("Or paste the whole URL:\n  %s\n\n", info.URL)
-	fmt.Println("Or scan this:")
-	fmt.Println()
-	printQR(info.URL)
+	fmt.Printf("  Code: %s\n", info.Code)
 }
 
-// printQR draws a QR code in the terminal.
-//
-// A camera pointed at the terminal picks the code up without anyone
-// transcribing it — which is the point of having a code short enough to
-// read but a URL worth scanning.
-//
-// The compact rendering is used: it is half as wide, so the code does not
-// wrap in a narrow terminal (a wrapped QR does not scan), and it uses the
-// half-block characters every modern terminal renders.
-func printQR(content string) {
-	code, err := qrcode.New(content, qrcode.Medium)
-	if err != nil {
-		// A QR that cannot be drawn is not worth failing over: the code
-		// and the URL above are still on screen.
-		return
+// printLoginHint tells an operator how to link this server, unless it is
+// already linked.
+func printLoginHint(dir string) {
+	if _, err := cloudauth.LoadCredential(dir); err != nil {
+		fmt.Println("Run 'console login' to link this server to your Console account")
 	}
-	fmt.Println(code.ToSmallString(false))
 }
 
 // publicBaseURL is the address a client should use to reach this server.

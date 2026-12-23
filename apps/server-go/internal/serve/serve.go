@@ -254,8 +254,7 @@ func Run() error {
 	authManager.Identity = identity
 	// No pairing grant is minted here, and none is printed. A grant is a
 	// credential, and the daemon's output is a log file — a place credentials
-	// leak from. The operator gets one on the terminal instead, where
-	// `console pair` and `console status` print it.
+	// leak from. `console pair` prints one on the terminal instead.
 	//
 	// Spent grants are purged here instead: the table would otherwise grow
 	// without bound, one row per pairing attempt.

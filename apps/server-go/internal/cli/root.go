@@ -7,7 +7,6 @@ package cli
 import (
 	"fmt"
 	"os"
-	"time"
 
 	"github.com/spf13/cobra"
 
@@ -38,7 +37,6 @@ func Execute() {
 	startDaemon := true
 	startNoDaemon := false
 	startDev := false
-	startPair := false
 	startCmd := &cobra.Command{
 		Use:   "start",
 		Short: "Start the console agent daemon (reuses saved port/host from ~/.console/config.json when flags are omitted)",
@@ -46,7 +44,6 @@ func Execute() {
 			daemon := startDaemon && !startNoDaemon
 			return commands.StartDaemon(commands.StartOptions{
 				Port: startPort, Host: startHost, Daemon: daemon, Dev: startDev,
-				Pair: startPair,
 			})
 		},
 	}
@@ -55,7 +52,6 @@ func Execute() {
 	startCmd.Flags().BoolVar(&startDaemon, "daemon", true, "Run as background daemon")
 	startCmd.Flags().BoolVar(&startNoDaemon, "no-daemon", false, "Run in foreground")
 	startCmd.Flags().BoolVar(&startDev, "dev", false, "Use dev storage (~/.console-dev) instead of production (~/.console)")
-	startCmd.Flags().BoolVar(&startPair, "pair", false, "Print a pairing code, URL and QR once the daemon is up (mints a grant; 'console pair' does the same on demand)")
 	root.AddCommand(startCmd)
 
 	stopQuiet := false
@@ -69,43 +65,28 @@ func Execute() {
 	stopCmd.Flags().BoolVarP(&stopQuiet, "quiet", "q", false, "Exit status only: no output")
 	root.AddCommand(stopCmd)
 
-	statusURL := false
-	statusPair := false
 	statusQuiet := false
 	statusCmd := &cobra.Command{
 		Use:   "status",
 		Short: "Check the status of the console agent daemon",
-		Long: "Report whether the daemon is running, with its pid, uptime and address.\n" +
-			"This is a read-only check: it never mints a pairing grant, so it works\n" +
-			"regardless of the daemon's write lock. Use --url for a copy-pasteable\n" +
-			"pairing URL, or `console pair` for a code and QR.",
+		Long:  "Report whether the daemon is running, with its pid, uptime and address.",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// A bare status read is a question, not an assertion: "not running"
 			// is a valid answer and exits 0, which is what lets
 			// `console status || console start` work.
-			return commands.StatusDaemon(commands.StatusOptions{URL: statusURL, Pair: statusPair, Quiet: statusQuiet})
+			return commands.StatusDaemon(commands.StatusOptions{Quiet: statusQuiet})
 		},
 	}
-	statusCmd.Flags().BoolVar(&statusURL, "url", false, "Print only the pairing URL, one line, for scripts and clipboards (mints a grant)")
-	statusCmd.Flags().BoolVar(&statusPair, "pair", false, "Also print a pairing code, URL and QR (mints a grant)")
 	statusCmd.Flags().BoolVarP(&statusQuiet, "quiet", "q", false, "Exit status only: no output")
 	root.AddCommand(statusCmd)
 
-	// Pairing is a write, so it is opt-in everywhere except here: this is the
-	// command that exists to mint a grant, and `status --url` is its quiet
-	// sibling for scripts.
 	pairDev := false
-	pairWaitRemote := 0
-	pairURLOnly := false
-	pairNoQR := false
 	pairJSON := false
 	pairCmd := &cobra.Command{
 		Use:   "pair",
-		Short: "Print a pairing URL to connect a new device to this server",
-		Long: "Print a copy-pasteable URL that pairs a device with this server.\n" +
-			"The URL carries a one-time grant, so it works once. Paste it into the\n" +
-			"Console app on the device you want to connect.\n\n" +
-			"--url prints only the URL on one line, for a clipboard or a script.",
+		Short: "Print a one-time pairing code for the test harness",
+		// Users link a server with `console login`.
+		Hidden: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// The dev flag has to move the storage mode before anything
 			// resolves a path, or the grant would be minted against the
@@ -115,25 +96,14 @@ func Execute() {
 			} else if os.Getenv("CONSOLE_ENV") == "" {
 				_ = os.Setenv("CONSOLE_ENV", "production")
 			}
-			// A server that is still starting creates its tunnel a moment
-			// after launch; wait for it so the address is in the output.
-			if pairWaitRemote > 0 {
-				commands.WaitForRemote(daemon.ConsoleDir(), time.Duration(pairWaitRemote)*time.Second)
-			}
 			if pairJSON {
 				return commands.PrintPairingJSON(daemon.ConsoleDir())
-			}
-			if pairURLOnly || pairNoQR {
-				return commands.PrintPairingURL(daemon.ConsoleDir())
 			}
 			commands.PrintPairing(daemon.ConsoleDir())
 			return nil
 		},
 	}
-	pairCmd.Flags().IntVar(&pairWaitRemote, "wait-remote", 0, "Wait up to this many seconds for the server to create its remote tunnel before printing")
 	pairCmd.Flags().BoolVar(&pairJSON, "json", false, "Print the pairing fields as one JSON object, for scripts")
-	pairCmd.Flags().BoolVar(&pairURLOnly, "url", false, "Print only the URL, one line, for scripts and clipboards")
-	pairCmd.Flags().BoolVar(&pairNoQR, "no-qr", false, "Print the URL instead of the full block with a QR code")
 	pairCmd.Flags().BoolVar(&pairDev, "dev", false, "Use dev storage (~/.console-dev) instead of production (~/.console)")
 	root.AddCommand(pairCmd)
 

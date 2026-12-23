@@ -51,56 +51,6 @@ func (d *DB) TouchAuthDevice(id string) {
 	_, _ = d.global.Exec(`UPDATE auth_devices SET last_seen_at=? WHERE id=? AND revoked_at IS NULL`, time.Now().UnixMilli(), id)
 }
 
-// RenameAuthDevice sets a device's display name.
-func (d *DB) RenameAuthDevice(id, name string) error {
-	_, err := d.global.Exec(`UPDATE auth_devices SET name=? WHERE id=?`, name, id)
-	return err
-}
-
-// RevokeOtherAuthDevices revokes every device except the one named.
-//
-// Used by "sign out my other devices": the caller keeps working, everyone
-// else is locked out. Returns how many devices were revoked.
-func (d *DB) RevokeOtherAuthDevices(keepID string) (int64, error) {
-	res, err := d.global.Exec(
-		`UPDATE auth_devices SET revoked_at=? WHERE id<>? AND revoked_at IS NULL`,
-		time.Now().UnixMilli(), keepID,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return res.RowsAffected()
-}
-
-func (d *DB) ListAuthDevices() ([]AuthDevice, error) {
-	rows, err := d.global.Query(`SELECT id,name,platform,token_id,created_at,last_seen_at,revoked_at FROM auth_devices ORDER BY created_at`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []AuthDevice
-	for rows.Next() {
-		var v AuthDevice
-		if err := rows.Scan(&v.ID, &v.Name, &v.Platform, &v.TokenID, &v.CreatedAt, &v.LastSeenAt, &v.RevokedAt); err != nil {
-			return nil, err
-		}
-		out = append(out, v)
-	}
-	return out, rows.Err()
-}
-
-func (d *DB) RevokeAuthDevice(id string) error {
-	_, err := d.global.Exec(`UPDATE auth_devices SET revoked_at=? WHERE id=? AND revoked_at IS NULL`, time.Now().UnixMilli(), id)
-	return err
-}
-
-// CountAuthDevices counts the devices that are still active.
-func (d *DB) CountAuthDevices() (int, error) {
-	var n int
-	err := d.global.QueryRow(`SELECT COUNT(*) FROM auth_devices WHERE revoked_at IS NULL`).Scan(&n)
-	return n, err
-}
-
 // CountAllAuthDevices counts every device ever paired, revoked or not.
 //
 // This is the "has this server ever been set up" question, which is not the
@@ -158,19 +108,6 @@ func (d *DB) ConsumePairingGrant(hash string, now int64) (kind, creator, platfor
 	}
 	err = tx.Commit()
 	return
-}
-
-// RevokePairingGrantsForDevice invalidates every live grant a device
-// created.
-//
-// A revoked device must not be able to keep minting credentials for other
-// devices: its outstanding QR grants die with it.
-func (d *DB) RevokePairingGrantsForDevice(creator string, now int64) error {
-	_, err := d.global.Exec(
-		`UPDATE auth_pairing_grants SET revoked_at=? WHERE creator_device_id=? AND consumed_at IS NULL AND revoked_at IS NULL`,
-		now, creator,
-	)
-	return err
 }
 
 // PurgePairingGrants drops grants that can no longer be redeemed.

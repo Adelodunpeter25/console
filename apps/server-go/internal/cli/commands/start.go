@@ -20,10 +20,6 @@ type StartOptions struct {
 	Host   string
 	Daemon bool
 	Dev    bool
-	// Pair prints a pairing code (and waits for the tunnel) after the daemon
-	// is up. A fresh start wants it; restart and upgrade do not - the device
-	// is already paired, and minting a grant plus rendering a QR is not free.
-	Pair bool
 }
 
 // serverLaunch is how to spawn the server process.
@@ -229,16 +225,7 @@ func StartDaemon(options StartOptions) error {
 		// The address a client should use, not the bind address: a wildcard
 		// bind or a tunnel means the two differ.
 		fmt.Printf("Server: %s\n", publicBaseURL(daemon.ConsoleDir()))
-		// The pairing block is printed after the daemon is confirmed up, so
-		// the grant it carries is one the running server will honour. Only on
-		// request: minting a grant and drawing a QR writes to the database,
-		// and 'console pair' is the command that exists for exactly this.
-		if options.Pair {
-			WaitForRemote(daemon.ConsoleDir(), 15*time.Second)
-			PrintPairing(daemon.ConsoleDir())
-		} else {
-			fmt.Println("Pair a device with 'console pair'.")
-		}
+		printLoginHint(daemon.ConsoleDir())
 		fmt.Println("Logs: ~/.console/logs/daemon.log")
 		fmt.Println("Run 'console logs' to view logs")
 		fmt.Println("Run 'console stop' to stop the daemon")
@@ -255,15 +242,10 @@ func StartDaemon(options StartOptions) error {
 	child.Stdin = os.Stdin
 	child.Stdout = os.Stdout
 	child.Stderr = os.Stderr
-	// Start the server first so its tunnel exists when the pairing details
-	// are printed; the grant is one the running server will honour.
 	if err := child.Start(); err != nil {
 		return fmt.Errorf("start server: %w", err)
 	}
-	if options.Pair {
-		WaitForRemote(daemon.ConsoleDir(), 15*time.Second)
-		PrintPairing(daemon.ConsoleDir())
-	}
+	printLoginHint(daemon.ConsoleDir())
 	fmt.Println("Press Ctrl+C to stop")
 	_ = child.Wait()
 	os.Exit(0)

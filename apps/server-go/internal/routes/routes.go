@@ -186,7 +186,6 @@ func New(cfg Config) (*fiber.App, *run.Service, func()) {
 	authSvc := auth.NewAuthService()
 	authSvc.Usage = usageSvc
 	RegisterAuthRoutes(app, authSvc)
-	RegisterDeviceRoutes(app, authManager)
 	// The old freely-mintable token endpoint is intentionally removed. Device
 	// tokens can only be issued through a consumed pairing grant.
 	RegisterIntegrationRoutes(app)
