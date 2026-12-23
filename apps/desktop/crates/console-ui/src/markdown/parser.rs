@@ -703,7 +703,7 @@ fn linkify_bare_urls(pieces: Vec<InlinePiece>) -> Vec<InlinePiece> {
             // is preserved on the split runs so `https://` inside backticks
             // stays brownish yet becomes clickable.
             InlinePiece::Run(run) if run.style.link.is_none() && !run.style.math => {
-                match bare_file_name_link(&run) {
+                match bare_file_name_link(&run).or_else(|| code_span_path_link(&run)) {
                     Some(link) => linked.push(InlinePiece::Run(link)),
                     None => push_linkified_run(run, &mut linked),
                 }
@@ -739,6 +739,31 @@ fn bare_file_name_link(run: &InlineRun) -> Option<InlineRun> {
     }
     let mut style = run.style.clone();
     style.link = Some(name.to_owned());
+    Some(InlineRun {
+        text: run.text.clone(),
+        style,
+    })
+}
+
+/// A code span whose whole text is a file path (`` `/abs/dir/file.md` ``)
+/// becomes a file link, keeping the code styling. Paths the model writes in
+/// backticks must behave like the same path in plain text: mobile linkifies
+/// code spans against the server, and desktop previously only recognised a
+/// fixed list of known names, which made artifact paths dead text here.
+fn code_span_path_link(run: &InlineRun) -> Option<InlineRun> {
+    if !run.style.code {
+        return None;
+    }
+    let text = run.text.trim();
+    if text.is_empty()
+        || text.len() > 300
+        || !text.contains(['/', '\\', '~'])
+        || !super::file_links::is_file_link(text)
+    {
+        return None;
+    }
+    let mut style = run.style.clone();
+    style.link = Some(text.to_owned());
     Some(InlineRun {
         text: run.text.clone(),
         style,
