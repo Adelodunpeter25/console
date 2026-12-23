@@ -96,6 +96,15 @@ type DetailData struct {
 	Comments         []CommentData
 	CommentsCursor   string
 	CommentsHasMore  bool
+	Commits          []CommitData
+}
+
+type CommitData struct {
+	SHA         string
+	Message     string
+	Author      string
+	CommittedAt string
+	RollupState string
 }
 
 // FileData is one changed file. Patch is GitHub's unified-diff hunks without

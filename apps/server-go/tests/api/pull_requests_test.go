@@ -164,6 +164,8 @@ const prDetailResponse = `{"data": {"repository": {"pullRequest": {
 		{"__typename": "CheckRun", "name": "ci", "status": "COMPLETED", "conclusion": "SUCCESS", "detailsUrl": "https://example.com/ci"},
 		{"__typename": "StatusContext", "name": "docs", "state": "SUCCESS", "targetUrl": "https://example.com/docs"}
 	]}}}}]},
+	"history": {"nodes": [{"commit": {"oid": "abc123def", "message": "Add retry", "committedDate": "2026-11-01T09:00:00Z",
+		"author": {"name": "Octo Cat", "user": {"login": "octocat"}}, "statusCheckRollup": {"state": "SUCCESS"}}}]},
 	"body": "Please review.", "headRefOid": "abc123def",
 	"mergeable": "MERGEABLE", "mergeStateStatus": "CLEAN",
 	"reviews": {"nodes": [{"author": {"login": "octocat"}, "state": "APPROVED", "submittedAt": "2026-11-01T11:00:00Z"}]},

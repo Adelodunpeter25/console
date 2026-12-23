@@ -1,6 +1,9 @@
 use std::rc::Rc;
 
-use console_core::types::{ChangesRow, PullRequestCheck, PullRequestDetail, PullRequestFile};
+use console_core::types::{
+    ChangesRow, PullRequestCheck, PullRequestCommit, PullRequestDetail, PullRequestFile,
+    PullRequestSummary,
+};
 use gpui::{
     AnyElement, ClipboardItem, Context, InteractiveElement, IntoElement, KeyDownEvent,
     ParentElement, StatefulInteractiveElement, Styled, Window, canvas, div, prelude::FluentBuilder,
@@ -23,6 +26,8 @@ use crate::viewer::render_review_entry;
 
 /// How many rows from the end of the files list the next page is requested.
 const FILES_PREFETCH_ROWS: usize = 12;
+/// The server sends at most this many commits.
+const COMMITS_LIMIT: usize = 100;
 
 impl PullRequestsView {
     pub(super) fn open_detail(&mut self, key: PrKey, cx: &mut Context<Self>) {
@@ -32,7 +37,7 @@ impl PullRequestsView {
             key: key.clone(),
             detail: Load::Loading,
             files: FilesState::new(),
-            tab: DetailTab::Summary,
+            tab: DetailTab::Overview,
             open_files: Default::default(),
             diffs: Default::default(),
             merging: false,
@@ -314,37 +319,56 @@ impl PullRequestsView {
                 .into_any_element()
         };
 
-        let tabs = div().flex().gap(px(4.0)).children(
+        let loaded = match &state.detail {
+            Load::Ready(detail) => Some(detail),
+            _ => None,
+        };
+        let files_label = match loaded.and_then(|d| d.summary.as_ref()) {
+            Some(summary) => format!("Files changed {}", summary.changed_files),
+            None => "Files changed".to_string(),
+        };
+        let commits_label = match loaded.map(|d| d.commits.len()) {
+            Some(count) if count >= COMMITS_LIMIT => format!("Commits {count}+"),
+            Some(count) => format!("Commits {count}"),
+            None => "Commits".to_string(),
+        };
+        let tabs = div().flex().gap(px(22.0)).children(
             [
-                (DetailTab::Summary, "Summary"),
-                (DetailTab::Timeline, "Timeline"),
-                (DetailTab::Code, "Code"),
+                (
+                    DetailTab::Overview,
+                    "pr-tab-overview",
+                    "Overview".to_string(),
+                ),
+                (DetailTab::Files, "pr-tab-files", files_label),
+                (DetailTab::Commits, "pr-tab-commits", commits_label),
             ]
-            .map(|(value, label)| {
+            .map(|(value, id, label)| {
                 let active = tab == value;
                 div()
-                    .id(label)
-                    .px(px(12.0))
-                    .h(px(28.0))
-                    .rounded(px(7.0))
-                    .flex()
-                    .items_center()
+                    .id(id)
+                    .pb(px(9.0))
+                    .border_b_2()
+                    .border_color(if active {
+                        theme.accent
+                    } else {
+                        gpui::transparent_black()
+                    })
                     .cursor_pointer()
                     .text_size(px(13.0))
+                    .font_weight(gpui::FontWeight::MEDIUM)
                     .text_color(if active {
                         theme.text
                     } else {
                         theme.text_tertiary
                     })
-                    .when(active, |el| el.bg(theme.surface))
-                    .hover(|s| s.bg(theme.overlay))
+                    .hover(|s| s.text_color(theme.text))
                     .on_click(cx.listener(move |this, _, _w, cx| {
                         if let Some(state) = this.detail.as_mut() {
                             state.tab = value;
                         }
                         this.selection.clear();
                         // The files are fetched when somebody looks at them.
-                        if value == DetailTab::Code {
+                        if value == DetailTab::Files {
                             this.load_files(cx);
                         }
                         cx.notify();
@@ -355,30 +379,35 @@ impl PullRequestsView {
 
         let mut external: Option<AnyElement> = None;
         let mut merge_control: Option<AnyElement> = None;
-        if let Load::Ready(detail) = &state.detail {
-            if let Some(url) = detail
-                .summary
-                .as_ref()
-                .map(|s| s.url.clone())
-                .filter(|u| !u.is_empty())
-            {
+        let mut heading: Option<AnyElement> = None;
+        if let Some(detail) = loaded
+            && let Some(summary) = &detail.summary
+        {
+            heading = Some(title_block(&theme, summary, state.merged));
+            if !summary.url.is_empty() {
+                let url = summary.url.clone();
                 external = Some(
                     div()
                         .id("pull-request-external")
-                        .size(px(28.0))
-                        .rounded(px(7.0))
+                        .h(px(30.0))
+                        .px(px(12.0))
+                        .rounded(px(8.0))
+                        .bg(theme.surface)
                         .flex()
                         .items_center()
-                        .justify_center()
+                        .gap(px(6.0))
                         .cursor_pointer()
                         .hover(|s| s.bg(theme.overlay))
+                        .text_size(px(12.5))
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .text_color(theme.text)
                         .on_click(move |_, _w, cx| cx.open_url(&url))
-                        .child(app_icon(IconName::ExternalLink, 14.0, theme.text_secondary))
+                        .child(app_icon(IconName::ExternalLink, 13.0, theme.text_secondary))
+                        .child("GitHub")
                         .into_any_element(),
                 );
             }
-            let open = detail.summary.as_ref().is_some_and(|s| s.state == "open");
-            if open && !state.merged {
+            if summary.state == "open" && !state.merged {
                 merge_control = Some(self.merge_control(
                     &theme,
                     detail,
@@ -391,9 +420,9 @@ impl PullRequestsView {
 
         let body: AnyElement = match &state.detail {
             Load::Loading => match tab {
-                DetailTab::Summary => skeleton_detail(theme),
-                DetailTab::Timeline => skeleton_timeline(theme),
-                DetailTab::Code => self.code_tab(&theme, state, cx),
+                DetailTab::Overview => skeleton_detail(theme),
+                DetailTab::Files => self.code_tab(&theme, state, cx),
+                DetailTab::Commits => skeleton_files(theme),
             },
             Load::Failed(message) => div()
                 .flex_1()
@@ -432,15 +461,16 @@ impl PullRequestsView {
                 )
                 .into_any_element(),
             Load::Ready(detail) => match tab {
-                DetailTab::Summary => summary_tab(
+                DetailTab::Overview => overview_tab(
                     &theme,
                     detail,
                     state,
+                    merge_control,
                     selection.clone(),
                     self.on_open_session.clone(),
                 ),
-                DetailTab::Timeline => timeline_tab(&theme, state, selection.clone()),
-                DetailTab::Code => self.code_tab(&theme, state, cx),
+                DetailTab::Files => self.code_tab(&theme, state, cx),
+                DetailTab::Commits => commits_tab(&theme, detail),
             },
         };
 
@@ -466,30 +496,32 @@ impl PullRequestsView {
             .child(
                 div()
                     .flex_none()
-                    .px(px(14.0))
+                    .px(px(20.0))
                     .pt(px(14.0))
-                    .pb(px(8.0))
                     .flex()
-                    .items_center()
-                    .justify_between()
-                    .child(
-                        div().flex().items_center().gap(px(12.0)).child(back).child(
-                            div()
-                                .text_size(px(13.0))
-                                .text_color(theme.text_tertiary)
-                                .child(format!("{}/{} #{}", key.owner, key.repo, key.number)),
-                        ),
-                    )
+                    .flex_col()
+                    .gap(px(10.0))
                     .child(
                         div()
                             .flex()
                             .items_center()
-                            .gap(px(8.0))
-                            .children(external)
-                            .children(merge_control),
-                    ),
+                            .justify_between()
+                            .child(
+                                div().flex().items_center().gap(px(12.0)).child(back).child(
+                                    div()
+                                        .text_size(px(13.0))
+                                        .text_color(theme.text_tertiary)
+                                        .child(format!(
+                                            "{}/{} #{}",
+                                            key.owner, key.repo, key.number
+                                        )),
+                                ),
+                            )
+                            .children(external),
+                    )
+                    .children(heading)
+                    .child(div().pt(px(6.0)).child(tabs)),
             )
-            .child(div().px(px(14.0)).pb(px(10.0)).child(tabs))
             .child(div().h(px(1.0)).w_full().bg(theme.border))
             .children(state.merge_error.as_ref().map(|e| {
                 div()
@@ -516,17 +548,18 @@ impl PullRequestsView {
         if detail.merge_state == "draft" {
             return div()
                 .id("pull-request-ready")
-                .h(px(28.0))
-                .px(px(12.0))
-                .rounded(px(7.0))
+                .w_full()
+                .h(px(40.0))
+                .rounded(px(9.0))
                 .flex()
                 .items_center()
+                .justify_center()
                 .gap(px(6.0))
                 .text_size(px(13.0))
                 .font_weight(gpui::FontWeight::SEMIBOLD)
                 .when(!marking_ready, |el| {
-                    el.bg(theme.inverse)
-                        .text_color(theme.on_inverse)
+                    el.bg(theme.text)
+                        .text_color(theme.chat_canvas)
                         .cursor_pointer()
                         .on_click(move |_, _w, cx| {
                             if let Some(view) = entity.upgrade() {
@@ -540,7 +573,7 @@ impl PullRequestsView {
                 .child(if marking_ready {
                     crate::primitives::motion::spin(IconName::LoaderCircle, 13.0, theme.text_ghost)
                 } else {
-                    app_icon(IconName::Check, 13.0, theme.on_inverse).into_any_element()
+                    app_icon(IconName::Check, 13.0, theme.chat_canvas).into_any_element()
                 })
                 .child(if marking_ready {
                     "Marking ready…"
@@ -550,85 +583,93 @@ impl PullRequestsView {
                 .into_any_element();
         }
         let ready = detail.merge_state == "ready" && !detail.allowed_merge_methods.is_empty();
-        let label = match (merging, detail.merge_state.as_str()) {
-            (true, _) => "Merging…",
-            (_, "draft") => "Draft",
-            (_, "checking") => "Checking…",
-            (_, "ready") => "Merge",
-            _ => "Cannot merge",
-        };
-        let blocker =
-            (!ready && !detail.merge_blocker.is_empty()).then(|| detail.merge_blocker.clone());
+        let enabled = ready && !merging;
         let methods = detail.allowed_merge_methods.clone();
         let trigger = div()
             .id("pull-request-merge")
-            .h(px(28.0))
-            .px(px(12.0))
-            .rounded(px(7.0))
+            .w_full()
+            .h(px(40.0))
+            .rounded(px(9.0))
             .flex()
             .items_center()
-            .gap(px(6.0))
+            .justify_center()
+            .gap(px(7.0))
             .text_size(px(13.0))
             .font_weight(gpui::FontWeight::SEMIBOLD)
-            .when(ready && !merging, |el| {
-                el.bg(theme.inverse)
-                    .text_color(theme.on_inverse)
+            .when(enabled, |el| {
+                el.bg(theme.text)
+                    .text_color(theme.chat_canvas)
                     .cursor_pointer()
             })
-            .when(!ready || merging, |el| {
+            .when(!enabled, |el| {
                 el.bg(theme.surface).text_color(theme.text_ghost)
             })
-            .child(if merging {
-                crate::primitives::motion::spin(IconName::LoaderCircle, 13.0, theme.text_ghost)
-            } else {
-                app_icon(
-                    IconName::GitBranch,
+            .when(merging, |el| {
+                el.child(crate::primitives::motion::spin(
+                    IconName::LoaderCircle,
                     13.0,
-                    if ready {
-                        theme.on_inverse
-                    } else {
-                        theme.text_ghost
-                    },
-                )
-                .into_any_element()
+                    theme.text_ghost,
+                ))
             })
-            .child(label);
-        let menu: AnyElement = if ready && !merging {
-            dropdown_menu(
-                trigger,
-                "pull-request-merge-menu",
-                &self.menus.merge,
-                MenuAlign::BelowRight,
-                move |_| {
-                    methods
-                        .iter()
-                        .map(|method| {
-                            let (entity, method) = (entity.clone(), method.clone());
-                            let label = match method.as_str() {
-                                "squash" => "Squash and merge",
-                                "rebase" => "Rebase and merge",
-                                _ => "Create a merge commit",
-                            };
-                            MenuItem::new(label, move |_w, cx| {
-                                if let Some(view) = entity.upgrade() {
-                                    let method = method.clone();
-                                    view.update(cx, |this, cx| this.merge(method, cx));
-                                }
-                            })
+            .child(if merging {
+                "Merging…"
+            } else {
+                "Merge pull request"
+            });
+        if !enabled {
+            return trigger.into_any_element();
+        }
+        dropdown_menu(
+            trigger,
+            "pull-request-merge-menu",
+            &self.menus.merge,
+            MenuAlign::BelowRight,
+            move |_| {
+                methods
+                    .iter()
+                    .map(|method| {
+                        let (entity, method) = (entity.clone(), method.clone());
+                        let (label, hint) = match method.as_str() {
+                            "squash" => ("Squash and merge", "Combine all commits into one"),
+                            "rebase" => ("Rebase and merge", "Replay commits onto the base branch"),
+                            _ => (
+                                "Create a merge commit",
+                                "Keep every commit with a merge commit",
+                            ),
+                        };
+                        MenuItem::custom(move |_w, cx| {
+                            let theme = Theme::current(cx);
+                            div()
+                                .w(px(270.0))
+                                .py(px(4.0))
+                                .flex()
+                                .flex_col()
+                                .gap(px(2.0))
+                                .child(
+                                    div()
+                                        .text_size(px(13.0))
+                                        .text_color(theme.text)
+                                        .child(label),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(px(11.5))
+                                        .text_color(theme.text_tertiary)
+                                        .child(hint),
+                                )
+                                .into_any_element()
                         })
-                        .collect()
-                },
-            )
-        } else {
-            trigger.into_any_element()
-        };
-        div()
-            .flex()
-            .items_center()
-            .gap(px(10.0))
-            .children(blocker.map(|b| div().text_size(px(12.0)).text_color(theme.warning).child(b)))
-            .child(menu)
-            .into_any_element()
+                        .on_click(move |_w, cx| {
+                            if let Some(view) = entity.upgrade() {
+                                let method = method.clone();
+                                view.update(cx, |this, cx| this.merge(method, cx));
+                            }
+                        })
+                    })
+                    .collect()
+            },
+        )
+        .into_any_element()
     }
 
     fn code_tab(&self, theme: &Theme, state: &DetailState, cx: &mut Context<Self>) -> AnyElement {
@@ -901,33 +942,6 @@ fn skeleton_detail(theme: Theme) -> AnyElement {
     })
 }
 
-/// Placeholder shaped like the timeline's comment cards.
-fn skeleton_timeline(theme: Theme) -> AnyElement {
-    pulsing(theme, move |bar| {
-        div()
-            .flex_1()
-            .overflow_hidden()
-            .px(px(20.0))
-            .py(px(16.0))
-            .flex()
-            .flex_col()
-            .gap(px(10.0))
-            .children((0..3).map(|_| {
-                div()
-                    .p(px(14.0))
-                    .rounded(px(10.0))
-                    .bg(theme.surface)
-                    .flex()
-                    .flex_col()
-                    .gap(px(8.0))
-                    .child(bar(180.0, 13.0, 4.0))
-                    .child(bar(520.0, 13.0, 4.0))
-                    .child(bar(340.0, 13.0, 4.0))
-            }))
-            .into_any_element()
-    })
-}
-
 fn note(theme: &Theme, text: &str, error: bool) -> AnyElement {
     div()
         .px(px(14.0))
@@ -958,18 +972,8 @@ fn centered(theme: Theme, text: &str, error: bool) -> AnyElement {
         .into_any_element()
 }
 
-fn summary_tab(
-    theme: &Theme,
-    detail: &PullRequestDetail,
-    state: &DetailState,
-    selection: TranscriptSelection,
-    on_open_session: Option<std::rc::Rc<dyn Fn(String, &mut Window, &mut gpui::App) + 'static>>,
-) -> AnyElement {
-    let theme = *theme;
-    let Some(summary) = &detail.summary else {
-        return centered(theme, "No summary", true);
-    };
-    let merged = state.merged || summary.state == "merged";
+fn title_block(theme: &Theme, summary: &PullRequestSummary, merged: bool) -> AnyElement {
+    let merged = merged || summary.state == "merged";
     let state_label = if merged {
         "Merged".to_string()
     } else {
@@ -982,68 +986,23 @@ fn summary_tab(
     let state_tint = if merged {
         gpui::rgb(0xB583E8).into()
     } else {
-        state_color(summary, &theme)
+        state_color(summary, theme)
     };
-
-    let prop = |label: &str, value: AnyElement| {
-        div()
-            .flex()
-            .gap(px(12.0))
-            .child(
-                div()
-                    .w(px(90.0))
-                    .flex_none()
-                    .text_size(px(13.0))
-                    .text_color(theme.text_tertiary)
-                    .child(label.to_string()),
-            )
-            .child(div().flex_1().min_w_0().child(value))
-    };
-    let text = |s: String, color| {
-        div()
-            .text_size(px(13.0))
-            .text_color(color)
-            .child(s)
-            .into_any_element()
-    };
-
-    let reviews: AnyElement = if detail.reviews.is_empty() {
-        text("No reviews yet".into(), theme.text_tertiary)
-    } else {
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(3.0))
-            .children(detail.reviews.iter().map(|r| {
-                let (label, color) = review_style(&r.state, &theme);
-                div()
-                    .text_size(px(13.0))
-                    .text_color(color)
-                    .child(format!("{} · {}", r.author, label))
-            }))
-            .into_any_element()
-    };
-
     div()
-        .id("pull-request-summary")
-        .flex_1()
-        .min_h_0()
-        .overflow_y_scroll()
-        .px(px(20.0))
-        .py(px(18.0))
         .flex()
         .flex_col()
-        .gap(px(16.0))
+        .gap(px(10.0))
         .child(
             div()
                 .text_size(px(22.0))
-                .font_weight(gpui::FontWeight::BOLD)
+                .font_weight(gpui::FontWeight::SEMIBOLD)
                 .text_color(theme.text)
                 .child(summary.title.clone()),
         )
         .child(
             div()
                 .flex()
+                .flex_wrap()
                 .items_center()
                 .gap(px(8.0))
                 .child(pill(state_label, state_tint))
@@ -1052,7 +1011,17 @@ fn summary_tab(
                 })
                 .child(
                     div()
-                        .text_size(px(13.0))
+                        .font_family(MONO_FAMILY)
+                        .text_size(px(12.0))
+                        .text_color(theme.text)
+                        .child(format!(
+                            "{} → {}",
+                            summary.head_ref_name, summary.base_ref_name
+                        )),
+                )
+                .child(
+                    div()
+                        .text_size(px(12.0))
                         .text_color(theme.text_tertiary)
                         .child(format!(
                             "{} · {}",
@@ -1061,153 +1030,325 @@ fn summary_tab(
                         )),
                 ),
         )
-        .child(
-            div()
-                .p(px(16.0))
-                .rounded(px(10.0))
-                .bg(theme.surface)
-                .flex()
-                .flex_col()
-                .gap(px(12.0))
-                .child(prop(
-                    "Branch",
-                    div()
-                        .font_family(MONO_FAMILY)
-                        .text_size(px(12.5))
-                        .text_color(theme.text)
-                        .child(format!(
-                            "{} → {}",
-                            summary.head_ref_name, summary.base_ref_name
-                        ))
-                        .into_any_element(),
-                ))
-                .child(prop(
-                    "Changes",
-                    div()
-                        .flex()
-                        .gap(px(8.0))
-                        .text_size(px(13.0))
-                        .child(
-                            div()
-                                .text_color(theme.success)
-                                .child(format!("+{}", summary.additions.unwrap_or(0))),
-                        )
-                        .child(
-                            div()
-                                .text_color(theme.danger)
-                                .child(format!("-{}", summary.deletions.unwrap_or(0))),
-                        )
-                        .child(
-                            div()
-                                .text_color(theme.text_tertiary)
-                                .child(format!("{} files", summary.changed_files)),
-                        )
-                        .into_any_element(),
-                ))
-                .child(prop("Reviews", reviews))
-                .child(prop(
-                    "Comments",
-                    text(
-                        format!(
-                            "{}{}",
-                            detail.comments.len(),
-                            if detail.comments_has_more { "+" } else { "" }
-                        ),
-                        theme.text,
-                    ),
-                )),
-        )
-        .when(!detail.linked_sessions.is_empty(), |el| {
-            el.child(
-                div()
-                    .rounded(px(10.0))
-                    .bg(theme.surface)
-                    .flex()
-                    .flex_col()
-                    .gap(px(2.0))
-                    .p(px(10.0))
-                    .child(
-                        div()
-                            .px(px(6.0))
-                            .pb(px(4.0))
-                            .text_size(px(12.0))
-                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .text_color(theme.text_tertiary)
-                            .child("Sessions"),
-                    )
-                    .children(detail.linked_sessions.iter().map(|session| {
-                        let id = session.id.clone();
-                        let handler = on_open_session.clone();
-                        div()
-                            .id(format!("linked-session-{}", session.id))
-                            .px(px(6.0))
-                            .py(px(5.0))
-                            .rounded(px(6.0))
-                            .flex()
-                            .items_center()
-                            .gap(px(8.0))
-                            .when(handler.is_some(), |el| {
-                                el.cursor_pointer().hover(|s| s.bg(theme.overlay))
-                            })
-                            .on_click(move |_, _window, cx| {
-                                if let Some(handler) = &handler {
-                                    handler(id.clone(), _window, cx);
-                                }
-                            })
-                            .child(app_icon(
-                                IconName::ChatRoundLine,
-                                13.0,
-                                theme.text_secondary,
-                            ))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .text_size(px(13.0))
-                                    .text_color(theme.text)
-                                    .child(session.title.clone()),
-                            )
-                            .when(session.settled_at.is_some(), |el| {
-                                el.child(pill("Settled", theme.text_tertiary))
-                            })
-                    })),
-            )
-        })
-        .when(!detail.checks.is_empty(), |el| {
-            el.child(
-                div()
-                    .rounded(px(10.0))
-                    .bg(theme.surface)
-                    .flex()
-                    .flex_col()
-                    .children(
-                        detail
-                            .checks
-                            .iter()
-                            .enumerate()
-                            .map(|(i, c)| check_row(&theme, i, c)),
-                    ),
-            )
-        })
+        .into_any_element()
+}
+
+fn avatar(theme: &Theme, name: &str) -> AnyElement {
+    let initials = name.chars().take(2).collect::<String>().to_uppercase();
+    div()
+        .flex_none()
+        .size(px(26.0))
+        .rounded_full()
+        .bg(theme.raised)
+        .flex()
+        .items_center()
+        .justify_center()
+        .text_size(px(10.5))
+        .font_weight(gpui::FontWeight::SEMIBOLD)
+        .text_color(theme.text)
+        .child(initials)
+        .into_any_element()
+}
+
+fn byline(theme: &Theme, name: &str, note: String, color: gpui::Hsla) -> gpui::Div {
+    div()
+        .flex()
+        .items_center()
+        .gap(px(8.0))
+        .child(avatar(theme, name))
         .child(
             div()
                 .text_size(px(13.0))
                 .font_weight(gpui::FontWeight::SEMIBOLD)
-                .text_color(theme.text_secondary)
-                .child("Description"),
+                .text_color(theme.text)
+                .child(name.to_string()),
         )
+        .child(div().text_size(px(12.0)).text_color(color).child(note))
+}
+
+fn card(theme: &Theme) -> gpui::Div {
+    div()
+        .flex_none()
+        .rounded(px(12.0))
+        .bg(theme.surface)
+        .flex()
+        .flex_col()
+}
+
+fn card_title(theme: &Theme, title: &'static str) -> gpui::Div {
+    div()
+        .px(px(16.0))
+        .py(px(11.0))
+        .text_size(px(13.0))
+        .font_weight(gpui::FontWeight::SEMIBOLD)
+        .text_color(theme.text)
+        .child(title)
+}
+
+fn overview_tab(
+    theme: &Theme,
+    detail: &PullRequestDetail,
+    state: &DetailState,
+    merge_control: Option<AnyElement>,
+    selection: TranscriptSelection,
+    on_open_session: Option<std::rc::Rc<dyn Fn(String, &mut Window, &mut gpui::App) + 'static>>,
+) -> AnyElement {
+    let theme = *theme;
+    let Some(summary) = &detail.summary else {
+        return centered(theme, "No summary", true);
+    };
+
+    let description = card(&theme)
+        .px(px(18.0))
+        .py(px(16.0))
+        .gap(px(10.0))
+        .child(byline(
+            &theme,
+            &summary.author,
+            "opened this".to_string(),
+            theme.text_tertiary,
+        ))
         .child(match &state.body_md {
-            Some(view) => render_parsed(view, "pr-body", &theme, selection),
+            Some(view) => render_parsed(view, "pr-body", &theme, selection.clone()),
             None => div()
-                .text_size(px(14.0))
+                .text_size(px(13.0))
                 .text_color(theme.text_tertiary)
                 .child("No description provided.")
                 .into_any_element(),
-        })
+        });
+
+    let conversation = state.timeline.iter().enumerate().map(|(index, entry)| {
+        let color = match entry.verb.as_str() {
+            "Approved" => theme.success,
+            "Changes requested" => theme.danger,
+            _ => theme.text_tertiary,
+        };
+        let note = format!("{} · {}", entry.verb, format_commit_time_ago(&entry.at));
+        let header = byline(&theme, &entry.author, note, color);
+        match &entry.body {
+            Some(view) => card(&theme)
+                .px(px(18.0))
+                .py(px(14.0))
+                .gap(px(8.0))
+                .child(header)
+                .child(render_parsed(
+                    view,
+                    &format!("pr-timeline-{index}"),
+                    &theme,
+                    selection.clone(),
+                ))
+                .into_any_element(),
+            None => div().px(px(6.0)).child(header).into_any_element(),
+        }
+    });
+
+    let checks = (!detail.checks.is_empty()).then(|| {
+        card(&theme)
+            .child(card_title(&theme, "Checks"))
+            .children(detail.checks.iter().map(|c| check_row(&theme, c)))
+    });
+
+    let sessions = (!detail.linked_sessions.is_empty()).then(|| {
+        card(&theme)
+            .pb(px(6.0))
+            .child(card_title(&theme, "Sessions"))
+            .children(detail.linked_sessions.iter().map(|session| {
+                let id = session.id.clone();
+                let handler = on_open_session.clone();
+                div()
+                    .id(format!("linked-session-{}", session.id))
+                    .mx(px(6.0))
+                    .px(px(10.0))
+                    .py(px(7.0))
+                    .rounded(px(7.0))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .when(handler.is_some(), |el| {
+                        el.cursor_pointer().hover(|s| s.bg(theme.overlay))
+                    })
+                    .on_click(move |_, window, cx| {
+                        if let Some(handler) = &handler {
+                            handler(id.clone(), window, cx);
+                        }
+                    })
+                    .child(app_icon(
+                        IconName::ChatRoundLine,
+                        13.0,
+                        theme.text_secondary,
+                    ))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_size(px(13.0))
+                            .text_color(theme.text)
+                            .child(session.title.clone()),
+                    )
+                    .when(session.settled_at.is_some(), |el| {
+                        el.child(pill("Settled", theme.text_tertiary))
+                    })
+                    .child(app_icon(IconName::AltArrowRight, 13.0, theme.text_tertiary))
+            }))
+    });
+
+    div()
+        .id("pull-request-overview")
+        .flex_1()
+        .min_h_0()
+        .overflow_y_scroll()
+        .child(
+            div()
+                .px(px(20.0))
+                .py(px(18.0))
+                .flex()
+                .flex_wrap()
+                .items_start()
+                .gap(px(20.0))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(380.0))
+                        .flex()
+                        .flex_col()
+                        .gap(px(14.0))
+                        .child(description)
+                        .children(conversation),
+                )
+                .child(
+                    div()
+                        .flex_none()
+                        .w(px(300.0))
+                        .flex()
+                        .flex_col()
+                        .gap(px(14.0))
+                        .children(merge_control)
+                        .children(checks)
+                        .children(sessions),
+                ),
+        )
         .into_any_element()
 }
 
-fn check_row(theme: &Theme, index: usize, check: &PullRequestCheck) -> AnyElement {
+fn day_label(iso: &str) -> String {
+    let Ok(at) = chrono::DateTime::parse_from_rfc3339(iso) else {
+        return String::new();
+    };
+    let day = at.with_timezone(&chrono::Local).date_naive();
+    let today = chrono::Local::now().date_naive();
+    if day == today {
+        "Today".to_string()
+    } else if Some(day) == today.pred_opt() {
+        "Yesterday".to_string()
+    } else {
+        day.format("%b %-d, %Y").to_string()
+    }
+}
+
+fn commits_tab(theme: &Theme, detail: &PullRequestDetail) -> AnyElement {
+    let theme = *theme;
+    if detail.commits.is_empty() {
+        return centered(theme, "No commits", false);
+    }
+    // Newest first; the server sends them oldest first.
+    let mut days: Vec<(String, Vec<&PullRequestCommit>)> = Vec::new();
+    for commit in detail.commits.iter().rev() {
+        let label = day_label(&commit.committed_at);
+        match days.last_mut() {
+            Some((day, commits)) if *day == label => commits.push(commit),
+            _ => days.push((label, vec![commit])),
+        }
+    }
+    div()
+        .id("pull-request-commits")
+        .flex_1()
+        .min_h_0()
+        .overflow_y_scroll()
+        .px(px(20.0))
+        .py(px(18.0))
+        .flex()
+        .flex_col()
+        .gap(px(10.0))
+        .children(days.into_iter().flat_map(|(day, commits)| {
+            let heading = div()
+                .flex_none()
+                .text_size(px(12.0))
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .text_color(theme.text_tertiary)
+                .child(day)
+                .into_any_element();
+            let rows = card(&theme)
+                .children(
+                    commits
+                        .into_iter()
+                        .enumerate()
+                        .map(|(index, commit)| commit_row(&theme, index, commit)),
+                )
+                .into_any_element();
+            [heading, rows]
+        }))
+        .into_any_element()
+}
+
+fn commit_row(theme: &Theme, index: usize, commit: &PullRequestCommit) -> AnyElement {
+    let checks = match commit.checks_state.as_str() {
+        "passing" => Some((IconName::Check, theme.success)),
+        "failing" => Some((IconName::Close, theme.danger)),
+        "pending" => Some((IconName::LoaderCircle, theme.warning)),
+        _ => None,
+    };
+    div()
+        .px(px(16.0))
+        .py(px(12.0))
+        .flex()
+        .items_center()
+        .gap(px(12.0))
+        .when(index > 0, |el| el.border_t_1().border_color(theme.border))
+        .child(avatar(theme, &commit.author))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .gap(px(3.0))
+                .child(
+                    div()
+                        .w_full()
+                        .truncate()
+                        .text_size(px(13.5))
+                        .text_color(theme.text)
+                        .child(commit.message.clone()),
+                )
+                .child(
+                    div()
+                        .text_size(px(12.0))
+                        .text_color(theme.text_tertiary)
+                        .child(format!(
+                            "{} committed {}",
+                            commit.author,
+                            format_commit_time_ago(&commit.committed_at)
+                        )),
+                ),
+        )
+        .children(checks.map(|(icon, color)| app_icon(icon, 14.0, color)))
+        .child(
+            div()
+                .flex_none()
+                .px(px(8.0))
+                .py(px(3.0))
+                .rounded(px(6.0))
+                .bg(theme.raised)
+                .font_family(MONO_FAMILY)
+                .text_size(px(12.0))
+                .text_color(theme.text_secondary)
+                .child(commit.sha.chars().take(7).collect::<String>()),
+        )
+        .into_any_element()
+}
+
+fn check_row(theme: &Theme, check: &PullRequestCheck) -> AnyElement {
     let outcome = if check.conclusion.is_empty() {
         &check.status
     } else {
@@ -1225,7 +1366,8 @@ fn check_row(theme: &Theme, index: usize, check: &PullRequestCheck) -> AnyElemen
         .flex()
         .items_center()
         .gap(px(12.0))
-        .when(index > 0, |el| el.border_t_1().border_color(theme.border))
+        .border_t_1()
+        .border_color(theme.border)
         .child(div().size(px(9.0)).rounded_full().bg(color))
         .child(
             div()
@@ -1253,68 +1395,4 @@ fn review_label(state: &str) -> &'static str {
         "DISMISSED" => "Dismissed",
         _ => "Pending",
     }
-}
-
-fn review_style(state: &str, theme: &Theme) -> (&'static str, gpui::Hsla) {
-    let color = match state {
-        "APPROVED" => theme.success,
-        "CHANGES_REQUESTED" => theme.danger,
-        _ => theme.text_secondary,
-    };
-    (review_label(state), color)
-}
-
-fn timeline_tab(theme: &Theme, state: &DetailState, selection: TranscriptSelection) -> AnyElement {
-    let theme = *theme;
-    if state.timeline.is_empty() {
-        return centered(theme, "No activity yet", false);
-    }
-    div()
-        .id("pull-request-timeline")
-        .flex_1()
-        .min_h_0()
-        .overflow_y_scroll()
-        .px(px(20.0))
-        .py(px(16.0))
-        .flex()
-        .flex_col()
-        .gap(px(10.0))
-        .children(state.timeline.iter().enumerate().map(|(index, e)| {
-            div()
-                .flex_none()
-                .p(px(14.0))
-                .rounded(px(10.0))
-                .bg(theme.surface)
-                .flex()
-                .flex_col()
-                .gap(px(6.0))
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(8.0))
-                        .child(
-                            div()
-                                .text_size(px(13.5))
-                                .font_weight(gpui::FontWeight::SEMIBOLD)
-                                .text_color(theme.text)
-                                .child(e.author.clone()),
-                        )
-                        .child(
-                            div()
-                                .text_size(px(12.0))
-                                .text_color(theme.text_tertiary)
-                                .child(format!("{} · {}", e.verb, format_commit_time_ago(&e.at))),
-                        ),
-                )
-                .children(e.body.as_ref().map(|view| {
-                    render_parsed(
-                        view,
-                        &format!("pr-timeline-{index}"),
-                        &theme,
-                        selection.clone(),
-                    )
-                }))
-        }))
-        .into_any_element()
 }

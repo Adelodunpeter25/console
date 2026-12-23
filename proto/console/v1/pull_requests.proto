@@ -187,6 +187,15 @@ message LinkedSession {
   optional int64 settled_at = 3;
 }
 
+message PullRequestCommit {
+	string sha = 1;
+	string message = 2;
+	string author = 3;
+	string committed_at = 4;
+	// passing | failing | pending; empty when the commit ran no checks.
+	string checks_state = 5;
+}
+
 message PullRequestDetail {
 	PullRequestSummary summary = 1;
 	string body = 2;
@@ -214,6 +223,8 @@ message PullRequestDetail {
 	// True when older comments exist before comments_cursor.
 	bool comments_has_more = 11;
 	repeated LinkedSession linked_sessions = 12;
+	// The newest 100 commits, oldest first.
+	repeated PullRequestCommit commits = 13;
 }
 
 // --- Writes (docs decisions: created PRs default to draft; a merge always
