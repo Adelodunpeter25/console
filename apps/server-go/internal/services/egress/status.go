@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 )
 
 const traceURL = "https://cloudflare.com/cdn-cgi/trace"
@@ -33,7 +35,16 @@ type Status struct {
 }
 
 func (s *Service) Status(ctx context.Context) (Status, error) {
-	s.Refresh(ctx)
+	// A check-in is a round trip to the control plane, so the known list is
+	// answered at once and refreshed for the next read.
+	if len(s.Peers()) == 0 {
+		s.Refresh(ctx)
+	} else {
+		go func() {
+			defer crashreport.Recover()
+			s.Refresh(context.Background())
+		}()
+	}
 	settings, err := LoadSettings(s.Dir)
 	if err != nil {
 		return Status{}, err

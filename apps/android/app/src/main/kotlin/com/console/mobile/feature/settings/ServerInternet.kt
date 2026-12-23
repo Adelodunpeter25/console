@@ -10,6 +10,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -29,7 +30,11 @@ import com.console.mobile.ui.components.common.new.SectionCard
 import com.console.mobile.ui.components.common.new.SectionDivider
 import com.console.mobile.ui.theme.NewTheme
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+/** The last settings read from each server, shown while they are read again. */
+private val lastStatus = mutableMapOf<String, EgressStatus>()
 
 /** A server's internet sharing and the route its agent browser takes. */
 @Composable
@@ -38,7 +43,9 @@ fun ServerInternet(
     online: Boolean?,
 ) {
     val scope = rememberCoroutineScope()
-    var status by remember(server.id) { mutableStateOf<EgressStatus?>(null) }
+    var status by remember(server.id) { mutableStateOf(lastStatus[server.id]) }
+    // Counts requests, so a late quiet read cannot undo a newer change.
+    var revision by remember(server.id) { mutableIntStateOf(0) }
     var busy by remember(server.id) { mutableStateOf(false) }
     var error by remember(server.id) { mutableStateOf<String?>(null) }
     var test by remember(server.id) { mutableStateOf<String?>(null) }
@@ -46,6 +53,7 @@ fun ServerInternet(
 
     fun call(block: suspend (ConsoleApi) -> Unit) {
         val api = AppContainer.accountSync.connectionId(server)?.let(AppContainer.settingsServers::api) ?: return
+        revision++
         busy = true
         error = null
         scope.launch {
@@ -62,14 +70,26 @@ fun ServerInternet(
         }
     }
 
-    LaunchedEffect(server.id, online) {
-        if (online == true) call { status = it.egressStatus() }
+    // Asked without waiting for the online check, which takes a request of its own.
+    val reachable = online != false
+    LaunchedEffect(server.id, reachable) {
+        if (!reachable) return@LaunchedEffect
+        val api = AppContainer.accountSync.connectionId(server)?.let(AppContainer.settingsServers::api) ?: return@LaunchedEffect
+        call { status = it.egressStatus() }
+        val asked = revision
+        // The server answers from its last check-in while it fetches a newer one.
+        delay(3_000)
+        val fresh = runCatching { api.egressStatus() }.getOrNull()
+        if (fresh != null && revision == asked) status = fresh
+    }
+    LaunchedEffect(server.id, status) {
+        status?.let { lastStatus[server.id] = it }
     }
 
     Section("Internet") {
         SectionCard {
             val current = status
-            if (online != true || current == null) {
+            if (online == false || current == null) {
                 Text(
                     when {
                         online == false -> "Bring ${server.name} online to change these."
@@ -138,7 +158,7 @@ fun ServerInternet(
             }
         }
     }
-    error?.let { Text(it, color = NewTheme.Danger, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp, start = 4.dp)) }
+    error?.takeIf { online != false }?.let { Text(it, color = NewTheme.Danger, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp, start = 4.dp)) }
 
     val current = status
     if (choosing && current != null) {

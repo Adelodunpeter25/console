@@ -64,6 +64,8 @@ pub struct InternetSettings {
     pub error: Option<String>,
     /// Result of the last test.
     pub test: Option<String>,
+    /// Counts requests, so a late quiet read cannot undo a newer change.
+    pub revision: u64,
 }
 
 /// A change to one server's internet settings, or a test of them.

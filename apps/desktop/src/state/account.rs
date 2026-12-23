@@ -898,12 +898,15 @@ impl ConsoleDesktopApp {
         let Some(client) = console_core::connections::shared().get(&format!("acct-{id}")) else {
             return;
         };
-        self.account.update(cx, |state, cx| {
+        let opening = action.is_none();
+        let revision = self.account.update(cx, |state, cx| {
             let entry = state.internet.entry(id.clone()).or_default();
+            entry.revision += 1;
             entry.busy = true;
             entry.error = None;
             entry.test = matches!(action, Some(InternetAction::Test)).then(|| "Testing…".into());
             cx.notify();
+            entry.revision
         });
         cx.spawn(async move |app, cx| {
             let transport = client.transport();
@@ -932,7 +935,7 @@ impl ConsoleDesktopApp {
             };
             let _ = app.update(cx, |this, cx| {
                 this.account.update(cx, |state, cx| {
-                    let entry = state.internet.entry(id).or_default();
+                    let entry = state.internet.entry(id.clone()).or_default();
                     entry.busy = false;
                     entry.test = test;
                     match result {
@@ -944,6 +947,26 @@ impl ConsoleDesktopApp {
                 });
                 this.refresh_browser_route(cx);
             });
+            if !opening {
+                return;
+            }
+            // The server answers from its last check-in while it fetches a
+            // newer one.
+            cx.background_executor()
+                .timer(std::time::Duration::from_secs(3))
+                .await;
+            if let Ok(status) = egress_status(transport).await {
+                let _ = app.update(cx, |this, cx| {
+                    this.account.update(cx, |state, cx| {
+                        if let Some(entry) = state.internet.get_mut(&id)
+                            && entry.revision == revision
+                        {
+                            entry.status = Some(status);
+                            cx.notify();
+                        }
+                    });
+                });
+            }
         })
         .detach();
     }
