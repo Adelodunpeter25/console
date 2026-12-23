@@ -180,14 +180,14 @@ pub fn open_workspace_window(cx: &mut App, target: WindowLaunchTarget) {
     let is_persisted = matches!(target, WindowLaunchTarget::RestorePersisted);
     let open = move |cx: &mut App| {
         let target_clone = target.clone();
-        let result = cx.open_window(options, move |window, cx| {
+        let window_task = cx.open_window(options, move |window, cx| {
             let app_view = cx.new(|cx| ConsoleDesktopApp::new(window, target_clone, startup, cx));
             let handle = window.window_handle();
             register_window(handle, app_view.downgrade());
             app_view
         });
 
-        match result {
+        cx.spawn(async move |cx| match window_task.await {
             Ok(handle) => {
                 handle
                     .update(cx, |_, window, _| {
@@ -198,7 +198,8 @@ pub fn open_workspace_window(cx: &mut App, target: WindowLaunchTarget) {
             Err(err) => {
                 log::error!("Failed to open workspace window: {err:?}");
             }
-        }
+        })
+        .detach();
     };
 
     if is_persisted {

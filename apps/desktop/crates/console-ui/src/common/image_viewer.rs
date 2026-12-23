@@ -211,7 +211,7 @@ fn has_transparency(data: &gpui::RenderImage) -> bool {
 /// both must feel like the same number of notches.
 fn zoom_steps(delta: &ScrollDelta) -> f32 {
     match delta {
-        ScrollDelta::Lines(lines) => -lines.y,
+        ScrollDelta::Lines(lines) | ScrollDelta::Pages(lines) => -lines.y,
         ScrollDelta::Pixels(pixels) => -f32::from(pixels.y) / 40.0,
     }
 }

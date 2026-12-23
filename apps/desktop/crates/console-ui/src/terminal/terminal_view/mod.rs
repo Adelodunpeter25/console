@@ -864,7 +864,9 @@ impl Render for TerminalView {
             })
             .on_scroll(cx.listener(move |this, event: &ScrollEvent, _window, cx| {
                 let delta = match event.delta {
-                    gpui::ScrollDelta::Lines(lines) => lines.y.round() as i32,
+                    gpui::ScrollDelta::Lines(lines) | gpui::ScrollDelta::Pages(lines) => {
+                        lines.y.round() as i32
+                    }
                     gpui::ScrollDelta::Pixels(pixels) => {
                         (f32::from(pixels.y) / 16.0).round() as i32
                     }
