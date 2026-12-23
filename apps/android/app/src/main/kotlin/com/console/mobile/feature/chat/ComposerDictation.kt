@@ -17,6 +17,7 @@ import com.console.mobile.AppContainer
 import com.console.mobile.core.audio.DictationRecorder
 import com.console.mobile.core.audio.MAX_RECORD_SECONDS
 import com.console.mobile.data.store.collectFor
+import com.console.mobile.ui.components.common.KeepScreenOn
 import kotlinx.coroutines.delay
 
 /**
@@ -206,24 +207,7 @@ fun rememberDictationState(
     }
     // Keep the screen on while dictating (and while the take transcribes):
     // a long take would otherwise hit the phone's idle screen timeout.
-    val keepScreenOn = state.recording || state.transcribing
-    DisposableEffect(keepScreenOn) {
-        var candidate: android.content.Context? = context
-        var activity: android.app.Activity? = null
-        while (candidate != null && activity == null) {
-            if (candidate is android.app.Activity) {
-                activity = candidate
-            } else {
-                candidate = (candidate as? android.content.ContextWrapper)?.baseContext
-            }
-        }
-        if (keepScreenOn) {
-            activity?.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        }
-        onDispose {
-            activity?.window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        }
-    }
+    KeepScreenOn(state.recording || state.transcribing)
     val micPermission =
         rememberLauncherForActivityResult(
             ActivityResultContracts.RequestPermission(),

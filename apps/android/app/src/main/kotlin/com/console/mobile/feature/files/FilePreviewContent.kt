@@ -30,6 +30,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -43,14 +44,22 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.content.FileProvider
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import coil3.compose.AsyncImage
@@ -70,6 +79,7 @@ import com.console.mobile.ui.code.CodeViewer
 import com.console.mobile.ui.code.languageForPath
 import com.console.mobile.ui.components.FileIcon
 import com.console.mobile.ui.components.ImagePreviewDialog
+import com.console.mobile.ui.components.common.KeepScreenOn
 import com.console.mobile.ui.components.common.new.EmptyView
 import com.console.mobile.ui.components.common.new.LoadingState
 import com.console.mobile.ui.theme.NewTheme
@@ -425,9 +435,24 @@ internal fun MediaPreview(
                 if (autoPlay) playWhenReady = true
             }
         }
+    var isPlaying by remember(player) { mutableStateOf(false) }
+    var fullScreen by remember(url) { mutableStateOf(false) }
     DisposableEffect(player) {
-        onDispose { player.release() }
+        val listener =
+            object : Player.Listener {
+                override fun onIsPlayingChanged(playing: Boolean) {
+                    isPlaying = playing
+                }
+            }
+        player.addListener(listener)
+        onDispose {
+            player.removeListener(listener)
+            player.release()
+        }
     }
+    // Playback should outlast the idle screen timeout, both inline and in the
+    // preview sheet.
+    KeepScreenOn(isPlaying)
     Box(modifier = modifier.background(Color.Black)) {
         AndroidView(
             factory = { ctx ->
@@ -435,6 +460,9 @@ internal fun MediaPreview(
                     this.player = player
                     useController = true
                     resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
+                    if (isVideo) {
+                        setFullscreenButtonClickListener { fullScreen = true }
+                    }
                 }
             },
             modifier = Modifier.fillMaxSize(),
@@ -445,6 +473,46 @@ internal fun MediaPreview(
                 contentDescription = null,
                 tint = Color.White.copy(alpha = 0.5f),
                 modifier = Modifier.align(Alignment.Center).size(64.dp),
+            )
+        }
+    }
+    if (fullScreen && isVideo) {
+        FullscreenVideoDialog(player = player, onDismiss = { fullScreen = false })
+    }
+}
+
+/** Fullscreen playback over the same player, so the position never resets. */
+@Composable
+private fun FullscreenVideoDialog(
+    player: Player,
+    onDismiss: () -> Unit,
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        val view = LocalView.current
+        SideEffect {
+            (view.parent as? DialogWindowProvider)?.window?.let { window ->
+                WindowCompat.setDecorFitsSystemWindows(window, false)
+                window.insetsController?.let { controller ->
+                    controller.hide(WindowInsetsCompat.Type.systemBars())
+                    controller.systemBarsBehavior =
+                        WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                }
+            }
+        }
+        Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
+            AndroidView(
+                factory = { ctx ->
+                    PlayerView(ctx).apply {
+                        this.player = player
+                        useController = true
+                        resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
+                        setFullscreenButtonClickListener { onDismiss() }
+                    }
+                },
+                modifier = Modifier.fillMaxSize(),
             )
         }
     }
