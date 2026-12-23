@@ -63,6 +63,19 @@ class ProjectRepository(
             proj
         }
 
+    suspend fun initProject(
+        serverId: String,
+        name: String,
+        parentDir: String,
+    ): ProjectInfo =
+        withContext(Dispatchers.IO) {
+            val proj = apiOf(serverId).initProject(name, parentDir)
+            withContext(Dispatchers.Main.immediate) {
+                projectState.addProject(serverId, proj)
+            }
+            proj
+        }
+
     /** Repos of the connected GitHub account, for the pickers' GitHub section. */
     suspend fun listGithubRepos(serverId: String): List<com.console.mobile.data.model.GithubRepo> =
         withContext(Dispatchers.IO) {
@@ -107,6 +120,8 @@ class ProjectRepository(
         serverId: String,
         label: String,
         url: String,
+        parentDir: String = "",
+        name: String? = null,
         onDone: (Result<ProjectInfo>) -> Unit,
     ) {
         if (serverId in _clones.value) return
@@ -115,7 +130,7 @@ class ProjectRepository(
             val result =
                 try {
                     Result.success(
-                        cloneProject(serverId, url) { progress ->
+                        cloneProject(serverId, url, parentDir, name) { progress ->
                             _clones.update { it + (serverId to RepoClone(label, progress)) }
                         },
                     )

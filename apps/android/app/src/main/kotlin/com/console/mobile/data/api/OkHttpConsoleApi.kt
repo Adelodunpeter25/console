@@ -861,6 +861,19 @@ class OkHttpConsoleApi(
             ?: throw ApiException("Failed to add project")
     }
 
+    override suspend fun initProject(
+        name: String,
+        parentDir: String,
+    ): ProjectInfo {
+        val body =
+            buildJsonObject {
+                put("name", name)
+                put("parentDir", parentDir)
+            }.toString()
+        val raw = http.post("/api/projects/init", body)
+        return http.unwrapOrRawAdapter(raw, projectAdapter, "create project")
+    }
+
     override suspend fun deleteProject(projectId: String) {
         val raw = http.delete("/api/projects/${enc(projectId)}")
         http.unwrapOrRaw(raw, JsonElement.serializer(), "delete project")

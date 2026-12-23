@@ -293,7 +293,9 @@ fun AppNavGraph() {
                                             else -> {}
                                         }
                                     },
-                                    onAddProject = { serverId -> navController.navigate(RouteAddProject(serverId)) },
+                                    onAddProject = { serverId, fromScratch ->
+                                        navController.navigate(if (fromScratch) RouteNewProject(serverId) else RouteAddProject(serverId))
+                                    },
                                     onConnectGithub = { navController.navigate(RouteSettingsProviders) },
                                     onOpenPorts = { navController.navigate(RoutePorts) { launchSingleTop = true } },
                                     onOpenUrl = { url -> openInBrowser(context, url) },
@@ -457,7 +459,9 @@ fun AppNavGraph() {
                                         popUpTo(RouteHome)
                                     }
                                 },
-                                onAddProject = { serverId -> navController.navigate(RouteAddProject(serverId)) },
+                                onAddProject = { serverId, fromScratch ->
+                                        navController.navigate(if (fromScratch) RouteNewProject(serverId) else RouteAddProject(serverId))
+                                    },
                             )
                         }
                         composable<RoutePullRequests> {
@@ -504,8 +508,18 @@ fun AppNavGraph() {
                         composable<RouteSettingsProviders> {
                             SettingsScreen(
                                 onBackToHome = { navController.popBackStack() },
-                                onAddProject = { serverId -> navController.navigate(RouteAddProject(serverId)) },
+                                onAddProject = { serverId, fromScratch ->
+                                        navController.navigate(if (fromScratch) RouteNewProject(serverId) else RouteAddProject(serverId))
+                                    },
                                 startSection = com.console.mobile.feature.settings.SettingsSection.Providers,
+                            )
+                        }
+                        composable<RouteNewProject> { entry ->
+                            com.console.mobile.feature.settings.NewProjectScreen(
+                                serverId = entry.toRoute<RouteNewProject>().serverId,
+                                onBack = { navController.popBackStack() },
+                                onCreated = { navController.popBackStack() },
+                                onConnectGithub = { navController.navigate(RouteSettingsProviders) },
                             )
                         }
                         composable<RouteAddProject> { entry ->

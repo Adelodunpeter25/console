@@ -55,7 +55,7 @@ enum class SettingsSection { Account, Providers, Models, Integrations, Projects,
 @Composable
 fun SettingsScreen(
     onBackToHome: () -> Unit,
-    onAddProject: (String?) -> Unit,
+    onAddProject: (serverId: String?, fromScratch: Boolean) -> Unit,
     startSection: SettingsSection? = null,
 ) {
     var section by rememberSaveable { mutableStateOf<SettingsSection?>(startSection) }

@@ -40,7 +40,7 @@ fun Composer(
     onChange: (String) -> Unit,
     running: Boolean,
     projectLocked: Boolean,
-    onAddProject: (String?) -> Unit,
+    onAddProject: (serverId: String?, fromScratch: Boolean) -> Unit,
     onConnectGithub: () -> Unit = {},
     topBanner: (@Composable () -> Unit)? = null,
     onSend: () -> Unit,

@@ -144,14 +144,12 @@ fun ProjectPickerSheet(
                 }
                 OptionRow(title = "No project", subtitle = "Work in a scratch folder", selected = selectedId == null) { onSelectNone() }
             }
-            if (projects.isEmpty()) {
-                ActionButton(
-                    text = "Add new project",
-                    onClick = onAddProject,
-                    kind = ActionButtonKind.Primary,
-                    modifier = Modifier.fillMaxWidth().padding(top = 20.dp),
-                )
-            }
+            ActionButton(
+                text = "Add new project",
+                onClick = onAddProject,
+                kind = if (projects.isEmpty()) ActionButtonKind.Primary else ActionButtonKind.Secondary,
+                modifier = Modifier.fillMaxWidth().padding(top = 20.dp),
+            )
             GithubPickerSection(serverId = serverId, onSelect = onSelect, onConnectGithub = onConnectGithub)
         }
     }

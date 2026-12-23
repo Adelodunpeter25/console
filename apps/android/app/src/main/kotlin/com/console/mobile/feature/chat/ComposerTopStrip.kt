@@ -19,6 +19,7 @@ import com.console.mobile.data.model.toList
 import com.console.mobile.ui.components.common.new.BoxIconVector
 import com.console.mobile.ui.components.common.new.ServerIconVector
 import com.console.mobile.ui.components.confirmAlert
+import com.console.mobile.ui.components.picker.AddProjectSheet
 import com.console.mobile.ui.components.picker.BranchPickerSheet
 import com.console.mobile.ui.components.picker.PickerChip
 import com.console.mobile.ui.components.picker.ProjectPickerSheet
@@ -41,7 +42,7 @@ fun ComposerTopStrip(
     sessionId: String,
     running: Boolean,
     projectLocked: Boolean,
-    onAddProject: (String?) -> Unit,
+    onAddProject: (serverId: String?, fromScratch: Boolean) -> Unit,
     onConnectGithub: () -> Unit = {},
 ) {
     val projectState by AppContainer.projectStateHolder.state.collectAsStateWithLifecycle()
@@ -50,6 +51,7 @@ fun ComposerTopStrip(
     val cwd = view?.sessionCwd
     val projects = projectState.projectsForChat(sessionId, AppContainer.chatServerRouter.serverOrDefault(sessionId))
     var projectSheet by remember { mutableStateOf(false) }
+    var addSheet by remember { mutableStateOf(false) }
     var branchSheet by remember { mutableStateOf(false) }
     var baseSheet by remember { mutableStateOf(false) }
     var serverSheet by remember { mutableStateOf(false) }
@@ -202,11 +204,24 @@ fun ComposerTopStrip(
             },
             onAddProject = {
                 projectSheet = false
-                onAddProject(chatServerId)
+                addSheet = true
             },
             onConnectGithub = {
                 projectSheet = false
                 onConnectGithub()
+            },
+        )
+    }
+    if (addSheet) {
+        AddProjectSheet(
+            onDismiss = { addSheet = false },
+            onNewProject = {
+                addSheet = false
+                onAddProject(chatServerId, true)
+            },
+            onOpenFolder = {
+                addSheet = false
+                onAddProject(chatServerId, false)
             },
         )
     }

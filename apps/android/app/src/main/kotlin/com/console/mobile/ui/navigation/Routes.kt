@@ -55,6 +55,10 @@ import kotlinx.serialization.Serializable
 // The project pickers' "Connect GitHub…" hands off here.
 @Serializable object RouteSettingsProviders
 
+@Serializable data class RouteNewProject(
+    val serverId: String? = null,
+)
+
 /** [serverId] is the server the folder is added to; null falls back to the first saved server. */
 @Serializable data class RouteAddProject(
     val serverId: String? = null,

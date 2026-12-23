@@ -61,11 +61,6 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/**
- * Full-screen folder picker for adding a project. Starts at the server's home
- * directory and lets the user drill in by tapping — no path typing.
- * The footer pins "Use this folder" for whatever is currently open.
- */
 @Composable
 fun AddProjectScreen(
     serverId: String?,
@@ -73,15 +68,52 @@ fun AddProjectScreen(
     onAdded: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    // The folder is picked on, and the project added to, the server the caller named.
-    // The first-run panel names none, so it gets the first saved server.
-    val serverId = serverId ?: AppContainer.settingsServers.defaultId()
+    val targetServerId = serverId ?: AppContainer.settingsServers.defaultId()
+    var adding by remember { mutableStateOf(false) }
+
+    FolderPickerScreen(
+        serverId = targetServerId,
+        title = "Add Project",
+        busy = adding,
+        onBack = onBack,
+        onPick = { target ->
+            adding = true
+            AppContainer.actionScope.launch {
+                try {
+                    withContext(
+                        Dispatchers.IO,
+                    ) { AppContainer.projectRepository.addProject(targetServerId ?: error("No server is saved"), target) }
+                    if (scope.isActive) onAdded()
+                } catch (e: Exception) {
+                    confirmAlert("Failed", e.message ?: "Unable to add project.")
+                } finally {
+                    adding = false
+                }
+            }
+        },
+    )
+}
+
+/**
+ * Full-screen picker for a folder on the server. Starts at [startPath], or the
+ * server's home, and lets the user drill in by tapping — no path typing.
+ * The footer pins "Use this folder" for whatever is currently open.
+ */
+@Composable
+fun FolderPickerScreen(
+    serverId: String?,
+    title: String,
+    onBack: () -> Unit,
+    onPick: (String) -> Unit,
+    startPath: String? = null,
+    busy: Boolean = false,
+) {
+    val scope = rememberCoroutineScope()
     var currentPath by remember { mutableStateOf<String?>(null) }
     var parentPath by remember { mutableStateOf<String?>(null) }
     var dirs by remember { mutableStateOf<List<console.v1.FsTreeEntry>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
-    var adding by remember { mutableStateOf(false) }
     var showHidden by remember { mutableStateOf(false) }
     var footerHeightPx by remember { mutableStateOf(0) }
     val footerHeightDp = with(LocalDensity.current) { footerHeightPx.toDp() }
@@ -109,7 +141,7 @@ fun AddProjectScreen(
         }
     }
 
-    LaunchedEffect(Unit) { browse(null) }
+    LaunchedEffect(Unit) { browse(startPath) }
 
     ProvideHazeState { hazeState ->
         Box(modifier = Modifier.fillMaxSize().background(NewTheme.Background)) {
@@ -161,7 +193,7 @@ fun AddProjectScreen(
                             if (dirs.isEmpty()) {
                                 EmptyView(
                                     title = "No subfolders",
-                                    description = "This folder has no subfolders. You can still add it as a project below.",
+                                    description = "This folder has no subfolders. You can still use it below.",
                                     icon = TablerIcons.Outline.FolderOpen,
                                     iconTint = NewTheme.TextMuted,
                                 )
@@ -230,31 +262,16 @@ fun AddProjectScreen(
                 )
                 ActionButton(
                     text = "Use this folder",
-                    onClick = {
-                        val target = currentPath ?: return@ActionButton
-                        adding = true
-                        AppContainer.actionScope.launch {
-                            try {
-                                withContext(
-                                    Dispatchers.IO,
-                                ) { AppContainer.projectRepository.addProject(serverId ?: error("No server is saved"), target) }
-                                if (scope.isActive) onAdded()
-                            } catch (e: Exception) {
-                                confirmAlert("Failed", e.message ?: "Unable to add project.")
-                            } finally {
-                                adding = false
-                            }
-                        }
-                    },
+                    onClick = { currentPath?.let(onPick) },
                     kind = ActionButtonKind.Primary,
-                    enabled = currentPath != null && !adding,
-                    loading = adding,
+                    enabled = currentPath != null && !busy,
+                    loading = busy,
                     icon = TablerIcons.Outline.Check,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
             PageHeader(
-                title = "Add Project",
+                title = title,
                 subtitle = currentPath,
                 onBack = onBack,
                 blurred = true,

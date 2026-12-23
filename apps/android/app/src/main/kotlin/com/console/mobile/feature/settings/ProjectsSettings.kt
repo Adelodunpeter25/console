@@ -38,6 +38,7 @@ import com.console.mobile.ui.components.common.new.Section
 import com.console.mobile.ui.components.common.new.SectionDivider
 import com.console.mobile.ui.components.common.new.TonalIconButton
 import com.console.mobile.ui.components.confirmAlert
+import com.console.mobile.ui.components.picker.AddProjectSheet
 import com.console.mobile.ui.theme.NewTheme
 import console.v1.ProjectInfo
 import dev.chrisbanes.haze.hazeSource
@@ -57,7 +58,7 @@ import kotlinx.coroutines.withContext
 @Composable
 fun ProjectsSettings(
     onBack: () -> Unit,
-    onAddProject: (String?) -> Unit,
+    onAddProject: (serverId: String?, fromScratch: Boolean) -> Unit,
 ) {
     val projectState by AppContainer.projectStateHolder.state.collectAsStateWithLifecycle()
     val envState by AppContainer.environmentsStateHolder.state.collectAsStateWithLifecycle()
@@ -70,7 +71,23 @@ fun ProjectsSettings(
     val loading = shownServerId in projectState.loadingServers
     val error = projectState.errorsByServer[shownServerId]
 
+    var addSheet by remember { mutableStateOf(false) }
+
     LaunchedEffect(Unit) { AppContainer.projectRepository.loadProjects() }
+
+    if (addSheet) {
+        AddProjectSheet(
+            onDismiss = { addSheet = false },
+            onNewProject = {
+                addSheet = false
+                onAddProject(shownServerId, true)
+            },
+            onOpenFolder = {
+                addSheet = false
+                onAddProject(shownServerId, false)
+            },
+        )
+    }
 
     ProvideHazeState { hazeState ->
         Box(modifier = Modifier.fillMaxSize().background(NewTheme.Background)) {
@@ -88,7 +105,7 @@ fun ProjectsSettings(
                 } else if (projects.isEmpty()) {
                     EmptyView(
                         title = "No project folders",
-                        description = "Add a project folder from your host filesystem to start creating sessions.",
+                        description = "Create a new project or add a folder from your server to start chatting.",
                         icon = TablerIcons.Outline.FolderOpen,
                         iconTint = NewTheme.TextMuted,
                         modifier = Modifier.fillMaxSize().padding(top = PageHeaderHeight),
@@ -139,7 +156,7 @@ fun ProjectsSettings(
                 subtitle = shownName,
                 blurred = true,
                 onBack = onBack,
-                actions = { AddButton("Add folder") { onAddProject(shownServerId) } },
+                actions = { AddButton("Add project") { addSheet = true } },
                 modifier = Modifier.align(Alignment.TopCenter),
             )
         }

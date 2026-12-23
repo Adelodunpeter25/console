@@ -325,6 +325,12 @@ interface ConsoleApi {
 
     suspend fun addProject(path: String): ProjectInfo
 
+    /** POST /api/projects/init — the server creates <parentDir>/<name>, runs git init and registers it. */
+    suspend fun initProject(
+        name: String,
+        parentDir: String,
+    ): ProjectInfo
+
     suspend fun deleteProject(projectId: String)
 
     suspend fun getFsBrowse(
