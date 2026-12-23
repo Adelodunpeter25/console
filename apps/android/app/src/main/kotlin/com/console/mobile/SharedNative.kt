@@ -6,7 +6,7 @@ import java.nio.ByteOrder
 /**
  * The logic both clients share, implemented once in Rust (`console-shared`)
  * and reached over JNI. The desktop imports the same crate directly, so a
- * diff, a pairing URL or a tool label cannot come out differently on the two.
+ * diff or a tool label cannot come out differently on the two.
  *
  * This is the *only* surface app code uses: the `external` functions are
  * private, and every public function checks [available] first.
@@ -30,7 +30,7 @@ import java.nio.ByteOrder
  */
 object SharedNative {
     /** Must match `ABI_VERSION` in `shared-native/src/shared.rs`. */
-    const val EXPECTED_ABI = 14
+    const val EXPECTED_ABI = 15
 
     /** Framed payloads start with `"CSHR"` and this version. */
     private const val MAGIC = 0x4353_4852
@@ -59,12 +59,6 @@ object SharedNative {
 
     private external fun formatSelectorLabel(selector: String): String?
 
-    private external fun parsePairingUrl(raw: String): ByteArray?
-
-    private external fun splitPairingLine(raw: String): ByteArray?
-
-    private external fun hostPort(address: String): String?
-
     private external fun nativeIrohTunnel(nodeId: String): String?
 
     private external fun nativeResetIrohTunnel(nodeId: String)
@@ -77,8 +71,6 @@ object SharedNative {
         paths: Array<String>,
         statuses: Array<String>,
     ): ByteArray?
-
-    private external fun nativeNormalizeBackendUrl(raw: String): String?
 
     private external fun nativeIrohNodeId(url: String): String?
 
@@ -331,42 +323,6 @@ object SharedNative {
 
     fun selectorLabel(selector: String): String? = if (available) formatSelectorLabel(selector) else null
 
-    // ── Pairing ───────────────────────────────────────────────────────────
-
-    data class Pairing(
-        val baseUrl: String,
-        val serverId: String,
-        val code: String,
-    )
-
-    /**
-     * Parse a pairing URL. [Result.failure] carries the user-facing reason, or
-     * a generic one when the library is unavailable, so a paste is never
-     * accepted without the strict parser having looked at it.
-     */
-    fun pairing(raw: String): Result<Pairing> {
-        val bytes = if (available) parsePairingUrl(raw) else null
-        val reader =
-            bytes?.let(::Reader)?.takeIf { it.valid }
-                ?: return Result.failure(IllegalStateException("Pairing is unavailable on this build."))
-        return if (reader.u8() == 1) {
-            Result.success(Pairing(reader.str(), reader.str(), reader.str()))
-        } else {
-            Result.failure(IllegalArgumentException(reader.str()))
-        }
-    }
-
-    /** Split pasted text into `(address, code)`; `(raw, "")` when unavailable. */
-    fun splitPairing(raw: String): Pair<String, String> {
-        val reader =
-            (if (available) splitPairingLine(raw) else null)?.let(::Reader)?.takeIf { it.valid }
-                ?: return raw.trim() to ""
-        return reader.str() to reader.str()
-    }
-
-    /** `host:port` for display; the input unchanged when unavailable. */
-    fun displayHost(address: String): String = (if (available) hostPort(address) else null) ?: address
-
     // ── Diffs ─────────────────────────────────────────────────────────────
 
     enum class DiffKind { Context, Added, Removed }
@@ -420,8 +376,6 @@ object SharedNative {
     fun faviconHost(url: String): String? = if (available) nativeFaviconHost(url) else null
 
     // ── Backend URLs ──────────────────────────────────────────────────────
-
-    fun normalizeBackendUrl(input: String): String? = if (available) nativeNormalizeBackendUrl(input) else null
 
     fun irohNodeId(url: String): String? = if (available) nativeIrohNodeId(url) else null
 

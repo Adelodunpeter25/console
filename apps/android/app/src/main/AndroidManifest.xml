@@ -26,18 +26,6 @@
             android:name="io.sentry.auto-init"
             android:value="false" />
 
-        <!--
-            The QR scanner's own activity is locked to sensorLandscape, so
-            opening the scanner spins the phone sideways — the preview lands
-            in landscape while the phone is held upright, which makes the
-            code harder to line up. Portrait is the orientation a person
-            holds a phone in, so the orientation is overridden here.
-        -->
-        <activity
-            android:name="com.journeyapps.barcodescanner.CaptureActivity"
-            android:screenOrientation="portrait"
-            tools:replace="android:screenOrientation" />
-
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.updates"

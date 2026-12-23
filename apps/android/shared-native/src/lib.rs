@@ -1,6 +1,6 @@
 //! JNI backend for the Android app.
 //!
-//! [`shared`] exposes the pure logic in `console-shared` (diffs, pairing,
+//! [`shared`] exposes the pure logic in `console-shared` (diffs,
 //! labels, icons, markdown mending) to Kotlin `SharedNative`. It used to
 //! also carry the WebTransport client (`WtNative`, `bridge`); WebTransport
 //! is gone and Android rides SSE/WS only.

@@ -419,17 +419,6 @@ object AppContainer {
                 persist = { preferencesStore.settingsServerId = it },
             )
 
-        // Pairing posts to the address it is given, so it needs no saved server and
-        // no credential. Every other call goes through a saved server's own connection.
-        val pairingApi =
-            OkHttpConsoleApi(
-                HttpTransport(
-                    callClient = httpCallClient,
-                    baseUrl = { error("Pairing names its own address") },
-                    authToken = { null },
-                ),
-            )
-
         appStateHolder = AppStateHolder()
         chatStateHolder = ChatStateHolder()
         sessionStateHolder = SessionStateHolder()
@@ -576,10 +565,8 @@ object AppContainer {
             )
         authRepository =
             AuthRepository(
-                pairingApi = pairingApi,
                 servers = settingsServers,
                 authState = authStateHolder,
-                tokenStore = tokenStore,
             )
         dictationRepository = DictationRepository(authRepository, chatRepository, chatStateHolder)
         deviceRepository =
@@ -637,14 +624,13 @@ object AppContainer {
 
         LocalNotificationPresenter.ensureChannelCreated(app)
 
-        // Pairing, diffs, tool labels and file icons come from the shared Rust
-        // library. Without it pairing is refused (never parsed leniently) and
-        // diffs render empty, so say so loudly rather than look like a bug.
+        // Diffs, tool labels and file icons come from the shared Rust library.
+        // Without it diffs render empty, so say so loudly rather than look like a bug.
         if (!SharedNative.available) {
             android.util.Log.e(
                 "ConsoleApp",
                 "console-shared unavailable (libconsole_shared_android.so missing or built for a different ABI): " +
-                    "pairing, diffs, labels and file icons are disabled",
+                    "diffs, labels and file icons are disabled",
             )
         }
 

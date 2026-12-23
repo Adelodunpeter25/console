@@ -7,12 +7,8 @@ import com.console.mobile.SharedNative
  * loopback port of its tunnel, anything else is returned unchanged. When the
  * tunnel cannot be made the address is returned as is, so the request fails
  * with a connection error instead of reaching the wrong server.
- */
-fun reachableUrl(serverUrl: String): String = resolveReachableUrl(serverUrl, onFailure = null)
-
-/**
- * As [reachableUrl], but calls [onFailure] with the node ID when an iroh
- * tunnel could not be built. The caller can then reset the cached tunnel so a
+ *
+ * [onFailure] gets the node ID when an iroh tunnel could not be built. The caller can then reset the cached tunnel so a
  * later request binds a fresh loopback port instead of reusing a dead one.
  */
 fun resolveReachableUrl(
@@ -27,9 +23,6 @@ fun resolveReachableUrl(
 
 /** The node ID of a `console-iroh://<node-id>[/...]` address, or null. */
 fun irohNodeId(url: String): String? = SharedNative.irohNodeId(url)
-
-/** An http(s) or iroh URL for [input], or null when it is not a usable address. */
-fun normalizeBackendUrl(input: String): String? = SharedNative.normalizeBackendUrl(input)
 
 /**
  * "192.168.1.102:2003" — the host plus its port when the URL carries one, since

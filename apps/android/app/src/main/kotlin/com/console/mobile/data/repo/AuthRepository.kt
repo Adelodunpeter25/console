@@ -1,20 +1,9 @@
 package com.console.mobile.data.repo
 
-import com.console.mobile.core.util.normalizeBackendUrl
-import com.console.mobile.core.util.reachableUrl
-import com.console.mobile.data.api.ApiException
 import com.console.mobile.data.api.ConsoleApi
-import com.console.mobile.data.local.TokenStore
-import com.console.mobile.data.model.DeviceInfo
 import com.console.mobile.data.model.GitHubTokenDto
 import com.console.mobile.data.model.OAuthCallbackDto
 import com.console.mobile.data.model.OAuthLoginUrlDto
-import com.console.mobile.data.model.PLATFORM_ANDROID
-import com.console.mobile.data.model.PairingData
-import com.console.mobile.data.model.PairingGrantData
-import com.console.mobile.data.model.PairingGrantRequest
-import com.console.mobile.data.model.PairingRequest
-import com.console.mobile.data.model.parsePairingUrl
 import com.console.mobile.data.store.AuthStateHolder
 import console.v1.GitHubAuthStatus
 import console.v1.OAuthLoginUrlResponse
@@ -25,188 +14,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import java.util.concurrent.TimeUnit
 
 class AuthRepository(
-    /** Pairing posts to an address it is given, so it needs no saved server. */
-    private val pairingApi: ConsoleApi,
     private val servers: SettingsServers,
     private val authState: AuthStateHolder,
-    private val tokenStore: TokenStore,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
 ) {
-    /**
-     * Exchange a pairing grant for a device token and persist it against the
-     * server it came from. Pairing is per-server: the same app can be paired
-     * to several environments without their tokens overwriting each other.
-     */
-    suspend fun pair(
-        serverUrl: String,
-        request: PairingRequest,
-    ): PairingData =
-        withContext(Dispatchers.IO) {
-            val paired = pairingApi.pair(request)
-            // The device is optional in the schema, so it is read defensively:
-            // the token is what the client actually needs.
-            val device = paired.device
-            tokenStore.save(
-                serverUrl,
-                com.console.mobile.data.local.StoredServerAuth(
-                    token = paired.token,
-                    deviceId = device?.id.orEmpty(),
-                    deviceName = device?.name.orEmpty(),
-                    expiresAt = paired.expires_at,
-                ),
-            )
-            paired
-        }
-
-    /**
-     * Pair with a server using a host and a pairing code.
-     *
-     * This is the flow the Add Environment sheet drives: the operator
-     * copies a host and a short code off the server (or scans the QR code
-     * that carries both), and the phone exchanges the code for its own
-     * credential.
-     *
-     * The token is stored against that host, so the app talks to the
-     * server it just paired with from then on.
-     */
-    suspend fun pairWithCode(
-        host: String,
-        code: String,
-        deviceName: String,
-    ): PairingData =
-        withContext(Dispatchers.IO) {
-            val baseUrl =
-                normalizeBackendUrl(host)
-                    ?: throw ApiException("That host cannot be used.")
-            val paired =
-                pairingApi.pairWithUrl(
-                    reachableUrl(baseUrl),
-                    PairingRequest(
-                        grant = code.trim(),
-                        device_name = deviceName,
-                        platform = PLATFORM_ANDROID,
-                    ),
-                )
-            val device = paired.device
-            tokenStore.save(
-                baseUrl,
-                com.console.mobile.data.local.StoredServerAuth(
-                    token = paired.token,
-                    deviceId = device?.id.orEmpty(),
-                    deviceName = device?.name.orEmpty(),
-                    expiresAt = paired.expires_at,
-                ),
-            )
-            paired
-        }
-
-    /**
-     * Pair with a server using a pasted pairing URL.
-     *
-     * The URL carries both the server's address and the one-time code, so
-     * one paste is the whole connection. The request goes to the URL's own
-     * address — the URL is the instruction, not whatever server the app
-     * happens to be pointed at.
-     *
-     * The token is stored against that address, so the app talks to the
-     * server it just paired with from then on.
-     */
-    suspend fun pairWithUrl(
-        url: String,
-        deviceName: String,
-        platform: String,
-    ): PairingData =
-        withContext(Dispatchers.IO) {
-            val parsed =
-                parsePairingUrl(url).getOrElse { error ->
-                    throw ApiException(error.message ?: "That is not a pairing URL.")
-                }
-            val paired =
-                pairingApi.pairWithUrl(
-                    reachableUrl(parsed.baseUrl),
-                    PairingRequest(
-                        grant = parsed.code,
-                        device_name = deviceName,
-                        platform = platform,
-                    ),
-                )
-            val device = paired.device
-            tokenStore.save(
-                parsed.baseUrl,
-                com.console.mobile.data.local.StoredServerAuth(
-                    token = paired.token,
-                    deviceId = device?.id.orEmpty(),
-                    deviceName = device?.name.orEmpty(),
-                    expiresAt = paired.expires_at,
-                ),
-            )
-            paired
-        }
-
-    /**
-     * Check that a server is reachable, using that server's own credential.
-     *
-     * The probe has to carry the token: a paired server answers 401 to a
-     * request without its credential, so probing without the header would
-     * report every paired server as unreachable.
-     */
-    suspend fun probeServer(url: String): ProbeResult =
-        withContext(Dispatchers.IO) {
-            val normalized = normalizeBackendUrl(url) ?: return@withContext ProbeResult.Unreachable
-            try {
-                val request =
-                    Request
-                        .Builder()
-                        .url("${reachableUrl(normalized).trimEnd('/')}/api/projects")
-                        .get()
-                        .apply {
-                            tokenStore.requestTokenFor(normalized)?.let { header("Authorization", "Bearer $it") }
-                        }.build()
-                val client =
-                    OkHttpClient
-                        .Builder()
-                        .connectTimeout(6, TimeUnit.SECONDS)
-                        .readTimeout(6, TimeUnit.SECONDS)
-                        .callTimeout(6, TimeUnit.SECONDS)
-                        .build()
-                client.newCall(request).execute().use {
-                    when {
-                        it.isSuccessful -> ProbeResult.Reachable
-                        it.code == 401 -> ProbeResult.NotPaired
-                        else -> ProbeResult.Unreachable
-                    }
-                }
-            } catch (_: Exception) {
-                ProbeResult.Unreachable
-            }
-        }
-
-    /** Forget one server's device credential (e.g. the server revoked us). */
-    suspend fun unpair(serverUrl: String) =
-        withContext(Dispatchers.IO) {
-            tokenStore.clear(serverUrl)
-        }
-
-    suspend fun createPairingGrant(
-        serverId: String,
-        request: PairingGrantRequest,
-    ): PairingGrantData =
-        withContext(Dispatchers.IO) {
-            servers.requireApi(serverId).createPairingGrant(request)
-        }
-
-    suspend fun listDevices(serverId: String): List<DeviceInfo> = withContext(Dispatchers.IO) { servers.requireApi(serverId).listAuthDevices() }
-
-    suspend fun revokeDevice(
-        serverId: String,
-        id: String,
-    ) = withContext(Dispatchers.IO) { servers.requireApi(serverId).revokeAuthDevice(id) }
-
     fun loadStatus(serverId: String) {
         val api = servers.api(serverId) ?: return
         scope.launch {
@@ -572,6 +385,3 @@ class AuthRepository(
         authState.patch(serverId) { it.copy(loggingIn = null, error = null) }
     }
 }
-
-/** A server that answers 401 is up but has not paired this device. */
-enum class ProbeResult { Reachable, NotPaired, Unreachable }

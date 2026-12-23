@@ -131,10 +131,8 @@ class MainActivity : ComponentActivity() {
         }
         harnessScope.launch {
             try {
-                // SharedNative (and AuthRepository's normalizer) is absent on
-                // some emulator ABIs, so pair through the API with the exact URL
-                // the harness validated, then persist the same shape as the
-                // normal flow.
+                // SharedNative is absent on some emulator ABIs, so pair with
+                // the exact URL the harness validated.
                 val api =
                     OkHttpConsoleApi(
                         HttpTransport(

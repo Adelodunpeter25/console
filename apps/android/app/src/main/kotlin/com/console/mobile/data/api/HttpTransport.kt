@@ -275,8 +275,7 @@ class HttpTransport(
     /**
      * POST to an absolute URL, ignoring the configured backend.
      *
-     * Used by pairing: the pasted URL names the server to pair with, which
-     * may not be the one the app is currently pointed at.
+     * Used by the test harness, which names the server to pair with.
      */
     suspend fun postAbsolute(
         absoluteUrl: String,

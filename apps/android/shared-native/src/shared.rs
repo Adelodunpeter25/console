@@ -8,7 +8,7 @@
 //!
 //! * **Plain `String` / `null`** for a single text result. Nothing to misparse,
 //!   so no framing.
-//! * **A framed byte array** for anything structured (diffs, pairing). The
+//! * **A framed byte array** for anything structured (diffs). The
 //!   frame is `[u32BE magic "CSHR"][u16BE version][body]`, and the body uses
 //!   `u32BE`-length-prefixed UTF-8 strings and big-endian integers. A reader
 //!   that sees an unknown magic or version must treat the call as failed.
@@ -43,7 +43,7 @@ const VERSION: u16 = 1;
 
 /// Bumped whenever a symbol is added, removed, or changes shape. Kotlin's
 /// `SharedNative.EXPECTED_ABI` must match.
-const ABI_VERSION: jint = 14;
+const ABI_VERSION: jint = 15;
 
 
 struct Frame(Vec<u8>);
@@ -195,68 +195,6 @@ pub extern "system" fn Java_com_console_mobile_SharedNative_formatSelectorLabel(
     crate::guard(std::ptr::null_mut(), || {
         let label = read(&mut env, &selector).map(|s| format::format_selector_label(&s));
         text(&mut env, label)
-    })
-}
-
-/// `SharedNative.parsePairingUrl(raw)` — framed:
-/// `[u8 ok]` then `[str base][str serverId][str code]` or `[str error]`.
-#[no_mangle]
-pub extern "system" fn Java_com_console_mobile_SharedNative_parsePairingUrl(
-    mut env: JNIEnv,
-    _class: JClass,
-    raw: JString,
-) -> jbyteArray {
-    crate::init_logging();
-    crate::guard(std::ptr::null_mut(), || {
-        let Some(raw) = read(&mut env, &raw) else {
-            return std::ptr::null_mut();
-        };
-        let mut out = Frame::new();
-        match pairing::parse_pairing_url(&raw) {
-            Ok(parsed) => {
-                out.u8(1)
-                    .str(&parsed.base_url)
-                    .str(&parsed.server_id)
-                    .str(&parsed.code);
-            }
-            Err(error) => {
-                out.u8(0).str(&error);
-            }
-        }
-        frame(&mut env, out)
-    })
-}
-
-/// `SharedNative.splitPairingLine(text)` — framed `[str address][str code]`.
-#[no_mangle]
-pub extern "system" fn Java_com_console_mobile_SharedNative_splitPairingLine(
-    mut env: JNIEnv,
-    _class: JClass,
-    raw: JString,
-) -> jbyteArray {
-    crate::init_logging();
-    crate::guard(std::ptr::null_mut(), || {
-        let Some(raw) = read(&mut env, &raw) else {
-            return std::ptr::null_mut();
-        };
-        let (address, code) = pairing::split_pairing_line(&raw);
-        let mut out = Frame::new();
-        out.str(&address).str(&code);
-        frame(&mut env, out)
-    })
-}
-
-/// `SharedNative.hostPort(address)`.
-#[no_mangle]
-pub extern "system" fn Java_com_console_mobile_SharedNative_hostPort(
-    mut env: JNIEnv,
-    _class: JClass,
-    address: JString,
-) -> jstring {
-    crate::init_logging();
-    crate::guard(std::ptr::null_mut(), || {
-        let host = read(&mut env, &address).map(|a| pairing::host_port(&a));
-        text(&mut env, host)
     })
 }
 
@@ -512,20 +450,6 @@ fn present(value: jdouble) -> Option<f64> {
     (!value.is_nan()).then_some(value)
 }
 
-
-/// `SharedNative.normalizeBackendUrl(raw)`.
-#[no_mangle]
-pub extern "system" fn Java_com_console_mobile_SharedNative_nativeNormalizeBackendUrl(
-    mut env: JNIEnv,
-    _class: JClass,
-    raw: JString,
-) -> jstring {
-    crate::init_logging();
-    crate::guard(std::ptr::null_mut(), || {
-        let normalized = read(&mut env, &raw).and_then(|raw| pairing::normalize_backend_url(&raw));
-        text(&mut env, normalized)
-    })
-}
 
 /// `SharedNative.irohNodeId(url)`.
 #[no_mangle]
