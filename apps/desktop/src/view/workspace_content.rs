@@ -66,15 +66,12 @@ impl ConsoleDesktopApp {
         }
 
         // Terminal tab: render the live terminal surface for its id.
-        // No cwd fallback: rehydrated tabs without a selected project must
+        // No cwd fallback: rehydrated tabs without a known folder must
         // not respawn with the process cwd or "." (it may not exist on the
         // current server). Surface a placeholder instead.
         if let Some(console_core::WorkspaceTabConfig::Terminal { terminal_id, .. }) = active_tab {
             if !self.terminals.contains_key(terminal_id) {
-                let Some(cwd) = self
-                    .selected_project_for_pane(pane_id)
-                    .map(|project| project.path)
-                else {
+                let Some(cwd) = self.pane_folder(pane_id) else {
                     let theme = Theme::current(cx);
                     return div()
                         .size_full()

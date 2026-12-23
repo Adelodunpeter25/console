@@ -37,6 +37,20 @@ impl ConsoleDesktopApp {
             .or_else(|| self.selected_project_for_pane(pane_id).map(|p| p.path))
     }
 
+    /// The folder a pane's tools (terminal, files, search) work in: its
+    /// project's checkout, else the folder of the chat it belongs to. A scratch
+    /// chat has no project, only its own folder.
+    pub(crate) fn pane_folder(&self, pane_id: &str) -> Option<String> {
+        self.selected_project_for_pane(pane_id)
+            .map(|project| project.path)
+            .or_else(|| {
+                let session_id = self
+                    .active_session_for_pane(pane_id)
+                    .or_else(|| self.workspace_chat().map(|(_, sid)| sid.to_owned()))?;
+                self.session_cwd(&session_id, None, pane_id)
+            })
+    }
+
     pub fn active_pane_target(&self) -> (Option<String>, Option<String>) {
         let pane_id = self.active_pane_id.as_deref().unwrap_or("pane-main");
 
@@ -95,7 +109,7 @@ impl ConsoleDesktopApp {
                             .as_ref()
                             .and_then(|key| self.workspace_path_for_key(key))
                     })
-                    .or_else(|| self.selected_project_for_pane(pane_id).map(|p| p.path));
+                    .or_else(|| self.pane_folder(pane_id));
                 (session_id, cwd)
             }
             None => (None, None),
