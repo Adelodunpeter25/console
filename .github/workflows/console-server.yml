@@ -1,5 +1,6 @@
 # Builds the multi-call Go `console` binary (management CLI + agent server in
-# one executable) for every platform on each push to main, then uploads them
+# one executable) for Linux x64 and macOS on each push to main (Linux ARM and Windows on
+# manual runs only), then uploads them
 # to a rolling GitHub Release tagged `console-server` (latest always wins).
 #
 # Assets per platform: console-<suffix> + libfff_c-<suffix>.{so,dylib,dll}
@@ -17,6 +18,8 @@ on:
       - "apps/server-go/**"
       - "proto/**"
       - ".github/workflows/console-server.yml"
+  # "Run workflow" also builds Linux ARM and Windows.
+  workflow_dispatch:
 
 # A newer push supersedes an in-flight build, freeing scarce macOS runners.
 concurrency:
@@ -46,56 +49,7 @@ jobs:
             cua-asset: libcua_driver_sdk-linux-x64.so
             voxl-triple: x86_64-unknown-linux-gnu
             voxl-asset: libvoxl-linux-x64.so
-          # Native arm64 runner (free on public repos) instead of a cross
-          # toolchain: the build is cgo for the fff dlopen bindings, and a
-          # matching host keeps that a plain gcc link.
-          #
-          # 22.04 rather than 24.04 for the lower glibc floor. The ARM
-          # audience is mostly Pi-class hardware on Debian 12 / Raspberry Pi
-          # OS (glibc 2.36), which a 24.04 build would not run on. Standard
-          # 22.04 support ends April 2027 — retire or bump this label then.
-          # linux-x64 floats on ubuntu-latest and needs no such decision.
-          - os-suffix: linux-arm64
-            runner: ubuntu-22.04-arm
-            goos: linux
-            goarch: arm64
-            bin: console-linux-arm64
-            fff-asset: c-lib-aarch64-unknown-linux-gnu.so
-            lib-asset: libfff_c-linux-arm64.so
-            cua-driver: linux-arm64-gnu
-            cua-lib: libcua_driver_sdk.so
-            cua-asset: libcua_driver_sdk-linux-arm64.so
-            voxl-triple: aarch64-unknown-linux-gnu
-            voxl-asset: libvoxl-linux-arm64.so
-          # The .exe suffix is explicit (bin) because Windows will not
-          # execute a binary without it.
-          - os-suffix: windows-x64
-            runner: windows-latest
-            goos: windows
-            goarch: amd64
-            bin: console-windows-x64.exe
-            fff-asset: c-lib-x86_64-pc-windows-msvc.dll
-            lib-asset: libfff_c-windows-x64.dll
-            cua-driver: win32-x64-msvc
-            cua-lib: cua_driver_sdk.dll
-            cua-asset: cua_driver_sdk-windows-x64.dll
-          # windows-arm64: the windows-11-arm runner ships no ARM64 mingw
-          # gcc (its default gcc is the x86_64 Git toolchain, which fails on
-          # ARM64 assembly), so this leg cross-compiles with llvm-mingw's
-          # aarch64 clang (see the toolchain step below).
-          - os-suffix: windows-arm64
-            runner: windows-11-arm
-            goos: windows
-            goarch: arm64
-            bin: console-windows-arm64.exe
-            fff-asset: c-lib-aarch64-pc-windows-msvc.dll
-            lib-asset: libfff_c-windows-arm64.dll
-            cua-driver: win32-arm64-msvc
-            cua-lib: cua_driver_sdk.dll
-            cua-asset: cua_driver_sdk-windows-arm64.dll
-            voxl-triple: ''
-            voxl-asset: ''
-    steps:
+    steps: &build-steps
       - uses: actions/checkout@v7
 
       # Must match the `go` directive in apps/*/go.mod (source of truth).
@@ -198,6 +152,65 @@ jobs:
             ${{ matrix.voxl-asset }}
           if-no-files-found: error
 
+  # Manual runs only ("Run workflow"); pushes skip these.
+  build-manual:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Native arm64 runner (free on public repos) instead of a cross
+          # toolchain: the build is cgo for the fff dlopen bindings, and a
+          # matching host keeps that a plain gcc link.
+          #
+          # 22.04 rather than 24.04 for the lower glibc floor. The ARM
+          # audience is mostly Pi-class hardware on Debian 12 / Raspberry Pi
+          # OS (glibc 2.36), which a 24.04 build would not run on. Standard
+          # 22.04 support ends April 2027 — retire or bump this label then.
+          # linux-x64 floats on ubuntu-latest and needs no such decision.
+          - os-suffix: linux-arm64
+            runner: ubuntu-22.04-arm
+            goos: linux
+            goarch: arm64
+            bin: console-linux-arm64
+            fff-asset: c-lib-aarch64-unknown-linux-gnu.so
+            lib-asset: libfff_c-linux-arm64.so
+            cua-driver: linux-arm64-gnu
+            cua-lib: libcua_driver_sdk.so
+            cua-asset: libcua_driver_sdk-linux-arm64.so
+            voxl-triple: aarch64-unknown-linux-gnu
+            voxl-asset: libvoxl-linux-arm64.so
+          # The .exe suffix is explicit (bin) because Windows will not
+          # execute a binary without it.
+          - os-suffix: windows-x64
+            runner: windows-latest
+            goos: windows
+            goarch: amd64
+            bin: console-windows-x64.exe
+            fff-asset: c-lib-x86_64-pc-windows-msvc.dll
+            lib-asset: libfff_c-windows-x64.dll
+            cua-driver: win32-x64-msvc
+            cua-lib: cua_driver_sdk.dll
+            cua-asset: cua_driver_sdk-windows-x64.dll
+          # windows-arm64: the windows-11-arm runner ships no ARM64 mingw
+          # gcc (its default gcc is the x86_64 Git toolchain, which fails on
+          # ARM64 assembly), so this leg cross-compiles with llvm-mingw's
+          # aarch64 clang (see the toolchain step below).
+          - os-suffix: windows-arm64
+            runner: windows-11-arm
+            goos: windows
+            goarch: arm64
+            bin: console-windows-arm64.exe
+            fff-asset: c-lib-aarch64-pc-windows-msvc.dll
+            lib-asset: libfff_c-windows-arm64.dll
+            cua-driver: win32-arm64-msvc
+            cua-lib: cua_driver_sdk.dll
+            cua-asset: cua_driver_sdk-windows-arm64.dll
+            voxl-triple: ''
+            voxl-asset: ''
+    steps: *build-steps
+
   # Both Mac builds share one runner, so a run only has to acquire one.
   build-macos:
     runs-on: macos-15
@@ -271,7 +284,7 @@ jobs:
   # rolling release in parallel, racing inside action-gh-release. Builds
   # stay parallel; only this job mutates the release.
   publish:
-    needs: [build, build-macos]
+    needs: [build, build-manual, build-macos]
     # Publish whichever platforms built.
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
