@@ -33,17 +33,12 @@ env:
   CONSOLE_BUILD_NUMBER: ${{ github.run_number }}
 
 jobs:
+  # Both Mac builds share one runner, so a run only has to acquire one.
   build:
     runs-on: macos-15
-    strategy:
-      # One Mac build failing must not cancel the other.
-      fail-fast: false
-      matrix:
-        include:
-          - os-suffix: macos-x64
-            rust-target: x86_64-apple-darwin
-          - os-suffix: macos-arm64
-            rust-target: aarch64-apple-darwin
+    env:
+      SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
+      SENTRY_ENVIRONMENT: production
     steps:
       - uses: actions/checkout@v7
 
@@ -53,43 +48,70 @@ jobs:
           # Must match rust-toolchain.toml (source of truth); explicit here
           # so the runner doesn't fetch latest stable first.
           toolchain: 1.100.0
-          targets: ${{ matrix.rust-target }}
+          targets: x86_64-apple-darwin,aarch64-apple-darwin
 
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: apps/desktop
-          key: ${{ matrix.rust-target }}
+          key: macos-universal
 
-      # Intel cross-compiles from the Apple Silicon runner via the universal
-      # macOS SDK; icon generation (sips/iconutil) and ad-hoc codesign run
-      # natively on the runner. --locked fails loudly on dependency drift
-      # instead of silently floating to a broken graph.
-      - name: Package Console.app
-        env:
-          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
-          SENTRY_ENVIRONMENT: production
+      # One cargo invocation compiles both architectures in parallel; the
+      # packaging steps below then find them already built. Intel
+      # cross-compiles via the universal macOS SDK. --keep-going lets one
+      # architecture finish when the other fails.
+      - name: Compile both architectures
+        working-directory: apps/desktop
         run: >
-          bash apps/desktop/scripts/build.sh
-          --mode prod
-          --release
-          --bundle-id com.console.desktop
-          --app-name "Console"
-          --target ${{ matrix.rust-target }}
-          --out-dir "$RUNNER_TEMP/dist"
-          --locked
+          cargo build -p console-app --release --locked --keep-going
+          --target x86_64-apple-darwin
+          --target aarch64-apple-darwin
 
-      # ditto preserves codesigning and resource forks inside the zip.
-      - name: Zip app bundle
+      - name: Package Console.app (arm64)
+        if: ${{ !cancelled() }}
         run: |
+          bash apps/desktop/scripts/build.sh \
+            --mode prod \
+            --release \
+            --bundle-id com.console.desktop \
+            --app-name "Console" \
+            --target aarch64-apple-darwin \
+            --out-dir "$RUNNER_TEMP/dist" \
+            --locked
+          # ditto preserves codesigning and resource forks inside the zip.
           ditto -c -k --sequesterRsrc --keepParent \
             "$RUNNER_TEMP/dist/Console.app" \
-            "Console-${{ matrix.os-suffix }}.zip"
+            "Console-macos-arm64.zip"
 
-      - name: Upload package artifact
+      - name: Package Console.app (x64)
+        if: ${{ !cancelled() }}
+        run: |
+          bash apps/desktop/scripts/build.sh \
+            --mode prod \
+            --release \
+            --bundle-id com.console.desktop \
+            --app-name "Console" \
+            --target x86_64-apple-darwin \
+            --out-dir "$RUNNER_TEMP/dist" \
+            --locked
+          # ditto preserves codesigning and resource forks inside the zip.
+          ditto -c -k --sequesterRsrc --keepParent \
+            "$RUNNER_TEMP/dist/Console.app" \
+            "Console-macos-x64.zip"
+
+      - name: Upload arm64 package artifact
+        if: ${{ !cancelled() && hashFiles('Console-macos-arm64.zip') != '' }}
         uses: actions/upload-artifact@v7
         with:
-          name: Console-${{ matrix.os-suffix }}
-          path: Console-${{ matrix.os-suffix }}.zip
+          name: Console-macos-arm64
+          path: Console-macos-arm64.zip
+          if-no-files-found: error
+
+      - name: Upload x64 package artifact
+        if: ${{ !cancelled() && hashFiles('Console-macos-x64.zip') != '' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: Console-macos-x64
+          path: Console-macos-x64.zip
           if-no-files-found: error
 
   # Windows preview. Kept separate from the macOS matrix because packaging is
