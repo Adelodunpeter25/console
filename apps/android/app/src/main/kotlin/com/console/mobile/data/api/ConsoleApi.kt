@@ -73,6 +73,10 @@ data class EgressStatus(
     val share: Boolean,
     val via: String,
     val peers: List<EgressPeer>,
+    /** Go direct while the chosen server is offline; null from a server too old to do it. */
+    val fallback: Boolean?,
+    /** True while that is happening. */
+    val offline: Boolean,
 )
 
 interface ConsoleApi {
@@ -134,6 +138,7 @@ interface ConsoleApi {
     suspend fun updateEgress(
         share: Boolean? = null,
         via: String? = null,
+        fallback: Boolean? = null,
     ): EgressStatus
 
     /** The address websites see from this server's agent browser. */

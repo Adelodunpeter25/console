@@ -70,6 +70,7 @@ pub struct InternetSettings {
 pub enum InternetAction {
     Share(bool),
     Via(String),
+    Fallback(bool),
     Test,
 }
 
@@ -392,10 +393,43 @@ fn internet_section(
                 )),
         );
 
+        let mut index = 2;
+        if let Some(fallback) = status.fallback.filter(|_| !status.via.is_empty()) {
+            let name = chosen.map_or("that server", |p| p.name.as_str());
+            let line = if status.offline {
+                format!("{name} is offline, so {} is going direct for now", s.name)
+            } else {
+                "Sites may block you while it is direct".to_string()
+            };
+            let act = page.on_internet.clone();
+            let id = s.id.clone();
+            body = body.child(
+                row(theme, index)
+                    .child(row_text(
+                        theme,
+                        format!("Use direct when {name} is offline"),
+                        line,
+                        theme.text_secondary,
+                    ))
+                    .child(
+                        switch(theme, fallback)
+                            .id("internet-fallback")
+                            .cursor_pointer()
+                            .when(!enabled, |el| el.opacity(0.5))
+                            .on_click(move |_, window, cx| {
+                                if enabled {
+                                    act(id.clone(), InternetAction::Fallback(!fallback), window, cx)
+                                }
+                            }),
+                    ),
+            );
+            index += 1;
+        }
+
         let act = page.on_internet.clone();
         let id = s.id.clone();
         body = body.child(
-            row(theme, 2)
+            row(theme, index)
                 .child(row_text(
                     theme,
                     "Check the connection".to_string(),

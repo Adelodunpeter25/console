@@ -21,6 +21,12 @@ pub struct EgressStatus {
     /// The same for the browser panel of a desktop app on that machine.
     #[serde(default)]
     pub panel: String,
+    /// Go direct while the chosen server is offline. None from a server too
+    /// old to do it.
+    pub fallback: Option<bool>,
+    /// True while that is happening.
+    #[serde(default)]
+    pub offline: bool,
     pub peers: Vec<EgressPeer>,
 }
 
@@ -74,7 +80,7 @@ pub async fn egress_status(transport: &HttpTransport) -> Result<EgressStatus> {
     send(transport, Method::GET, "/api/egress", |r| r).await
 }
 
-/// `change` holds only the settings to replace: share, via or panel.
+/// `change` holds only the settings to replace: share, via, panel or fallback.
 pub async fn update_egress(
     transport: &HttpTransport,
     change: serde_json::Value,

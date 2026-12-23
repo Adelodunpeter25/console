@@ -102,6 +102,28 @@ fun ServerInternet(
                     enabled = !busy,
                 )
             }
+            val fallback = current.fallback
+            if (fallback != null && current.via.isNotEmpty()) {
+                val name = current.peers.firstOrNull { it.id == current.via }?.name ?: "that server"
+                SectionDivider()
+                InternetRow(
+                    "Use direct when $name is offline",
+                    if (current.offline) {
+                        "$name is offline, so ${server.name} is going direct for now"
+                    } else {
+                        "Sites may block you while it is direct"
+                    },
+                ) {
+                    Switch(
+                        checked = fallback,
+                        onCheckedChange = { on ->
+                            test = null
+                            call { status = it.updateEgress(fallback = on) }
+                        },
+                        enabled = !busy,
+                    )
+                }
+            }
             SectionDivider()
             InternetRow("Check the connection", test ?: "See which address websites see") {
                 ActionButton(

@@ -61,6 +61,14 @@ func readLineTimeout(ctx context.Context, conn net.Conn) (string, error) {
 	}
 }
 
+// errRefused is the lender saying no, as opposed to not answering.
+var errRefused = errors.New("refused")
+
+type refusal struct{ reason string }
+
+func (r refusal) Error() string { return r.reason }
+func (r refusal) Unwrap() error { return errRefused }
+
 func handshake(ctx context.Context, conn net.Conn, addr string) error {
 	if _, err := io.WriteString(conn, addr+"\n"); err != nil {
 		return err
@@ -70,7 +78,7 @@ func handshake(ctx context.Context, conn net.Conn, addr string) error {
 		return err
 	}
 	if reply != "OK" {
-		return errors.New(strings.TrimPrefix(reply, "ERR "))
+		return refusal{strings.TrimPrefix(reply, "ERR ")}
 	}
 	return nil
 }

@@ -334,11 +334,13 @@ class OkHttpConsoleApi(
     override suspend fun updateEgress(
         share: Boolean?,
         via: String?,
+        fallback: Boolean?,
     ): EgressStatus {
         val body =
             buildJsonObject {
                 share?.let { put("share", it) }
                 via?.let { put("via", it) }
+                fallback?.let { put("fallback", it) }
             }
         return parseEgress(http.put("/api/egress", body.toString()))
     }
@@ -358,7 +360,13 @@ class OkHttpConsoleApi(
             (root["peers"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>().map {
                 EgressPeer(id = it.text("id"), name = it.text("name"), share = it.flag("share"))
             }
-        return EgressStatus(share = root.flag("share"), via = root.text("via"), peers = peers)
+        return EgressStatus(
+            share = root.flag("share"),
+            via = root.text("via"),
+            peers = peers,
+            fallback = (root["fallback"] as? JsonPrimitive)?.booleanOrNull,
+            offline = root.flag("offline"),
+        )
     }
 
     override suspend fun getSessionBootstrap(

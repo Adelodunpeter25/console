@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/cloudauth"
 )
@@ -30,6 +31,8 @@ type Settings struct {
 	Via string `json:"via"`
 	// Panel is the same choice for a desktop app's browser panel on this machine.
 	Panel string `json:"panel,omitempty"`
+	// Fallback goes direct while the chosen server cannot be reached.
+	Fallback bool `json:"fallback,omitempty"`
 	// PanelPort keeps the panel proxy at one address across restarts, so the
 	// app can apply it before the server answers.
 	PanelPort int `json:"panelPort,omitempty"`
@@ -103,6 +106,11 @@ type Service struct {
 	routes map[net.Conn]route
 
 	applyMu sync.Mutex
+
+	// openMu makes requests that arrive together find a server offline once.
+	openMu sync.Mutex
+	// down holds the servers found unreachable, by id, with the last check.
+	down map[string]time.Time
 }
 
 // SetOpener installs the iroh dialer once the endpoint is bound.
@@ -113,7 +121,7 @@ func (s *Service) SetOpener(open func(nodeID string) (net.Conn, error)) {
 }
 
 // dial connects to addr the way pick says: directly, or through a chosen server.
-// It never falls back from a server to a direct connection.
+// It goes direct instead of that server only when Fallback is on.
 func (s *Service) dial(ctx context.Context, pick func(Settings) string, addr string) (net.Conn, error) {
 	settings, err := LoadSettings(s.Dir)
 	if err != nil {
@@ -122,7 +130,7 @@ func (s *Service) dial(ctx context.Context, pick func(Settings) string, addr str
 	via := pick(settings)
 	// Local addresses mean this machine and its network, whatever the route.
 	if via == "" || isLocal(addr) {
-		return (&net.Dialer{Timeout: dialTimeout}).DialContext(ctx, "tcp", addr)
+		return direct(ctx, addr)
 	}
 	s.mu.Lock()
 	open := s.open
@@ -136,6 +144,9 @@ func (s *Service) dial(ctx context.Context, pick func(Settings) string, addr str
 		if peer, ok = FindPeer(s.Peers(), via); !ok {
 			return nil, fmt.Errorf("egress: server %q is not on this account", via)
 		}
+	}
+	if settings.Fallback {
+		return s.dialOrDirect(ctx, open, peer, addr)
 	}
 	conn, err := open(peer.NodeID)
 	if err != nil {

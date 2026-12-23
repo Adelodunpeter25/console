@@ -70,9 +70,10 @@ func (s *Service) cut(r route) {
 
 // Change is a partial update; nil fields stay as they are.
 type Change struct {
-	Share *bool   `json:"share"`
-	Via   *string `json:"via"`
-	Panel *string `json:"panel"`
+	Share    *bool   `json:"share"`
+	Fallback *bool   `json:"fallback"`
+	Via      *string `json:"via"`
+	Panel    *string `json:"panel"`
 }
 
 // ErrUnknownServer rejects a route to a server this account does not have.
@@ -107,8 +108,16 @@ func (s *Service) Apply(ctx context.Context, c Change) (Settings, error) {
 	if c.Share != nil {
 		next.Share = *c.Share
 	}
+	if c.Fallback != nil {
+		next.Fallback = *c.Fallback
+	}
 	if err := SaveSettings(s.Dir, next); err != nil {
 		return old, err
+	}
+	if next.Fallback != old.Fallback {
+		s.forgetDown()
+		s.cut(routeAgent)
+		s.cut(routePanel)
 	}
 	if next.Via != old.Via {
 		s.cut(routeAgent)

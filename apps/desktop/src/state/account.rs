@@ -937,6 +937,11 @@ impl ConsoleDesktopApp {
                         .await
                         .map(Some)
                 }
+                Some(InternetAction::Fallback(on)) => {
+                    update_egress(transport, serde_json::json!({ "fallback": on }))
+                        .await
+                        .map(Some)
+                }
                 Some(InternetAction::Test) => test_egress(transport).await.map(|ip| {
                     test = Some(format!("Websites see {ip}"));
                     None
