@@ -41,6 +41,7 @@ class DictationRepository(
         audio: ByteArray,
     ) {
         clearError(sessionId)
+        chatRepo.forgetSentAs(sessionId)
         _transcribing.update { it + sessionId }
         scope.launch {
             try {

@@ -222,6 +222,11 @@ class ChatRepository(
         sentDrafts[draftId] = sessionId
     }
 
+    /** Every new chat reuses one draft id, so a forward left by the last send must not catch the next one. */
+    fun forgetSentAs(draftId: String) {
+        sentDrafts.remove(draftId)
+    }
+
     /** The session a new chat's draft was sent as, or [id] itself. */
     fun sentAs(id: String): String = sentDrafts[id] ?: id
 
