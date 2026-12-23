@@ -36,7 +36,10 @@ fn main() {
 fn emit_build_config() {
     println!("cargo:rerun-if-env-changed=SENTRY_DSN");
     println!("cargo:rerun-if-env-changed=SENTRY_ENVIRONMENT");
-    println!("cargo:rerun-if-changed=../../../.env.local");
+    // Cargo treats a missing watched file as changed and rebuilds every time.
+    if std::path::Path::new("../../../.env.local").exists() {
+        println!("cargo:rerun-if-changed=../../../.env.local");
+    }
     let mut dsn = std::env::var("SENTRY_DSN").unwrap_or_default();
     let mut env_name = std::env::var("SENTRY_ENVIRONMENT").unwrap_or_default();
     if dsn.trim().is_empty() || env_name.trim().is_empty() {

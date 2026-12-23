@@ -56,15 +56,17 @@ jobs:
           key: macos-universal
 
       # One cargo invocation compiles both architectures in parallel; the
-      # packaging steps below then find them already built. Intel
+      # packaging steps below only bundle the results. Intel
       # cross-compiles via the universal macOS SDK. --keep-going lets one
       # architecture finish when the other fails.
       - name: Compile both architectures
         working-directory: apps/desktop
-        run: >
-          cargo build -p console-app --release --locked --keep-going
-          --target x86_64-apple-darwin
-          --target aarch64-apple-darwin
+        run: |
+          # Never package a binary restored from the cache.
+          rm -f target/*-apple-darwin/release/console
+          cargo build -p console-app --release --locked --keep-going \
+            --target x86_64-apple-darwin \
+            --target aarch64-apple-darwin
 
       - name: Package Console.app (arm64)
         if: ${{ !cancelled() }}
@@ -76,7 +78,7 @@ jobs:
             --app-name "Console" \
             --target aarch64-apple-darwin \
             --out-dir "$RUNNER_TEMP/dist" \
-            --locked
+            --skip-build
           # ditto preserves codesigning and resource forks inside the zip.
           ditto -c -k --sequesterRsrc --keepParent \
             "$RUNNER_TEMP/dist/Console.app" \
@@ -92,7 +94,7 @@ jobs:
             --app-name "Console" \
             --target x86_64-apple-darwin \
             --out-dir "$RUNNER_TEMP/dist" \
-            --locked
+            --skip-build
           # ditto preserves codesigning and resource forks inside the zip.
           ditto -c -k --sequesterRsrc --keepParent \
             "$RUNNER_TEMP/dist/Console.app" \

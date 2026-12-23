@@ -13,6 +13,7 @@ OUT_DIR="$DESKTOP_DIR/dist"
 TARGET_TRIPLE=""
 SIGN_IDENTITY="-"
 MAIN_ENTITLEMENTS=""
+SKIP_BUILD=false
 EXTRA_CARGO_ARGS=()
 
 while [[ $# -gt 0 ]]; do
@@ -54,6 +55,11 @@ while [[ $# -gt 0 ]]; do
         --sign)
             SIGN_IDENTITY="$2"
             shift 2
+            ;;
+        # Package the binary already in target/ instead of running cargo.
+        --skip-build)
+            SKIP_BUILD=true
+            shift
             ;;
         --main-entitlements)
             MAIN_ENTITLEMENTS="$2"
@@ -128,13 +134,16 @@ if [[ "$IS_RELEASE" == true || "$MODE" == "prod" ]]; then
     TARGET_SUBDIR="release"
 fi
 
-echo "==> Building binary with cargo..."
 if [[ -n "$TARGET_TRIPLE" ]]; then
     BUILD_FLAGS+=("--target" "$TARGET_TRIPLE")
 fi
-if [[ ${#EXTRA_CARGO_ARGS[@]} -gt 0 ]]; then
+if [[ "$SKIP_BUILD" == true ]]; then
+    echo "==> Using the binary already built..."
+elif [[ ${#EXTRA_CARGO_ARGS[@]} -gt 0 ]]; then
+    echo "==> Building binary with cargo..."
     cargo build "${BUILD_FLAGS[@]}" "${EXTRA_CARGO_ARGS[@]}"
 else
+    echo "==> Building binary with cargo..."
     cargo build "${BUILD_FLAGS[@]}"
 fi
 
