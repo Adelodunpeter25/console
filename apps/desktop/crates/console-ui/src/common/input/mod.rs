@@ -172,6 +172,11 @@ pub struct ComposerLargePaste {
     pub range: Range<usize>,
 }
 
+/// Blank space a chip insert reserves around its label: room for the icon on
+/// the left, and a visible gap past the pill's overhang on the right.
+const MENTION_LEAD: &str = "       ";
+const MENTION_TRAIL: &str = "  ";
+
 /// Thousands-grouped number for chip labels: `5214` → `5,214`, `273` → `273`.
 /// The first group is 1–3 digits — exactly `len % 3` when that is nonzero,
 /// otherwise a full three.
@@ -512,26 +517,82 @@ impl ComposerInput {
         self
     }
 
-    /// Delete a mention chip together with the padding its insert added: the
-    /// run of spaces reserved for the icon before the label, and the two
-    /// trailing spaces. Deleting only the label would leave that reservation
-    /// behind as plain blank space.
-    ///
-    /// The preceding run is consumed from all the reserved spaces plus any
-    /// real separator the user already had — removing the chip entirely, so
-    /// neighbors rejoin across the vacated gap. Only the single trailing
-    /// space the insert added is folded in; anything beyond it is the user's
-    /// own spacing.
+    /// A chip's range widened over the blank padding its insert reserved, so
+    /// removing it never strands that padding as plain spaces. Capped at the
+    /// reserved counts: spaces beyond them are the user's own, or belong to a
+    /// neighboring chip.
+    fn mention_atom_range(&self, mention: &ComposerMention) -> Range<usize> {
+        let bytes = self.content.as_bytes();
+        let Range { start, end } = mention.range;
+        let lead = bytes[..start]
+            .iter()
+            .rev()
+            .take(MENTION_LEAD.len())
+            .take_while(|&&b| b == b' ')
+            .count();
+        let trail = bytes[end..]
+            .iter()
+            .take(MENTION_TRAIL.len())
+            .take_while(|&&b| b == b' ')
+            .count();
+        start - lead..end + trail
+    }
+
+    /// Delete a mention chip with its reserved padding. When that would leave
+    /// the user's spaces from both sides touching (or one at the start of a
+    /// line), one goes too, unless it is the next chip's own padding.
     fn remove_mention_atom(&mut self, mention: ComposerMention, cx: &mut Context<Self>) {
-        let mut start = mention.range.start;
-        while start > 0 && self.content.as_bytes()[start - 1] == b' ' {
-            start -= 1;
+        let mut range = self.mention_atom_range(&mention);
+        let after = &self.content[range.end..];
+        let next_text = range.end + (after.len() - after.trim_start_matches(' ').len());
+        let boundary_before = self.content[..range.start]
+            .chars()
+            .next_back()
+            .is_none_or(char::is_whitespace);
+        if boundary_before
+            && next_text > range.end
+            && !self.mentions.iter().any(|m| m.range.start == next_text)
+        {
+            range.end += 1;
         }
-        let mut end = mention.range.end;
-        if self.content[end..].starts_with(' ') {
-            end += 1;
+        self.replace_range(range, "", cx);
+    }
+
+    /// Backspace with the caret on or just past a chip removes the whole chip.
+    fn remove_mention_before_caret(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.mode != FieldMode::Composer || !self.selected_range.is_empty() {
+            return false;
         }
-        self.replace_range(start..end, "", cx);
+        let cursor = self.cursor_offset();
+        let hit = self
+            .mentions
+            .iter()
+            .find(|m| m.range.end <= cursor && cursor <= self.mention_atom_range(m).end)
+            .cloned();
+        let found = hit.is_some();
+        if let Some(mention) = hit {
+            self.remove_mention_atom(mention, cx);
+        }
+        found
+    }
+
+    /// Forward delete with the caret on or just before a chip removes the
+    /// whole chip.
+    fn remove_mention_after_caret(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.mode != FieldMode::Composer || !self.selected_range.is_empty() {
+            return false;
+        }
+        let cursor = self.cursor_offset();
+        let hit = self
+            .mentions
+            .iter()
+            .find(|m| self.mention_atom_range(m).start <= cursor && cursor <= m.range.start)
+            .cloned();
+        let found = hit.is_some();
+        if let Some(mention) = hit {
+            self.remove_mention_atom(mention, cx);
+        }
+        found
     }
 
     /// Turn the field into a search box: Enter submits without clearing, so
@@ -792,7 +853,7 @@ impl ComposerInput {
             .mentions
             .iter()
             .find(|mention| mention.path == path)
-            .map(|mention| mention.range.clone());
+            .map(|mention| self.mention_atom_range(mention));
         if let Some(range) = range {
             self.replace_range(range, text, cx);
         }
@@ -852,8 +913,23 @@ impl ComposerInput {
         cx: &mut Context<Self>,
     ) {
         self.apply_text_splice(range, new_label);
+        // Progress ticks resize the label under a live caret; left alone it
+        // would drift into the chip and the next keystroke would break it.
+        let new_end = range.start + new_label.len();
+        let shift = |offset: usize| {
+            if offset >= range.end {
+                offset - range.end + new_end
+            } else {
+                offset.min(new_end)
+            }
+        };
+        self.selected_range = shift(self.selected_range.start)..shift(self.selected_range.end);
+        self.marked_range = self
+            .marked_range
+            .take()
+            .map(|marked| shift(marked.start)..shift(marked.end));
         self.mentions.push(ComposerMention {
-            range: range.start..(range.start + new_label.len()),
+            range: range.start..new_end,
             path: path.to_string(),
             label: new_label.to_string(),
         });
@@ -930,14 +1006,15 @@ impl ComposerInput {
                 .chars()
                 .next_back()
                 .is_some_and(|c| c.is_whitespace());
-        let prefix = if start == 0 || prev_is_whitespace {
-            "       "
+        let separator = if start == 0 || prev_is_whitespace {
+            ""
         } else {
-            "        "
+            " "
         };
+        let prefix = format!("{separator}{MENTION_LEAD}");
         // The pill's wash overhangs the label on the right, so one trailing
         // space leaves no visible gap before the next word; two do.
-        let insert_text = format!("{prefix}{label}  ");
+        let insert_text = format!("{prefix}{label}{MENTION_TRAIL}");
         let lead = prefix.len();
         let mention_len = label.len();
         self.replace_range(start..end, &insert_text, cx);
@@ -1660,17 +1737,8 @@ impl ComposerInput {
             cx.emit(ComposerEvent::BackspaceOnEmpty);
             return;
         }
-        if matches!(self.mode, FieldMode::Composer) && self.selected_range.is_empty() {
-            let cursor = self.cursor_offset();
-            if let Some(mention) = self
-                .mentions
-                .iter()
-                .find(|m| m.range.end == cursor)
-                .cloned()
-            {
-                self.remove_mention_atom(mention, cx);
-                return;
-            }
+        if self.remove_mention_before_caret(cx) {
+            return;
         }
         if self.selected_range.is_empty() {
             self.select_to(self.previous_boundary(self.cursor_offset()), cx);
@@ -1679,17 +1747,8 @@ impl ComposerInput {
     }
 
     fn delete(&mut self, _: &Delete, window: &mut Window, cx: &mut Context<Self>) {
-        if matches!(self.mode, FieldMode::Composer) && self.selected_range.is_empty() {
-            let cursor = self.cursor_offset();
-            if let Some(mention) = self
-                .mentions
-                .iter()
-                .find(|m| m.range.start == cursor)
-                .cloned()
-            {
-                self.remove_mention_atom(mention, cx);
-                return;
-            }
+        if self.remove_mention_after_caret(cx) {
+            return;
         }
         if self.selected_range.is_empty() {
             self.select_to(self.next_boundary(self.cursor_offset()), cx);
@@ -1717,6 +1776,9 @@ impl ComposerInput {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.remove_mention_before_caret(cx) {
+            return;
+        }
         if self.selected_range.is_empty() {
             self.select_to(
                 previous_word_boundary(&self.content, self.cursor_offset()),
@@ -1732,6 +1794,9 @@ impl ComposerInput {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.remove_mention_after_caret(cx) {
+            return;
+        }
         if self.selected_range.is_empty() {
             self.select_to(next_word_boundary(&self.content, self.cursor_offset()), cx);
         }
