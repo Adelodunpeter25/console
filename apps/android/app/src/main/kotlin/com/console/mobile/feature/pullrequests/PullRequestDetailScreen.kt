@@ -56,6 +56,7 @@ import com.console.mobile.ui.components.common.new.SkeletonBlock
 import com.console.mobile.ui.components.common.new.TintPill
 import com.console.mobile.ui.theme.ConsoleMonoFamily
 import com.console.mobile.ui.theme.NewTheme
+import console.v1.PullRequestCommit
 import console.v1.PullRequestDetail
 import console.v1.PullRequestFile
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
@@ -66,11 +67,16 @@ import io.github.lyxnx.compose.ui.tablericons.outline.CircleX
 import io.github.lyxnx.compose.ui.tablericons.outline.Clock
 import io.github.lyxnx.compose.ui.tablericons.outline.ExternalLink
 import io.github.lyxnx.compose.ui.tablericons.outline.FileDiff
+import io.github.lyxnx.compose.ui.tablericons.outline.GitCommit
 import io.github.lyxnx.compose.ui.tablericons.outline.GitPullRequest
 import io.github.lyxnx.compose.ui.tablericons.outline.Message
 import io.github.lyxnx.compose.ui.tablericons.outline.Terminal2
 import io.github.lyxnx.compose.ui.tablericons.outline.UserCheck
 import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 @Composable
 fun PullRequestDetailScreen(
@@ -89,6 +95,7 @@ fun PullRequestDetailScreen(
     var reload by remember { mutableStateOf(0) }
     val context = LocalContext.current
     var mergeSheet by remember { mutableStateOf(false) }
+    var commitsSheet by remember { mutableStateOf(false) }
     var checksSheet by remember { mutableStateOf(false) }
     var reviewsSheet by remember { mutableStateOf(false) }
     var commentsSheet by remember { mutableStateOf(false) }
@@ -129,6 +136,7 @@ fun PullRequestDetailScreen(
                         onReviews = { reviewsSheet = true },
                         onComments = { commentsSheet = true },
                         onFiles = onOpenFiles,
+                        onCommits = { commitsSheet = true },
                         onSessions = {
                             val only = d.linked_sessions.singleOrNull()
                             if (only != null) onOpenSession(only.id) else sessionsSheet = true
@@ -197,6 +205,11 @@ fun PullRequestDetailScreen(
                     },
                 )
             }
+        }
+    }
+    if (commitsSheet) {
+        BaseSheet(onDismiss = { commitsSheet = false }, title = "Commits", scrollable = false) {
+            CommitList(d.commits)
         }
     }
     if (reviewsSheet) {
@@ -294,6 +307,7 @@ private fun OverviewPage(
     onReviews: () -> Unit,
     onComments: () -> Unit,
     onFiles: () -> Unit,
+    onCommits: () -> Unit,
     onSessions: () -> Unit,
 ) {
     val s = d.summary ?: return
@@ -380,6 +394,18 @@ private fun OverviewPage(
                     onClick = onFiles,
                 )
                 RowDivider()
+                val latest = d.commits.lastOrNull()
+                if (latest != null) {
+                    val count = if (d.commits.size >= COMMITS_LIMIT) "$COMMITS_LIMIT+" else "${d.commits.size}"
+                    OverviewRow(
+                        icon = TablerIcons.Outline.GitCommit,
+                        tint = NewTheme.TextSecondary,
+                        title = if (d.commits.size == 1) "1 commit" else "$count commits",
+                        subtitle = "Latest: ${prTimeAgo(latest.committed_at)} · ${latest.message}",
+                        onClick = onCommits,
+                    )
+                    RowDivider()
+                }
                 val comments = "${d.comments.size}${if (d.comments_has_more) "+" else ""}"
                 OverviewRow(
                     icon = TablerIcons.Outline.Message,
@@ -509,6 +535,74 @@ private fun ActivityList(
                 if (rest.first.isNotBlank()) CustomMarkdown(content = rest.first)
             }
         }
+    }
+}
+
+/** The server sends at most this many commits. */
+private const val COMMITS_LIMIT = 100
+
+@Composable
+private fun CommitList(commits: List<PullRequestCommit>) {
+    // Newest first; the server sends them oldest first.
+    val days = remember(commits) { commits.asReversed().groupBy { commitDay(it.committed_at) }.toList() }
+    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 520.dp)) {
+        days.forEach { (day, rows) ->
+            item(key = "day-$day") {
+                Text(
+                    day,
+                    color = NewTheme.TextMuted,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(start = 4.dp, top = 10.dp, bottom = 4.dp),
+                )
+            }
+            items(rows.size, key = { rows[it].sha }) { CommitRow(rows[it]) }
+        }
+    }
+}
+
+@Composable
+private fun CommitRow(commit: PullRequestCommit) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(Modifier.size(28.dp).clip(CircleShape).background(NewTheme.Card), contentAlignment = Alignment.Center) {
+            Text(commit.author.take(2).uppercase(), color = NewTheme.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(commit.message, color = NewTheme.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium, lineHeight = 19.sp)
+            Text(
+                buildAnnotatedString {
+                    append("${commit.author} · ${prTimeAgo(commit.committed_at)}")
+                    val checks =
+                        when (commit.checks_state) {
+                            "passing" -> "✓ passed" to NewTheme.Success
+                            "failing" -> "✕ failed" to NewTheme.Danger
+                            "pending" -> "● running" to NewTheme.Warning
+                            else -> null
+                        }
+                    if (checks != null) {
+                        append(" · ")
+                        withStyle(SpanStyle(color = checks.second)) { append(checks.first) }
+                    }
+                },
+                color = NewTheme.TextMuted,
+                fontSize = 12.sp,
+            )
+        }
+    }
+}
+
+private fun commitDay(iso: String): String {
+    val day =
+        runCatching { Instant.parse(iso).atZone(ZoneId.systemDefault()).toLocalDate() }.getOrNull()
+            ?: return "Earlier"
+    val today = LocalDate.now()
+    return when (day) {
+        today -> "Today"
+        today.minusDays(1) -> "Yesterday"
+        else -> day.format(DateTimeFormatter.ofPattern("MMM d, yyyy"))
     }
 }
 
