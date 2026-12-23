@@ -67,30 +67,6 @@ jobs:
             cua-asset: libcua_driver_sdk-linux-arm64.so
             voxl-triple: aarch64-unknown-linux-gnu
             voxl-asset: libvoxl-linux-arm64.so
-          - os-suffix: macos-x64
-            runner: macos-15
-            goos: darwin
-            goarch: amd64
-            bin: console-macos-x64
-            fff-asset: c-lib-x86_64-apple-darwin.dylib
-            lib-asset: libfff_c-macos-x64.dylib
-            cua-driver: darwin-x64
-            cua-lib: libcua_driver_sdk.dylib
-            cua-asset: libcua_driver_sdk-macos-x64.dylib
-            voxl-triple: x86_64-apple-darwin
-            voxl-asset: libvoxl-macos-x64.dylib
-          - os-suffix: macos-arm64
-            runner: macos-15
-            goos: darwin
-            goarch: arm64
-            bin: console-macos-arm64
-            fff-asset: c-lib-aarch64-apple-darwin.dylib
-            lib-asset: libfff_c-macos-arm64.dylib
-            cua-driver: darwin-arm64
-            cua-lib: libcua_driver_sdk.dylib
-            cua-asset: libcua_driver_sdk-macos-arm64.dylib
-            voxl-triple: aarch64-apple-darwin
-            voxl-asset: libvoxl-macos-arm64.dylib
           # The .exe suffix is explicit (bin) because Windows will not
           # execute a binary without it.
           - os-suffix: windows-x64
@@ -222,11 +198,80 @@ jobs:
             ${{ matrix.voxl-asset }}
           if-no-files-found: error
 
+  # Both Mac builds share one runner, so a run only has to acquire one.
+  build-macos:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v7
+
+      # Must match the `go` directive in apps/*/go.mod (source of truth).
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: "1.26.10"
+          cache-dependency-path: apps/server-go/go.sum
+
+      # Each architecture lands in out/<os-suffix> only once it is complete, so
+      # one failing neither stops the other nor publishes a partial set.
+      - name: Build console binaries and sidecars
+        env:
+          CGO_ENABLED: 1
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN_SERVER }}
+          CONSOLE_BUILD_NUMBER: ${{ github.run_number }}
+          # Must match fetch-cua-lib.sh VERSION and the runtime ABI check.
+          CUA_VERSION: "0.73.7"
+        run: |
+          build() {
+            local goarch="$1" suffix="$2" triple="$3" cua="$4"
+            local tmp
+            tmp="$(mktemp -d)"
+            GOOS=darwin GOARCH="$goarch" go -C apps/server-go build -trimpath \
+              -ldflags="-s -w
+              -X github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport.dsn=${SENTRY_DSN}
+              -X github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport.release=console-server@${CONSOLE_BUILD_NUMBER}" \
+              -o "$tmp/console-$suffix" ./cmd/console
+            curl -fL --retry 5 --retry-all-errors --retry-delay 5 \
+              "https://github.com/dmtrKovalenko/fff/releases/download/0.11.1-nightly.ab3002a/c-lib-$triple.dylib" \
+              -o "$tmp/libfff_c-$suffix.dylib"
+            curl -fL --retry 5 --retry-all-errors --retry-delay 5 \
+              "https://github.com/trycua/cua/releases/download/cua-driver-rs-v${CUA_VERSION}/trycua-cua-driver-$cua-${CUA_VERSION}.tgz" \
+              -o "$tmp/driver.tgz"
+            tar -xzf "$tmp/driver.tgz" -C "$tmp" package/libcua_driver_sdk.dylib
+            mv "$tmp/package/libcua_driver_sdk.dylib" "$tmp/libcua_driver_sdk-$suffix.dylib"
+            rm -rf "$tmp/driver.tgz" "$tmp/package"
+            local voxl_dir
+            voxl_dir="$(go -C apps/server-go mod download -json github.com/Adelodunpeter25/voxl-go@v0.4.1-0.20261121122719-bf233246a93f | python3 -c 'import sys,json; print(json.load(sys.stdin)["Dir"])')"
+            cp "$voxl_dir/libs/$triple/libvoxl.dylib" "$tmp/libvoxl-$suffix.dylib"
+            mkdir -p out
+            mv "$tmp" "out/$suffix"
+          }
+          failed=0
+          set +e
+          (set -euo pipefail; build amd64 macos-x64 x86_64-apple-darwin darwin-x64)
+          [[ $? -eq 0 ]] || failed=1
+          (set -euo pipefail; build arm64 macos-arm64 aarch64-apple-darwin darwin-arm64)
+          [[ $? -eq 0 ]] || failed=1
+          exit "$failed"
+
+      - name: Upload macos-x64 artifact
+        if: ${{ !cancelled() && hashFiles('out/macos-x64/*') != '' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: console-macos-x64
+          path: out/macos-x64/
+
+      - name: Upload macos-arm64 artifact
+        if: ${{ !cancelled() && hashFiles('out/macos-arm64/*') != '' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: console-macos-arm64
+          path: out/macos-arm64/
+
   # Single publisher: the matrix jobs previously uploaded to the same
   # rolling release in parallel, racing inside action-gh-release. Builds
   # stay parallel; only this job mutates the release.
   publish:
-    needs: build
+    needs: [build, build-macos]
     # Publish whichever platforms built.
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
