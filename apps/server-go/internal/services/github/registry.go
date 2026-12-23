@@ -100,8 +100,21 @@ func githubCatalog() []methodDef {
 		}), handler: (*Runtime).CiRuns},
 		{name: "ci.jobs", description: "Jobs of one workflow run, with each step's conclusion and the job URL. Pass filter: 'failed' to see only failures.", args: prTarget(false, map[string]ArgSpec{
 			"run_id": integer(true, "workflow run id from ci.runs"),
-			"filter": str(false, "latest or failed"),
+			"filter": str(false, "latest (default) or failed"),
 		}), handler: (*Runtime).CiJobs},
+		{name: "ci.logs", description: "The end of one job's log, timestamps removed. error_lines gives the line numbers of GitHub's errors; page back with before.", args: prTarget(false, map[string]ArgSpec{
+			"job_id": integer(true, "job id from ci.jobs"),
+			"lines":  integer(false, "lines to return, default 200, at most 1000"),
+			"before": integer(false, "return the lines before this line number, e.g. a result's first_line"),
+		}), handler: (*Runtime).CiLogs},
+		{name: "ci.rerun", description: "Re-run a workflow run (run_id), only its failed jobs (run_id with failed: true), or one job (job_id). Dependent jobs re-run too. Follow with ci.watch({sha: head_sha}).", requiresFullAccess: true, args: prTarget(false, map[string]ArgSpec{
+			"run_id": integer(false, "workflow run id from ci.runs"),
+			"job_id": integer(false, "job id from ci.jobs; use instead of run_id"),
+			"failed": boolean(false, "with run_id, re-run only the failed jobs"),
+		}), handler: (*Runtime).CiRerun},
+		{name: "ci.cancel", description: "Cancel a queued or running workflow run.", requiresFullAccess: true, args: prTarget(false, map[string]ArgSpec{
+			"run_id": integer(true, "workflow run id from ci.runs"),
+		}), handler: (*Runtime).CiCancel},
 		{name: "ci.watch", description: "Watch a commit's GitHub Actions runs in the background. The session wakes once, when every run has finished, with the pass/fail result. Pass branch (its current head) or sha. If CI already finished, the result comes back immediately.", args: prTarget(false, map[string]ArgSpec{
 			"branch": str(false, "branch whose current head commit to watch"),
 			"sha":    str(false, "commit SHA to watch; takes precedence over branch"),

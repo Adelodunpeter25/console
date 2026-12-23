@@ -26,10 +26,10 @@ Do not guess names or arguments:
 - `github.describe({name: "pr.read"})` — full argument docs and an example call
 
 Read methods: `pr.list`, `pr.read`, `pr.comments`, `pr.threads`,
-`pr.files`, `pr.diff`, `ci.runs`, `ci.jobs`, `ci.watches`, `issues.list`, `issues.read`,
+`pr.files`, `pr.diff`, `ci.runs`, `ci.jobs`, `ci.logs`, `ci.watches`, `issues.list`, `issues.read`,
 `branch`. Write methods (full-access only): `pr.create`, `pr.update`,
 `pr.comment`, `pr.reply_thread`, `pr.resolve_thread`, `pr.merge`,
-`pr.close`, `pr.reopen`, `pr.ready`, `pr.link`, `pr.unlink`, `ci.watch`, `ci.unwatch`, `issues.create`, `issues.comment`.
+`pr.close`, `pr.reopen`, `pr.ready`, `pr.link`, `pr.unlink`, `ci.watch`, `ci.unwatch`, `ci.rerun`, `ci.cancel`, `issues.create`, `issues.comment`.
 
 ## Rules
 
@@ -68,6 +68,12 @@ Read methods: `pr.list`, `pr.read`, `pr.comments`, `pr.threads`,
   SHA, URL) across branches; `ci.jobs({run_id, filter: "failed"})` shows the
   jobs and steps that failed. For a PR's own head-commit checks, use
   `pr.read`'s `checks` array instead.
+- `ci.logs({job_id})` returns the end of a job's log. `error_lines` marks
+  GitHub's errors; page back with `before: first_line`.
+- `ci.rerun({run_id})` re-runs a run, `{run_id, failed: true}` only its
+  failed jobs, `{job_id}` one job. Then `ci.watch({sha: head_sha})`. Re-run
+  for timeouts and flakes, not for real failures. `ci.cancel({run_id})` stops
+  a run. Never shell out to `gh run` for any of this.
 - `ci.watch({branch})` (or `{sha}`) waits for CI in the background: after
   pushing, call it and stop. The session wakes once when every run of that
   commit has finished, with a pass or fail summary; if CI already finished it

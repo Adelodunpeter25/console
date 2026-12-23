@@ -307,7 +307,7 @@ func (s *Service) HandleGitHubWebhook(headers map[string]string, body []byte) ([
 		}
 		signal = fmt.Sprintf("has a failing check (%s)", c.Name)
 		// One wake per commit, however many of its checks fail.
-		dedupe = append(dedupe, fmt.Sprintf("checks|%s/%s|%s", owner, repo, c.HeadSHA))
+		dedupe = append(dedupe, checksKey(owner, repo, c.HeadSHA))
 	default:
 		return nil, nil
 	}
@@ -397,6 +397,19 @@ func (s *Service) flushComments(key, owner, repo string, number uint32) {
 	for _, session := range sessions {
 		s.Wake(Wake{SessionID: session.Id, Prompt: prompt})
 	}
+}
+
+// ForgetCheckFailure lets a re-run commit wake its linked sessions again,
+// which the one-wake-per-commit claim would otherwise swallow.
+func (s *Service) ForgetCheckFailure(owner, repo, sha string) {
+	if s.database == nil {
+		return
+	}
+	_, _ = s.database.Global().Exec(`DELETE FROM github_webhook_deliveries WHERE key = ?`, checksKey(strings.ToLower(owner), strings.ToLower(repo), sha))
+}
+
+func checksKey(owner, repo, sha string) string {
+	return fmt.Sprintf("checks|%s/%s|%s", owner, repo, sha)
 }
 
 // claimDeliveries records every key and reports false when any was already

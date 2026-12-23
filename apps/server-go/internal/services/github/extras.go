@@ -115,6 +115,7 @@ func (r *Runtime) CiRuns(ctx context.Context, args map[string]any) (*jskernel.Re
 			"conclusion": run.Conclusion, "head_sha": run.HeadSHA,
 			"head_branch": run.HeadBranch, "url": run.HTMLURL,
 			"created_at": run.CreatedAt, "updated_at": run.UpdatedAt,
+			"run_attempt": run.RunAttempt,
 		})
 	}
 	out["runs"] = runs
