@@ -38,77 +38,70 @@ impl ConsoleDesktopApp {
     /// pane project-path fallback, then open it as a workspace tab.
     pub fn open_file_link(&mut self, link: String, pane_id: &str, cx: &mut Context<Self>) {
         use console_shared::markdown::file_links as links;
-        let line = links::parse_line_suffix(&link);
         let cwd = self.transcript_for_pane(pane_id).read(cx).session_cwd();
         let project_path = self
             .selected_project_for_pane(pane_id)
             .map(|project| project.path);
-        let resolved = expand_link_home(links::resolve_file_link(
-            &link,
-            cwd.as_deref(),
-            project_path.as_deref(),
-        ));
-
-        // Resolution is the server's call, not this machine's disk. Non-bare
-        // links (absolute or directory-qualified) open directly; the fs
-        // endpoints resolve them server-side. A bare name (`file_tree.rs`)
-        // only resolves when the file sits in the cwd, so search the project
-        // for it instead of opening a path that may not be there. The split
-        // is created only when a tab is about to open in it: a bare name
-        // still needs a server-side search first, and an early split would
-        // sit on the chat empty state for that whole round trip.
-        if !links::is_bare_file_name(&link) {
-            let target_pane = self.target_subtab_pane_id();
-            if is_html_path(&resolved) {
-                self.open_html_in_browser_tab(&target_pane, resolved, cx);
+        // The plan comes from console-shared, decided without touching this
+        // machine's disk: non-bare links open directly (the fs endpoints
+        // resolve them server-side), bare names search the server's project
+        // first. The split is created only when a tab is about to open in
+        // it: a bare name still needs a server-side search first, and an
+        // early split would sit on the chat empty state for that whole round
+        // trip.
+        let open = |this: &mut Self, path: String, line: Option<u32>, cx: &mut Context<Self>| {
+            let target_pane = this.target_subtab_pane_id();
+            if is_html_path(&path) {
+                this.open_html_in_browser_tab(&target_pane, path, cx);
             } else if let Some(line) = line {
-                self.open_file_tab_at_line(&target_pane, resolved, line, None, cx);
+                this.open_file_tab_at_line(&target_pane, path, line, None, cx);
             } else {
-                self.open_file_tab_in_pane(&target_pane, resolved, cx);
+                this.open_file_tab_in_pane(&target_pane, path, cx);
             }
-            return;
-        }
-        let name = links::strip_line_suffix(link.trim()).to_owned();
-        let root = project_path.or_else(|| cwd.clone());
-        let client = self.client_for_pane(pane_id);
-        cx.spawn(async move |entity, cx| {
-            let found = client
-                .assist
-                .search_files(None, &name, root.as_deref(), false)
-                .await
-                .map(|response| response.items)
-                .unwrap_or_default();
-            // The search is fuzzy; keep only files actually named `name`.
-            let candidates: Vec<String> = found
-                .into_iter()
-                .filter(|item| !item.is_dir)
-                .map(|item| item.absolute_path)
-                .filter(|path| {
-                    std::path::Path::new(path)
-                        .file_name()
-                        .and_then(|n| n.to_str())
-                        .is_some_and(|n| n.eq_ignore_ascii_case(&name))
-                })
-                .collect();
-            let chosen = links::closest_match(cwd.as_deref(), &candidates)
-                .map(str::to_owned)
-                .unwrap_or(resolved);
-            cx.update(|cx| {
-                if let Some(app) = entity.upgrade() {
-                    app.update(cx, |this, cx| {
-                        let target_pane = this.target_subtab_pane_id();
-                        if is_html_path(&chosen) {
-                            this.open_html_in_browser_tab(&target_pane, chosen, cx);
-                        } else if let Some(line) = line {
-                            this.open_file_tab_at_line(&target_pane, chosen, line, None, cx);
-                        } else {
-                            this.open_file_tab_in_pane(&target_pane, chosen, cx);
+        };
+        match links::plan_file_link(&link, cwd.as_deref(), project_path.as_deref(), expand_link_home)
+        {
+            links::FileLinkPlan::Open { path, line } => open(self, path, line, cx),
+            links::FileLinkPlan::Search {
+                name,
+                fallback: resolved,
+                line,
+            } => {
+                let root = project_path.or_else(|| cwd.clone());
+                let client = self.client_for_pane(pane_id);
+                cx.spawn(async move |entity, cx| {
+                    let found = client
+                        .assist
+                        .search_files(None, &name, root.as_deref(), false)
+                        .await
+                        .map(|response| response.items)
+                        .unwrap_or_default();
+                    // The search is fuzzy; keep only files actually named `name`.
+                    let candidates: Vec<String> = found
+                        .into_iter()
+                        .filter(|item| !item.is_dir)
+                        .map(|item| item.absolute_path)
+                        .filter(|path| {
+                            std::path::Path::new(path)
+                                .file_name()
+                                .and_then(|n| n.to_str())
+                                .is_some_and(|n| n.eq_ignore_ascii_case(&name))
+                        })
+                        .collect();
+                    let chosen = links::closest_match(cwd.as_deref(), &candidates)
+                        .map(str::to_owned)
+                        .unwrap_or(resolved);
+                    cx.update(|cx| {
+                        if let Some(app) = entity.upgrade() {
+                            app.update(cx, |this, cx| {
+                                open(this, chosen, line, cx);
+                            });
                         }
                     });
-                }
-            });
-        })
-        .detach();
+                })
+                .detach();
+            }
+        }
     }
 
     /// Resolve a transcript file link and download that single file into this
