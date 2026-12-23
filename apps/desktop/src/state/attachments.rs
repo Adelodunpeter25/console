@@ -336,49 +336,6 @@ impl ConsoleDesktopApp {
         self.focus_composer_for(&focus_pane_id, window, cx);
     }
 
-    /// Open the native file picker and stage the chosen image. Dismissing the
-    /// dialog is a silent no-op, like the folder picker. The target pane is
-    /// captured up front so the chip lands where the picker was opened even
-    /// if focus moved while the dialog was open.
-    pub fn pick_image(&mut self, pane_id: &str, cx: &mut Context<Self>) {
-        let pane_id = pane_id.to_string();
-        let entity = cx.entity().downgrade();
-        let window_handle = self.main_window_handle;
-        let focus = self.composer_focus_handle(&pane_id, cx);
-        cx.spawn(async move |_entity, cx| {
-            // The panel is awaited rather than blocked on: a runModal-based
-            // picker re-enters GPUI's dispatcher and double-borrows the App
-            // RefCell. Decoding the image afterwards is real work and stays
-            // on the background executor.
-            let picked = cx.update(crate::picker::pick_image_file);
-            let Some(path) = crate::picker::resolve_single_path(picked).await else {
-                return;
-            };
-            if path.trim().is_empty() {
-                return;
-            }
-            let path = std::path::PathBuf::from(path);
-            let attachment = cx
-                .background_executor()
-                .spawn(async move { read_image_attachment(&path) })
-                .await;
-            cx.update(|cx| {
-                if let Some(app) = entity.upgrade() {
-                    app.update(cx, |this, cx| match attachment {
-                        Some(attachment) => this.stage_images(&pane_id, vec![attachment], cx),
-                        None => this.set_error("That file is not a supported image.", cx),
-                    });
-                }
-                // The picker dialog took focus; hand it straight back so
-                // typing continues after the chip lands.
-                if let Some(handle) = window_handle {
-                    let _ = cx.update_window(handle, |_, window, cx| window.focus(&focus, cx));
-                }
-            });
-        })
-        .detach();
-    }
-
     /// Open the native file picker (any file type, multiple) and stage the
     /// picks: images become image chips, everything else uploads as a
     /// generic file mention. Dismissing the dialog is a silent no-op.
@@ -388,7 +345,7 @@ impl ConsoleDesktopApp {
         let window_handle = self.main_window_handle;
         let focus = self.composer_focus_handle(&pane_id, cx);
         cx.spawn(async move |_entity, cx| {
-            // Same async-panel discipline as pick_image (see picker.rs).
+            // Awaited, never blocked on: see picker.rs.
             let picked = cx.update(crate::picker::pick_files);
             let paths = crate::picker::resolve_paths(picked).await;
             if paths.is_empty() {

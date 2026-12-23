@@ -11,7 +11,6 @@ use gpui::{
     KeyDownEvent, ParentElement, Render, Styled, WeakEntity, Window, div,
 };
 use std::rc::Rc;
-use std::time::Duration;
 
 pub struct SettingsWindow {
     app: WeakEntity<ConsoleDesktopApp>,
@@ -65,7 +64,6 @@ pub(crate) struct SettingsStateHandles {
     pub integrations: Entity<crate::state::IntegrationSettings>,
     pub chrome: Entity<crate::state::ChromeImportSettings>,
     pub update: Entity<crate::state::UpdateSettings>,
-    pub server_auth: Entity<crate::state::ServerAuthSettings>,
     pub auth: Entity<crate::state::ProviderAuthSettings>,
     pub account: Entity<crate::state::AccountState>,
 }
@@ -108,8 +106,6 @@ impl SettingsWindow {
             Some(cx.observe(&handles.integrations, |_, _, cx| cx.notify()));
         let chrome_subscription = Some(cx.observe(&handles.chrome, |_, _, cx| cx.notify()));
         let update_subscription = Some(cx.observe(&handles.update, |_, _, cx| cx.notify()));
-        let server_auth_subscription =
-            Some(cx.observe(&handles.server_auth, |_, _, cx| cx.notify()));
         let account_subscription = Some(cx.observe(&handles.account, |this, account, cx| {
             let account = account.read(cx);
             this.account_dialog_open =
@@ -194,7 +190,6 @@ impl SettingsWindow {
         subscriptions.extend(credentials_subscription);
         subscriptions.extend(stt_subscription);
         subscriptions.extend(auth_subscription);
-        subscriptions.extend(server_auth_subscription);
         subscriptions.extend(account_subscription);
         subscriptions.extend(update_subscription);
         subscriptions.extend(chrome_subscription);

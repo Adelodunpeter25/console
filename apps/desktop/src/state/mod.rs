@@ -63,13 +63,12 @@ mod workspace_tabs;
 mod app;
 pub mod types;
 
-pub(crate) use account::{AccountState, LoginInputs};
+pub(crate) use account::AccountState;
 pub(crate) use auth::ProviderAuthSettings;
 pub(crate) use chrome_import::ChromeImportSettings;
 pub(crate) use github::GithubSettings;
 pub(crate) use integrations::IntegrationSettings;
 pub(crate) use provider_credentials::ProviderCredentialSettings;
-pub(crate) use server_auth::ServerAuthSettings;
 pub(crate) use sidebar_sections::SidebarSections;
 pub(crate) use stt::SttSettings;
 pub use types::{ConsoleDesktopApp, FileMediaDetails, ImageFileState};

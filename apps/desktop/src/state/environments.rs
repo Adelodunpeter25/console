@@ -134,33 +134,6 @@ impl ConsoleDesktopApp {
             self.save_persisted_environments();
         }
 
-        // The first screen starts on the starting rule's server. Nothing is
-        // "active": this only picks where the surfaces with no chat of their
-        // own begin, and the user can change it in the page.
-        let start = self.starting_server_id();
-
-        // The device this app is known as on the server, restored beside the
-        // token. The server never sends it back, so it is read from the
-        // credential store; without it the app cannot tell which entry on
-        // the server's device list is this one, and would offer to revoke
-        // itself.
-        let start_url = start.as_deref().and_then(|id| self.env_url(id));
-        if let Some(url) = start_url.as_deref()
-            && let Some(auth) = crate::persistence::load_server_auth(url)
-            && !auth.device_id.is_empty()
-        {
-            self.server_auth.update(cx, |server_auth, _| {
-                server_auth.device = Some(console_core::services::ServerDevice {
-                    id: auth.device_id,
-                    name: auth.device_name,
-                    platform: "desktop".to_string(),
-                    created_at: None,
-                    last_seen_at: None,
-                    revoked_at: None,
-                });
-            });
-        }
-
         // Every saved server is registered, so a lookup by id never misses.
         let registrations: Vec<(String, String)> = self
             .environments
@@ -196,13 +169,6 @@ impl ConsoleDesktopApp {
         }
         self.paint_saved_lists(cx);
         self.load_all_environment_sessions(cx);
-    }
-
-    /// The address of the server a settings page shows.
-    pub fn selected_server_url(&self) -> String {
-        self.starting_server_id()
-            .and_then(|id| self.env_url(&id))
-            .unwrap_or_default()
     }
 
     pub fn save_persisted_environments(&self) {
@@ -504,7 +470,6 @@ impl ConsoleDesktopApp {
             || state
                 .refreshed_at
                 .is_some_and(|at| at.elapsed() < std::time::Duration::from_secs(60));
-        drop(state);
         // A persisted token on every saved server means no minting is needed,
         // so waiting for the control plane would only slow the first paint.
         if !primed && !self.environments.is_empty() {

@@ -185,7 +185,6 @@ impl ConsoleDesktopApp {
             integrations: self.integrations.clone(),
             chrome: self.chrome.clone(),
             update: self.update.clone(),
-            server_auth: self.server_auth.clone(),
             auth: self.auth.clone(),
             account: self.account.clone(),
         };

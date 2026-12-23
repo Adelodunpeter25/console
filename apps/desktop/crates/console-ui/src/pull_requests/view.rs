@@ -208,7 +208,7 @@ impl PullRequestsView {
             review: ContextMenuHandle::new(cx),
             merge: ContextMenuHandle::new(cx),
         };
-        let mut view = Self {
+        let view = Self {
             servers: Vec::new(),
             server_id: None,
             on_pick_server: None,

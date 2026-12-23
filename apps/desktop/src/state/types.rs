@@ -689,9 +689,6 @@ pub struct ConsoleDesktopApp {
     /// the generation guards against a stale timer clearing a newer error.
     pub stt_mic_error: Option<String>,
     pub stt_mic_error_generation: u64,
-    /// Device pairing state for the Servers settings page. See
-    /// state/server_auth.rs.
-    pub server_auth: Entity<super::server_auth::ServerAuthSettings>,
     /// The Console account: sign-in, server list and approvals. See
     /// state/account.rs.
     pub account: Entity<super::account::AccountState>,

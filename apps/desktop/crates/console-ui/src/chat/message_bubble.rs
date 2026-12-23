@@ -18,7 +18,6 @@ use crate::theme::Theme;
 use crate::utils::{format_message_time, format_tokens_per_second};
 
 use super::ThinkingBlock;
-use base64::Engine as _;
 use console_core::{AssistantContentPart, ImageAttachment};
 use gpui::{
     App, ElementId, FontWeight, IntoElement, ParentElement, RenderOnce, Styled, Window, div, img,

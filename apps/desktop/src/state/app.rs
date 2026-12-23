@@ -850,7 +850,6 @@ impl ConsoleDesktopApp {
             stt_transcribing: false,
             stt_mic_error: None,
             stt_mic_error_generation: 0,
-            server_auth: cx.new(|_| super::server_auth::ServerAuthSettings::default()),
             account: cx.new(|_| super::account::AccountState::default()),
             login_inputs: super::account::LoginInputs::new(window, cx),
             integrations: cx.new(|_| super::IntegrationSettings::default()),

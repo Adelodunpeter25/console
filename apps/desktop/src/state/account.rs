@@ -177,13 +177,9 @@ fn mint_lock(server_id: &str) -> std::sync::Arc<MintLock> {
 
 /// The token for an account server, fetched when missing or about to end.
 /// Account tokens end after 15 minutes, so this runs before every start of a
-/// request, and the connection is rebuilt only when the token changed.
-pub async fn fresh_server_token(session: &AccountSession, server_id: &str) -> Option<String> {
-    fresh_server_token_for_url(session, server_id, None).await
-}
-
-/// As above, also persisting the minted token under `url` when given, so a
-/// warm start can reuse it without a control-plane round trip.
+/// request, and the connection is rebuilt only when the token changed. The
+/// minted token is also persisted under `url` when given, so a warm start can
+/// reuse it without a control-plane round trip.
 pub async fn fresh_server_token_for_url(
     session: &AccountSession,
     server_id: &str,
@@ -263,19 +259,6 @@ pub async fn token_for_env(env_id: &str, url: &str, fallback: Option<String>) ->
     let server_id = env_id.strip_prefix("acct-")?;
     let session = account::load_session(&directory)?;
     fresh_server_token_for_url(&session, server_id, Some(url)).await
-}
-
-/// The account server at `url` in the startup view, once it has been fetched.
-pub fn startup_server_for_url(startup: &[ServerAddress], url: String) -> Option<String> {
-    let key = url.trim().trim_end_matches('/').to_lowercase();
-    startup
-        .iter()
-        .find(|s| {
-            s.addresses()
-                .iter()
-                .any(|a| a.trim_end_matches('/').to_lowercase() == key)
-        })
-        .map(|s| s.id.clone())
 }
 
 impl ConsoleDesktopApp {

@@ -203,39 +203,4 @@ impl ConsoleDesktopApp {
         })
         .detach();
     }
-    /// Whether a chat tab for this session is open in any workspace.
-    pub(crate) fn session_is_open(&self, session_id: &str) -> bool {
-        let mut roots: Vec<&console_core::WorkspaceNode> = vec![&self.workspace_root];
-        roots.extend(self.project_workspace_roots.values());
-        roots.iter().any(|root| {
-            root.leaves().iter().any(|leaf| {
-                leaf.tabs.iter().any(|tab| match tab {
-                    WorkspaceTabConfig::Chat {
-                        session_id: sid, ..
-                    } => sid == session_id,
-                    _ => false,
-                })
-            })
-        })
-    }
-
-    /// The pane showing a chat, for its run state. Falls back to the main
-    /// pane lookup when the chat is only in a stashed workspace.
-    pub(crate) fn pane_of_session(&self, session_id: &str) -> Option<String> {
-        let mut roots: Vec<&console_core::WorkspaceNode> = vec![&self.workspace_root];
-        roots.extend(self.project_workspace_roots.values());
-        for root in roots {
-            if let Some(leaf) = root.leaves().iter().find(|leaf| {
-                leaf.tabs.iter().any(|tab| match tab {
-                    WorkspaceTabConfig::Chat {
-                        session_id: sid, ..
-                    } => sid == session_id,
-                    _ => false,
-                })
-            }) {
-                return Some(leaf.id.clone());
-            }
-        }
-        None
-    }
 }

@@ -1679,7 +1679,6 @@ impl ComposerInput {
         self.move_to(self.line_range_at(self.cursor_offset()).end, cx);
     }
 
-    #[cfg(target_os = "macos")]
     fn move_to_document_start(
         &mut self,
         _: &MoveToDocumentStart,
@@ -1689,7 +1688,6 @@ impl ComposerInput {
         self.move_to(0, cx);
     }
 
-    #[cfg(target_os = "macos")]
     fn move_to_document_end(
         &mut self,
         _: &MoveToDocumentEnd,
@@ -1730,7 +1728,6 @@ impl ComposerInput {
         self.select_to(self.line_range_at(self.cursor_offset()).end, cx);
     }
 
-    #[cfg(target_os = "macos")]
     fn select_to_document_start(
         &mut self,
         _: &SelectToDocumentStart,
@@ -1740,7 +1737,6 @@ impl ComposerInput {
         self.select_to(0, cx);
     }
 
-    #[cfg(target_os = "macos")]
     fn select_to_document_end(
         &mut self,
         _: &SelectToDocumentEnd,
@@ -2551,6 +2547,10 @@ impl Render for ComposerInput {
             .on_action(cx.listener(Self::select_all))
             .on_action(cx.listener(Self::home))
             .on_action(cx.listener(Self::end))
+            .on_action(cx.listener(Self::move_to_document_start))
+            .on_action(cx.listener(Self::move_to_document_end))
+            .on_action(cx.listener(Self::select_to_document_start))
+            .on_action(cx.listener(Self::select_to_document_end))
             .on_action(cx.listener(Self::move_to_previous_word))
             .on_action(cx.listener(Self::move_to_next_word))
             .on_action(cx.listener(Self::select_to_start))

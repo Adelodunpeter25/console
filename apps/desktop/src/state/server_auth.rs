@@ -1,32 +1,10 @@
-//! Server device pairing for the desktop app.
-//!
-//! Separate from state/auth.rs, which is the *provider* OAuth flow (Codex /
-//! Claude / Antigravity). Pairing authenticates this app to a Console
-//! server: the server issues a device token only in exchange for a one-time
-//! pairing grant, and the token is what every later request carries.
-//!
-//! The token itself never enters app state as a separate field: it goes
-//! straight into the shared transport, and only its *presence* is reported,
-//! so no widget can accidentally render it.
+//! Harness-only server pairing: exchanges a one-time grant from the
+//! environment for a device token at startup. Users sign in with an account
+//! instead (state/account.rs).
 
 use super::ConsoleDesktopApp;
-use console_core::services::{DeviceInfo, PairingData, PairingGrantRequest, ServerDevice};
+use console_core::services::{DeviceInfo, PairingData};
 use gpui::Context;
-
-/// Pairing state for the Servers settings page. Its own entity, so a pairing
-/// request repaints the settings page instead of the whole app.
-#[derive(Default)]
-pub struct ServerAuthSettings {
-    /// The device this app is paired as on the active server. `None` means
-    /// "not paired" — the server rejects every request in that state.
-    pub device: Option<ServerDevice>,
-    /// A short-lived pairing grant for another device (the QR flow).
-    pub grant: Option<console_core::services::PairingGrantData>,
-    /// True while a pairing or device request is in flight.
-    pub busy: bool,
-    /// Server-authored failure text for the pairing flows, shown verbatim.
-    pub error: Option<String>,
-}
 
 impl ConsoleDesktopApp {
     /// Pair at startup from a harness-provided address and one-time grant.
@@ -171,147 +149,6 @@ impl ConsoleDesktopApp {
         }
     }
 
-    /// Pair this app with a server using a host and a pairing code.
-    ///
-    /// This is the flow the settings sheet drives: the operator copies a
-    /// host and a short code off the server (or scans the QR code the
-    /// server prints), and the desktop exchanges the code for a credential.
-    pub fn pair_with_code(
-        &mut self,
-        host: String,
-        code: String,
-        device_name: String,
-        cx: &mut Context<Self>,
-    ) {
-        let address = host.trim().trim_end_matches('/').to_string();
-        let started = self.server_auth.update(cx, |auth, cx| {
-            if address.is_empty() || code.trim().is_empty() {
-                auth.error = Some("Enter the host and pairing code from the server.".to_string());
-                cx.notify();
-                return false;
-            }
-            auth.busy = true;
-            auth.error = None;
-            cx.notify();
-            true
-        });
-        if !started {
-            return;
-        }
-
-        let client = self.client_for_selected_server();
-        cx.spawn(async move |entity, cx| {
-            let result = client
-                .server_auth
-                .pair_with_code(&address, &code, &device_name)
-                .await;
-            let _ = cx.update(|cx| {
-                if let Some(app) = entity.upgrade() {
-                    app.update(cx, |this, cx| {
-                        match result {
-                            Ok((data, base_url)) => {
-                                let device = data.device.as_ref().cloned();
-                                this.server_auth.update(cx, |auth, cx| {
-                                    auth.busy = false;
-                                    auth.error = None;
-                                    auth.device = device.as_ref().map(|device| ServerDevice {
-                                        id: device.id.clone(),
-                                        name: device.name.clone(),
-                                        platform: device.platform.clone(),
-                                        created_at: None,
-                                        last_seen_at: None,
-                                        revoked_at: None,
-                                    });
-                                    cx.notify();
-                                });
-                                this.apply_paired_device(base_url.clone(), &data, device, cx);
-                                let server_name = data
-                                    .server
-                                    .as_ref()
-                                    .map(|server| server.name.clone())
-                                    .filter(|name| !name.trim().is_empty())
-                                    .unwrap_or_else(|| "Paired Server".to_string());
-                                this.adopt_paired_server(server_name, base_url, cx);
-                            }
-                            Err(error) => {
-                                this.server_auth.update(cx, |auth, cx| {
-                                    auth.busy = false;
-                                    auth.error = Some(error.to_string());
-                                    cx.notify();
-                                });
-                            }
-                        }
-                        cx.notify();
-                    });
-                }
-            });
-        })
-        .detach();
-    }
-
-    /// Create a short-lived pairing grant for another device (the QR flow).
-    ///
-    /// The grant carries no reusable credential: it is single-use and short
-    /// lived, so handing it to a phone is safe even if the phone is later
-    /// lost. The desktop's own token is never included.
-    ///
-    /// The server cannot know the address the phone should use — it may be
-    /// behind a proxy or a tunnel — so this app says which address it is
-    /// reaching the server at, and the server builds the QR code from that.
-    pub fn create_pairing_grant(&mut self, device_name: String, cx: &mut Context<Self>) {
-        if device_name.trim().is_empty() {
-            self.set_server_auth_error("Name the device you are pairing.".to_string(), cx);
-            return;
-        }
-        let base_url = self.selected_server_url();
-        // Only a paired device may mint a grant, so say so plainly instead
-        // of letting the server answer "Authentication required." to a
-        // question the user did not ask.
-        if crate::persistence::server_auth_token(&base_url).is_none() {
-            self.set_server_auth_error(
-                "Pair this device with the server first: add the server with its host and pairing code."
-                    .to_string(),
-                cx,
-            );
-            return;
-        }
-        self.server_auth.update(cx, |auth, cx| {
-            auth.busy = true;
-            auth.error = None;
-            cx.notify();
-        });
-
-        let client = self.client_for_selected_server();
-        cx.spawn(async move |entity, cx| {
-            let result = client
-                .server_auth
-                .create_pairing_grant(PairingGrantRequest {
-                    device_name: device_name.clone(),
-                    platform: "desktop".to_string(),
-                    base_url: base_url.clone(),
-                })
-                .await;
-            let _ = cx.update(|cx| {
-                if let Some(app) = entity.upgrade() {
-                    app.update(cx, |this, cx| {
-                        this.server_auth.update(cx, |auth, cx| {
-                            auth.busy = false;
-                            match result {
-                                Ok(grant) => {
-                                    auth.error = None;
-                                    auth.grant = Some(grant);
-                                }
-                                Err(error) => auth.error = Some(error.to_string()),
-                            }
-                            cx.notify();
-                        });
-                    });
-                }
-            });
-        })
-        .detach();
-    }
-
     /// Install a freshly issued device token: persist it for that server and
     /// put it on the shared transport.
     fn apply_paired_device(
@@ -370,41 +207,5 @@ impl ConsoleDesktopApp {
         };
         // Settings now shows the server that was just paired.
         self.select_settings_server(env_id, cx);
-    }
-
-    /// Drop the device credential from the transport and from disk.
-    pub fn unpair_server(&mut self, cx: &mut Context<Self>) {
-        let url = self.selected_server_url();
-        let _ = crate::persistence::clear_server_auth(&url);
-        self.server_auth.update(cx, |auth, cx| {
-            auth.device = None;
-            auth.grant = None;
-            cx.notify();
-        });
-        self.clear_paired_device(cx);
-        cx.notify();
-    }
-
-    /// Drop a spent pairing grant, so a fresh one is never shown beside it.
-    pub(crate) fn clear_pairing_grant(&mut self, cx: &mut Context<Self>) {
-        self.server_auth.update(cx, |auth, cx| {
-            auth.grant = None;
-            cx.notify();
-        });
-    }
-
-    fn set_server_auth_error(&mut self, error: String, cx: &mut Context<Self>) {
-        self.server_auth.update(cx, |auth, cx| {
-            auth.error = Some(error);
-            cx.notify();
-        });
-    }
-
-    fn clear_paired_device(&mut self, cx: &mut Context<Self>) {
-        let client = self.client_for_selected_server();
-        cx.spawn(async move |_entity, _cx| {
-            client.set_auth_token(None).await;
-        })
-        .detach();
     }
 }

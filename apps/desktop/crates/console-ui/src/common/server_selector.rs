@@ -5,8 +5,8 @@
 use std::rc::Rc;
 
 use gpui::{
-    App, Div, FontWeight, InteractiveElement, IntoElement, ParentElement, Stateful,
-    StatefulInteractiveElement, Styled, Window, div, px,
+    App, Div, FontWeight, InteractiveElement, IntoElement, ParentElement, Stateful, Styled, Window,
+    div, px,
 };
 
 use crate::primitives::icons::{IconName, app_icon};
