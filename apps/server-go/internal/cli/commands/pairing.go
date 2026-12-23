@@ -137,10 +137,9 @@ func printLoginHint(dir string) {
 // states the address clients should use instead. It carries its own scheme,
 // so an https endpoint stays https.
 //
-// The environment wins over the saved config, because that is the order the
-// server itself resolves its listen address in: a server started with
-// PORT=3999 listens on 3999, whatever the saved config says, and a URL
-// pointing somewhere else would simply not connect.
+// A running daemon is at the address `console start` saved for it. This
+// shell's PORT and HOST may belong to something else, so they only count for
+// a server started directly, which reads them itself and saves nothing.
 //
 // The configured host is often 0.0.0.0 — a bind address, not a dialable
 // one. A wildcard is replaced with the machine's dialable address so the URL
@@ -150,16 +149,13 @@ func publicBaseURL(dir string) string {
 		return strings.TrimRight(override, "/")
 	}
 	cfg := daemon.LoadConfig(dir)
-	host := strings.TrimSpace(os.Getenv("HOST"))
-	if host == "" {
-		host = strings.TrimSpace(cfg.Host)
+	port, host := cfg.Port, cfg.Host
+	if status := daemon.GetStatus(); !status.Running || status.Dir != dir {
+		port, host = daemon.ResolvePortHost("", "", cfg)
 	}
+	port, host = strings.TrimSpace(port), strings.TrimSpace(host)
 	if host == "" || host == "0.0.0.0" || host == "::" {
 		host = lanAddress()
-	}
-	port := strings.TrimSpace(os.Getenv("PORT"))
-	if port == "" {
-		port = strings.TrimSpace(cfg.Port)
 	}
 	if port == "" {
 		port = "3000"
