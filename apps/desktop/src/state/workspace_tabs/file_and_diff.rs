@@ -49,14 +49,15 @@ impl ConsoleDesktopApp {
             project_path.as_deref(),
         ));
 
-        // A bare name (`file_tree.rs`) only resolves when the file sits in the
-        // cwd itself. Open the direct guess when it exists; otherwise search
-        // the project for the name instead of opening a path that is not there.
-        // The split is created only when a tab is about to open in it: a bare
-        // name still needs a server-side search first, and an early split
-        // would sit on the chat empty state for that whole round trip.
-        let direct_exists = std::path::Path::new(&resolved).is_file();
-        if !links::is_bare_file_name(&link) || direct_exists {
+        // Resolution is the server's call, not this machine's disk. Non-bare
+        // links (absolute or directory-qualified) open directly; the fs
+        // endpoints resolve them server-side. A bare name (`file_tree.rs`)
+        // only resolves when the file sits in the cwd, so search the project
+        // for it instead of opening a path that may not be there. The split
+        // is created only when a tab is about to open in it: a bare name
+        // still needs a server-side search first, and an early split would
+        // sit on the chat empty state for that whole round trip.
+        if !links::is_bare_file_name(&link) {
             let target_pane = self.target_subtab_pane_id();
             if is_html_path(&resolved) {
                 self.open_html_in_browser_tab(&target_pane, resolved, cx);
