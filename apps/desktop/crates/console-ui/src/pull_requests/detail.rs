@@ -1094,28 +1094,23 @@ fn overview_tab(
     on_open_session: Option<std::rc::Rc<dyn Fn(String, &mut Window, &mut gpui::App) + 'static>>,
 ) -> AnyElement {
     let theme = *theme;
-    let Some(summary) = &detail.summary else {
+    if detail.summary.is_none() {
         return centered(theme, "No summary", true);
-    };
+    }
 
-    let description = card(&theme)
-        .px(px(18.0))
-        .py(px(16.0))
-        .gap(px(10.0))
-        .child(byline(
-            &theme,
-            &summary.author,
-            "opened this".to_string(),
-            theme.text_tertiary,
-        ))
-        .child(match &state.body_md {
-            Some(view) => render_parsed(view, "pr-body", &theme, selection.clone()),
-            None => div()
-                .text_size(px(13.0))
-                .text_color(theme.text_tertiary)
-                .child("No description provided.")
-                .into_any_element(),
-        });
+    let description =
+        card(&theme)
+            .px(px(18.0))
+            .py(px(16.0))
+            .gap(px(10.0))
+            .child(match &state.body_md {
+                Some(view) => render_parsed(view, "pr-body", &theme, selection.clone()),
+                None => div()
+                    .text_size(px(13.0))
+                    .text_color(theme.text_tertiary)
+                    .child("No description provided.")
+                    .into_any_element(),
+            });
 
     let conversation = state.timeline.iter().enumerate().map(|(index, entry)| {
         let color = match entry.verb.as_str() {
