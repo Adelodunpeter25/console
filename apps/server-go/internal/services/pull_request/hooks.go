@@ -258,8 +258,12 @@ func (s *Service) HandleGitHubWebhook(headers map[string]string, body []byte) ([
 		return s.ciWakesForCommit(owner, repo, p.WorkflowRun.HeadSHA), nil
 	}
 
-	if me, err := github.LoadCredential(); err == nil && me.Username != "" && strings.EqualFold(me.Username, p.Sender.Login) {
-		return nil, nil
+	// A check event's sender is whoever pushed, usually the connected account,
+	// and a failing check on their own push is what they want to hear about.
+	if headerValue(headers, "X-GitHub-Event") != "check_run" {
+		if me, err := github.LoadCredential(); err == nil && me.Username != "" && strings.EqualFold(me.Username, p.Sender.Login) {
+			return nil, nil
+		}
 	}
 
 	var numbers []uint32

@@ -4,12 +4,17 @@
 package github
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
+	"path"
 	"time"
+
+	"github.com/MoeForge/moego/json"
 )
 
 // GetWorkflowRun reads one Actions run.
@@ -37,17 +42,27 @@ func RerunWorkflowRun(ctx context.Context, token, owner, repo string, runID int6
 	if failedOnly {
 		action = "rerun-failed-jobs"
 	}
-	return actionsPost(ctx, token, fmt.Sprintf("/repos/%s/%s/actions/runs/%d/%s", owner, repo, runID, action))
+	return actionsPost(ctx, token, fmt.Sprintf("/repos/%s/%s/actions/runs/%d/%s", owner, repo, runID, action), nil)
 }
 
 // RerunWorkflowJob re-runs one job and the jobs that depend on it.
 func RerunWorkflowJob(ctx context.Context, token, owner, repo string, jobID int64) error {
-	return actionsPost(ctx, token, fmt.Sprintf("/repos/%s/%s/actions/jobs/%d/rerun", owner, repo, jobID))
+	return actionsPost(ctx, token, fmt.Sprintf("/repos/%s/%s/actions/jobs/%d/rerun", owner, repo, jobID), nil)
 }
 
 // CancelWorkflowRun asks GitHub to cancel a queued or running run.
 func CancelWorkflowRun(ctx context.Context, token, owner, repo string, runID int64) error {
-	return actionsPost(ctx, token, fmt.Sprintf("/repos/%s/%s/actions/runs/%d/cancel", owner, repo, runID))
+	return actionsPost(ctx, token, fmt.Sprintf("/repos/%s/%s/actions/runs/%d/cancel", owner, repo, runID), nil)
+}
+
+// DispatchWorkflow starts a workflow_dispatch run on a branch or tag. workflow
+// is an id or a file name.
+func DispatchWorkflow(ctx context.Context, token, owner, repo, workflow, ref string, inputs map[string]any) error {
+	body := map[string]any{"ref": ref}
+	if len(inputs) > 0 {
+		body["inputs"] = inputs
+	}
+	return actionsPost(ctx, token, fmt.Sprintf("/repos/%s/%s/actions/workflows/%s/dispatches", owner, repo, url.PathEscape(path.Base(workflow))), body)
 }
 
 // maxJobLogBytes bounds a log download; only its end is kept.
@@ -82,8 +97,16 @@ func JobLog(ctx context.Context, token, owner, repo string, jobID int64) (string
 	return string(body), nil
 }
 
-func actionsPost(ctx context.Context, token, path string) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, APIBase+path, nil)
+func actionsPost(ctx context.Context, token, endpoint string, payload map[string]any) error {
+	var reader io.Reader
+	if payload != nil {
+		raw, err := json.Marshal(payload)
+		if err != nil {
+			return err
+		}
+		reader = bytes.NewReader(raw)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, APIBase+endpoint, reader)
 	if err != nil {
 		return err
 	}
@@ -110,7 +133,7 @@ func actionsStatusError(resp *http.Response, body []byte) error {
 		}
 		return fmt.Errorf("GitHub refused: %s (the token needs the repo scope, or Actions read and write for a fine-grained token)", message)
 	case http.StatusNotFound:
-		return errors.New("Workflow run or job not found, or the token has no access to it.")
+		return errors.New("Workflow, run or job not found, or the token has no access to it.")
 	case http.StatusConflict, http.StatusUnprocessableEntity:
 		return fmt.Errorf("GitHub refused: %s", message)
 	}

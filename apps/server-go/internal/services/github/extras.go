@@ -218,8 +218,13 @@ func issueToMap(issue *prv.Issue) map[string]any {
 	if issue.User != nil {
 		author = issue.User.Login
 	}
+	assignees := make([]string, 0, len(issue.Assignees))
+	for _, a := range issue.Assignees {
+		assignees = append(assignees, a.Login)
+	}
 	return map[string]any{
-		"number": issue.Number, "title": issue.Title, "state": issue.State,
+		"assignees": assignees,
+		"number":    issue.Number, "title": issue.Title, "state": issue.State,
 		"body": issue.Body, "author": author, "labels": issue.LabelNames(),
 		"url": issue.HTMLURL, "comments": issue.Comments,
 		"created_at": issue.CreatedAt, "updated_at": issue.UpdatedAt,

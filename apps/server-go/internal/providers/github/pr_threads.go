@@ -77,11 +77,8 @@ func FetchPRThreads(ctx context.Context, token, owner, repo string, number uint3
 						IsResolved bool
 						IsOutdated bool
 						Comments   struct {
-							Nodes []struct {
-								Author    *struct{ Login string }
-								Body      string
-								CreatedAt string
-							}
+							Nodes    []threadComment
+							PageInfo pageInfo
 						}
 					}
 					PageInfo struct {
@@ -98,7 +95,7 @@ func FetchPRThreads(ctx context.Context, token, owner, repo string, number uint3
 				reviewThreads(first: 100, after: $after) {
 					nodes {
 						id path line startLine diffSide isResolved isOutdated
-						comments(first: 100) { nodes { author { login } body createdAt } }
+						comments(first: 100) { nodes { author { login } body createdAt } pageInfo { endCursor hasNextPage } }
 					}
 					pageInfo { endCursor hasNextPage }
 				}
@@ -130,7 +127,15 @@ func FetchPRThreads(ctx context.Context, token, owner, repo string, number uint3
 			if n.StartLine != nil {
 				t.StartLine, t.HasStart = *n.StartLine, true
 			}
-			for _, c := range n.Comments.Nodes {
+			comments := n.Comments.Nodes
+			if n.Comments.PageInfo.HasNextPage {
+				rest, err := fetchMoreThreadComments(ctx, token, n.ID, n.Comments.PageInfo.EndCursor)
+				if err != nil {
+					return nil, err
+				}
+				comments = append(comments, rest...)
+			}
+			for _, c := range comments {
 				t.Comments = append(t.Comments, ThreadCommentData{Author: loginOf(c.Author), Body: c.Body, CreatedAt: c.CreatedAt})
 			}
 			threads = append(threads, t)

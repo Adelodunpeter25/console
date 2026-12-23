@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"github.com/MoeForge/moego/json"
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -85,24 +86,31 @@ func forbiddenError(h http.Header) error {
 }
 
 // restValidationMessage digs GitHub's human-readable 422 message out of the
-// body so the user sees GitHub's own wording.
+// body so the user sees GitHub's own wording. The useful part is often in
+// errors, whose items are strings on some endpoints and objects on others.
 func restValidationMessage(body []byte) string {
 	var parsed struct {
 		Message string `json:"message"`
-		Errors  []struct {
-			Message string `json:"message"`
-		} `json:"errors"`
+		Errors  []any  `json:"errors"`
 	}
 	if err := json.Unmarshal(body, &parsed); err != nil {
 		return ""
 	}
-	if parsed.Message != "" {
-		return parsed.Message
-	}
+	var details []string
 	for _, e := range parsed.Errors {
-		if e.Message != "" {
-			return e.Message
+		if object, ok := e.(map[string]any); ok {
+			e = object["message"]
+		}
+		if s, ok := e.(string); ok && s != "" {
+			details = append(details, s)
 		}
 	}
-	return ""
+	if len(details) == 0 {
+		return parsed.Message
+	}
+	switch parsed.Message {
+	case "", "Validation Failed", "Unprocessable Entity":
+		return strings.Join(details, "; ")
+	}
+	return parsed.Message + ": " + strings.Join(details, "; ")
 }

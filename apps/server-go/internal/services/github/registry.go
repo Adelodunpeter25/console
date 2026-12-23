@@ -92,6 +92,17 @@ func githubCatalog() []methodDef {
 		{name: "pr.close", description: "Close a pull request without merging.", requiresFullAccess: true, args: prTarget(true, nil), handler: (*Runtime).PrClose},
 		{name: "pr.reopen", description: "Reopen a closed pull request.", requiresFullAccess: true, args: prTarget(true, nil), handler: (*Runtime).PrReopen},
 		{name: "pr.ready", description: "Mark a draft pull request ready for review.", requiresFullAccess: true, args: prTarget(true, nil), handler: (*Runtime).PrReady},
+		{name: "pr.update_branch", description: "Bring a pull request's branch up to date by merging its base branch into it.", requiresFullAccess: true, args: prTarget(true, map[string]ArgSpec{
+			"expected_head": str(false, "head SHA from pr.read; refused if the branch moved"),
+		}), handler: (*Runtime).PrUpdateBranch},
+		{name: "pr.review", description: "Submit a review: approve, request changes or comment. GitHub refuses approving or requesting changes on your own pull request.", requiresFullAccess: true, args: prTarget(true, map[string]ArgSpec{
+			"event": str(true, "approve, request_changes or comment"),
+			"body":  str(false, "review text; required unless approving"),
+		}), handler: (*Runtime).PrReview},
+		{name: "pr.request_reviewers", description: "Ask users or teams to review a pull request.", requiresFullAccess: true, args: prTarget(true, map[string]ArgSpec{
+			"reviewers":      arrayArg(false, "GitHub logins"),
+			"team_reviewers": arrayArg(false, "team slugs"),
+		}), handler: (*Runtime).PrRequestReviewers},
 		{name: "ci.runs", description: "GitHub Actions workflow runs (30 per page): id, conclusion, head SHA, URL. Use this for CI across branches; use pr.read's checks for a PR's head commit.", args: prTarget(false, map[string]ArgSpec{
 			"branch":   str(false, "only runs for this branch"),
 			"workflow": str(false, "workflow id or file name, e.g. ci.yml"),
@@ -119,6 +130,11 @@ func githubCatalog() []methodDef {
 			"branch": str(false, "branch whose current head commit to watch"),
 			"sha":    str(false, "commit SHA to watch; takes precedence over branch"),
 		}), handler: (*Runtime).CiWatch},
+		{name: "ci.dispatch", description: "Start a workflow by hand; it must declare the workflow_dispatch trigger.", requiresFullAccess: true, args: prTarget(false, map[string]ArgSpec{
+			"workflow": str(true, "workflow id or file name, e.g. ci.yml"),
+			"ref":      str(true, "branch or tag to run on"),
+			"inputs":   {Type: "object", Doc: "the workflow's declared inputs"},
+		}), handler: (*Runtime).CiDispatch},
 		{name: "ci.watches", description: "This session's pending CI watches: id, commit and repository.", args: map[string]ArgSpec{}, handler: (*Runtime).CiWatches},
 		{name: "ci.unwatch", description: "Cancel a pending CI watch.", args: map[string]ArgSpec{
 			"id": str(true, "watch id from ci.watch or ci.watches"),
@@ -135,6 +151,20 @@ func githubCatalog() []methodDef {
 			"labels": arrayArg(false, "label names to apply"),
 		}), handler: (*Runtime).IssuesCreate},
 		{name: "issues.comment", description: "Add one comment to an issue.", requiresFullAccess: true, args: prTarget(true, map[string]ArgSpec{"body": str(true, "comment text")}), handler: (*Runtime).IssuesComment},
+		{name: "issues.update", description: "Edit, close or reopen an issue, or set its labels and assignees.", requiresFullAccess: true, args: prTarget(true, map[string]ArgSpec{
+			"title":        str(false, "new title"),
+			"body":         str(false, "new body"),
+			"state":        str(false, "open or closed"),
+			"state_reason": str(false, "completed, not_planned or reopened"),
+			"labels":       arrayArg(false, "replaces all labels; [] clears them"),
+			"assignees":    arrayArg(false, "replaces all assignees; [] clears them"),
+		}), handler: (*Runtime).IssuesUpdate},
+		{name: "releases.list", description: "List releases, newest first (30 per page).", args: prTarget(false, map[string]ArgSpec{
+			"cursor": str(false, "page number from a previous result's cursor"),
+		}), handler: (*Runtime).ReleasesList},
+		{name: "releases.read", description: "One release's notes and downloadable files; the latest release when tag is omitted.", args: prTarget(false, map[string]ArgSpec{
+			"tag": str(false, "release tag"),
+		}), handler: (*Runtime).ReleasesRead},
 		{name: "branch", description: "Look up one branch's head SHA and protection flag; use before pr.create to check a head branch exists.", args: prTarget(false, map[string]ArgSpec{
 			"branch": str(true, "branch name"),
 		}), handler: (*Runtime).Branch},

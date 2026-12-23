@@ -147,6 +147,9 @@ type Issue struct {
 	Labels []struct {
 		Name string `json:"name"`
 	} `json:"labels"`
+	Assignees []struct {
+		Login string `json:"login"`
+	} `json:"assignees"`
 	HTMLURL     string    `json:"html_url"`
 	Comments    int       `json:"comments"`
 	CreatedAt   string    `json:"created_at"`

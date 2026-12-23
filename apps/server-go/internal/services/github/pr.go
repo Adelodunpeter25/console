@@ -77,6 +77,19 @@ func marshalProtoResult(msg proto.Message) (*jskernel.Result, error) {
 	return marshalResult(json.RawMessage(raw))
 }
 
+func marshalWithWarning(msg proto.Message, warning string) (*jskernel.Result, error) {
+	raw, err := protojson.Marshal(msg)
+	if err != nil {
+		return nil, err
+	}
+	var out map[string]any
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, err
+	}
+	out["warning"] = warning
+	return marshalResult(out)
+}
+
 func (r *Runtime) PrList(ctx context.Context, args map[string]any) (*jskernel.Result, error) {
 	pulls, err := r.prService()
 	if err != nil {
@@ -205,7 +218,10 @@ func (r *Runtime) PrCreate(ctx context.Context, args map[string]any) (*jskernel.
 	// draft status in the same call instead of following up with pr.read.
 	detail, err := pulls.Detail(ctx, req.Owner, req.Repo, resp.Number)
 	if err != nil {
-		return nil, err
+		return marshalResult(map[string]any{
+			"repo_owner": req.Owner, "repo_name": req.Repo, "number": resp.Number, "url": resp.Url,
+			"warning": "The pull request was created, so do not create it again. Reading it back failed: " + err.Error(),
+		})
 	}
 	return marshalProtoResult(detail)
 }
@@ -284,10 +300,11 @@ func (r *Runtime) PrReplyThread(ctx context.Context, args map[string]any) (*jske
 		return nil, err
 	}
 	if resolve && thread.GetId() != "" {
-		thread, err = pulls.ResolveThread(ctx, owner, repo, number, threadID, true)
+		resolved, err := pulls.ResolveThread(ctx, owner, repo, number, threadID, true)
 		if err != nil {
-			return nil, err
+			return marshalWithWarning(thread, "The reply was posted, so do not post it again. Resolving the thread failed: "+err.Error())
 		}
+		thread = resolved
 	}
 	return marshalProtoResult(thread)
 }

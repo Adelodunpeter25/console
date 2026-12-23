@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	consolev1 "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/providers/github"
@@ -89,11 +90,13 @@ func (s *Service) ReplyToThread(ctx context.Context, owner, repo string, number 
 		return nil, err
 	}
 	s.invalidate(owner, repo)
-	threads, err = s.threadsFull(ctx, owner, repo, number)
-	if err != nil {
-		return nil, err
-	}
-	return updatedThread(threads, threadID)
+	return s.threadAfterWrite(ctx, owner, repo, number, threadID, threads, func(t *github.ThreadData) {
+		author := ""
+		if me, err := github.LoadCredential(); err == nil {
+			author = me.Username
+		}
+		t.Comments = append(t.Comments[:len(t.Comments):len(t.Comments)], github.ThreadCommentData{Author: author, Body: body, CreatedAt: time.Now().UTC().Format(time.RFC3339)})
+	})
 }
 
 // ResolveThread resolves or reopens one inline review thread. Returns the
@@ -114,11 +117,27 @@ func (s *Service) ResolveThread(ctx context.Context, owner, repo string, number 
 		return nil, err
 	}
 	s.invalidate(owner, repo)
-	threads, err = s.threadsFull(ctx, owner, repo, number)
-	if err != nil {
-		return nil, err
+	return s.threadAfterWrite(ctx, owner, repo, number, threadID, threads, func(t *github.ThreadData) {
+		t.IsResolved = resolved
+	})
+}
+
+// threadAfterWrite re-reads a thread that was just written to. The write has
+// already happened, so a failed re-read must not be reported as a failure (the
+// caller would post again): the earlier copy with the change applied stands in.
+func (s *Service) threadAfterWrite(ctx context.Context, owner, repo string, number uint32, threadID string, before []github.ThreadData, apply func(*github.ThreadData)) (*consolev1.PullRequestThread, error) {
+	if threads, err := s.threadsFull(ctx, owner, repo, number); err == nil {
+		if thread, err := updatedThread(threads, threadID); err == nil {
+			return thread, nil
+		}
 	}
-	return updatedThread(threads, threadID)
+	for _, thread := range before {
+		if thread.ID == threadID {
+			apply(&thread)
+			return prThreadToProto(thread), nil
+		}
+	}
+	return nil, errors.New("GitHub did not return the updated review thread.")
 }
 
 func threadExists(threads []github.ThreadData, threadID string) bool {

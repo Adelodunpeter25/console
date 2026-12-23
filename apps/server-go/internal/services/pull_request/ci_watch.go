@@ -77,6 +77,11 @@ func (s *Service) CreateCIWatch(ctx context.Context, sessionID, owner, repo, bra
 			return nil, err
 		}
 		sha = found.Commit.SHA
+	} else {
+		// Runs and webhooks are matched on the full SHA only.
+		if sha, err = github.GetCommitSHA(ctx, token, owner, repo, sha); err != nil {
+			return nil, err
+		}
 	}
 	w := CIWatch{ID: "ciw_" + utils.RandomID(), SessionID: sessionID, Owner: owner, Repo: repo, SHA: sha, Branch: branch, CreatedAt: time.Now().UnixMilli()}
 	if _, err := s.database.Global().Exec(`INSERT INTO github_ci_watches (`+ciWatchColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?)`,

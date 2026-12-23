@@ -27,9 +27,10 @@ Do not guess names or arguments:
 
 Read methods: `pr.list`, `pr.read`, `pr.comments`, `pr.threads`,
 `pr.files`, `pr.diff`, `ci.runs`, `ci.jobs`, `ci.logs`, `ci.watches`, `issues.list`, `issues.read`,
-`branch`. Write methods (full-access only): `pr.create`, `pr.update`,
+`releases.list`, `releases.read`, `branch`. Write methods (full-access only): `pr.create`, `pr.update`,
 `pr.comment`, `pr.reply_thread`, `pr.resolve_thread`, `pr.merge`,
-`pr.close`, `pr.reopen`, `pr.ready`, `pr.link`, `pr.unlink`, `ci.watch`, `ci.unwatch`, `ci.rerun`, `ci.cancel`, `issues.create`, `issues.comment`.
+`pr.close`, `pr.reopen`, `pr.ready`, `pr.link`, `pr.unlink`, `ci.watch`, `ci.unwatch`, `ci.rerun`, `ci.cancel`, `ci.dispatch`, `issues.create`, `issues.comment`,
+`issues.update`, `pr.update_branch`, `pr.review`, `pr.request_reviewers`.
 
 ## Rules
 
@@ -84,6 +85,14 @@ Read methods: `pr.list`, `pr.read`, `pr.comments`, `pr.threads`,
   cancels one. The commit must be pushed to GitHub first.
 - `issues.list`/`issues.read` exclude pull requests; use `pr.*` for those.
   Issue creation and comments need full access.
+- `issues.update` closes, reopens and edits issues. `labels` and `assignees`
+  replace the whole list.
+- `pr.update_branch({number})` merges the base into the PR branch. Use it when
+  `merge_state` is behind.
+- `pr.review({number, event, body})` approves, requests changes or comments.
+  Only approve when the user asked you to.
+- `ci.dispatch({workflow, ref, inputs})` starts a `workflow_dispatch` run.
+- A result with a `warning` means the main write succeeded; do not repeat it.
 - `branch({branch})` answers "does this branch exist and what SHA is it at"
   before `pr.create`, without dropping to `git ls-remote`.
 - `pr.files` lists changed file paths; `pr.diff({path})` returns that file's

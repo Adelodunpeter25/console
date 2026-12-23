@@ -165,15 +165,8 @@ func FetchPRDetail(ctx context.Context, token, owner, repo string, number uint32
 							StatusCheckRollup *struct {
 								State    string
 								Contexts struct {
-									Nodes []struct {
-										TypeName   string `json:"__typename"`
-										Name       string
-										Status     string
-										Conclusion *string
-										DetailsUrl string
-										TargetUrl  string
-										State      string
-									} `json:"nodes"`
+									Nodes    []checkNode `json:"nodes"`
+									PageInfo pageInfo    `json:"pageInfo"`
 								}
 							}
 						}
@@ -227,11 +220,7 @@ func FetchPRDetail(ctx context.Context, token, owner, repo string, number uint32
 				commits(last: 1) { nodes { commit {
 					statusCheckRollup {
 						state
-						contexts(first: 50) { nodes {
-							__typename
-							... on CheckRun { name status conclusion detailsUrl }
-							... on StatusContext { name: context state targetUrl }
-						} }
+						contexts(first: 100) { %s }
 					}
 				} } }
 				history: commits(last: 100) { nodes { commit {
@@ -243,7 +232,7 @@ func FetchPRDetail(ctx context.Context, token, owner, repo string, number uint32
 					pageInfo { startCursor hasPreviousPage } }
 			}
 		}
-	}`, prSummaryFields)
+	}`, prSummaryFields, checkFields)
 	if err := graphqlRequest(ctx, token, query, map[string]any{"owner": owner, "name": repo, "number": number}, &out); err != nil {
 		return nil, err
 	}
@@ -279,7 +268,15 @@ func FetchPRDetail(ctx context.Context, token, owner, repo string, number uint32
 		rollup := pr.Commits.Nodes[0].Commit.StatusCheckRollup
 		if rollup != nil {
 			detail.Summary.RollupState = rollup.State
-			for _, c := range rollup.Contexts.Nodes {
+			nodes := rollup.Contexts.Nodes
+			if rollup.Contexts.PageInfo.HasNextPage {
+				rest, err := fetchMoreChecks(ctx, token, owner, repo, pr.HeadRefOid, rollup.Contexts.PageInfo.EndCursor)
+				if err != nil {
+					return nil, err
+				}
+				nodes = append(nodes, rest...)
+			}
+			for _, c := range nodes {
 				check := CheckData{Name: c.Name, Status: lower(c.Status), URL: c.DetailsUrl}
 				if check.URL == "" {
 					check.URL = c.TargetUrl
