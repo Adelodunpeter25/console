@@ -2,6 +2,7 @@ use std::ops::Range;
 use std::time::{Duration, Instant};
 
 use super::boundaries::trimmed_splice;
+use super::mentions::{ComposerMention, adjust_mentions};
 
 /// How long after the previous edit a new one may still coalesce into the
 /// same undo step — Zed's transaction group interval.
@@ -22,6 +23,10 @@ pub struct EditRecord {
     /// Selection to restore when the step is undone.
     pub selection_before: Range<usize>,
     pub selection_reversed_before: bool,
+    /// Every chip as it stood before the step, and (once undone) after it, so
+    /// a chip the step removed or added comes back with its text.
+    pub mentions_before: Vec<ComposerMention>,
+    pub mentions_after: Vec<ComposerMention>,
     /// When the newest coalesced edit landed, bounding the group interval.
     pub edited_at: Instant,
     /// A sealed step never coalesces with later edits. Set at gesture
@@ -51,6 +56,7 @@ impl EditHistory {
         new_text: &str,
         selection: Range<usize>,
         selection_reversed: bool,
+        mentions: &[ComposerMention],
         now: Instant,
     ) {
         // A whole-content replace (Replace All) arrives as one huge splice;
@@ -95,6 +101,8 @@ impl EditHistory {
             new,
             selection_before: selection,
             selection_reversed_before: selection_reversed,
+            mentions_before: mentions.to_vec(),
+            mentions_after: Vec::new(),
             edited_at: now,
             sealed: false,
             composing: false,
@@ -110,6 +118,7 @@ impl EditHistory {
         new_text: &str,
         selection: Range<usize>,
         selection_reversed: bool,
+        mentions: &[ComposerMention],
         now: Instant,
     ) {
         self.redo.clear();
@@ -134,6 +143,8 @@ impl EditHistory {
             new: new_text.to_owned(),
             selection_before: selection,
             selection_reversed_before: selection_reversed,
+            mentions_before: mentions.to_vec(),
+            mentions_after: Vec::new(),
             edited_at: now,
             sealed: false,
             composing: true,
@@ -173,9 +184,14 @@ impl EditHistory {
     /// Apply the newest undo step to `content`, returning the restored
     /// content and the selection to show. The step must still verifiably
     /// describe `content`; on any mismatch the history is corrupt and is
-    /// dropped whole rather than applied wrong.
-    pub fn undo(&mut self, content: &str) -> Option<(String, Range<usize>, bool)> {
-        let record = self.undo.pop()?;
+    /// dropped whole rather than applied wrong. `mentions` is brought along;
+    /// the caller reconciles it against the returned content.
+    pub fn undo(
+        &mut self,
+        content: &str,
+        mentions: &mut Vec<ComposerMention>,
+    ) -> Option<(String, Range<usize>, bool)> {
+        let mut record = self.undo.pop()?;
         let span = record.start..record.start + record.new.len();
         if content.get(span.clone()) != Some(record.new.as_str()) {
             self.undo.clear();
@@ -186,13 +202,19 @@ impl EditHistory {
         let selection = record.selection_before.start.min(restored.len())
             ..record.selection_before.end.min(restored.len());
         let selection_reversed = record.selection_reversed_before;
+        record.mentions_after = mentions.clone();
+        restore_mentions(mentions, &record.mentions_before, &span, record.old.len());
         self.redo.push(record);
         Some((restored, selection, selection_reversed))
     }
 
     /// Reapply the newest undone step, with the caret after the re-applied
     /// text — where the original edit left it.
-    pub fn redo(&mut self, content: &str) -> Option<(String, Range<usize>, bool)> {
+    pub fn redo(
+        &mut self,
+        content: &str,
+        mentions: &mut Vec<ComposerMention>,
+    ) -> Option<(String, Range<usize>, bool)> {
         let record = self.redo.pop()?;
         let span = record.start..record.start + record.old.len();
         if content.get(span.clone()) != Some(record.old.as_str()) {
@@ -202,8 +224,47 @@ impl EditHistory {
         }
         let applied = [&content[..span.start], &record.new, &content[span.end..]].concat();
         let caret = record.start + record.new.len();
+        restore_mentions(mentions, &record.mentions_after, &span, record.new.len());
         self.undo.push(record);
         Some((applied, caret..caret, false))
+    }
+
+    /// Follow an upload that landed while its chip was deleted, so undoing the
+    /// deletion brings back the server path rather than the placeholder.
+    pub fn rename_mention_path(&mut self, from: &str, to: &str) {
+        for record in self.undo.iter_mut().chain(&mut self.redo) {
+            for mention in record
+                .mentions_before
+                .iter_mut()
+                .chain(&mut record.mentions_after)
+            {
+                if mention.path == from {
+                    mention.path = to.to_owned();
+                }
+            }
+        }
+    }
+}
+
+/// Carry `mentions` across a history splice of `span` to `new_len` bytes, then
+/// add back the chips from `snapshot` that sat in the respliced text. Chips
+/// outside it keep their live records: an upload may have relabeled them since.
+fn restore_mentions(
+    mentions: &mut Vec<ComposerMention>,
+    snapshot: &[ComposerMention],
+    span: &Range<usize>,
+    new_len: usize,
+) {
+    adjust_mentions(mentions, span, new_len);
+    let restored = span.start..span.start + new_len;
+    for mention in snapshot {
+        let touches = mention.range.start <= restored.end && restored.start <= mention.range.end;
+        let taken = mentions
+            .iter()
+            .any(|m| m.range.start < mention.range.end && mention.range.start < m.range.end);
+        if touches && !taken {
+            mentions.push(mention.clone());
+        }
     }
 }
 

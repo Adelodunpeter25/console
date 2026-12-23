@@ -857,6 +857,7 @@ impl ComposerInput {
                 mention.path = to.clone();
             }
         }
+        self.history.rename_mention_path(from, &to);
         self.mention_statuses.remove(from);
         cx.notify();
     }
@@ -887,7 +888,9 @@ impl ComposerInput {
 
     /// Swap one chip for plain text, for an upload that falls back to inline.
     pub fn replace_mention_with_text(&mut self, path: &str, text: &str, cx: &mut Context<Self>) {
-        self.mention_statuses.remove(path);
+        // Undo can bring the chip back, and its placeholder must not be sent.
+        self.mention_statuses
+            .insert(path.to_string(), MentionChipStatus::Failed);
         let range = self
             .mentions
             .iter()
@@ -1129,6 +1132,10 @@ impl ComposerInput {
     /// remaining chip to its new position so `[Image N]` keeps matching the
     /// Nth attachment.
     pub fn renumber_images(&mut self, removed: &[usize], cx: &mut Context<Self>) {
+        // Undoing past this would bring back a marker whose image is gone.
+        if !removed.is_empty() {
+            self.history = EditHistory::default();
+        }
         // (old range, new label) for every image chip, in text order.
         let mut swaps: Vec<(Range<usize>, String)> = self
             .mentions
@@ -1997,6 +2004,7 @@ impl ComposerInput {
                 new_text,
                 self.selected_range.clone(),
                 self.selection_reversed,
+                &self.mentions,
                 Instant::now(),
             );
         } else {
@@ -2006,6 +2014,7 @@ impl ComposerInput {
                 new_text,
                 self.selected_range.clone(),
                 self.selection_reversed,
+                &self.mentions,
                 Instant::now(),
             );
         }
@@ -2017,22 +2026,26 @@ impl ComposerInput {
         if self.read_only || self.marked_range.is_some() {
             return;
         }
-        let Some((content, selection, selection_reversed)) = self.history.undo(&self.content)
+        let images_before = self.image_numbers();
+        let Some((content, selection, selection_reversed)) =
+            self.history.undo(&self.content, &mut self.mentions)
         else {
             return;
         };
-        self.apply_history_step(content, selection, selection_reversed, cx);
+        self.apply_history_step(content, selection, selection_reversed, images_before, cx);
     }
 
     fn redo(&mut self, _: &Redo, _: &mut Window, cx: &mut Context<Self>) {
         if self.read_only || self.marked_range.is_some() {
             return;
         }
-        let Some((content, selection, selection_reversed)) = self.history.redo(&self.content)
+        let images_before = self.image_numbers();
+        let Some((content, selection, selection_reversed)) =
+            self.history.redo(&self.content, &mut self.mentions)
         else {
             return;
         };
-        self.apply_history_step(content, selection, selection_reversed, cx);
+        self.apply_history_step(content, selection, selection_reversed, images_before, cx);
     }
 
     fn apply_history_step(
@@ -2040,6 +2053,7 @@ impl ComposerInput {
         content: String,
         selection: Range<usize>,
         selection_reversed: bool,
+        images_before: Vec<usize>,
         cx: &mut Context<Self>,
     ) {
         self.content = content.into();
@@ -2048,9 +2062,20 @@ impl ComposerInput {
         self.marked_range = None;
         self.vertical_navigation = None;
         self.refresh_highlight();
-        let images_before = self.image_numbers();
         self.reconcile_mentions();
         self.note_removed_images(images_before);
+        // A chip deleted mid-upload comes back with the percentage it had; the
+        // upload may have finished without it.
+        let settled: Vec<String> = self
+            .mentions
+            .iter()
+            .filter(|m| m.label.contains(" · ") && m.label.ends_with('%'))
+            .filter(|m| self.mention_statuses.get(&m.path) != Some(&MentionChipStatus::Uploading))
+            .map(|m| m.path.clone())
+            .collect();
+        for path in settled {
+            self.clear_mention_progress(&path, cx);
+        }
         self.pause_blink_cursor(cx);
         cx.emit(ComposerEvent::Edited);
         self.flush_removed_images(cx);
