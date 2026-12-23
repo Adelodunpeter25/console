@@ -1547,7 +1547,7 @@ impl Render for SettingsWindow {
                 };
 
                 ProjectsPage {
-                    projects: app.all_projects(),
+                    projects: app.projects_of_settings_server(),
                     on_add_project,
                     on_remove_project,
                 }

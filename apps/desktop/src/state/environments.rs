@@ -807,17 +807,71 @@ impl ConsoleDesktopApp {
         console_core::merge_server_lists(&lists, self.sidebar_env_filter.as_deref())
     }
 
+    /// The picked projects as ids of `visible`. A repository joined across
+    /// servers goes by a different id once the environment narrows the list, so
+    /// a pick follows its key to the copy in view.
+    fn resolve_project_picks(
+        &self,
+        visible: &[console_core::ProjectInfo],
+    ) -> std::collections::HashSet<String> {
+        self.sidebar_project_filter
+            .iter()
+            .map(|id| self.resolve_project_pick(id, visible))
+            .collect()
+    }
+
+    fn resolve_project_pick(&self, id: &str, visible: &[console_core::ProjectInfo]) -> String {
+        if visible.iter().any(|p| p.id == id) {
+            return id.to_string();
+        }
+        let key = self
+            .projects_by_env
+            .values()
+            .flat_map(|list| list.iter())
+            .find(|p| p.id == id)
+            .map(|p| p.project_key.as_str())
+            .filter(|key| !key.is_empty());
+        let mut matches = visible
+            .iter()
+            .filter(|p| key == Some(p.project_key.as_str()));
+        match (matches.next(), matches.next()) {
+            (Some(only), None) => only.id.clone(),
+            _ => id.to_string(),
+        }
+    }
+
+    pub fn sidebar_project_picks(&self) -> std::collections::HashSet<String> {
+        self.resolve_project_picks(&self.merged_lists().projects)
+    }
+
+    pub fn toggle_sidebar_project_filter(&mut self, id: String) {
+        let visible = self.merged_lists().projects;
+        let same: Vec<String> = self
+            .sidebar_project_filter
+            .iter()
+            .filter(|picked| self.resolve_project_pick(picked, &visible) == id)
+            .cloned()
+            .collect();
+        if same.is_empty() {
+            self.sidebar_project_filter.insert(id);
+        } else {
+            for picked in same {
+                self.sidebar_project_filter.remove(&picked);
+            }
+        }
+    }
+
     /// Projects the filter menu offers: every project of the servers in view,
-    /// whatever project is currently picked.
+    /// whatever project is currently picked. Projects sharing a name carry their
+    /// server or folder so they can be told apart.
     pub fn sidebar_filter_projects(&self) -> Vec<console_core::ProjectInfo> {
         let mut projects = self.merged_lists().projects;
         // Projects picked before the environment narrowed the list still have
         // to resolve to names for the chips and the menu.
         let missing: Vec<String> = self
-            .sidebar_project_filter
-            .iter()
-            .filter(|id| !projects.iter().any(|p| &p.id == *id))
-            .cloned()
+            .resolve_project_picks(&projects)
+            .into_iter()
+            .filter(|id| !projects.iter().any(|p| &p.id == id))
             .collect();
         for id in missing {
             if let Some(picked) = self
@@ -829,7 +883,44 @@ impl ConsoleDesktopApp {
                 projects.push(picked.clone());
             }
         }
+        self.label_same_named_projects(&mut projects);
         projects
+    }
+
+    fn label_same_named_projects(&self, projects: &mut [console_core::ProjectInfo]) {
+        let server_of = |id: &str| {
+            self.environments
+                .iter()
+                .find(|env| {
+                    self.projects_by_env
+                        .get(&env.id)
+                        .is_some_and(|list| list.iter().any(|p| p.id == id))
+                })
+                .map(|env| env.name.as_str())
+        };
+        let mut by_name = std::collections::HashMap::<String, Vec<usize>>::new();
+        for (index, project) in projects.iter().enumerate() {
+            by_name.entry(project.name.clone()).or_default().push(index);
+        }
+        for indexes in by_name.into_values().filter(|indexes| indexes.len() > 1) {
+            let servers: std::collections::HashSet<_> = indexes
+                .iter()
+                .map(|&i| server_of(&projects[i].id))
+                .collect();
+            let by_server = servers.len() == indexes.len();
+            for i in indexes {
+                let label = if by_server {
+                    server_of(&projects[i].id).map(str::to_string)
+                } else {
+                    std::path::Path::new(&projects[i].path)
+                        .parent()
+                        .map(|parent| parent.display().to_string())
+                };
+                if let Some(label) = label {
+                    projects[i].name = format!("{} · {label}", projects[i].name);
+                }
+            }
+        }
     }
 
     pub fn merged_sidebar_data(
@@ -842,23 +933,20 @@ impl ConsoleDesktopApp {
         use console_core::ProjectInfoExt;
         let mut merged = self.merged_lists();
         if !self.sidebar_project_filter.is_empty() {
+            let picks = self.resolve_project_picks(&merged.projects);
             let picked: Vec<console_core::ProjectInfo> = merged
                 .projects
                 .iter()
-                .filter(|p| self.sidebar_project_filter.contains(&p.id))
+                .filter(|p| picks.contains(&p.id))
                 .cloned()
                 .collect();
             // A picked project that is not on a server in view matches nothing,
             // rather than the filter silently turning off for it.
-            let general = self
-                .sidebar_project_filter
-                .contains(console_ui::layout::NO_PROJECT_KEY);
+            let general = picks.contains(console_ui::layout::NO_PROJECT_KEY);
             merged.sessions.retain(|s| {
                 picked.iter().any(|p| p.matches_session(s)) || (general && s.project_id.is_none())
             });
-            merged
-                .projects
-                .retain(|p| self.sidebar_project_filter.contains(&p.id));
+            merged.projects.retain(|p| picks.contains(&p.id));
         }
         let meta = merged
             .sessions

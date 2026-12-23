@@ -804,7 +804,7 @@ impl Render for ConsoleDesktopApp {
                                     .content()
                                     .to_string(),
                                 env: self.sidebar_env_filter.clone(),
-                                project: self.sidebar_project_filter.clone(),
+                                project: self.sidebar_project_picks(),
                                 has_general: self
                                     .merged_lists()
                                     .sessions
@@ -830,10 +830,7 @@ impl Render for ConsoleDesktopApp {
                                             app.update(cx, |this, cx| {
                                                 match project {
                                                     Some(id) => {
-                                                        if !this.sidebar_project_filter.remove(&id)
-                                                        {
-                                                            this.sidebar_project_filter.insert(id);
-                                                        }
+                                                        this.toggle_sidebar_project_filter(id)
                                                     }
                                                     None => this.sidebar_project_filter.clear(),
                                                 }

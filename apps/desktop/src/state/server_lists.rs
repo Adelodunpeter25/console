@@ -321,6 +321,13 @@ impl ConsoleDesktopApp {
             .unwrap_or_else(|| self.all_projects())
     }
 
+    /// The projects of the server the settings pages show.
+    pub(crate) fn projects_of_settings_server(&self) -> Rc<[ProjectInfo]> {
+        self.settings_server_id()
+            .and_then(|server| self.projects_by_env.get(&server).cloned())
+            .unwrap_or_else(|| Rc::from([]))
+    }
+
     /// Every server's projects, for a picker that spans servers: choosing a
     /// project there also chooses the server the chat is created on.
     pub(crate) fn all_projects(&self) -> Rc<[ProjectInfo]> {
