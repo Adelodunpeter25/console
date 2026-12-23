@@ -1427,7 +1427,11 @@ class SessionRepository(
             if (header.status == "working") {
                 if (chatRepo.isRunning(sessionId)) chatRepo.reattachRun(sessionId) else chatRepo.attachServerRun(sessionId)
             } else if (chatRepo.isRunning(sessionId)) {
-                if (chatRepo.settleStaleRun(sessionId)) loadRecent(sessionId)
+                if (chatRepo.hasPendingQuestions(sessionId)) {
+                    chatRepo.reattachRun(sessionId)
+                } else if (chatRepo.settleStaleRun(sessionId)) {
+                    loadRecent(sessionId)
+                }
             }
         }
     }
@@ -1452,7 +1456,8 @@ class SessionRepository(
                 delay(STREAM_END_GRACE_MS)
                 if (!chatRepo.isRunning(sessionId)) return@launch
                 val header = withContext(Dispatchers.IO) { router.apiFor(sessionId).getSessionHeader(sessionId) }
-                if (header.status == "working") return@launch
+                // A run waiting on a question is paused, not over.
+                if (header.status == "working" || chatRepo.hasPendingQuestions(sessionId)) return@launch
                 if (chatRepo.settleStaleRun(sessionId)) loadRecent(sessionId)
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e

@@ -31,6 +31,7 @@ use super::ConsoleDesktopApp;
 const BUS_RECONNECT_BASE: Duration = Duration::from_secs(3);
 /// A run touches its chat many times a second; one fetch covers the burst.
 const HEADER_REFRESH_DELAY: Duration = Duration::from_millis(400);
+const QUESTION_SYNC_GRACE: Duration = Duration::from_secs(2);
 
 impl ConsoleDesktopApp {
     /// Keep one bus stream open per saved server. A stream starts as soon as
@@ -704,20 +705,85 @@ impl ConsoleDesktopApp {
         }
         self.refresh_dock_badge();
         self.schedule_list_save(env_id, cx);
-        // A question answered from another device resolves on a run stream
-        // this client may not be attached to, so the header leaving
-        // needs_attention is the only signal that the card is stale.
-        if header.status != "needs_attention" && self.pending_questions.contains_key(&header.id) {
-            self.set_pending_question_for_session(&header.id, None);
-            self.clear_question_selected_for_session(&header.id);
-            self.clear_question_inputs_for_session(&header.id, cx);
-        }
+        self.sync_pending_question(&header.id, header.status == "needs_attention", cx);
         // A chat already on screen that just started working elsewhere should
         // (re)attach to the run stream, not wait for a reopen.
         if header.status == "working" {
             self.refresh_open_session_transcript(&header.id, cx);
         } else if self.is_session_running(&header.id) {
             self.reconcile_stale_running(&header.id, cx);
+        }
+        cx.notify();
+    }
+
+    /// A header and a question card disagreeing is not proof either way:
+    /// headers travel apart from the run stream and can arrive out of order,
+    /// and a question answered on another device may only show up here. Ask
+    /// the server which questions are still open.
+    fn sync_pending_question(&mut self, session_id: &str, open: bool, cx: &mut Context<Self>) {
+        let has_card = self.pending_questions.contains_key(session_id);
+        if has_card == open || (!has_card && self.pane_showing_session(session_id).is_none()) {
+            return;
+        }
+        let client = self.client_for_session(session_id);
+        let session_id = session_id.to_string();
+        cx.spawn(async move |entity, cx| {
+            // The run stream usually brings the same news within a moment.
+            cx.background_executor().timer(QUESTION_SYNC_GRACE).await;
+            let settled = cx.update(|cx| {
+                entity.upgrade().is_none_or(|app| {
+                    app.read(cx).pending_questions.contains_key(&session_id) == open
+                })
+            });
+            if settled {
+                return;
+            }
+            let bootstrap = match client.sessions.get_bootstrap(&session_id).await {
+                Ok((bootstrap, _)) => bootstrap,
+                Err(err) => {
+                    log::debug!("Failed to check questions of {session_id}: {err:#}");
+                    return;
+                }
+            };
+            cx.update(|cx| {
+                if let Some(app) = entity.upgrade() {
+                    app.update(cx, |this, cx| {
+                        this.apply_server_questions(&session_id, &bootstrap.pending_questions, cx);
+                    });
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn apply_server_questions(
+        &mut self,
+        session_id: &str,
+        questions: &[console_proto::AskQuestionRequest],
+        cx: &mut Context<Self>,
+    ) {
+        let unanswered = || {
+            questions
+                .iter()
+                .filter(|q| !self.answered_question_ids.contains(&q.request_id))
+        };
+        let current = self.pending_questions.get(session_id);
+        if current.is_some_and(|card| unanswered().any(|q| q.request_id == card.request_id)) {
+            return;
+        }
+        let next = unanswered()
+            .next()
+            .map(console_core::AskQuestionRequest::from_proto);
+        if current.is_none() && next.is_none() {
+            return;
+        }
+        let restored = next.is_some();
+        self.set_pending_question_for_session(session_id, next);
+        self.clear_question_selected_for_session(session_id);
+        self.clear_question_inputs_for_session(session_id, cx);
+        if restored && let Some(pane_id) = self.pane_showing_session(session_id) {
+            self.transcript_for_pane(&pane_id)
+                .update(cx, |t, cx| t.pause_run_for_question(cx));
         }
         cx.notify();
     }
@@ -781,7 +847,9 @@ impl ConsoleDesktopApp {
                         let Some(detail) = detail else {
                             return;
                         };
+                        // A run waiting on a question is paused, not over.
                         if detail.header.status == "working"
+                            || this.pending_questions.contains_key(&session_id)
                             || !this.is_session_running(&session_id)
                             || this.current_run_token_for_session(&session_id) != run_token
                         {
