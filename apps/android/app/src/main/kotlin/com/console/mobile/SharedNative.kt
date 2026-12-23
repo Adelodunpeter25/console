@@ -30,7 +30,7 @@ import java.nio.ByteOrder
  */
 object SharedNative {
     /** Must match `ABI_VERSION` in `shared-native/src/shared.rs`. */
-    const val EXPECTED_ABI = 14
+    const val EXPECTED_ABI = 15
 
     /** Framed payloads start with `"CSHR"` and this version. */
     private const val MAGIC = 0x4353_4852
@@ -97,6 +97,12 @@ object SharedNative {
     ): String?
 
     private external fun nativeIsBareFileName(link: String): Boolean
+
+    private external fun nativePlanFileLink(
+        link: String,
+        cwd: String,
+        project: String,
+    ): ByteArray?
 
     private external fun nativeClosestMatch(
         cwd: String,
@@ -444,6 +450,47 @@ object SharedNative {
 
     fun isBareFileName(link: String): Boolean = if (available) nativeIsBareFileName(link) else false
 
+    /** How a transcript file link opens, decided in shared code. */
+    sealed class FileLinkPlan {
+        /** Open this resolved path directly; the fs endpoints resolve it server-side. */
+        data class Open(
+            val path: String,
+            val line: Int?,
+        ) : FileLinkPlan()
+
+        /** Search the server's project for the bare name; [fallback] when nothing matches. */
+        data class Search(
+            val name: String,
+            val fallback: String,
+            val line: Int?,
+        ) : FileLinkPlan()
+    }
+
+    /**
+     * Plan how to open a transcript file link: the same decision the desktop
+     * makes, straight from `console-shared`. Null when the native library is
+     * unavailable, in which case callers keep their local resolution path.
+     */
+    fun planFileLink(link: String, cwd: String?, project: String?): FileLinkPlan? =
+        if (!available) {
+            null
+        } else {
+            readFrame(nativePlanFileLink(link, cwd.orEmpty(), project.orEmpty()), null) {
+                when (val kind = u8()) {
+                    0 -> {
+                        val line = i32()
+                        FileLinkPlan.Open(str(), line.takeIf { it >= 0 })
+                    }
+                    1 -> {
+                        val line = i32()
+                        val name = str()
+                        FileLinkPlan.Search(name, str(), line.takeIf { it >= 0 })
+                    }
+                    else -> error("unknown file link plan kind $kind")
+                }
+            }
+        }
+
     /** Of same-named candidates, the one sharing the longest prefix with [cwd]. */
     fun closestMatch(
         cwd: String?,
@@ -752,6 +799,11 @@ object SharedNative {
         fun u8(): Int {
             require(remaining() >= 1)
             return buffer.get().toInt() and 0xFF
+        }
+
+        fun i32(): Int {
+            require(remaining() >= 4)
+            return buffer.int
         }
 
         fun u32(): Int {
