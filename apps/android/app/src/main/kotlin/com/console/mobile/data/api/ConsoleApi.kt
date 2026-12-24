@@ -30,6 +30,7 @@ import console.v1.GitCommitsResponse
 import console.v1.GitDiffResponse
 import console.v1.GitStatusSummary
 import console.v1.McpServerStatus
+import console.v1.McpTool
 import console.v1.Model
 import console.v1.ModelFavorite
 import console.v1.ProjectInfo
@@ -559,7 +560,10 @@ interface ConsoleApi {
 
     suspend fun getUsageStats(days: Int): UsageStats
 
+    /** Every server with its tool count; [getMcpServerTools] loads the tools of one. */
     suspend fun listMcpServers(): List<McpServerStatus>
+
+    suspend fun getMcpServerTools(id: String): List<McpTool>
 
     suspend fun saveMcpServer(payload: McpSavePayload): McpServerStatus
 

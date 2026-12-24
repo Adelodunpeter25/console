@@ -149,6 +149,7 @@ fun McpSettings(onBack: () -> Unit) {
                                     McpServerCard(
                                         server = server,
                                         busy = server.id in connectingIds || server.id in mcpState.busyServerIds,
+                                        loadTools = { serverId?.let { owner -> AppContainer.mcpRepository.loadTools(owner, server.id) } },
                                         onConnect = { connect(server.id) },
                                         onDisconnect = {
                                             serverId?.let { owner ->
