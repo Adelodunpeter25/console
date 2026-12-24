@@ -568,6 +568,20 @@ func (m *Manager) Disconnect(id string) {
 	publishState(id)
 }
 
+// Update saves changed settings of a server. A session they no longer fit is
+// dropped, so the next use connects with the new ones; a change to the label
+// or permissions alone leaves it running.
+func (m *Manager) Update(prev, next ServerConfig) (ServerConfig, error) {
+	saved, err := m.Config.Save(next)
+	if err != nil {
+		return ServerConfig{}, err
+	}
+	if !saved.Enabled || !saved.sameConnection(prev) {
+		m.Disconnect(saved.ID)
+	}
+	return saved, nil
+}
+
 // ResetAuth drops the stored credential so the next connect signs in afresh.
 func (m *Manager) ResetAuth(id string) error {
 	cfg, ok, err := m.Config.Get(id)

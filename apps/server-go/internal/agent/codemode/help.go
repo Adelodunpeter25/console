@@ -68,7 +68,7 @@ var builtinCatalog = []builtinDoc{
 	{name: "mcp.call", group: "mcp", signature: "mcp.call({id, tool, args})", doc: "Call an MCP tool directly. Do NOT use fetch/webSearch for configured MCP services."},
 	{name: "mcp.connect", group: "mcp", signature: "mcp.connect({id})", doc: "Connect an MCP server and report when it is ready or needs user sign-in."},
 	{name: "mcp.add", group: "mcp", signature: "mcp.add({id, transport, ...})", doc: "Register an MCP server. Local servers stop after 15 idle minutes and restart on the next call; keep_alive: true keeps one running, e.g. a browser. Needs full-access; tokens are managed in Settings, never passed here."},
-	{name: "mcp.update", group: "mcp", signature: "mcp.update({id, ...})", doc: "Change a server's config; absent keys keep their stored value; keep_alive: true exempts a local server from the idle stop. Needs full-access."},
+	{name: "mcp.update", group: "mcp", signature: "mcp.update({id, ...})", doc: "Change a server's config; absent keys keep their stored value. Changed connection settings restart the server on its next use; keep_alive: true exempts a local server from the idle stop. Needs full-access."},
 	{name: "mcp.remove", group: "mcp", signature: "mcp.remove({id})", doc: "Delete a server's config. Needs full-access."},
 	{name: "mcp.disconnect", group: "mcp", signature: "mcp.disconnect({id})", doc: "Close a server's live session without deleting its config."},
 	{name: "mcp.reset_auth", group: "mcp", signature: "mcp.reset_auth({id})", doc: "Drop a server's stored credential so the next connect signs in afresh."},

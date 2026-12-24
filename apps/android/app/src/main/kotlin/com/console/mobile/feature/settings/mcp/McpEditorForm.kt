@@ -108,7 +108,6 @@ internal fun McpEditorForm(
                     com.console.mobile.data.model
                         .McpAuthConfig(type = auth),
                 token = token.ifBlank { null }?.takeIf { isHttp && auth == "static" },
-                enabled = true,
                 keepAlive = keepAlive,
             )
         saving = true

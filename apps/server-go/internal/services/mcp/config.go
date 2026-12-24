@@ -96,6 +96,14 @@ type ServerConfig struct {
 	UpdatedAt int64 `json:"updatedAt"`
 }
 
+// sameConnection reports whether o is reached the same way as c, so a live
+// session of one still serves the other.
+func (c ServerConfig) sameConnection(o ServerConfig) bool {
+	sameAuth := c.Auth == o.Auth || (c.Auth != nil && o.Auth != nil && *c.Auth == *o.Auth)
+	return sameAuth && c.Transport == o.Transport && c.URL == o.URL && c.Command == o.Command &&
+		slices.Equal(c.Args, o.Args) && maps.Equal(c.Env, o.Env)
+}
+
 type configFile struct {
 	Servers map[string]ServerConfig `json:"servers"`
 }

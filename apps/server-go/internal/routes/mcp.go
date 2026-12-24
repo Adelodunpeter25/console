@@ -153,7 +153,7 @@ func registerMCPRoutes(app *fiber.App, m *mcp.Manager, loadAppResult mcpAppResul
 			Token    string `json:"token"`
 			Name     string `json:"name"`
 			AuthType string `json:"auth_type"`
-			// Shadows ServerConfig.Enabled so an omitted field can be told
+			// Shadow the ServerConfig fields so an omitted one can be told
 			// apart from an explicit false.
 			Enabled   *bool `json:"enabled"`
 			KeepAlive *bool `json:"keepAlive"`
@@ -168,21 +168,31 @@ func registerMCPRoutes(app *fiber.App, m *mcp.Manager, loadAppResult mcpAppResul
 		if cfg.Auth == nil && body.AuthType != "" {
 			cfg.Auth = &mcp.AuthConfig{Type: body.AuthType}
 		}
-		// A client with no enable/disable control omits the field; a server
-		// the user just finished configuring should be usable.
-		if body.Enabled != nil {
-			cfg.Enabled = *body.Enabled
-		} else {
-			cfg.Enabled = true
-		}
 		if id := c.Params("id"); id != "" {
 			cfg.ID = id
 		}
+		prev, exists, err := m.Config.Get(cfg.ID)
+		if err != nil {
+			return fail400(c, err)
+		}
+		if !exists {
+			// A server the user just added should be usable.
+			prev.Enabled = true
+		}
+		// The apps have no control for some settings and leave them out; an
+		// edit there must not reset what was set elsewhere.
+		if cfg.TierOverrides == nil {
+			cfg.TierOverrides = prev.TierOverrides
+		}
+		cfg.KeepAlive = prev.KeepAlive
 		if body.KeepAlive != nil {
 			cfg.KeepAlive = *body.KeepAlive
-		} else if prev, found, err := m.Config.Get(cfg.ID); err == nil && found {
-			// An app from before the setting must not turn it off.
-			cfg.KeepAlive = prev.KeepAlive
+		}
+		cfg.Enabled = prev.Enabled
+		// Android apps from before keepAlive send enabled:true on every save,
+		// whatever the server's state, so without that key it means nothing.
+		if body.Enabled != nil && (!*body.Enabled || body.KeepAlive != nil) {
+			cfg.Enabled = *body.Enabled
 		}
 		if cfg.Auth != nil && cfg.Auth.TokenRef == "" && cfg.Auth.Type != mcp.AuthNone {
 			cfg.Auth.TokenRef = cfg.ID

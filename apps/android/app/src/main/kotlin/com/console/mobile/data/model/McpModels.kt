@@ -35,7 +35,8 @@ data class McpSavePayload(
     val auth: McpAuthConfig? = null,
     /** Static-token secret; stored server-side, never echoed back. */
     val token: String? = null,
-    val enabled: Boolean = true,
+    /** Null leaves the stored value; a new server starts enabled. */
+    val enabled: Boolean? = null,
     /** Exempts a local server from the idle stop; null leaves the stored value. */
     val keepAlive: Boolean? = null,
 )

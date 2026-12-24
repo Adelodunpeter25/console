@@ -359,14 +359,9 @@ func (b *mcpBridge) update(_ context.Context, args map[string]any) (*jskernel.Re
 	if err != nil {
 		return nil, err
 	}
-	saved, err := store.Save(*cfg)
+	saved, err := b.mgr().Update(prev, *cfg)
 	if err != nil {
 		return nil, err
-	}
-	// A server disabled through the kernel must not keep a live session; an
-	// enabled one connects on the next mcp.connect call.
-	if !saved.Enabled {
-		b.mgr().Disconnect(id)
 	}
 	return marshalResult(saved)
 }
