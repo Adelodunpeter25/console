@@ -72,6 +72,8 @@ func builtinLabel(name string) string {
 		return "Ask Question"
 	case "askMany":
 		return "Ask Questions"
+	case "browserHandoff":
+		return "Browser Handoff"
 	case "readChat":
 		return "Read Chat"
 	case "readSkill":

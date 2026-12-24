@@ -42,6 +42,7 @@ type Manager struct {
 	browserCtx     context.Context
 	browserStop    context.CancelFunc
 	sessions       map[string]*sessionTabs
+	controls       map[string]*control
 	nextTabSeq     int
 	closed         bool
 }
@@ -81,6 +82,10 @@ func (m *Manager) DropSession(sessionID string) {
 	m.mu.Lock()
 	st := m.sessions[sessionID]
 	delete(m.sessions, sessionID)
+	if c := m.controls[sessionID]; c != nil {
+		c.set("")
+		delete(m.controls, sessionID)
+	}
 	m.mu.Unlock()
 	if st == nil {
 		return

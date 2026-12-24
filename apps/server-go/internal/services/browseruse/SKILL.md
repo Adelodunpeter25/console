@@ -34,6 +34,14 @@ actions too, since every low-level operation is a method here.
   user instead. Research, reading, form filling that the user asked for, and
   navigation are fine.
 
+## Handing over to the user
+
+When a page needs something only the user can do (signing in, a two-factor
+code, a captcha, a consent screen), open it and call the `browserHandoff` tool
+with a short reason. It waits while they drive the browser; browser calls made
+meanwhile wait too. Then look at the page again before carrying on. If the
+tool is not there, ask the user instead.
+
 ## Discovering methods
 
 The API has many methods; do not guess their names or arguments. Look them up:

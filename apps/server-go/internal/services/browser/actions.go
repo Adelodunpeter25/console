@@ -23,6 +23,9 @@ const (
 // handle runs one action under its own time budget, so a stuck page fails that
 // action instead of holding the caller's whole script budget.
 func (m *Manager) handle(ctx context.Context, sessionID string, req tools.BrowserActionRequest) (tools.BrowserActionResult, error) {
+	if err := m.waitForAgentControl(ctx, sessionID); err != nil {
+		return tools.BrowserActionResult{}, err
+	}
 	budget := defaultActionTimeout
 	if req.Action == "wait_for" {
 		budget += maxWaitTimeoutMs * time.Millisecond

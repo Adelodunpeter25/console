@@ -16,6 +16,10 @@ import (
 )
 
 type tabEntry struct {
+	// view is the page size behind the latest frame, for placing input.
+	viewMu       sync.Mutex
+	viewW, viewH float64
+
 	id     string
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -158,6 +162,21 @@ func (m *Manager) attachTab(browserCtx context.Context, sessionID, openerID stri
 
 // onEvent runs on the tab's message loop, so it must not block or send
 // commands.
+func (e *tabEntry) setViewSize(width, height float64) {
+	e.viewMu.Lock()
+	defer e.viewMu.Unlock()
+	e.viewW, e.viewH = width, height
+}
+
+func (e *tabEntry) viewSize() (float64, float64) {
+	e.viewMu.Lock()
+	defer e.viewMu.Unlock()
+	if e.viewW <= 0 || e.viewH <= 0 {
+		return screencastWidth, screencastHeight
+	}
+	return e.viewW, e.viewH
+}
+
 func (e *tabEntry) onEvent(ev any) {
 	switch ev := ev.(type) {
 	case *page.EventJavascriptDialogOpening:

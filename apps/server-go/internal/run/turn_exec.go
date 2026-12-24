@@ -397,7 +397,7 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 		}
 		return string(mode)
 	}
-	loadCtx = &loadContext{sessionID: sessionID, projectID: projectID, cwd: header.Cwd, mode: runMode, caps: caps, browserHandler: s.browserManager.HandlerFor(sessionID)}
+	loadCtx = &loadContext{sessionID: sessionID, projectID: projectID, cwd: header.Cwd, mode: runMode, caps: caps, browserHandler: s.browserManager.HandlerFor(sessionID), ask: askHandler}
 	for _, failure := range s.loadCapabilities(loadCtx, registry) {
 		user.Content += "\n\n" + failure
 	}

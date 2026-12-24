@@ -89,6 +89,8 @@ type loadContext struct {
 	// the same place as the low-level browser tool. The browser-use kernel
 	// rides it instead of keeping its own connection.
 	browserHandler tools.BrowserHandler
+	// ask puts a question to the user.
+	ask tools.AskHandler
 }
 
 // Capabilities lists every built-in capability, in popup order.
@@ -116,8 +118,15 @@ var Capabilities = []Capability{
 		GatedTools:     []string{"browser"},
 		Methods:        browseruse.MethodSignatures,
 		Load: func(s *Service, c *loadContext, registry *tools.Registry) error {
-			_, err := browseruse.NewLoader(s.browseruseManager, c.sessionID, c.browserHandler).Load(registry)
-			return err
+			if _, err := browseruse.NewLoader(s.browseruseManager, c.sessionID, c.browserHandler).Load(registry); err != nil {
+				return err
+			}
+			if s.browserManager != nil && c.ask != nil {
+				registry.Add(tools.NewBrowserHandoffTool(c.ask,
+					func() bool { return len(s.browserManager.TabsSnapshot(c.sessionID)) > 0 },
+					func() { s.browserManager.ReleaseControl(c.sessionID, "") }))
+			}
+			return nil
 		},
 	},
 	{

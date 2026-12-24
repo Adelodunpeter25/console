@@ -196,6 +196,9 @@ func (m *Manager) runScreencast(ctx context.Context, entry *tabEntry, stream *ta
 		if err != nil {
 			return
 		}
+		if ev.Metadata != nil {
+			entry.setViewSize(ev.Metadata.DeviceWidth, ev.Metadata.DeviceHeight)
+		}
 		frame := ScreencastFrame{Data: append([]byte(nil), ev.Data...)}
 		stream.broadcast(frame)
 		ackCtx, ackCancel := context.WithTimeout(ctx, 2*time.Second)

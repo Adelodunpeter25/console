@@ -177,6 +177,8 @@ func (s *Service) NotifySessionSettled(sessionID string) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
+	// A viewer still in control would hold up closing the tabs.
+	s.browserManager.ReleaseControl(sessionID, "")
 	s.browseruseManager.CloseOwnedTabs(ctx, sessionID, s.browserManager.HandlerFor(sessionID), "session settled")
 }
 
