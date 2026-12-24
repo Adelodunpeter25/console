@@ -30,6 +30,8 @@ const (
 	AppMIMEType   = "text/html;profile=mcp-app"
 
 	maxViewBytes = 2 << 20
+	// maxCachedViewBytes caps the views one connection keeps.
+	maxCachedViewBytes = 4 << 20
 	// maxAppPayloadBytes caps the tool input and result a transcript keeps
 	// for a view, since every history page carries them.
 	maxAppPayloadBytes = 256 << 10
@@ -42,9 +44,13 @@ const (
 //go:embed appshell.html
 var appShell string
 
+var appShellHead, appShellTail, _ = strings.Cut(appShell, "{{DATA}}")
+
 // UIResource is a fetched MCP App view.
 type UIResource struct {
-	HTML string
+	// HTML is the document with its policy injected, encoded once as a JSON
+	// string so drawing the view again only copies it into the host page.
+	HTML json.RawMessage
 	CSP  AppCSP
 }
 
@@ -150,7 +156,7 @@ func parseView(uri string, res *sdk.ReadResourceResult) (*UIResource, error) {
 	if len(html) > maxViewBytes {
 		return nil, fmt.Errorf("view %s exceeds %d bytes", uri, maxViewBytes)
 	}
-	view := &UIResource{HTML: html}
+	view := &UIResource{}
 	ui, _ := c.Meta["ui"].(map[string]any)
 	if ui == nil {
 		ui, _ = res.Meta["ui"].(map[string]any)
@@ -163,6 +169,11 @@ func parseView(uri string, res *sdk.ReadResourceResult) (*UIResource, error) {
 			BaseURIDomains:  declaredOrigins(csp["baseUriDomains"]),
 		}
 	}
+	encoded, err := json.Marshal(injectCSP(html, view.CSP.Policy()))
+	if err != nil {
+		return nil, err
+	}
+	view.HTML = encoded
 	return view, nil
 }
 
@@ -217,34 +228,20 @@ func (m *Manager) AppTool(ctx context.Context, id, name string) (RemoteTool, err
 	if err := m.Ensure(ctx, id); err != nil {
 		return RemoteTool{}, err
 	}
-	for _, t := range m.Tools(id) {
-		if t.Name == name {
-			return t, nil
-		}
+	if t, ok := m.Tool(id, name); ok {
+		return t, nil
 	}
 	return RemoteTool{}, fmt.Errorf("mcp server %q has no tool %q", id, name)
-}
-
-func (m *Manager) connectedClient(ctx context.Context, id string) (*serverState, *Client, error) {
-	if err := m.Ensure(ctx, id); err != nil {
-		return nil, nil, err
-	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	st := m.states[id]
-	if st == nil || st.client == nil {
-		return nil, nil, fmt.Errorf("mcp server %q is not connected", id)
-	}
-	return st, st.client, nil
 }
 
 // ReadView fetches a ui:// view one of the server's tools declared, cached
 // for the life of the connection.
 func (m *Manager) ReadView(ctx context.Context, id, uri string) (*UIResource, error) {
-	st, client, err := m.connectedClient(ctx, id)
+	st, client, release, err := m.useForView(ctx, id)
 	if err != nil {
 		return nil, err
 	}
+	defer release()
 	m.mu.Lock()
 	cached := st.views[uri]
 	declared := false
@@ -274,15 +271,19 @@ func (m *Manager) ReadView(ctx context.Context, id, uri string) (*UIResource, er
 	slog.Info("mcp app view loaded", "server", id, "uri", uri, "bytes", len(view.HTML),
 		"connectDomains", view.CSP.ConnectDomains, "resourceDomains", view.CSP.ResourceDomains,
 		"frameDomains", view.CSP.FrameDomains, "baseUriDomains", view.CSP.BaseURIDomains)
-	m.update(st, func(s *serverState) {
-		if s.client != client {
-			return
-		}
-		if s.views == nil {
-			s.views = map[string]*UIResource{}
-		}
-		s.views[uri] = view
-	})
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if st.client != client || st.views[uri] != nil {
+		return view, nil
+	}
+	if st.viewBytes+len(view.HTML) > maxCachedViewBytes {
+		st.dropViews()
+	}
+	if st.views == nil {
+		st.views = map[string]*UIResource{}
+	}
+	st.views[uri] = view
+	st.viewBytes += len(view.HTML)
 	return view, nil
 }
 
@@ -324,20 +325,20 @@ var hostStyles = map[string]string{
 }
 
 // RenderAppView builds the host page for one tool result's view.
-func (m *Manager) RenderAppView(ctx context.Context, body []byte) (string, error) {
+func (m *Manager) RenderAppView(ctx context.Context, body []byte) ([]byte, error) {
 	var req AppViewRequest
 	if err := json.Unmarshal(body, &req); err != nil {
-		return "", fmt.Errorf("invalid request body: %w", err)
+		return nil, fmt.Errorf("invalid request body: %w", err)
 	}
 	if req.ServerID == "" || !strings.HasPrefix(req.ResourceURI, "ui://") {
-		return "", fmt.Errorf("serverId and a ui:// resourceUri are required")
+		return nil, fmt.Errorf("serverId and a ui:// resourceUri are required")
 	}
 	if !nonceShape.MatchString(req.Nonce) {
-		return "", fmt.Errorf("nonce must be 16-128 url-safe characters")
+		return nil, fmt.Errorf("nonce must be 16-128 url-safe characters")
 	}
 	view, err := m.ReadView(ctx, req.ServerID, req.ResourceURI)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	theme := htmlrender.ThemeFor(req.Theme)
 	vars := map[string]string{}
@@ -355,12 +356,11 @@ func (m *Manager) RenderAppView(ctx context.Context, body []byte) (string, error
 		platform = "desktop"
 	}
 	toolInfo := map[string]any{"name": req.Tool}
-	if t, err := m.AppTool(ctx, req.ServerID, req.Tool); err == nil {
+	if t, ok := m.Tool(req.ServerID, req.Tool); ok {
 		toolInfo = map[string]any{"name": t.Name, "description": t.Description, "inputSchema": t.InputSchema}
 	}
 	data := map[string]any{
 		"nonce":         req.Nonce,
-		"html":          injectCSP(view.HTML, view.CSP.Policy()),
 		"csp":           view.CSP,
 		"theme":         theme.Appearance,
 		"variables":     vars,
@@ -374,12 +374,18 @@ func (m *Manager) RenderAppView(ctx context.Context, body []byte) (string, error
 	}
 	raw, err := json.Marshal(data)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	// json.Marshal already escapes <, > and &; the line separators are the
-	// remaining characters that end a script string early in old engines.
-	script := strings.NewReplacer("\u2028", `\u2028`, "\u2029", `\u2029`).Replace(string(raw))
-	return strings.Replace(appShell, "{{DATA}}", script, 1), nil
+	// json.Marshal escapes <, >, & and the U+2028 and U+2029 line separators,
+	// so nothing in the data can end the script element early.
+	const htmlKey = `{"html":`
+	page := make([]byte, 0, len(appShell)+len(htmlKey)+len(view.HTML)+len(raw))
+	page = append(page, appShellHead...)
+	page = append(page, htmlKey...)
+	page = append(page, view.HTML...)
+	page = append(page, ',')
+	page = append(page, raw[1:]...)
+	return append(page, appShellTail...), nil
 }
 
 func rawOrNil(r json.RawMessage) any {
@@ -440,7 +446,12 @@ func (m *Manager) AppRPC(ctx context.Context, body []byte) ([]byte, error) {
 		slog.Info("mcp app tool call", "server", req.ServerID, "tool", p.Name)
 		ctx, cancel := context.WithTimeout(ctx, CallTimeout)
 		defer cancel()
-		res, err := m.Call(ctx, req.ServerID, p.Name, p.Arguments)
+		_, client, release, err := m.useForView(ctx, req.ServerID)
+		if err != nil {
+			return nil, err
+		}
+		defer release()
+		res, err := client.Call(ctx, p.Name, p.Arguments)
 		if err != nil {
 			return nil, err
 		}
@@ -452,10 +463,11 @@ func (m *Manager) AppRPC(ctx context.Context, body []byte) ([]byte, error) {
 		if err := json.Unmarshal(req.Params, &p); err != nil || p.URI == "" {
 			return nil, fmt.Errorf("resources/read needs a uri")
 		}
-		_, client, err := m.connectedClient(ctx, req.ServerID)
+		_, client, release, err := m.useForView(ctx, req.ServerID)
 		if err != nil {
 			return nil, err
 		}
+		defer release()
 		slog.Info("mcp app resource read", "server", req.ServerID, "uri", p.URI)
 		ctx, cancel := context.WithTimeout(ctx, CallTimeout)
 		defer cancel()

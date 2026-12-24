@@ -34,8 +34,11 @@ const (
 //     the detail payload and save responses) holds them once.
 //   - transport and enabled are optional but always set: the old shape never
 //     omitted them, and the desktop requires transport on decode.
-//   - created_at/updated_at encode as protojson strings. Neither client reads
-//     them (or tier_overrides); they ride along for schema completeness.
+//   - tier_overrides rides along unread by either client.
+//   - keep_alive is always set by a server that stops idle local servers, so an
+//     absent key means an older server without the setting.
+//   - A list request with ?tools=0 leaves tools empty and sends only
+//     tool_count; McpServerDetail then carries the tools of one server.
 //   - McpTool keeps name + description only. inputSchema and readOnly are
 //     dropped — neither client reads them.
 //   - Transport, auth type, and connection status stay plain strings; the
@@ -156,8 +159,7 @@ type McpServerConfig struct {
 	Auth          *McpAuth               `protobuf:"bytes,8,opt,name=auth,proto3" json:"auth,omitempty"`
 	TierOverrides map[string]string      `protobuf:"bytes,9,rep,name=tier_overrides,json=tierOverrides,proto3" json:"tier_overrides,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	Enabled       *bool                  `protobuf:"varint,10,opt,name=enabled,proto3,oneof" json:"enabled,omitempty"`
-	CreatedAt     int64                  `protobuf:"varint,11,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
-	UpdatedAt     int64                  `protobuf:"varint,12,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	KeepAlive     *bool                  `protobuf:"varint,13,opt,name=keep_alive,json=keepAlive,proto3,oneof" json:"keep_alive,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -262,18 +264,11 @@ func (x *McpServerConfig) GetEnabled() bool {
 	return false
 }
 
-func (x *McpServerConfig) GetCreatedAt() int64 {
-	if x != nil {
-		return x.CreatedAt
+func (x *McpServerConfig) GetKeepAlive() bool {
+	if x != nil && x.KeepAlive != nil {
+		return *x.KeepAlive
 	}
-	return 0
-}
-
-func (x *McpServerConfig) GetUpdatedAt() int64 {
-	if x != nil {
-		return x.UpdatedAt
-	}
-	return 0
+	return false
 }
 
 type McpServerStatus struct {
@@ -288,13 +283,12 @@ type McpServerStatus struct {
 	Auth          *McpAuth               `protobuf:"bytes,8,opt,name=auth,proto3" json:"auth,omitempty"`
 	TierOverrides map[string]string      `protobuf:"bytes,9,rep,name=tier_overrides,json=tierOverrides,proto3" json:"tier_overrides,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	Enabled       *bool                  `protobuf:"varint,10,opt,name=enabled,proto3,oneof" json:"enabled,omitempty"`
-	CreatedAt     int64                  `protobuf:"varint,11,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
-	UpdatedAt     int64                  `protobuf:"varint,12,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
 	Status        string                 `protobuf:"bytes,13,opt,name=status,proto3" json:"status,omitempty"`
 	Error         *string                `protobuf:"bytes,14,opt,name=error,proto3,oneof" json:"error,omitempty"`
 	AuthUrl       *string                `protobuf:"bytes,15,opt,name=auth_url,json=authUrl,proto3,oneof" json:"auth_url,omitempty"`
 	ToolCount     int32                  `protobuf:"varint,16,opt,name=tool_count,json=toolCount,proto3" json:"tool_count,omitempty"`
 	Tools         []*McpTool             `protobuf:"bytes,17,rep,name=tools,proto3" json:"tools,omitempty"`
+	KeepAlive     *bool                  `protobuf:"varint,18,opt,name=keep_alive,json=keepAlive,proto3,oneof" json:"keep_alive,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -399,20 +393,6 @@ func (x *McpServerStatus) GetEnabled() bool {
 	return false
 }
 
-func (x *McpServerStatus) GetCreatedAt() int64 {
-	if x != nil {
-		return x.CreatedAt
-	}
-	return 0
-}
-
-func (x *McpServerStatus) GetUpdatedAt() int64 {
-	if x != nil {
-		return x.UpdatedAt
-	}
-	return 0
-}
-
 func (x *McpServerStatus) GetStatus() string {
 	if x != nil {
 		return x.Status
@@ -446,6 +426,13 @@ func (x *McpServerStatus) GetTools() []*McpTool {
 		return x.Tools
 	}
 	return nil
+}
+
+func (x *McpServerStatus) GetKeepAlive() bool {
+	if x != nil && x.KeepAlive != nil {
+		return *x.KeepAlive
+	}
+	return false
 }
 
 type McpServerDetail struct {
@@ -514,7 +501,7 @@ const file_console_v1_mcp_proto_rawDesc = "" +
 	"\aMcpTool\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12%\n" +
 	"\vdescription\x18\x02 \x01(\tH\x00R\vdescription\x88\x01\x01B\x0e\n" +
-	"\f_description\"\xe1\x04\n" +
+	"\f_description\"\xe2\x04\n" +
 	"\x0fMcpServerConfig\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12!\n" +
@@ -526,11 +513,9 @@ const file_console_v1_mcp_proto_rawDesc = "" +
 	"\x04auth\x18\b \x01(\v2\x13.console.v1.McpAuthR\x04auth\x12U\n" +
 	"\x0etier_overrides\x18\t \x03(\v2..console.v1.McpServerConfig.TierOverridesEntryR\rtierOverrides\x12\x1d\n" +
 	"\aenabled\x18\n" +
-	" \x01(\bH\x03R\aenabled\x88\x01\x01\x12\x1d\n" +
+	" \x01(\bH\x03R\aenabled\x88\x01\x01\x12\"\n" +
 	"\n" +
-	"created_at\x18\v \x01(\x03R\tcreatedAt\x12\x1d\n" +
-	"\n" +
-	"updated_at\x18\f \x01(\x03R\tupdatedAt\x1a6\n" +
+	"keep_alive\x18\r \x01(\bH\x04R\tkeepAlive\x88\x01\x01\x1a6\n" +
 	"\bEnvEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a@\n" +
@@ -543,7 +528,8 @@ const file_console_v1_mcp_proto_rawDesc = "" +
 	"\n" +
 	"\b_commandB\n" +
 	"\n" +
-	"\b_enabled\"\x95\x06\n" +
+	"\b_enabledB\r\n" +
+	"\v_keep_aliveJ\x04\b\v\x10\fJ\x04\b\f\x10\r\"\x96\x06\n" +
 	"\x0fMcpServerStatus\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12!\n" +
@@ -555,17 +541,15 @@ const file_console_v1_mcp_proto_rawDesc = "" +
 	"\x04auth\x18\b \x01(\v2\x13.console.v1.McpAuthR\x04auth\x12U\n" +
 	"\x0etier_overrides\x18\t \x03(\v2..console.v1.McpServerStatus.TierOverridesEntryR\rtierOverrides\x12\x1d\n" +
 	"\aenabled\x18\n" +
-	" \x01(\bH\x03R\aenabled\x88\x01\x01\x12\x1d\n" +
-	"\n" +
-	"created_at\x18\v \x01(\x03R\tcreatedAt\x12\x1d\n" +
-	"\n" +
-	"updated_at\x18\f \x01(\x03R\tupdatedAt\x12\x16\n" +
+	" \x01(\bH\x03R\aenabled\x88\x01\x01\x12\x16\n" +
 	"\x06status\x18\r \x01(\tR\x06status\x12\x19\n" +
 	"\x05error\x18\x0e \x01(\tH\x04R\x05error\x88\x01\x01\x12\x1e\n" +
 	"\bauth_url\x18\x0f \x01(\tH\x05R\aauthUrl\x88\x01\x01\x12\x1d\n" +
 	"\n" +
 	"tool_count\x18\x10 \x01(\x05R\ttoolCount\x12)\n" +
-	"\x05tools\x18\x11 \x03(\v2\x13.console.v1.McpToolR\x05tools\x1a6\n" +
+	"\x05tools\x18\x11 \x03(\v2\x13.console.v1.McpToolR\x05tools\x12\"\n" +
+	"\n" +
+	"keep_alive\x18\x12 \x01(\bH\x06R\tkeepAlive\x88\x01\x01\x1a6\n" +
 	"\bEnvEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a@\n" +
@@ -580,7 +564,8 @@ const file_console_v1_mcp_proto_rawDesc = "" +
 	"\n" +
 	"\b_enabledB\b\n" +
 	"\x06_errorB\v\n" +
-	"\t_auth_url\"q\n" +
+	"\t_auth_urlB\r\n" +
+	"\v_keep_aliveJ\x04\b\v\x10\fJ\x04\b\f\x10\r\"q\n" +
 	"\x0fMcpServerDetail\x123\n" +
 	"\x06config\x18\x01 \x01(\v2\x1b.console.v1.McpServerConfigR\x06config\x12)\n" +
 	"\x05tools\x18\x02 \x03(\v2\x13.console.v1.McpToolR\x05toolsBUZSgithub.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1;consolev1b\x06proto3"

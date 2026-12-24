@@ -123,16 +123,14 @@ func (b *mcpBridge) status(id string) (mcp.ServerStatus, error) {
 	if err := b.guard(); err != nil {
 		return mcp.ServerStatus{}, err
 	}
-	statuses, err := b.mgr().Status()
+	st, ok, err := b.mgr().StatusOf(id)
 	if err != nil {
 		return mcp.ServerStatus{}, err
 	}
-	for _, st := range statuses {
-		if st.ID == id {
-			return st, nil
-		}
+	if !ok {
+		return mcp.ServerStatus{}, fmt.Errorf("MCP server %q not found; see mcp.servers()", id)
 	}
-	return mcp.ServerStatus{}, fmt.Errorf("MCP server %q not found; see mcp.servers()", id)
+	return st, nil
 }
 
 func (b *mcpBridge) servers(_ context.Context, args map[string]any) (*jskernel.Result, error) {
@@ -150,7 +148,7 @@ func (b *mcpBridge) servers(_ context.Context, args map[string]any) (*jskernel.R
 	for _, st := range statuses {
 		row := map[string]any{
 			"id": st.ID, "label": st.Label, "status": st.Status,
-			"error": st.Error, "toolCount": st.ToolCount,
+			"error": st.Error, "toolCount": len(st.Tools),
 		}
 		if st.Status == mcp.StatusNeedsAuth && st.AuthURL != "" {
 			row["authUrl"] = st.AuthURL
@@ -228,13 +226,7 @@ func (b *mcpBridge) call(ctx context.Context, args map[string]any) (*jskernel.Re
 	if err := mgr.Ensure(ctx, id); err != nil {
 		return nil, err
 	}
-	var remote mcp.RemoteTool
-	for _, t := range mgr.Tools(id) {
-		if t.Name == name {
-			remote = t
-			break
-		}
-	}
+	remote, _ := mgr.Tool(id, name)
 	if !remote.VisibleToModel() {
 		return nil, fmt.Errorf("tool %s is only callable from its MCP App view", name)
 	}
@@ -287,7 +279,7 @@ func (b *mcpBridge) connect(ctx context.Context, args map[string]any) (*jskernel
 		}
 		switch st.Status {
 		case mcp.StatusConnected:
-			return marshalResult(map[string]any{"id": id, "connected": true, "toolCount": st.ToolCount})
+			return marshalResult(map[string]any{"id": id, "connected": true, "toolCount": len(st.Tools)})
 		case mcp.StatusNeedsAuth:
 			return marshalResult(map[string]any{
 				"id": id, "needs_auth": true, "authUrl": st.AuthURL,
@@ -310,7 +302,7 @@ func (b *mcpBridge) connect(ctx context.Context, args map[string]any) (*jskernel
 	}
 }
 
-var mcpConfigArgs = []string{"id", "transport", "label", "url", "command", "args", "env", "auth", "tier_overrides", "enabled"}
+var mcpConfigArgs = []string{"id", "transport", "label", "url", "command", "args", "env", "auth", "tier_overrides", "enabled", "keep_alive"}
 
 func (b *mcpBridge) add(_ context.Context, args map[string]any) (*jskernel.Result, error) {
 	store, err := b.config()
@@ -346,7 +338,7 @@ func (b *mcpBridge) update(_ context.Context, args map[string]any) (*jskernel.Re
 	}
 	// transport is fixed once a server is registered: ConfigFromArgs keeps
 	// the stored value on update, so it is not an accepted argument here.
-	if err := jskernel.OnlyArgs(args, "id", "label", "url", "command", "args", "env", "auth", "tier_overrides", "enabled"); err != nil {
+	if err := jskernel.OnlyArgs(args, "id", "label", "url", "command", "args", "env", "auth", "tier_overrides", "enabled", "keep_alive"); err != nil {
 		return nil, err
 	}
 	if err := b.requireFullAccess("update"); err != nil {

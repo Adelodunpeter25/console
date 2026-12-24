@@ -12,6 +12,7 @@ package sysproc
 import (
 	"os/exec"
 	"syscall"
+	"time"
 )
 
 // OwnGroup gives cmd its own process group so signals can address the whole
@@ -64,4 +65,19 @@ func KillTree(pid int) {
 	}
 	_ = syscall.Kill(-pid, syscall.SIGKILL)
 	_ = syscall.Kill(pid, syscall.SIGKILL)
+}
+
+// EndGroup stops what is left of the group pid led after pid itself has
+// exited: SIGTERM, then SIGKILL once grace runs out. It never signals pid
+// directly, since a reaped pid may belong to another process by now.
+func EndGroup(pid int, grace time.Duration) {
+	if pid <= 0 || syscall.Kill(-pid, syscall.SIGTERM) != nil {
+		return
+	}
+	for deadline := time.Now().Add(grace); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		if syscall.Kill(-pid, 0) != nil {
+			return
+		}
+	}
+	_ = syscall.Kill(-pid, syscall.SIGKILL)
 }

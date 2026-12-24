@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"strconv"
+	"time"
 
 	"golang.org/x/sys/windows"
 )
@@ -86,3 +87,7 @@ func KillTree(pid int) {
 	}
 	_ = taskKill(pid)
 }
+
+// EndGroup is a no-op on Windows: once pid has exited, taskkill can no longer
+// find its children.
+func EndGroup(pid int, grace time.Duration) {}

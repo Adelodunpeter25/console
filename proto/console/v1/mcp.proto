@@ -17,8 +17,11 @@ option go_package = "github.com/Adelodunpeter25/console/apps/server-go/internal/
 //   the detail payload and save responses) holds them once.
 // - transport and enabled are optional but always set: the old shape never
 //   omitted them, and the desktop requires transport on decode.
-// - created_at/updated_at encode as protojson strings. Neither client reads
-//   them (or tier_overrides); they ride along for schema completeness.
+// - tier_overrides rides along unread by either client.
+// - keep_alive is always set by a server that stops idle local servers, so an
+//   absent key means an older server without the setting.
+// - A list request with ?tools=0 leaves tools empty and sends only
+//   tool_count; McpServerDetail then carries the tools of one server.
 // - McpTool keeps name + description only. inputSchema and readOnly are
 //   dropped — neither client reads them.
 // - Transport, auth type, and connection status stay plain strings; the
@@ -44,8 +47,8 @@ message McpServerConfig {
   McpAuth auth = 8;
   map<string, string> tier_overrides = 9;
   optional bool enabled = 10;
-  int64 created_at = 11;
-  int64 updated_at = 12;
+  reserved 11, 12;
+  optional bool keep_alive = 13;
 }
 
 message McpServerStatus {
@@ -59,13 +62,13 @@ message McpServerStatus {
   McpAuth auth = 8;
   map<string, string> tier_overrides = 9;
   optional bool enabled = 10;
-  int64 created_at = 11;
-  int64 updated_at = 12;
+  reserved 11, 12;
   string status = 13;
   optional string error = 14;
   optional string auth_url = 15;
   int32 tool_count = 16;
   repeated McpTool tools = 17;
+  optional bool keep_alive = 18;
 }
 
 message McpServerDetail {

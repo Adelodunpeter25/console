@@ -44,24 +44,22 @@ func mcpConfigToProto(cfg mcp.ServerConfig) *consolev1.McpServerConfig {
 		Url: strOrNil(cfg.URL), Command: strOrNil(cfg.Command),
 		Args: append([]string(nil), cfg.Args...),
 		Env:  cfg.Env, Auth: mcpAuthToProto(cfg.Auth),
-		TierOverrides: cfg.TierOverrides, Enabled: &enabled,
-		CreatedAt: cfg.CreatedAt, UpdatedAt: cfg.UpdatedAt,
+		TierOverrides: cfg.TierOverrides, Enabled: &enabled, KeepAlive: &cfg.KeepAlive,
 	}
 }
 
 // mcpStatusToProto converts one list row. The row is flat — the old Go type
 // embedded ServerConfig — so the config keys repeat here; proto has no
 // embedding.
-func mcpStatusToProto(st mcp.ServerStatus) *consolev1.McpServerStatus {
+func mcpStatusToProto(st mcp.ServerStatus, withTools bool) *consolev1.McpServerStatus {
 	transport, enabled := st.Transport, st.Enabled
 	out := &consolev1.McpServerStatus{
 		Id: st.ID, Label: st.Label, Transport: &transport,
 		Url: strOrNil(st.URL), Command: strOrNil(st.Command),
 		Args: append([]string(nil), st.Args...),
 		Env:  st.Env, Auth: mcpAuthToProto(st.Auth),
-		TierOverrides: st.TierOverrides, Enabled: &enabled,
-		CreatedAt: st.CreatedAt, UpdatedAt: st.UpdatedAt,
-		Status: st.Status, ToolCount: int32(st.ToolCount),
+		TierOverrides: st.TierOverrides, Enabled: &enabled, KeepAlive: &st.KeepAlive,
+		Status: st.Status, ToolCount: int32(len(st.Tools)),
 	}
 	if st.Error != "" {
 		out.Error = &st.Error
@@ -69,8 +67,10 @@ func mcpStatusToProto(st mcp.ServerStatus) *consolev1.McpServerStatus {
 	if st.AuthURL != "" {
 		out.AuthUrl = &st.AuthURL
 	}
-	for _, t := range st.Tools {
-		out.Tools = append(out.Tools, mcpToolToProto(t))
+	if withTools {
+		for _, t := range st.Tools {
+			out.Tools = append(out.Tools, mcpToolToProto(t))
+		}
 	}
 	return out
 }
@@ -96,14 +96,17 @@ func registerMCPRoutes(app *fiber.App, m *mcp.Manager, loadAppResult mcpAppResul
 	}
 	h := app.Group("/api/mcp")
 
+	// Clients that read toolCount send tools=0 and load one server's tools
+	// from GET /servers/:id. Older ones count the tools in the list.
 	h.Get("/servers", func(c fiber.Ctx) error {
+		withTools := c.Query("tools") != "0"
 		list, err := m.Status()
 		if err != nil {
 			return fail400(c, err)
 		}
 		rows := make([]*consolev1.McpServerStatus, 0, len(list))
 		for _, st := range list {
-			rows = append(rows, mcpStatusToProto(st))
+			rows = append(rows, mcpStatusToProto(st, withTools))
 		}
 		data, err := marshalProtoList(rows)
 		if err != nil {
@@ -152,7 +155,8 @@ func registerMCPRoutes(app *fiber.App, m *mcp.Manager, loadAppResult mcpAppResul
 			AuthType string `json:"auth_type"`
 			// Shadows ServerConfig.Enabled so an omitted field can be told
 			// apart from an explicit false.
-			Enabled *bool `json:"enabled"`
+			Enabled   *bool `json:"enabled"`
+			KeepAlive *bool `json:"keepAlive"`
 		}
 		if err := c.Bind().Body(&body); err != nil {
 			return fail400(c, err)
@@ -173,6 +177,12 @@ func registerMCPRoutes(app *fiber.App, m *mcp.Manager, loadAppResult mcpAppResul
 		}
 		if id := c.Params("id"); id != "" {
 			cfg.ID = id
+		}
+		if body.KeepAlive != nil {
+			cfg.KeepAlive = *body.KeepAlive
+		} else if prev, found, err := m.Config.Get(cfg.ID); err == nil && found {
+			// An app from before the setting must not turn it off.
+			cfg.KeepAlive = prev.KeepAlive
 		}
 		if cfg.Auth != nil && cfg.Auth.TokenRef == "" && cfg.Auth.Type != mcp.AuthNone {
 			cfg.Auth.TokenRef = cfg.ID
@@ -195,7 +205,7 @@ func registerMCPRoutes(app *fiber.App, m *mcp.Manager, loadAppResult mcpAppResul
 		}
 		// Config changed: drop any live session so it reconnects with the new one.
 		m.Disconnect(saved.ID)
-		raw, err := protoMarshal.Marshal(mcpStatusToProto(mcp.ServerStatus{ServerConfig: saved}))
+		raw, err := protoMarshal.Marshal(mcpStatusToProto(mcp.ServerStatus{ServerConfig: saved}, false))
 		if err != nil {
 			return fail400(c, err)
 		}
@@ -285,7 +295,7 @@ func registerMCPRoutes(app *fiber.App, m *mcp.Manager, loadAppResult mcpAppResul
 		c.Set("Content-Type", "text/html; charset=utf-8")
 		c.Set("Cache-Control", "no-store")
 		c.Set("X-Content-Type-Options", "nosniff")
-		return c.SendString(page)
+		return c.Send(page)
 	})
 
 	// POST /apps/rpc — a tools/call or resources/read a view sent to its
