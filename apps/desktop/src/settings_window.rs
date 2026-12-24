@@ -706,6 +706,7 @@ impl SettingsWindow {
         cx: &mut Context<Self>,
     ) {
         self.mcp.servers.clear();
+        self.mcp.expanded_server_id = None;
         self.mcp.is_modal_open = false;
         self.prompts.prompts.clear();
         self.prompts.projects.clear();
