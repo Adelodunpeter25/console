@@ -1,5 +1,6 @@
 use crate::types::*;
 use crate::utils::http_transport::HttpStatusError;
+use crate::utils::sse_reader::{PING_HEADER, WANTED_PING_SECS};
 use crate::utils::{HttpTransport, SseStreamReader};
 use anyhow::{Context, Result, anyhow};
 use futures_util::StreamExt;
@@ -309,6 +310,7 @@ impl RunService {
             .prompt_client(&payload)
             .post(&url)
             .headers(self.transport.build_headers().await)
+            .header(PING_HEADER, WANTED_PING_SECS)
             .json(&payload)
             .send()
             .await
@@ -344,6 +346,7 @@ impl RunService {
             .client()
             .get(&url)
             .headers(self.transport.build_headers().await)
+            .header(PING_HEADER, WANTED_PING_SECS)
             .send()
             .await
             .context("Failed to attach to agent run stream")?;

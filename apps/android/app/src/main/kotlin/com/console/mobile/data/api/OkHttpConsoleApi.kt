@@ -1,5 +1,6 @@
 package com.console.mobile.data.api
 
+import com.console.mobile.data.local.SavedReply
 import com.console.mobile.data.model.AgentBrowserTab
 import com.console.mobile.data.model.AnswerQuestionDto
 import com.console.mobile.data.model.ApprovalModeOption
@@ -363,12 +364,54 @@ class OkHttpConsoleApi(
 
     override suspend fun getSessionBootstrap(
         id: String,
+        saved: SavedReply?,
         onRaw: (String, ByteArray) -> Unit,
     ): SessionBootstrapResponse {
-        val (contentType, bytes) = http.getRaw("/api/sessions/${enc(id)}/bootstrap", "application/x-protobuf")
+        val path = "/api/sessions/${enc(id)}/bootstrap"
+        val proto = "application/x-protobuf"
+        val base = saved?.let(::bootstrapBase)
+        val known =
+            base?.let { mapOf("have" to it.turn_hashes.joinToString(","), "haveChanges" to it.changes_hash) }.orEmpty()
+        var (contentType, bytes) = http.getRaw(path, proto, known)
+        if (base != null && contentType.startsWith(proto)) {
+            val merged = mergeBootstrap(base, console.v1.SessionBootstrapResponse.ADAPTER.decode(bytes.toByteString()))
+            if (merged != null) {
+                bytes = merged.encode()
+            } else {
+                val whole = http.getRaw(path, proto)
+                contentType = whole.first
+                bytes = whole.second
+            }
+        }
         val decoded = decodeSessionBootstrap(contentType, bytes)
         onRaw(contentType, bytes)
         return decoded
+    }
+
+    /** The saved copy, when it can be built on: an older server's reply carries no fingerprints. */
+    private fun bootstrapBase(saved: SavedReply): console.v1.SessionBootstrapResponse? {
+        if (!saved.contentType.startsWith("application/x-protobuf")) return null
+        return runCatching { console.v1.SessionBootstrapResponse.ADAPTER.decode(saved.bytes.toByteString()) }
+            .getOrNull()
+            ?.takeIf { it.turns.isNotEmpty() && it.turns.size == it.turn_hashes.size }
+    }
+
+    /** [reply] with what it left out taken from [base], or null when the two do not add up. */
+    private fun mergeBootstrap(
+        base: console.v1.SessionBootstrapResponse,
+        reply: console.v1.SessionBootstrapResponse,
+    ): console.v1.SessionBootstrapResponse? {
+        // An older server ignored the query and sent everything.
+        if (reply.turn_hashes.isEmpty()) return reply
+        val known = base.turn_hashes.zip(base.turns).toMap()
+        val sent = reply.turns.iterator()
+        val turns =
+            reply.turn_hashes.map { hash ->
+                known[hash] ?: if (sent.hasNext()) sent.next() else return null
+            }
+        if (sent.hasNext()) return null
+        val changes = if (reply.changes_hash == base.changes_hash) base.changes else reply.changes
+        return reply.copy(turns = turns, changes = changes)
     }
 
     override fun decodeSessionBootstrap(

@@ -54,6 +54,9 @@ class RunStreamController(
         const val MAX_REFUSED_ATTACHES = 4
         val RECONNECT_BACKOFF_MS = longArrayOf(1_000, 2_000, 4_000, 8_000, 15_000, 30_000)
 
+        /** Following a run again after a drop: most are over at once, so start almost immediately. */
+        private val REATTACH_BACKOFF_MS = longArrayOf(250, 1_000, 2_000, 4_000, 8_000, 15_000, 30_000)
+
         /** Sent by the server when the run settled between its check and our subscribe. */
         private const val ALREADY_SETTLED = "Run already settled."
     }
@@ -253,7 +256,7 @@ class RunStreamController(
         val client = stream ?: return
         deps.onReconnecting(true)
         attempts += 1
-        val delayMs = RECONNECT_BACKOFF_MS[(attempts - 1).coerceAtMost(RECONNECT_BACKOFF_MS.lastIndex)]
+        val delayMs = REATTACH_BACKOFF_MS[(attempts - 1).coerceAtMost(REATTACH_BACKOFF_MS.lastIndex)]
         reconnectJob?.cancel()
         reconnectJob =
             deps.scope().launch {

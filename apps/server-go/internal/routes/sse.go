@@ -126,6 +126,27 @@ func (s *sseStream) Done() <-chan struct{} { return closing }
 // helpers that take a context rather than a channel.
 func (s *sseStream) Context() context.Context { return closingCtx }
 
+// pingHeader names the seconds between heartbeats: a client may ask for a
+// shorter gap than the default, and the answer says what it will get. A client
+// that hears nothing back is talking to a server without this and must allow
+// for the default.
+const pingHeader = "X-Ping-Seconds"
+
+const (
+	defaultPing = 15 * time.Second
+	minPing     = 5 * time.Second
+)
+
+func negotiatePing(c fiber.Ctx) time.Duration {
+	seconds, err := strconv.Atoi(c.Get(pingHeader))
+	if err != nil {
+		return defaultPing
+	}
+	ping := min(max(time.Duration(seconds)*time.Second, minPing), defaultPing)
+	c.Set(pingHeader, strconv.Itoa(int(ping/time.Second)))
+	return ping
+}
+
 // Ping writes an SSE comment heartbeat and flushes it. Heartbeats are not
 // data frames; counting them made idle streams look slow.
 func (s *sseStream) Ping() error {

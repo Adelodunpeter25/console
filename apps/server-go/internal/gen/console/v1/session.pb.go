@@ -1980,8 +1980,15 @@ type SessionBootstrapResponse struct {
 	PendingQuestions  []*AskQuestionRequest  `protobuf:"bytes,12,rep,name=pending_questions,json=pendingQuestions,proto3" json:"pending_questions,omitempty"`
 	Turns             []*TranscriptTurn      `protobuf:"bytes,13,rep,name=turns,proto3" json:"turns,omitempty"`
 	FileChangeSummary *FileChangeSummary     `protobuf:"bytes,14,opt,name=file_change_summary,json=fileChangeSummary,proto3,oneof" json:"file_change_summary,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// Fingerprint of every turn on the page, oldest first. A client that sends
+	// the fingerprints of its saved copy (`have`, comma-separated) gets only the
+	// other turns in `turns` and takes the rest from that copy.
+	TurnHashes []string `protobuf:"bytes,15,rep,name=turn_hashes,json=turnHashes,proto3" json:"turn_hashes,omitempty"`
+	// Fingerprint of `changes`, which is left out when it equals the client's
+	// `haveChanges`.
+	ChangesHash   string `protobuf:"bytes,16,opt,name=changes_hash,json=changesHash,proto3" json:"changes_hash,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *SessionBootstrapResponse) Reset() {
@@ -2089,6 +2096,20 @@ func (x *SessionBootstrapResponse) GetFileChangeSummary() *FileChangeSummary {
 		return x.FileChangeSummary
 	}
 	return nil
+}
+
+func (x *SessionBootstrapResponse) GetTurnHashes() []string {
+	if x != nil {
+		return x.TurnHashes
+	}
+	return nil
+}
+
+func (x *SessionBootstrapResponse) GetChangesHash() string {
+	if x != nil {
+		return x.ChangesHash
+	}
+	return ""
 }
 
 var File_console_v1_session_proto protoreflect.FileDescriptor
@@ -2363,7 +2384,7 @@ const file_console_v1_session_proto_rawDesc = "" +
 	"\f_finished_atB\n" +
 	"\n" +
 	"\b_summaryB\b\n" +
-	"\x06_error\"\xd7\x05\n" +
+	"\x06_error\"\x9b\x06\n" +
 	"\x18SessionBootstrapResponse\x121\n" +
 	"\x06header\x18\x01 \x01(\v2\x19.console.v1.SessionHeaderR\x06header\x12\x19\n" +
 	"\bhas_more\x18\x03 \x01(\bR\ahasMore\x12$\n" +
@@ -2377,7 +2398,10 @@ const file_console_v1_session_proto_rawDesc = "" +
 	" \x01(\v2\x15.console.v1.ChatDraftH\x01R\x05draft\x88\x01\x01\x12K\n" +
 	"\x11pending_questions\x18\f \x03(\v2\x1e.console.v1.AskQuestionRequestR\x10pendingQuestions\x120\n" +
 	"\x05turns\x18\r \x03(\v2\x1a.console.v1.TranscriptTurnR\x05turns\x12R\n" +
-	"\x13file_change_summary\x18\x0e \x01(\v2\x1d.console.v1.FileChangeSummaryH\x02R\x11fileChangeSummary\x88\x01\x01B\x0e\n" +
+	"\x13file_change_summary\x18\x0e \x01(\v2\x1d.console.v1.FileChangeSummaryH\x02R\x11fileChangeSummary\x88\x01\x01\x12\x1f\n" +
+	"\vturn_hashes\x18\x0f \x03(\tR\n" +
+	"turnHashes\x12!\n" +
+	"\fchanges_hash\x18\x10 \x01(\tR\vchangesHashB\x0e\n" +
 	"\f_next_cursorB\b\n" +
 	"\x06_draftB\x16\n" +
 	"\x14_file_change_summaryJ\x04\b\x02\x10\x03J\x04\b\x06\x10\aJ\x04\b\v\x10\fR\bmessagesR\fwake_recordsR\x05todosBUZSgithub.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1;consolev1b\x06proto3"

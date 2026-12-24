@@ -1,4 +1,4 @@
-use console_proto::{SessionFileChange, SessionFileChangeDiff};
+use console_proto::{SessionBootstrapResponse, SessionFileChange, SessionFileChangeDiff};
 use std::path::PathBuf;
 
 fn fixture(name: &str) -> String {
@@ -31,6 +31,15 @@ fn decodes_golden_diff_fixture() {
     let msg: SessionFileChangeDiff =
         serde_json::from_str(fixture("change_diff.json").trim()).expect("decode diff");
     assert!(msg.parsed_diff.is_some());
+}
+
+#[test]
+fn decodes_golden_bootstrap_delta_fixture() {
+    let msg: SessionBootstrapResponse =
+        serde_json::from_str(fixture("bootstrap_delta.json").trim()).expect("decode bootstrap");
+    assert_eq!(msg.turns.len(), 1);
+    assert_eq!(msg.turn_hashes, ["00112233aabbccdd", "ffeeddcc99887766"]);
+    assert_eq!(msg.changes_hash, "0123456789abcdef");
 }
 
 #[test]

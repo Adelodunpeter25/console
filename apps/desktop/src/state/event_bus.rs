@@ -26,9 +26,14 @@ use std::rc::Rc;
 
 use super::ConsoleDesktopApp;
 
-/// The desktop can afford a lazier first retry than the phone; the doubling
-/// and ceiling come from `console_shared::realtime`.
-const BUS_RECONNECT_BASE: Duration = Duration::from_secs(3);
+/// Most drops are over at once, so the first retry is nearly immediate; the
+/// doubling comes from `console_shared::realtime`.
+const BUS_RECONNECT_BASE: Duration = Duration::from_millis(250);
+/// Nothing tells the desktop that the network is back, so it keeps asking.
+const BUS_RECONNECT_MAX: Duration = Duration::from_secs(10);
+/// A stream that ends sooner than this does not reset the delay, or a server
+/// that accepts and then hangs up would be asked several times a second.
+const BUS_STABLE_AFTER: Duration = Duration::from_secs(10);
 /// A run touches its chat many times a second; one fetch covers the burst.
 const HEADER_REFRESH_DELAY: Duration = Duration::from_millis(400);
 const QUESTION_SYNC_GRACE: Duration = Duration::from_secs(2);
@@ -106,7 +111,7 @@ impl ConsoleDesktopApp {
                 match client.events.stream(since).await {
                     Ok(mut stream) => {
                         connected = true;
-                        backoff = BUS_RECONNECT_BASE;
+                        let opened_at = std::time::Instant::now();
                         let _ = cx.update(|cx| {
                             if let Some(app) = entity.upgrade() {
                                 app.update(cx, |this, cx| {
@@ -195,6 +200,9 @@ impl ConsoleDesktopApp {
                                 }
                             }
                         }
+                        if opened_at.elapsed() >= BUS_STABLE_AFTER {
+                            backoff = BUS_RECONNECT_BASE;
+                        }
                     }
                     Err(err) => {
                         log::debug!("Event stream for {env_id} reconnecting: {err:#}");
@@ -233,7 +241,8 @@ impl ConsoleDesktopApp {
                     }
                 });
                 cx.background_executor().timer(backoff).await;
-                backoff = Duration::from_millis(next_retry_delay_ms(backoff.as_millis() as u64));
+                backoff = Duration::from_millis(next_retry_delay_ms(backoff.as_millis() as u64))
+                    .min(BUS_RECONNECT_MAX);
             }
         })
     }
@@ -739,7 +748,7 @@ impl ConsoleDesktopApp {
             if settled {
                 return;
             }
-            let bootstrap = match client.sessions.get_bootstrap(&session_id).await {
+            let bootstrap = match client.sessions.get_bootstrap(&session_id, None).await {
                 Ok((bootstrap, _)) => bootstrap,
                 Err(err) => {
                     log::debug!("Failed to check questions of {session_id}: {err:#}");

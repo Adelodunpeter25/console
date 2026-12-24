@@ -55,7 +55,13 @@ import java.io.InputStreamReader
 import java.util.concurrent.TimeUnit
 
 /** The phone retries sooner than the desktop; the growth is shared policy. */
-private const val RECONNECT_BASE_MS = 1_000L
+private const val RECONNECT_BASE_MS = 250L
+
+/**
+ * A stream that ends sooner than this does not reset the delay, or a server
+ * that accepts and then hangs up would be asked several times a second.
+ */
+private const val STABLE_STREAM_MS = 10_000L
 
 /** Away for less than this, with a stream that spoke lately, nothing needs reopening. */
 private const val SHORT_ABSENCE_MS = 30_000L
@@ -243,7 +249,6 @@ class EventBusCoordinator(
                     when (frame) {
                         BusFrame.Connected -> {
                             openedAt = SystemClock.elapsedRealtime()
-                            backoffMs = RECONNECT_BASE_MS
                             reconnectStartedAt.remove(serverId)
                             reconnectFailures.remove(serverId)
                             connections.report(serverId, null)
@@ -283,7 +288,6 @@ class EventBusCoordinator(
                         }
                     }
                 }
-                backoffMs = RECONNECT_BASE_MS
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -308,6 +312,7 @@ class EventBusCoordinator(
                     }
                 }
             }
+            if (openedAt > 0 && SystemClock.elapsedRealtime() - openedAt >= STABLE_STREAM_MS) backoffMs = RECONNECT_BASE_MS
             NetworkMonitor.waitForRetry(backoffMs)
             backoffMs = SharedNative.nextRetryDelayMs(backoffMs)
         }

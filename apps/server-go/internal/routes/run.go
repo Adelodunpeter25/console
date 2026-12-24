@@ -97,12 +97,13 @@ func RegisterRunRoutes(app *fiber.App, runs *run.Service) {
 				return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"success": false, "error": err.Error()})
 			}
 		}
+		pingEvery := negotiatePing(c)
 		return streamSSEFrom(c, slowpath.SourceRun, func(sse *sseStream) {
 			var since *int64
 			if repeated {
 				since = new(int64)
 			}
-			pumpHub(sse, hub, since)
+			pumpHub(sse, hub, since, pingEvery)
 		})
 	})
 
@@ -130,8 +131,9 @@ func RegisterRunRoutes(app *fiber.App, runs *run.Service) {
 		if hub == nil {
 			return c.Status(fiber.StatusConflict).JSON(fiber.Map{"success": false, "error": "No active run for session '" + sessionID + "'."})
 		}
+		pingEvery := negotiatePing(c)
 		return streamSSEFrom(c, slowpath.SourceRun, func(sse *sseStream) {
-			pumpHub(sse, hub, since)
+			pumpHub(sse, hub, since, pingEvery)
 		})
 	})
 
@@ -474,9 +476,6 @@ func parseAnswer(raw any) (tools.AskAnswer, bool) {
 	}
 }
 
-// runPingInterval spaces run-stream heartbeats.
-const runPingInterval = 15 * time.Second
-
 // deltaWindow is the shortest gap between two frames of model text.
 const deltaWindow = 60 * time.Millisecond
 
@@ -484,7 +483,7 @@ const deltaWindow = 60 * time.Millisecond
 // the terminal sessionEnd hub event is the
 // desktop's run-completion signal, so no extra terminal frame is needed.
 // Send errors (client gone) end the pump; the server-side run continues.
-func pumpHub(sse *sseStream, hub *run.Hub, since *int64) {
+func pumpHub(sse *sseStream, hub *run.Hub, since *int64, pingEvery time.Duration) {
 	id, ch, replay := hub.Subscribe(since)
 	if ch == nil && since != nil {
 		// The run settled just before this resume: the refetch has it all.
@@ -517,7 +516,7 @@ func pumpHub(sse *sseStream, hub *run.Hub, since *int64) {
 	// Heartbeat comment frames keep the connection alive through long
 	// silent stretches (a question awaiting the user, slow tools); SSE
 	// parsers ignore comments.
-	ping := time.NewTicker(runPingInterval)
+	ping := time.NewTicker(pingEvery)
 	defer ping.Stop()
 	var lastFlush time.Time
 	for {

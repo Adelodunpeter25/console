@@ -1685,8 +1685,8 @@ async fn follow_run(
     mut just_loaded: bool,
     cx: &AsyncApp,
 ) {
-    const FIRST_DELAY: Duration = Duration::from_millis(500);
-    const MAX_DELAY: Duration = Duration::from_secs(15);
+    const FIRST_DELAY: Duration = Duration::from_millis(250);
+    const MAX_DELAY: Duration = Duration::from_secs(10);
     let transport = console_core::services::Transport;
     let mut next = first;
     let mut delay = FIRST_DELAY;

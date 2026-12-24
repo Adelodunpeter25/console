@@ -19,9 +19,6 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/slowpath"
 )
 
-// busPingInterval spaces heartbeats through quiet stretches.
-const busPingInterval = 15 * time.Second
-
 // sessionHeaderJSON returns a chat's current header as GET
 // /api/sessions/:id/header encodes it, or "" when there is none.
 type sessionHeaderJSON func(sessionID string) string
@@ -40,6 +37,7 @@ func RegisterEventRoutes(app *fiber.App, authenticator authManager, header sessi
 			}
 			since = &v
 		}
+		pingEvery := negotiatePing(c)
 		streamSSEFrom(c, slowpath.SourceEventBus, func(sse *sseStream) {
 			snap := events.Default.Subscribe(since)
 			defer events.Default.Unsubscribe(snap.Sub.ID)
@@ -66,7 +64,7 @@ func RegisterEventRoutes(app *fiber.App, authenticator authManager, header sessi
 				return
 			}
 
-			ping := time.NewTicker(busPingInterval)
+			ping := time.NewTicker(pingEvery)
 			defer ping.Stop()
 			for {
 				select {

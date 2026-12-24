@@ -6,19 +6,35 @@ use serde::de::DeserializeOwned;
 
 use crate::types::events::AgentSessionEvent;
 
-/// The server pings its live streams every 15 s; three missed pings mean the
-/// connection is dead even though the socket still looks open.
-const SSE_IDLE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(45);
+/// Asks the server how often to ping a live stream; its reply says what it
+/// will do. An older server does not reply and pings every 15 s.
+pub const PING_HEADER: &str = "x-ping-seconds";
+pub const WANTED_PING_SECS: u64 = 5;
+const DEFAULT_PING_SECS: u64 = 15;
+
+/// Three missed pings mean the connection is dead even though the socket
+/// still looks open.
+fn idle_timeout(response: &Response) -> std::time::Duration {
+    let ping = response
+        .headers()
+        .get(PING_HEADER)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.parse().ok())
+        .filter(|secs| *secs > 0)
+        .unwrap_or(DEFAULT_PING_SECS);
+    std::time::Duration::from_secs(ping * 3)
+}
 
 pub struct SseStreamReader;
 
 /// The response's bytes, ended with an error once nothing at all, not even a
-/// ping, has arrived for [`SSE_IDLE_TIMEOUT`].
+/// ping, has arrived for [`idle_timeout`].
 pub fn live_bytes(response: Response) -> impl Stream<Item = std::io::Result<Vec<u8>>> + Send {
+    let idle = idle_timeout(&response);
     let stream = Box::pin(response.bytes_stream());
-    futures_util::stream::unfold(Some(stream), |state| async move {
+    futures_util::stream::unfold(Some(stream), move |state| async move {
         let mut stream = state?;
-        match tokio::time::timeout(SSE_IDLE_TIMEOUT, stream.next()).await {
+        match tokio::time::timeout(idle, stream.next()).await {
             Ok(Some(Ok(bytes))) => Some((Ok(bytes.to_vec()), Some(stream))),
             Ok(Some(Err(error))) => Some((Err(std::io::Error::other(error)), None)),
             Ok(None) => None,

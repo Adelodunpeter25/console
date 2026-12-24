@@ -1,6 +1,8 @@
 package routes
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	draft "github.com/Adelodunpeter25/console/apps/server-go/internal/services/draft"
 	"github.com/MoeForge/moego/json"
 	"strings"
@@ -43,6 +45,47 @@ func backgroundWorkToProto(w background.Work) *consolev1.BackgroundWork {
 		Error:        optionalNonEmpty(w.Error),
 		Metadata:     w.Metadata,
 	}
+}
+
+// omitKnown fingerprints the heavy parts of a bootstrap and drops the ones the
+// client says it already holds. Content is compared rather than a cursor, so a
+// turn edited, compacted or settled since is always sent again.
+func omitKnown(body *consolev1.SessionBootstrapResponse, have, haveChanges string) error {
+	known := map[string]bool{}
+	for _, hash := range strings.Split(have, ",") {
+		known[hash] = true
+	}
+	missing := make([]*consolev1.TranscriptTurn, 0, len(body.Turns))
+	for _, turn := range body.Turns {
+		hash, err := fingerprint(turn)
+		if err != nil {
+			return err
+		}
+		body.TurnHashes = append(body.TurnHashes, hash)
+		if !known[hash] {
+			missing = append(missing, turn)
+		}
+	}
+	body.Turns = missing
+
+	hash, err := fingerprint(&consolev1.SessionBootstrapResponse{Changes: body.Changes})
+	if err != nil {
+		return err
+	}
+	body.ChangesHash = hash
+	if hash == haveChanges {
+		body.Changes = nil
+	}
+	return nil
+}
+
+func fingerprint(m proto.Message) (string, error) {
+	raw, err := proto.MarshalOptions{Deterministic: true}.Marshal(m)
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:8]), nil
 }
 
 // RegisterBootstrapRoutes serves the single request a client makes when it
@@ -120,6 +163,9 @@ func RegisterBootstrapRoutes(app *fiber.App, sessions *services.SessionService, 
 				Suggestions: suggestions, QueuedPrompts: queued, BackgroundWork: rows,
 				Draft: stored, PendingQuestions: pendingQuestions,
 				FileChangeSummary: summary,
+			}
+			if err := omitKnown(body, c.Query("have"), c.Query("haveChanges")); err != nil {
+				return sessionError(c, fiber.StatusInternalServerError, "encode failed")
 			}
 			raw, err := proto.Marshal(body)
 			if err != nil {

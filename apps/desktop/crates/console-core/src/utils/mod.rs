@@ -49,6 +49,7 @@ pub mod diff {
 pub mod pairing_url {
     pub use console_shared::pairing::*;
 }
+pub mod bootstrap_delta;
 pub mod desktop_paths;
 pub mod http_transport;
 mod page_title;

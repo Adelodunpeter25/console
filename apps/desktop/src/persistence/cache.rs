@@ -202,17 +202,22 @@ pub fn save_chat(server_id: &str, session_id: &str, body: Vec<u8>) {
     }));
 }
 
-/// The saved copy of a chat. Reads the disk and decodes: call it off the UI
-/// thread.
-pub fn load_chat(server_id: &str, session_id: &str) -> Option<SessionBootstrapResponse> {
+/// The body last saved for a chat. Reads the disk: call it off the UI thread.
+pub fn chat_body(server_id: &str, session_id: &str) -> Option<Arc<Vec<u8>>> {
     let in_memory = recent_chats()
         .iter()
         .find(|chat| chat.server_id == server_id && chat.session_id == session_id)
         .map(|chat| chat.body.clone());
-    let body = match in_memory {
-        Some(body) => body,
-        None => Arc::new(fs::read(chat_path(server_id, session_id)).ok()?),
-    };
+    match in_memory {
+        Some(body) => Some(body),
+        None => Some(Arc::new(fs::read(chat_path(server_id, session_id)).ok()?)),
+    }
+}
+
+/// The saved copy of a chat. Reads the disk and decodes: call it off the UI
+/// thread.
+pub fn load_chat(server_id: &str, session_id: &str) -> Option<SessionBootstrapResponse> {
+    let body = chat_body(server_id, session_id)?;
     let mut bootstrap = SessionService::decode_bootstrap(&body)
         .ok()
         .filter(|bootstrap| bootstrap.detail.header.id == session_id)?;

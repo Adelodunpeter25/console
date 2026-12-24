@@ -2146,10 +2146,22 @@ impl ConsoleDesktopApp {
         console_ui::chat::set_session_html_client(&session_id, &client);
         let saved_position = self.transcript_scroll_positions.get(&session_id).cloned();
         let run_token = self.current_run_token_for_session(&session_id);
+        let env_id = self.env_id_for_session(&session_id);
         cx.spawn(async move |entity, cx| {
             // One round-trip carries the header, first message page and the
             // rest of the chat's state, so the transcript is measured once.
-            let bootstrap = client.sessions.get_bootstrap(&session_id).await;
+            let saved = match env_id {
+                Some(env_id) => {
+                    let wanted = session_id.clone();
+                    cx.background_executor()
+                        .spawn(
+                            async move { crate::persistence::cache::chat_body(&env_id, &wanted) },
+                        )
+                        .await
+                }
+                None => None,
+            };
+            let bootstrap = client.sessions.get_bootstrap(&session_id, saved).await;
             match bootstrap {
                 Ok((bootstrap, body)) => {
                     let detail = bootstrap.detail;

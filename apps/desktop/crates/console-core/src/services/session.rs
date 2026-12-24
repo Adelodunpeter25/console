@@ -1,9 +1,11 @@
 use crate::types::*;
+use crate::utils::bootstrap_delta::{known_query, merge};
 use crate::utils::http_transport::HttpStatusError;
 use crate::utils::{HttpTransport, reply_was_lost};
 use anyhow::{Context, Result, anyhow};
 use prost::Message;
 use serde::{Deserialize, Serialize};
+use std::sync::Arc;
 use std::time::Duration;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -21,6 +23,40 @@ struct SessionLayoutData {
 }
 
 const PROTO_CONTENT_TYPE: &str = "application/x-protobuf";
+
+fn is_proto(resp: &reqwest::Response) -> bool {
+    resp.headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.starts_with(PROTO_CONTENT_TYPE))
+}
+
+async fn read_bootstrap(resp: reqwest::Response) -> Result<Vec<u8>> {
+    Ok(resp
+        .bytes()
+        .await
+        .context("Failed to read session bootstrap")?
+        .to_vec())
+}
+
+type DecodedBootstrap = Result<(SessionBootstrapResponse, Option<Vec<u8>>)>;
+
+/// Build a body and decode it away from the caller, which is usually the UI
+/// thread. The outer error means `build` had no body to give.
+async fn decode_off_thread(
+    build: impl FnOnce() -> Option<Vec<u8>> + Send + 'static,
+) -> Result<DecodedBootstrap> {
+    let (done, decoded) = tokio::sync::oneshot::channel();
+    std::thread::spawn(move || {
+        let _ = done.send(build().map(|body| {
+            SessionService::decode_bootstrap(&body).map(|bootstrap| (bootstrap, Some(body)))
+        }));
+    });
+    decoded
+        .await
+        .context("Session bootstrap decoder stopped")?
+        .ok_or_else(|| anyhow!("No session bootstrap to decode"))
+}
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -240,55 +276,60 @@ impl SessionService {
     }
 
     /// `GET /api/sessions/:id/bootstrap` — header, first page of messages and
-    /// the rest of a freshly opened chat's state in a single round-trip. The
-    /// raw protobuf body comes along so the caller can keep a copy; it is
-    /// `None` from a server that still answers in JSON.
+    /// the rest of a freshly opened chat's state in a single round-trip. With
+    /// the body `saved` from last time, only the turns that changed since are
+    /// downloaded. The full protobuf body comes along so the caller can keep a
+    /// copy; it is `None` from a server that still answers in JSON.
     pub async fn get_bootstrap(
         &self,
         id: &str,
+        saved: Option<Arc<Vec<u8>>>,
     ) -> Result<(SessionBootstrapResponse, Option<Vec<u8>>)> {
-        let url = self
-            .transport
-            .url(&format!("/api/sessions/{id}/bootstrap"))
-            .await;
-        let resp = self
-            .transport
+        let known = saved.as_deref().and_then(|body| known_query(body));
+        let resp = self.request_bootstrap(id, known.as_deref()).await?;
+        if !is_proto(&resp) {
+            let body: ApiResponse<SessionBootstrapResponse> = self
+                .transport
+                .decode_json(resp)
+                .await
+                .context("Failed to parse session bootstrap response")?;
+            return if body.success {
+                body.data
+                    .map(|data| (data, None))
+                    .ok_or_else(|| anyhow!("Session bootstrap data is missing"))
+            } else {
+                Err(anyhow!(body.error.unwrap_or_else(|| {
+                    "Failed to get session bootstrap".into()
+                })))
+            };
+        }
+        let reply = read_bootstrap(resp).await?;
+        let Some(saved) = saved.filter(|_| known.is_some()) else {
+            return decode_off_thread(move || Some(reply)).await?;
+        };
+        match decode_off_thread(move || merge(&saved, &reply)).await {
+            Ok(merged) => merged,
+            Err(_) => {
+                log::warn!("The saved copy of {id} did not fit the reply; fetching it whole");
+                let reply = read_bootstrap(self.request_bootstrap(id, None).await?).await?;
+                decode_off_thread(move || Some(reply)).await?
+            }
+        }
+    }
+
+    async fn request_bootstrap(&self, id: &str, known: Option<&str>) -> Result<reqwest::Response> {
+        let path = match known {
+            Some(known) => format!("/api/sessions/{id}/bootstrap?{known}"),
+            None => format!("/api/sessions/{id}/bootstrap"),
+        };
+        self.transport
             .client()
-            .get(&url)
+            .get(self.transport.url(&path).await)
             .headers(self.transport.build_headers().await)
             .header(reqwest::header::ACCEPT, PROTO_CONTENT_TYPE)
             .send()
             .await
-            .context("Failed to get session bootstrap")?;
-
-        let binary = resp
-            .headers()
-            .get(reqwest::header::CONTENT_TYPE)
-            .and_then(|v| v.to_str().ok())
-            .is_some_and(|v| v.starts_with(PROTO_CONTENT_TYPE));
-        if binary {
-            let bytes = resp
-                .bytes()
-                .await
-                .context("Failed to read session bootstrap")?;
-            let bootstrap = Self::decode_bootstrap(&bytes)?;
-            return Ok((bootstrap, Some(bytes.to_vec())));
-        }
-
-        let body: ApiResponse<SessionBootstrapResponse> = self
-            .transport
-            .decode_json(resp)
-            .await
-            .context("Failed to parse session bootstrap response")?;
-        if body.success {
-            body.data
-                .map(|data| (data, None))
-                .ok_or_else(|| anyhow!("Session bootstrap data is missing"))
-        } else {
-            Err(anyhow!(body.error.unwrap_or_else(|| {
-                "Failed to get session bootstrap".into()
-            })))
-        }
+            .context("Failed to get session bootstrap")
     }
 
     /// Decode a protobuf bootstrap body, fresh or saved earlier.

@@ -47,6 +47,21 @@ func canonicalHeader() *consolev1.SessionHeader {
 	}
 }
 
+func TestSessionBootstrapDeltaProtoMatchesFixture(t *testing.T) {
+	raw, err := protojson.Marshal(&consolev1.SessionBootstrapResponse{
+		Header:      &consolev1.SessionHeader{Id: "s1", Title: "Demo"},
+		Turns:       []*consolev1.TranscriptTurn{{Id: "t2", CreatedAt: 1700000000001}},
+		TurnHashes:  []string{"00112233aabbccdd", "ffeeddcc99887766"},
+		ChangesHash: "0123456789abcdef",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := compactJSON(t, raw), sessionFixture(t, "bootstrap_delta.json"); got != want {
+		t.Fatalf("bootstrap_delta.json drifted:\n got %s\nwant %s", got, want)
+	}
+}
+
 func TestSessionHeaderProtoMatchesFixtures(t *testing.T) {
 	check := func(name string, msg proto.Message) {
 		t.Helper()

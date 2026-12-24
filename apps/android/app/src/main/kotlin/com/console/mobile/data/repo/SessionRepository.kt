@@ -1184,6 +1184,7 @@ class SessionRepository(
                 withContext(Dispatchers.IO) {
                     router.apiFor(sessionId).getSessionBootstrap(
                         sessionId,
+                        saved = serverId?.let { savedCopies?.readChat(it, sessionId) },
                         onRaw = { type, bytes ->
                             // Not for a server removed (or signed out of) while this was on its way.
                             if (serverId != null && environments().any { it.id == serverId }) {

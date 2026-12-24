@@ -113,10 +113,14 @@ interface ConsoleApi {
         callId: String,
     ): com.console.mobile.data.model.ToolResult
 
-    /** Header, first message page and every side panel in one request. */
+    /**
+     * Header, first message page and every side panel in one request. With the
+     * copy [saved] last time, only the turns that changed since are downloaded.
+     */
     suspend fun getSessionBootstrap(
         id: String,
-        /** Handed the content type and body as they came, for the copy kept on the phone. */
+        saved: com.console.mobile.data.local.SavedReply? = null,
+        /** Handed the content type and full body, for the copy kept on the phone. */
         onRaw: (String, ByteArray) -> Unit = { _, _ -> },
     ): com.console.mobile.data.model.SessionBootstrapResponse
 

@@ -320,4 +320,11 @@ message SessionBootstrapResponse {
   repeated AskQuestionRequest pending_questions = 12;
   repeated TranscriptTurn turns = 13;
   optional FileChangeSummary file_change_summary = 14;
+  // Fingerprint of every turn on the page, oldest first. A client that sends
+  // the fingerprints of its saved copy (`have`, comma-separated) gets only the
+  // other turns in `turns` and takes the rest from that copy.
+  repeated string turn_hashes = 15;
+  // Fingerprint of `changes`, which is left out when it equals the client's
+  // `haveChanges`.
+  string changes_hash = 16;
 }
