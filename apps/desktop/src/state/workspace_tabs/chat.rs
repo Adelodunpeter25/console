@@ -57,11 +57,7 @@ impl ConsoleDesktopApp {
                             if let Some(window) = cx.active_window() {
                                 let _ = window.update(cx, |_, _window, cx| {
                                     app.update(cx, |this, cx| {
-                                        if let PickerTab::Provider(name) =
-                                            this.pane_picker_tab(&pane_id)
-                                        {
-                                            this.load_models_for_provider(&name, cx);
-                                        }
+                                        this.ensure_catalog_for_pane(&pane_id, cx);
                                     });
                                 });
                             }
@@ -684,22 +680,27 @@ impl ConsoleDesktopApp {
     }
 
     pub(crate) fn supported_thinking_levels_for_pane(&self, pane_id: &str) -> Vec<ThinkingLevel> {
-        self.supported_thinking_levels_for_model(self.pane_selected_model(pane_id).as_ref())
+        self.supported_thinking_levels_for_model(
+            self.catalog_server_for_pane(pane_id).as_deref(),
+            self.pane_selected_model(pane_id).as_ref(),
+        )
     }
 
-    /// Thinking levels a given model supports. Shared with the floating
+    /// Thinking levels a given model of a server supports. Shared with the floating
     /// composer, which has no pane to key off.
     pub(crate) fn supported_thinking_levels_for_model(
         &self,
+        server_id: Option<&str>,
         selected: Option<&console_core::SelectedModel>,
     ) -> Vec<ThinkingLevel> {
         let Some(selected) = selected else {
             return Vec::new();
         };
 
+        let catalog = self.catalog(server_id);
         // Check live fetched models first. Levels cross as plain strings;
         // unknown values are skipped (console_core::model_thinking_levels).
-        if let Some(models) = self.models_by_provider.get(&selected.provider)
+        if let Some(models) = catalog.models.get(&selected.provider)
             && let Some(m) = models.iter().find(|m| m.id == selected.model_id)
         {
             let levels = console_core::model_thinking_levels(m);
@@ -708,7 +709,10 @@ impl ConsoleDesktopApp {
             }
         }
 
-        if let Some(entry) = self.providers.iter().find(|p| p.name == selected.provider)
+        if let Some(entry) = catalog
+            .providers
+            .iter()
+            .find(|p| p.name == selected.provider)
             && let Some(m) = entry.models.iter().find(|m| m.id == selected.model_id)
         {
             let levels = console_core::model_thinking_levels(m);

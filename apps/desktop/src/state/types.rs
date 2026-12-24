@@ -4,9 +4,8 @@
 //! new state field or sub-state can be added and reviewed in one place.
 
 use console_core::{
-    ApprovalMode, AskQuestionRequest, ConsoleClient, GitBranchInfo, ImageAttachment, Model,
-    ProjectInfo, Prompt, ProviderCatalogEntry, QueuedPrompt, SelectedModel, SessionListItem,
-    ThinkingLevel, WorkspaceNode,
+    ApprovalMode, AskQuestionRequest, ConsoleClient, GitBranchInfo, ImageAttachment, ProjectInfo,
+    Prompt, QueuedPrompt, SelectedModel, SessionListItem, ThinkingLevel, WorkspaceNode,
 };
 use console_ui::markdown::render::TranscriptSelection;
 use console_ui::terminal::TerminalView;
@@ -190,20 +189,14 @@ pub struct ConsoleDesktopApp {
     pub(crate) pending_project_override: std::collections::HashMap<String, Option<String>>,
     /// The pane currently holding focus.
     pub active_pane_id: Option<String>,
-    /// Shared with every pane's model picker; cloned per frame as a refcount
-    /// bump.
-    pub providers: Rc<[ProviderCatalogEntry]>,
-    /// Live-fetched models per provider, keyed by provider name. Populated
-    /// lazily by `load_models_for_provider`; until a provider's entry exists,
-    /// the picker falls back to the static `models` embedded in
-    /// [`providers`], so the list is never blank. Shared across all panes.
-    pub(crate) models_by_provider: Rc<std::collections::HashMap<String, Vec<Model>>>,
-    /// Providers whose dynamic model list is mid-flight. Guards against
-    /// re-firing on every render/tab-switch.
-    pub(crate) loading_models: std::collections::HashSet<String>,
+    /// Each server's providers, models and favorites, keyed by server id.
+    pub(crate) catalogs: std::collections::HashMap<String, super::providers::ModelCatalog>,
+    /// Stands in for a server with no catalog yet. One shared value, so its
+    /// parts compare equal from frame to frame.
+    pub(crate) empty_catalog: super::providers::ModelCatalog,
+    pub(crate) catalog_request_seq: u64,
     pub selected_model: Option<SelectedModel>,
     pub active_picker_tab: PickerTab,
-    pub favorites: Rc<std::collections::HashSet<String>>,
     pub approval_mode: ApprovalMode,
     pub thinking_level: Option<ThinkingLevel>,
     pub model_menu: ContextMenuHandle,
@@ -763,7 +756,7 @@ pub struct ConsoleDesktopApp {
     pub(crate) session_header_refresh: std::collections::HashMap<(String, String), bool>,
     /// Servers seen to send a chat's header along with its bus events.
     pub(crate) bus_header_servers: std::collections::HashSet<String>,
-    /// Servers whose lists changed since they were last saved to disk.
+    /// Servers whose lists or model catalog changed since they were last saved to disk.
     pub(crate) list_save_pending: std::collections::HashSet<String>,
     /// The server the first screen reads from, until its first list lands.
     pub(crate) boot_server_id: Option<String>,

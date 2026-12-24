@@ -1,129 +1,412 @@
-//! Dynamic model discovery — fetches each provider's live model list from
-//! `/api/providers/:id/models` and caches it on [`ConsoleDesktopApp`].
+//! Each server's providers, live model lists and starred models, held side by
+//! side keyed by server id.
 //!
-//! The static `models` embedded in `ProviderCatalogEntry` (returned by
-//! `/api/providers`) are always available as a fallback, so the picker is never
-//! blank: it shows static models immediately and swaps in the live list when
-//! the fetch lands. This mirrors the Electron and mobile pickers, which use
-//! `modelsByProvider[provider.name] ?? provider.models`.
+//! The static `models` embedded in `ProviderCatalogEntry` are the fallback until a
+//! provider's live list lands. The copy saved last time fills the picker
+//! first; it never counts as loaded, so the fresh data is always asked for.
 
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use super::app::ConsoleDesktopApp;
+use console_core::{Model, ProviderCatalogEntry, SelectedModel};
+use console_ui::PickerTab;
+use gpui::Context;
 
-impl ConsoleDesktopApp {
-    pub fn load_providers(&mut self, cx: &mut gpui::Context<Self>) {
-        let client = self.client_for_selected_server();
-        let server = self.settings_server_id();
-        cx.spawn(async move |entity, cx| {
-            if let Ok(providers) = client.providers.list().await {
-                cx.update(|cx| {
-                    if let Some(app) = entity.upgrade() {
-                        app.update(cx, |this, cx| {
-                            if !this.settings_still_shows(&server) {
-                                return;
-                            }
-                            let names: Vec<String> =
-                                providers.iter().map(|p| p.name.clone()).collect();
-                            this.providers = Rc::from(providers);
-                            // A provider the restored card model named may be
-                            // gone from the fresh catalog.
-                            this.revalidate_floating_model(None, cx);
-                            // Pre-warm live models like bootstrap and the mobile
-                            // picker do, so a provider with no static list
-                            // (opencode) populates without waiting for a tab
-                            // switch. Idempotent and error-tolerant.
-                            for name in names {
-                                this.load_models_for_provider(&name, cx);
-                            }
-                            cx.notify();
-                        });
-                    }
-                });
-            }
-        })
-        .detach();
+use super::app::ConsoleDesktopApp;
+use super::autocomplete::FLOATING_AUTOCOMPLETE_KEY;
+use crate::persistence::cache::SavedCatalog;
+
+/// One server's model catalog. The shared parts are cloned per frame as a
+/// refcount bump.
+#[derive(Default)]
+pub struct ModelCatalog {
+    pub providers: Rc<[ProviderCatalogEntry]>,
+    pub models: Rc<HashMap<String, Vec<Model>>>,
+    /// Starred models, keyed "provider:model".
+    pub favorites: Rc<HashSet<String>>,
+    /// The server itself has answered, as opposed to a saved copy.
+    listed: bool,
+    favorites_loaded: bool,
+    fetched_models: HashSet<String>,
+    /// Requests in flight, by number: a reply whose number is gone was
+    /// overtaken by a credential change or a server change and is dropped.
+    listing: Option<u64>,
+    loading_favorites: Option<u64>,
+    loading_models: HashMap<String, u64>,
+    saved_copy_read: bool,
+    unsaved: bool,
+}
+
+impl ModelCatalog {
+    /// False only when the server's own answer rules the model out.
+    pub(crate) fn may_offer(&self, model: &SelectedModel) -> bool {
+        if !self.listed {
+            return true;
+        }
+        self.providers.iter().any(|p| p.name == model.provider)
+            && (!self.fetched_models.contains(&model.provider)
+                || self
+                    .models
+                    .get(&model.provider)
+                    .is_none_or(|models| models.iter().any(|m| m.id == model.model_id)))
     }
 
-    /// Fire a background fetch for a provider's live model list, unless one is
-    /// already cached or in flight. Idempotent — safe to call on every render
-    /// and every tab switch. On success the result replaces the cache entry and
-    /// the app re-renders; on failure the loading flag is cleared and the
-    /// static fallback remains, matching the server's own silent-fallback
-    /// behaviour in `fetchModelsForProvider`.
-    pub(crate) fn load_models_for_provider(
-        &mut self,
-        provider_id: &str,
-        cx: &mut gpui::Context<Self>,
-    ) {
-        if self.models_by_provider.contains_key(provider_id)
-            || self.loading_models.contains(provider_id)
-        {
+    /// What to write to disk, when something changed since the last time.
+    pub(crate) fn take_unsaved(&mut self) -> Option<SavedCatalog> {
+        std::mem::take(&mut self.unsaved).then(|| SavedCatalog {
+            providers: self.providers.to_vec(),
+            models: self.models.as_ref().clone(),
+            favorites: self.favorites.as_ref().clone(),
+        })
+    }
+
+    /// Fill whatever the server has not answered yet from the saved copy.
+    pub(crate) fn fill_from_saved(&mut self, saved: Option<SavedCatalog>) {
+        // Once only: a later read could bring back a list dropped since.
+        if std::mem::replace(&mut self.saved_copy_read, true) {
             return;
         }
-        self.loading_models.insert(provider_id.to_string());
-        let client = self.client_for_selected_server();
-        let server = self.settings_server_id();
-        let provider_id = provider_id.to_string();
-        let entity = cx.entity().downgrade();
-        cx.spawn(async move |_entity, cx| {
-            let result = client.providers.get_models(&provider_id).await;
+        let Some(saved) = saved else { return };
+        if !self.listed {
+            self.providers = Rc::from(saved.providers);
+        }
+        if !self.favorites_loaded {
+            self.favorites = Rc::new(saved.favorites);
+        }
+        let models = Rc::make_mut(&mut self.models);
+        for (provider, list) in saved.models {
+            models.entry(provider).or_insert(list);
+        }
+    }
+}
+
+impl ConsoleDesktopApp {
+    pub(crate) fn catalog(&self, server_id: Option<&str>) -> &ModelCatalog {
+        server_id
+            .and_then(|id| self.catalogs.get(id))
+            .unwrap_or(&self.empty_catalog)
+    }
+
+    /// The catalog of the server the settings pages show.
+    pub(crate) fn settings_catalog(&self) -> &ModelCatalog {
+        self.catalog(self.settings_server_id().as_deref())
+    }
+
+    /// The server whose models a pane offers: the one its prompts go to.
+    pub(crate) fn catalog_server_for_pane(&self, pane_id: &str) -> Option<String> {
+        let owner = match self.active_session_for_pane(pane_id) {
+            Some(session_id) => self.env_id_for_session(&session_id),
+            None => match self.pane_real_project_id(pane_id) {
+                Some(project_id) => self
+                    .projects_by_env
+                    .iter()
+                    .find(|(_, list)| list.iter().any(|p| p.id == project_id))
+                    .map(|(server, _)| server.clone()),
+                None => self
+                    .workspace_chat()
+                    .and_then(|(_, session_id)| self.env_id_for_session(session_id)),
+            },
+        };
+        owner.or_else(|| self.starting_server_id())
+    }
+
+    pub(crate) fn floating_catalog_server(&self) -> Option<String> {
+        self.floating_composer
+            .server_id
+            .clone()
+            .or_else(|| self.starting_server_id())
+    }
+
+    pub(crate) fn catalog_server_for_owner(&self, owner: &str) -> Option<String> {
+        if owner == FLOATING_AUTOCOMPLETE_KEY {
+            self.floating_catalog_server()
+        } else {
+            self.catalog_server_for_pane(owner)
+        }
+    }
+
+    fn next_catalog_request(&mut self) -> u64 {
+        self.catalog_request_seq += 1;
+        self.catalog_request_seq
+    }
+
+    /// Ask a server for whatever it has not answered yet. Cheap when nothing
+    /// is missing, so every reconnect and picker open calls it.
+    pub(crate) fn ensure_catalog(&mut self, server_id: &str, cx: &mut Context<Self>) {
+        let catalog = self.catalog(Some(server_id));
+        let (listed, favorites_loaded) = (catalog.listed, catalog.favorites_loaded);
+        if listed {
+            self.load_missing_models(server_id, cx);
+        } else {
+            self.fetch_providers(server_id, cx);
+        }
+        if !favorites_loaded {
+            self.fetch_favorites(server_id, cx);
+        }
+    }
+
+    pub(crate) fn ensure_catalog_for_pane(&mut self, pane_id: &str, cx: &mut Context<Self>) {
+        if let Some(server_id) = self.catalog_server_for_pane(pane_id) {
+            self.ensure_catalog(&server_id, cx);
+        }
+    }
+
+    /// Re-read the providers and favorites of the server the settings pages show.
+    pub fn load_providers(&mut self, cx: &mut Context<Self>) {
+        if let Some(server_id) = self.settings_server_id() {
+            self.fetch_providers(&server_id, cx);
+            self.fetch_favorites(&server_id, cx);
+        }
+    }
+
+    fn fetch_providers(&mut self, server_id: &str, cx: &mut Context<Self>) {
+        let Some(url) = self.env_url(server_id) else {
+            return;
+        };
+        let request = self.next_catalog_request();
+        let catalog = self.catalogs.entry(server_id.to_string()).or_default();
+        if catalog.listing.is_some() {
+            return;
+        }
+        catalog.listing = Some(request);
+        let server_id = server_id.to_string();
+        cx.spawn(async move |entity, cx| {
+            let client = super::environments::client_for_env(&server_id, &url).await;
+            let result = client.providers.list().await;
             cx.update(|cx| {
-                if let Some(app) = entity.upgrade() {
-                    app.update(cx, |this, cx| {
-                        if !this.settings_still_shows(&server) {
-                            return;
+                let Some(app) = entity.upgrade() else { return };
+                app.update(cx, |this, cx| {
+                    let Some(catalog) = this
+                        .catalogs
+                        .get_mut(&server_id)
+                        .filter(|catalog| catalog.listing == Some(request))
+                    else {
+                        return;
+                    };
+                    catalog.listing = None;
+                    match result {
+                        Ok(providers) => {
+                            catalog.providers = Rc::from(providers);
+                            catalog.listed = true;
+                            catalog.unsaved = true;
+                            this.schedule_list_save(&server_id, cx);
+                            this.adopt_default_model(&server_id);
+                            this.revalidate_floating_model(&server_id, None, cx);
+                            this.load_missing_models(&server_id, cx);
                         }
-                        this.loading_models.remove(&provider_id);
-                        match result {
-                            // An empty list means "not logged in yet" or a
-                            // failed discovery, not a real catalog — caching
-                            // it would hide the models a login moments later
-                            // makes available.
-                            Ok(models) if !models.is_empty() => {
-                                Rc::make_mut(&mut this.models_by_provider)
-                                    .insert(provider_id.clone(), models);
-                                // The restored card model was accepted while
-                                // this list was absent; check it against the
-                                // list that just landed.
-                                this.revalidate_floating_model(Some(&provider_id), cx);
+                        Err(error) => {
+                            log::warn!("Failed to load providers from {server_id}: {error:#}");
+                            // With a saved copy on screen the picker still works.
+                            if catalog.providers.is_empty()
+                                && this.settings_server_id().as_deref() == Some(&server_id)
+                            {
+                                this.set_error(
+                                    format!("Unable to load providers and models: {error}"),
+                                    cx,
+                                );
                             }
-                            _ => {}
                         }
-                        // On error the static fallback stays in place; no
-                        // error banner — the picker is still usable.
-                        cx.notify();
-                    });
-                }
+                    }
+                    cx.notify();
+                });
             });
         })
         .detach();
     }
 
-    /// Drops one provider's cached live model list so the next picker open
-    /// refetches it. Called after credential changes (OAuth login, account
-    /// switch, account removal): the server's discovery cache revalidates,
-    /// and a stale client copy would keep serving the old account's lineup.
-    pub(crate) fn invalidate_provider_models(&mut self, provider_id: &str) {
-        Rc::make_mut(&mut self.models_by_provider).remove(provider_id);
-        self.loading_models.remove(provider_id);
+    fn fetch_favorites(&mut self, server_id: &str, cx: &mut Context<Self>) {
+        let Some(url) = self.env_url(server_id) else {
+            return;
+        };
+        let request = self.next_catalog_request();
+        let catalog = self.catalogs.entry(server_id.to_string()).or_default();
+        if catalog.loading_favorites.is_some() {
+            return;
+        }
+        catalog.loading_favorites = Some(request);
+        let server_id = server_id.to_string();
+        cx.spawn(async move |entity, cx| {
+            let client = super::environments::client_for_env(&server_id, &url).await;
+            let result = client.model_favorites.list().await;
+            cx.update(|cx| {
+                let Some(app) = entity.upgrade() else { return };
+                app.update(cx, |this, cx| {
+                    let Some(catalog) = this
+                        .catalogs
+                        .get_mut(&server_id)
+                        .filter(|catalog| catalog.loading_favorites == Some(request))
+                    else {
+                        return;
+                    };
+                    catalog.loading_favorites = None;
+                    match result {
+                        Ok(favorites) => {
+                            catalog.favorites = Rc::new(
+                                favorites
+                                    .into_iter()
+                                    .map(|f| format!("{}:{}", f.provider, f.model_id))
+                                    .collect(),
+                            );
+                            catalog.favorites_loaded = true;
+                            catalog.unsaved = true;
+                            this.schedule_list_save(&server_id, cx);
+                            cx.notify();
+                        }
+                        Err(error) => {
+                            log::warn!("Failed to load favorites from {server_id}: {error:#}")
+                        }
+                    }
+                });
+            });
+        })
+        .detach();
+    }
+
+    fn load_missing_models(&mut self, server_id: &str, cx: &mut Context<Self>) {
+        let providers = self.catalog(Some(server_id)).providers.clone();
+        for provider in providers.iter() {
+            self.load_models_for_provider(server_id, &provider.name, cx);
+        }
+    }
+
+    /// Fetch a provider's live model list, unless the server already gave it
+    /// or the request is in flight. On failure whatever is on screen stays,
+    /// and the next call tries again.
+    pub(crate) fn load_models_for_provider(
+        &mut self,
+        server_id: &str,
+        provider_id: &str,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(url) = self.env_url(server_id) else {
+            return;
+        };
+        let request = self.next_catalog_request();
+        let catalog = self.catalogs.entry(server_id.to_string()).or_default();
+        if catalog.fetched_models.contains(provider_id)
+            || catalog.loading_models.contains_key(provider_id)
+        {
+            return;
+        }
+        catalog
+            .loading_models
+            .insert(provider_id.to_string(), request);
+        let server_id = server_id.to_string();
+        let provider_id = provider_id.to_string();
+        cx.spawn(async move |entity, cx| {
+            let client = super::environments::client_for_env(&server_id, &url).await;
+            let result = client.providers.get_models(&provider_id).await;
+            cx.update(|cx| {
+                let Some(app) = entity.upgrade() else { return };
+                app.update(cx, |this, cx| {
+                    let Some(catalog) = this.catalogs.get_mut(&server_id).filter(|catalog| {
+                        catalog.loading_models.get(&provider_id) == Some(&request)
+                    }) else {
+                        return;
+                    };
+                    catalog.loading_models.remove(&provider_id);
+                    match result {
+                        // An empty list means "not logged in yet" or a failed
+                        // discovery, not a real catalog: counting it as loaded
+                        // would hide the models a login makes available.
+                        Ok(models) if !models.is_empty() => {
+                            Rc::make_mut(&mut catalog.models).insert(provider_id.clone(), models);
+                            catalog.fetched_models.insert(provider_id.clone());
+                            catalog.unsaved = true;
+                            this.schedule_list_save(&server_id, cx);
+                            this.revalidate_floating_model(&server_id, Some(&provider_id), cx);
+                        }
+                        // It does rule out a list saved from an earlier login.
+                        Ok(_) => {
+                            if catalog.models.contains_key(&provider_id) {
+                                Rc::make_mut(&mut catalog.models).remove(&provider_id);
+                                catalog.unsaved = true;
+                                this.schedule_list_save(&server_id, cx);
+                            }
+                        }
+                        Err(error) => log::debug!(
+                            "Failed to load {provider_id} models from {server_id}: {error:#}"
+                        ),
+                    }
+                    cx.notify();
+                });
+            });
+        })
+        .detach();
+    }
+
+    /// The starting server's first model is the default until one is chosen.
+    fn adopt_default_model(&mut self, server_id: &str) {
+        if self.starting_server_id().as_deref() != Some(server_id) {
+            return;
+        }
+        let providers = self.catalog(Some(server_id)).providers.clone();
+        let Some(first) = providers.first() else {
+            return;
+        };
+        let tab_is_gone = match &self.active_picker_tab {
+            PickerTab::Favorites => false,
+            PickerTab::Provider(name) => !providers.iter().any(|p| &p.name == name),
+        };
+        if tab_is_gone {
+            let tab = PickerTab::Provider(first.name.clone());
+            self.active_picker_tab = tab.clone();
+            if let Some(state) = self.workspace_pane_states.get_mut("pane-main") {
+                state.active_picker_tab = tab;
+            }
+        }
+        let default = first.models.first().map(|model| SelectedModel {
+            provider: first.name.clone(),
+            model_id: model.id.clone(),
+        });
+        if self.selected_model.is_none() {
+            self.selected_model = default.clone();
+        }
+        if let Some(state) = self.workspace_pane_states.get_mut("pane-main")
+            && state.selected_model.is_none()
+        {
+            state.selected_model = default;
+        }
+    }
+
+    /// Drop one provider's model list, on screen and on disk, and ask again.
+    /// Called after credential changes: the old list belongs to the old account.
+    pub(crate) fn invalidate_provider_models(
+        &mut self,
+        server_id: Option<&str>,
+        provider_id: &str,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(server_id) = server_id else { return };
+        let Some(catalog) = self.catalogs.get_mut(server_id) else {
+            return;
+        };
+        Rc::make_mut(&mut catalog.models).remove(provider_id);
+        catalog.fetched_models.remove(provider_id);
+        catalog.loading_models.remove(provider_id);
+        catalog.unsaved = true;
+        self.schedule_list_save(server_id, cx);
+        self.load_models_for_provider(server_id, provider_id, cx);
     }
 
     pub fn toggle_model_favorite(
         &mut self,
+        server_id: Option<String>,
         provider: String,
         model_id: String,
-        cx: &mut gpui::Context<Self>,
+        cx: &mut Context<Self>,
     ) {
+        let Some(server_id) = server_id else { return };
         let key = format!("{}:{}", provider, model_id);
-        let is_favorite = if self.favorites.contains(&key) {
-            Rc::make_mut(&mut self.favorites).remove(&key);
-            false
-        } else {
-            Rc::make_mut(&mut self.favorites).insert(key);
-            true
-        };
-        let client = self.client_for_selected_server();
+        let catalog = self.catalogs.entry(server_id.clone()).or_default();
+        let favorites = Rc::make_mut(&mut catalog.favorites);
+        let is_favorite = !favorites.remove(&key);
+        if is_favorite {
+            favorites.insert(key);
+        }
+        catalog.unsaved = true;
+        self.schedule_list_save(&server_id, cx);
+        let client = self.client_for_server(&server_id);
         let entity = cx.entity().downgrade();
         cx.spawn(async move |_entity, cx| {
             if let Err(error) = client

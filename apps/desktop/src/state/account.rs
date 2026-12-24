@@ -240,10 +240,12 @@ pub fn cached_token_for_env(env_id: &str) -> Option<String> {
 /// missing or spent. A warm start rebuilds connections before the account
 /// refresh has run, so without this the first requests go out with no token
 /// and the session list reads unauthenticated until the Account page is opened.
-pub async fn token_for_env(env_id: &str, url: &str, fallback: Option<String>) -> Option<String> {
-    if let Some(token) = fallback {
-        return Some(token);
-    }
+pub async fn token_for_env(env_id: &str, url: &str) -> Option<String> {
+    // Only an account server has another source to turn to, so any other keeps
+    // its stored credential whatever its recorded end.
+    let Some(server_id) = env_id.strip_prefix("acct-") else {
+        return crate::persistence::server_auth_token(url);
+    };
     if let Some(token) = cached_token_for_env(env_id) {
         return Some(token);
     }
@@ -256,7 +258,6 @@ pub async fn token_for_env(env_id: &str, url: &str, fallback: Option<String>) ->
     ) {
         return Some(token);
     }
-    let server_id = env_id.strip_prefix("acct-")?;
     let session = account::load_session(&directory)?;
     fresh_server_token_for_url(&session, server_id, Some(url)).await
 }

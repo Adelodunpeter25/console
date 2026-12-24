@@ -97,6 +97,12 @@ impl ConsoleDesktopApp {
             .as_ref()
             .and_then(|id| self.projects_by_env.get(id).cloned())
             .unwrap_or_else(|| Rc::from([]));
+        let catalog = self.catalog(server_id.as_deref());
+        let (providers, models_by_provider, favorites) = (
+            catalog.providers.clone(),
+            catalog.models.clone(),
+            catalog.favorites.clone(),
+        );
         let snapshot = FloatingSnapshot {
             server_id,
             projects,
@@ -105,9 +111,9 @@ impl ConsoleDesktopApp {
             github_repos_loading: self.github_repos_loading,
             github_repos_error: self.github_repos_error.clone(),
             branches: self.branches.clone(),
-            providers: self.providers.clone(),
-            models_by_provider: self.models_by_provider.clone(),
-            favorites: self.favorites.clone(),
+            providers,
+            models_by_provider,
+            favorites,
             selected_model: self.pane_selected_model(&pane_id),
             thinking_level: self.pane_thinking_level(&pane_id),
             supported_thinking_levels: self.supported_thinking_levels_for_pane(&pane_id),
@@ -120,19 +126,11 @@ impl ConsoleDesktopApp {
         self.restore_floating_stash(cx);
         self.pull_floating_draft(cx);
 
-        // Mirror the docked picker's popover-open handler: fetch the live
-        // model list rather than opening on the static catalog. Favorites
-        // names no provider of its own, so fall back to the selected model's.
-        let provider = match &self.floating_composer.picker_tab {
-            PickerTab::Provider(name) => Some(name.clone()),
-            PickerTab::Favorites => self
-                .floating_composer
-                .selected_model
-                .as_ref()
-                .map(|model| model.provider.clone()),
-        };
-        if let Some(provider) = provider {
-            self.load_models_for_provider(&provider, cx);
+        if let Some(server_id) = self.floating_catalog_server() {
+            // The card starts from the pane's model, which its own server may
+            // not offer.
+            self.revalidate_floating_model(&server_id, None, cx);
+            self.ensure_catalog(&server_id, cx);
         }
 
         cx.notify();
@@ -323,17 +321,14 @@ impl ConsoleDesktopApp {
         }
 
         if !choices.provider.is_empty() && !choices.model_id.is_empty() {
-            let known = self.providers.iter().any(|p| p.name == choices.provider)
-                && self
-                    .models_by_provider
-                    .get(&choices.provider)
-                    .is_none_or(|models| models.iter().any(|m| m.id == choices.model_id));
-            if known {
-                let model = SelectedModel {
-                    provider: choices.provider,
-                    model_id: choices.model_id,
-                };
-                let supported = self.supported_thinking_levels_for_model(Some(&model));
+            let model = SelectedModel {
+                provider: choices.provider,
+                model_id: choices.model_id,
+            };
+            let server_id = self.floating_catalog_server();
+            if self.catalog(server_id.as_deref()).may_offer(&model) {
+                let supported =
+                    self.supported_thinking_levels_for_model(server_id.as_deref(), Some(&model));
                 let thinking = (!choices.thinking_level.is_empty())
                     .then(|| ThinkingLevel::from_str(&choices.thinking_level))
                     .flatten();
@@ -352,14 +347,17 @@ impl ConsoleDesktopApp {
     /// A restored model is accepted while its provider's live list has not
     /// loaded yet, so it must be checked again when a list lands: a model the
     /// loaded catalog does not carry drops back to the card's default.
-    /// `provider` scopes the check to the list that just loaded (`None` after
-    /// the provider catalog itself was replaced).
+    /// `server_id` and `provider` scope the check to the list that just loaded
+    /// (`None` for the whole catalog).
     pub(crate) fn revalidate_floating_model(
         &mut self,
+        server_id: &str,
         provider: Option<&str>,
         cx: &mut Context<Self>,
     ) {
-        if !self.floating_composer.open {
+        if !self.floating_composer.open
+            || self.floating_catalog_server().as_deref() != Some(server_id)
+        {
             return;
         }
         let Some(model) = self.floating_composer.selected_model.clone() else {
@@ -368,14 +366,9 @@ impl ConsoleDesktopApp {
         if provider.is_some_and(|p| p != model.provider) {
             return;
         }
-        let known = self.providers.iter().any(|p| p.name == model.provider)
-            && self
-                .models_by_provider
-                .get(&model.provider)
-                .is_none_or(|models| models.iter().any(|m| m.id == model.model_id));
-        if !known {
+        if !self.catalog(Some(server_id)).may_offer(&model) {
             self.floating_composer.selected_model = None;
-            let supported = self.supported_thinking_levels_for_model(None);
+            let supported = self.supported_thinking_levels_for_model(Some(server_id), None);
             self.floating_composer.set_thinking_context(None, supported);
             cx.notify();
         }
@@ -450,9 +443,11 @@ impl ConsoleDesktopApp {
         // The picker reads the card's own copies, so the app's catalog has to
         // be mirrored in each frame — a fetch that lands while the card is
         // open would otherwise never be seen.
-        let providers = self.providers.clone();
-        let models_by_provider = self.models_by_provider.clone();
-        let favorites = self.favorites.clone();
+        let server_id = self.floating_catalog_server();
+        let catalog = self.catalog(server_id.as_deref());
+        let providers = catalog.providers.clone();
+        let models_by_provider = catalog.models.clone();
+        let favorites = catalog.favorites.clone();
         let changed = self.floating_composer.set_autocomplete(autocomplete)
             | self.floating_composer.set_attachments(attachments)
             | self
@@ -536,7 +531,10 @@ impl ConsoleDesktopApp {
             .get(&server_id)
             .cloned()
             .unwrap_or_else(|| Rc::from([]));
-        self.floating_composer.choose_server(server_id, projects);
+        self.floating_composer
+            .choose_server(server_id.clone(), projects);
+        self.revalidate_floating_model(&server_id, None, cx);
+        self.ensure_catalog(&server_id, cx);
         self.branches = Rc::from([]);
         if let Some(project_id) = self.floating_composer.selected_project_id.clone() {
             self.refresh_branches_for_project(&project_id, cx);
@@ -576,7 +574,9 @@ impl ConsoleDesktopApp {
     /// A different model was picked: which thinking levels exist depends on the
     /// model, so re-seed the card's thinking controls.
     pub fn floating_model_changed(&mut self, model: SelectedModel, cx: &mut Context<Self>) {
-        let supported = self.supported_thinking_levels_for_model(Some(&model));
+        let server_id = self.floating_catalog_server();
+        let supported =
+            self.supported_thinking_levels_for_model(server_id.as_deref(), Some(&model));
         let current = self.thinking_level;
         self.floating_composer.selected_model = Some(model);
         self.floating_composer
@@ -591,8 +591,10 @@ impl ConsoleDesktopApp {
     /// the static catalog doesn't carry. The card has already recorded the new
     /// tab, so this is only the fetch.
     pub fn floating_picker_tab_changed(&mut self, tab: PickerTab, cx: &mut Context<Self>) {
-        if let PickerTab::Provider(name) = &tab {
-            self.load_models_for_provider(name, cx);
+        if let PickerTab::Provider(name) = &tab
+            && let Some(server_id) = self.floating_catalog_server()
+        {
+            self.load_models_for_provider(&server_id, name, cx);
         }
         cx.notify();
     }
@@ -727,7 +729,8 @@ impl ConsoleDesktopApp {
                 move |provider, model_id, _window, cx| {
                     if let Some(app) = entity.upgrade() {
                         app.update(cx, |this, cx| {
-                            this.toggle_model_favorite(provider, model_id, cx)
+                            let server_id = this.floating_catalog_server();
+                            this.toggle_model_favorite(server_id, provider, model_id, cx)
                         });
                     }
                 }

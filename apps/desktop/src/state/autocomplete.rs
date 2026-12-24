@@ -97,14 +97,16 @@ impl ConsoleDesktopApp {
         // The # picker shares the catalog with the model picker: prefer
         // live-fetched models per provider, fall back to the static snapshot.
         {
+            let server_id = self.catalog_server_for_owner(owner);
+            let catalog = self.catalog(server_id.as_deref());
+            let (providers, live_models) = (catalog.providers.clone(), catalog.models.clone());
             let state = self
                 .autocomplete_states
                 .entry(owner.to_owned())
                 .or_default();
             state.models.clear();
-            for provider in self.providers.iter() {
-                let models = self
-                    .models_by_provider
+            for provider in providers.iter() {
+                let models = live_models
                     .get(&provider.name)
                     .map(Vec::as_slice)
                     .unwrap_or(&provider.models);

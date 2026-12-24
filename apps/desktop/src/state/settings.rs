@@ -21,15 +21,12 @@ impl ConsoleDesktopApp {
         self.selected_server_id = Some(server_id);
         self.save_persisted_environments();
         // Emptied rather than left showing the previous server's under the new
-        // name. Holding each server's copy side by side is not done.
-        self.providers = Rc::from([]);
+        // name. Only the model catalogs are held per server.
         self.usage_reports = None;
         self.usage_last_fetched = None;
         self.usage_loading = false;
         self.usage_stats = None;
         self.usage_stats_loading = false;
-        self.models_by_provider = Rc::new(std::collections::HashMap::new());
-        self.loading_models.clear();
         self.provider_credentials.update(cx, |creds, _| {
             creds.statuses.clear();
             creds.error = None;

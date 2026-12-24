@@ -258,15 +258,7 @@ impl ConsoleDesktopApp {
                             if let Some(window) = cx.active_window() {
                                 let _ = window.update(cx, |_, _window, cx| {
                                     app.update(cx, |this, cx| {
-                                        // Lazy: fetch only the active provider's live models.
-                                        // Static catalog stays visible as fallback, so we
-                                        // avoid N network calls on every open. Favorites
-                                        // shows static until its tab is visited.
-                                        if let PickerTab::Provider(name) =
-                                            this.pane_picker_tab("pane-main")
-                                        {
-                                            this.load_models_for_provider(&name, cx);
-                                        }
+                                        this.ensure_catalog_for_pane("pane-main", cx);
                                     });
                                 });
                             }
@@ -657,12 +649,11 @@ impl ConsoleDesktopApp {
             draft_push_generations: std::collections::HashMap::new(),
             pending_project_override: std::collections::HashMap::new(),
             active_pane_id: initial_active_pane_id,
-            providers: Rc::from([]),
-            models_by_provider: Rc::new(std::collections::HashMap::new()),
-            loading_models: std::collections::HashSet::new(),
+            catalogs: std::collections::HashMap::new(),
+            empty_catalog: Default::default(),
+            catalog_request_seq: 0,
             selected_model: None,
             active_picker_tab: PickerTab::Favorites,
-            favorites: Rc::new(std::collections::HashSet::new()),
             approval_mode: ApprovalMode::default(),
             thinking_level: None,
             model_menu,

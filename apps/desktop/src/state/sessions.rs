@@ -126,8 +126,8 @@ impl ConsoleDesktopApp {
         }
     }
 
-    /// Save a server's lists for the next launch, a moment after they stop
-    /// changing.
+    /// Save a server's lists and model catalog for the next launch, a moment
+    /// after they stop changing.
     pub(crate) fn schedule_list_save(&mut self, env_id: &str, cx: &mut Context<Self>) {
         const LIST_SAVE_DELAY: std::time::Duration = std::time::Duration::from_secs(5);
         if !self.list_save_pending.insert(env_id.to_string()) {
@@ -140,8 +140,19 @@ impl ConsoleDesktopApp {
                 let Some(app) = entity.upgrade() else { return };
                 app.update(cx, |this, _| {
                     this.list_save_pending.remove(&env_id);
-                    // Removed meanwhile, or nothing fresh to save yet.
-                    if this.env_url(&env_id).is_none() || !this.answered_servers.contains(&env_id) {
+                    // Removed meanwhile.
+                    if this.env_url(&env_id).is_none() {
+                        return;
+                    }
+                    if let Some(catalog) = this
+                        .catalogs
+                        .get_mut(&env_id)
+                        .and_then(|catalog| catalog.take_unsaved())
+                    {
+                        crate::persistence::cache::save_catalog(&env_id, catalog);
+                    }
+                    // No fresh lists to save yet.
+                    if !this.answered_servers.contains(&env_id) {
                         return;
                     }
                     if let Some(sessions) = this.sessions_by_env.get(&env_id) {
@@ -156,22 +167,34 @@ impl ConsoleDesktopApp {
         .detach();
     }
 
-    /// Show every server's saved lists until its own answer arrives.
+    /// Show every server's saved lists and model catalog until its own answer
+    /// arrives.
     pub(crate) fn paint_saved_lists(&mut self, cx: &mut Context<Self>) {
         for env in &self.environments {
             let env_id = env.id.clone();
             cx.spawn(async move |entity, cx| {
                 let server_id = env_id.clone();
-                let (sessions, projects) = cx
+                let ((sessions, projects), catalog) = cx
                     .background_executor()
-                    .spawn(async move { crate::persistence::cache::load_lists(&server_id) })
+                    .spawn(async move {
+                        (
+                            crate::persistence::cache::load_lists(&server_id),
+                            crate::persistence::cache::load_catalog(&server_id),
+                        )
+                    })
                     .await;
                 cx.update(|cx| {
                     let Some(app) = entity.upgrade() else { return };
                     app.update(cx, |this, cx| {
-                        if this.answered_servers.contains(&env_id)
-                            || this.env_url(&env_id).is_none()
-                        {
+                        if this.env_url(&env_id).is_none() {
+                            return;
+                        }
+                        this.catalogs
+                            .entry(env_id.clone())
+                            .or_default()
+                            .fill_from_saved(catalog);
+                        cx.notify();
+                        if this.answered_servers.contains(&env_id) {
                             return;
                         }
                         if let Some(projects) = projects
@@ -186,7 +209,6 @@ impl ConsoleDesktopApp {
                             this.sessions_by_env
                                 .insert(env_id.clone(), Rc::from(sessions));
                         }
-                        cx.notify();
                     });
                 });
             })

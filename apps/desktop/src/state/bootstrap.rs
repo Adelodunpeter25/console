@@ -1,9 +1,6 @@
 //! Startup backend bootstrap & background polling routines.
 
-use console_core::{ModelFavorite, SelectedModel};
-use console_ui::PickerTab;
 use gpui::Context;
-use std::rc::Rc;
 
 use super::app::ConsoleDesktopApp;
 use super::floating_composer::FLOATING_KEY;
@@ -193,128 +190,12 @@ impl ConsoleDesktopApp {
             // Its title and project come from the list on its way.
             self.open_when_listed = Some(session_id);
         }
-        let fallback_client = self.client.clone();
         // The server the first screen reads from: the starting rule's pick. The
-        // rest are refreshed alongside, all the same way.
-        let active = self
-            .starting_server_id()
-            .and_then(|id| self.env_url(&id).map(|url| (id, url)));
-        self.boot_server_id = active.as_ref().map(|(id, _)| id.clone());
-
-        cx.spawn(async move |entity, cx| {
-            // The first server's own client, not the placeholder the app was
-            // built with: that one points at the default address until the
-            // server list is applied.
-            let client_clone = match active {
-                Some((env_id, url)) => super::environments::client_for_env(&env_id, &url).await,
-                None => fallback_client,
-            };
-
-            let providers_client = client_clone.clone();
-            let providers_entity = entity.clone();
-            cx.spawn(
-                async move |cx| match providers_client.providers.list().await {
-                    Ok(providers) => {
-                        cx.update(|cx| {
-                            if let Some(app) = providers_entity.upgrade() {
-                                app.update(cx, |this, cx| {
-                                    let first_model = providers.first().and_then(|p| {
-                                        p.models.first().map(|m| SelectedModel {
-                                            provider: p.name.clone(),
-                                            model_id: m.id.clone(),
-                                        })
-                                    });
-                                    this.providers = Rc::from(providers);
-                                    if let Some(first) = this.providers.first() {
-                                        let first_name = first.name.clone();
-                                        let needs_init = match &this.active_picker_tab {
-                                            PickerTab::Favorites => false,
-                                            PickerTab::Provider(name) => {
-                                                !this.providers.iter().any(|p| &p.name == name)
-                                            }
-                                        };
-                                        if needs_init {
-                                            this.active_picker_tab =
-                                                PickerTab::Provider(first_name.clone());
-                                            if let Some(state) =
-                                                this.workspace_pane_states.get_mut("pane-main")
-                                            {
-                                                state.active_picker_tab =
-                                                    PickerTab::Provider(first_name);
-                                            }
-                                        }
-                                    }
-
-                                    // Eagerly pre-warm live models for all catalog providers
-                                    // so the Favorites picker tab has models immediately.
-                                    let provider_names: Vec<String> =
-                                        this.providers.iter().map(|p| p.name.clone()).collect();
-                                    for name in provider_names {
-                                        this.load_models_for_provider(&name, cx);
-                                    }
-                                    if this.selected_model.is_none() {
-                                        this.selected_model = first_model.clone();
-                                    }
-                                    if let Some(state) =
-                                        this.workspace_pane_states.get_mut("pane-main")
-                                        && state.selected_model.is_none()
-                                    {
-                                        state.selected_model = first_model;
-                                    }
-                                    cx.notify();
-                                });
-                            }
-                        });
-                    }
-                    Err(error) => {
-                        let message = format!("Unable to load providers and models: {error}");
-                        cx.update(|cx| {
-                            if let Some(app) = providers_entity.upgrade() {
-                                app.update(cx, |this, cx| this.set_error(message, cx));
-                            }
-                        });
-                    }
-                },
-            )
-            .detach();
-
-            let favorites_client = client_clone;
-            let favorites_entity = entity.clone();
-            cx.spawn(
-                async move |cx| match favorites_client.model_favorites.list().await {
-                    Ok(model_favorites) => {
-                        cx.update(|cx| {
-                            if let Some(app) = favorites_entity.upgrade() {
-                                app.update(cx, |this, cx| {
-                                    this.favorites = Rc::new(
-                                        model_favorites
-                                            .into_iter()
-                                            .map(|favorite: ModelFavorite| {
-                                                format!(
-                                                    "{}:{}",
-                                                    favorite.provider, favorite.model_id
-                                                )
-                                            })
-                                            .collect(),
-                                    );
-                                    cx.notify();
-                                });
-                            }
-                        });
-                    }
-                    Err(error) => {
-                        let message = format!("Unable to load model favorites: {error}");
-                        cx.update(|cx| {
-                            if let Some(app) = favorites_entity.upgrade() {
-                                app.update(cx, |this, cx| this.set_error(message, cx));
-                            }
-                        });
-                    }
-                },
-            )
-            .detach();
-        })
-        .detach();
+        // rest load their models as their event streams connect.
+        self.boot_server_id = self.starting_server_id();
+        if let Some(server_id) = self.boot_server_id.clone() {
+            self.ensure_catalog(&server_id, cx);
+        }
 
         // A safety net only: the event stream delivers changes as they happen
         // and refetches the lists itself when it had to reset.

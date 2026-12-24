@@ -22,8 +22,7 @@ pub(crate) async fn client_for_env(env_id: &str, url: &str) -> console_core::Con
         .upsert(
             env_id,
             url,
-            super::account::token_for_env(env_id, url, crate::persistence::server_auth_token(url))
-                .await,
+            super::account::token_for_env(env_id, url).await,
         )
         .await
 }
@@ -327,6 +326,7 @@ impl ConsoleDesktopApp {
                 // An account server is the same one at any of its addresses.
                 if !env_id.starts_with("acct-") {
                     crate::persistence::cache::remove_server(&env_id);
+                    self.catalogs.remove(&env_id);
                 }
                 if let Some(removed) = self.projects_by_env.remove(&env_id) {
                     let gone: std::collections::HashSet<String> =
@@ -398,6 +398,7 @@ impl ConsoleDesktopApp {
         self.env_probes.remove(&env_id);
         console_core::connections::shared().remove(&env_id);
         crate::persistence::cache::remove_server(&env_id);
+        self.catalogs.remove(&env_id);
         self.bus_header_servers.remove(&env_id);
         self.sessions_by_env.remove(&env_id);
         if let Some(removed) = self.projects_by_env.remove(&env_id) {

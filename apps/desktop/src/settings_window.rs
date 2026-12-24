@@ -464,7 +464,8 @@ impl SettingsWindow {
         )> = {
             let app = app_entity.read(cx);
             let creds = app.provider_credentials.read(cx);
-            app.providers
+            app.settings_catalog()
+                .providers
                 .iter()
                 .filter(|p| p.auth_method == "api-key")
                 .map(|p| {
@@ -963,7 +964,7 @@ impl Render for SettingsWindow {
                 };
 
                 ProvidersPage {
-                    providers: app.providers.clone(),
+                    providers: app.settings_catalog().providers.clone(),
                     auth_status: auth.status.clone(),
                     logging_in: auth.logging_in.clone(),
                     on_login,
@@ -1382,7 +1383,9 @@ impl Render for SettingsWindow {
                         && let Some(app) = app_for_tab.upgrade()
                     {
                         app.update(cx, |app_state, cx| {
-                            app_state.load_models_for_provider(provider, cx);
+                            if let Some(server_id) = app_state.settings_server_id() {
+                                app_state.load_models_for_provider(&server_id, provider, cx);
+                            }
                         });
                     }
                 });
@@ -1391,15 +1394,16 @@ impl Render for SettingsWindow {
                     Rc::new(move |provider, model_id, _window, cx| {
                         if let Some(app) = app_for_fav.upgrade() {
                             app.update(cx, |app_state, cx| {
-                                app_state.toggle_model_favorite(provider, model_id, cx);
+                                let server_id = app_state.settings_server_id();
+                                app_state.toggle_model_favorite(server_id, provider, model_id, cx);
                             });
                         }
                     });
                 ModelsPage {
-                    providers: app.providers.clone(),
-                    models_by_provider: app.models_by_provider.clone(),
+                    providers: app.settings_catalog().providers.clone(),
+                    models_by_provider: app.settings_catalog().models.clone(),
                     tabs: self.model_tabs.clone(),
-                    favorites: app.favorites.clone(),
+                    favorites: app.settings_catalog().favorites.clone(),
                     vision_input: self.model_vision_input.clone(),
                     smol_input: self.model_smol_input.clone(),
                     menus: self.model_menus.clone(),
@@ -1483,7 +1487,7 @@ impl Render for SettingsWindow {
 
                 UsagePage {
                     reports: app.usage_reports.clone(),
-                    providers: app.providers.clone(),
+                    providers: app.settings_catalog().providers.clone(),
                     auth_status: auth.status.clone(),
                     credentials: std::rc::Rc::new(
                         app.provider_credentials.read(cx).statuses.clone(),

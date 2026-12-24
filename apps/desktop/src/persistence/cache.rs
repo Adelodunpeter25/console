@@ -1,13 +1,17 @@
 //! Saved copies of what the servers last sent: each server's chat and project
-//! lists, and the chats opened most recently. They fill the window at once on
+//! lists, its model catalog, and the chats opened most recently. They fill the window at once on
 //! a slow network while the fresh data is on its way, and never replace it.
 //!
 //! The newest chats are also kept in memory. Every write and delete goes
 //! through one background thread, in order, so none of it touches the disk on
 //! the UI thread and a delete can never be overtaken by an older write.
 
-use console_core::{ProjectInfo, SessionBootstrapResponse, SessionListItem, SessionService};
-use serde::Serialize;
+use console_core::{
+    Model, ProjectInfo, ProviderCatalogEntry, SessionBootstrapResponse, SessionListItem,
+    SessionService,
+};
+use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -20,6 +24,14 @@ const MAX_CHAT_BYTES: usize = 8 * 1024 * 1024;
 const MAX_TOTAL_BYTES: u64 = 50 * 1024 * 1024;
 
 type Job = Box<dyn FnOnce() + Send>;
+
+/// A server's providers, live model lists and starred models.
+#[derive(Serialize, Deserialize)]
+pub struct SavedCatalog {
+    pub providers: Vec<ProviderCatalogEntry>,
+    pub models: HashMap<String, Vec<Model>>,
+    pub favorites: HashSet<String>,
+}
 
 struct SavedChat {
     server_id: String,
@@ -106,10 +118,10 @@ fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     fs::rename(temporary, path)
 }
 
-fn save_list<T: Serialize + Send + 'static>(server_id: &str, name: &str, list: Vec<T>) {
+fn save_json<T: Serialize + Send + 'static>(server_id: &str, name: &str, value: T) {
     let path = server_directory(server_id).join(name);
     run_in_background(Box::new(move || {
-        let written = serde_json::to_vec(&list)
+        let written = serde_json::to_vec(&value)
             .map_err(std::io::Error::other)
             .and_then(|bytes| write_private(&path, &bytes));
         if let Err(error) = written {
@@ -119,11 +131,22 @@ fn save_list<T: Serialize + Send + 'static>(server_id: &str, name: &str, list: V
 }
 
 pub fn save_sessions(server_id: &str, sessions: Vec<SessionListItem>) {
-    save_list(server_id, "sessions.json", sessions);
+    save_json(server_id, "sessions.json", sessions);
 }
 
 pub fn save_projects(server_id: &str, projects: Vec<ProjectInfo>) {
-    save_list(server_id, "projects.json", projects);
+    save_json(server_id, "projects.json", projects);
+}
+
+pub fn save_catalog(server_id: &str, catalog: SavedCatalog) {
+    save_json(server_id, "catalog.json", catalog);
+}
+
+/// The model catalog a server last sent. Reads the disk: call it off the UI
+/// thread.
+pub fn load_catalog(server_id: &str) -> Option<SavedCatalog> {
+    let bytes = fs::read(server_directory(server_id).join("catalog.json")).ok()?;
+    serde_json::from_slice(&bytes).ok()
 }
 
 /// The lists a server last sent. Reads the disk: call it off the UI thread.
@@ -226,7 +249,7 @@ fn prune() {
         return;
     };
     for server in servers.flatten() {
-        for name in ["sessions.json", "projects.json"] {
+        for name in ["sessions.json", "projects.json", "catalog.json"] {
             total += fs::metadata(server.path().join(name)).map_or(0, |meta| meta.len());
         }
         let Ok(files) = fs::read_dir(server.path().join("chats")) else {
