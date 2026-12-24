@@ -371,7 +371,8 @@ impl ConsoleDesktopApp {
                     let away = this
                         .last_inactive
                         .take()
-                        .is_some_and(|at| at.elapsed() >= std::time::Duration::from_secs(20));
+                        .and_then(|at| at.elapsed().ok())
+                        .is_some_and(|away| away >= std::time::Duration::from_secs(20));
                     let needs_check = this.environments.iter().any(|env| {
                         matches!(
                             console_core::connections::shared().status(&env.id),
@@ -400,7 +401,7 @@ impl ConsoleDesktopApp {
                     // the user has not opened stay until they are.
                     this.report_read_for_active_chat(cx);
                 } else {
-                    this.last_inactive = Some(std::time::Instant::now());
+                    this.last_inactive = Some(std::time::SystemTime::now());
                 }
                 cx.notify();
             }),
@@ -883,6 +884,7 @@ impl ConsoleDesktopApp {
             open_when_listed: None,
             transcript_refresh_inflight: std::collections::HashSet::new(),
             transcript_refresh_queued: std::collections::HashSet::new(),
+            transcript_refresh_missed: std::collections::HashSet::new(),
             file_changes_refresh_inflight: std::collections::HashSet::new(),
             file_changes_refresh_queued: std::collections::HashSet::new(),
             sidebar_filter_menu,

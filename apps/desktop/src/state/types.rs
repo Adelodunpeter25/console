@@ -766,6 +766,8 @@ pub struct ConsoleDesktopApp {
     /// those asked again while it was: a burst of messages costs one request.
     pub(crate) transcript_refresh_inflight: std::collections::HashSet<String>,
     pub(crate) transcript_refresh_queued: std::collections::HashSet<String>,
+    /// Chats whose refresh failed, tried again when their server is back.
+    pub(crate) transcript_refresh_missed: std::collections::HashSet<String>,
     /// Open chats whose file changes are being refetched from a bus event,
     /// and those asked again while it was: a burst of writes costs one request.
     pub(crate) file_changes_refresh_inflight: std::collections::HashSet<String>,
@@ -826,7 +828,8 @@ pub struct ConsoleDesktopApp {
     pub sidebar_draft_ids: std::collections::HashSet<String>,
     pub is_window_active: bool,
     /// When this window last lost focus, so a long absence can restart streams.
-    pub(crate) last_inactive: Option<std::time::Instant>,
+    /// Wall clock: `Instant` stands still while a Mac sleeps.
+    pub(crate) last_inactive: Option<std::time::SystemTime>,
     pub _subscriptions: Vec<Subscription>,
 }
 

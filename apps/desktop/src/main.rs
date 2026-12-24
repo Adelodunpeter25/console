@@ -133,6 +133,7 @@ fn main() {
         .build()
         .expect("Failed to initialize Tokio runtime");
     let _guard = tokio_runtime.enter();
+    console_core::utils::wake::start();
 
     let app = gpui_platform::application().with_assets(Assets);
 

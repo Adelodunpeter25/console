@@ -77,8 +77,11 @@ type Event struct {
 // Bus broadcasts events to live subscribers and keeps a bounded ring for
 // replay. Safe for concurrent use.
 type Bus struct {
-	mu       sync.Mutex
-	seq      int64
+	mu  sync.Mutex
+	seq int64
+	// floor is the oldest cursor the ring can still replay from: the start of
+	// this bus, then the last event dropped from the ring.
+	floor    int64
 	buf      []Event
 	subs     map[string]chan Event
 	versions map[string]int64
@@ -88,8 +91,10 @@ type Bus struct {
 // nanoseconds so a cursor kept from a previous process is always behind this
 // bus's first sequence and is reset, rather than replaying a partial range.
 func NewBus() *Bus {
+	start := time.Now().UnixNano()
 	return &Bus{
-		seq:      time.Now().UnixNano(),
+		seq:      start,
+		floor:    start,
 		subs:     map[string]chan Event{},
 		versions: map[string]int64{},
 	}
@@ -136,6 +141,7 @@ func (b *Bus) Publish(e Event) Event {
 	b.buf = append(b.buf, e)
 	if len(b.buf) > ringSize {
 		excess := len(b.buf) - ringSize
+		b.floor = b.buf[excess-1].Seq
 		for i := 0; i < excess; i++ {
 			b.buf[i] = Event{}
 		}
@@ -194,12 +200,7 @@ func (b *Bus) Subscribe(since *int64) Snapshot {
 
 	snap := Snapshot{Seq: b.seq}
 	if since != nil {
-		switch {
-		case *since > b.seq:
-			snap.Reset = true
-		case len(b.buf) > 0 && b.buf[0].Seq > *since+1:
-			snap.Reset = true
-		}
+		snap.Reset = *since > b.seq || *since < b.floor
 		if !snap.Reset {
 			for _, e := range b.buf {
 				if e.Seq > *since {

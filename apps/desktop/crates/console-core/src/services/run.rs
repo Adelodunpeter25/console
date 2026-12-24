@@ -36,7 +36,7 @@ impl RunService {
 
     /// Inline pictures can take minutes to upload; a text prompt is answered
     /// at once and goes out on the connection already open.
-    fn prompt_client(&self, payload: &RunPromptDto) -> &reqwest::Client {
+    fn prompt_client(&self, payload: &RunPromptDto) -> reqwest::Client {
         if payload.attachments.is_some() || payload.annotations.is_some() {
             self.transport.slow_client()
         } else {

@@ -15,6 +15,7 @@ use gpui::{AsyncApp, Context, WeakEntity};
 
 use super::ConsoleDesktopApp;
 use super::attachments::await_image_uploads;
+use super::event_bus::retry_delay;
 use super::user_prompt_history;
 use console_core::model::ThinkingLevel;
 
@@ -1690,6 +1691,7 @@ async fn follow_run(
     let transport = console_core::services::Transport;
     let mut next = first;
     let mut delay = FIRST_DELAY;
+    let mut wakes = console_core::utils::wake::subscribe();
     // Frames were lost that the server cannot replay.
     let mut reload = false;
     loop {
@@ -1723,8 +1725,11 @@ async fn follow_run(
                     return;
                 }
                 log::debug!("Run stream of {} reconnecting: {error:#}", run.session_id);
-                cx.background_executor().timer(delay).await;
-                delay = (delay * 2).min(MAX_DELAY);
+                delay = if retry_delay(delay, &mut wakes, cx).await {
+                    FIRST_DELAY
+                } else {
+                    (delay * 2).min(MAX_DELAY)
+                };
                 continue;
             }
         };
@@ -1747,8 +1752,11 @@ async fn follow_run(
                 }
                 Err(error) => {
                     log::debug!("Reloading {} failed: {error:#}", run.session_id);
-                    cx.background_executor().timer(delay).await;
-                    delay = (delay * 2).min(MAX_DELAY);
+                    delay = if retry_delay(delay, &mut wakes, cx).await {
+                        FIRST_DELAY
+                    } else {
+                        (delay * 2).min(MAX_DELAY)
+                    };
                     continue;
                 }
             }
@@ -1777,8 +1785,11 @@ async fn follow_run(
                 None => break,
             }
         }
-        cx.background_executor().timer(delay).await;
-        delay = (delay * 2).min(MAX_DELAY);
+        delay = if retry_delay(delay, &mut wakes, cx).await {
+            FIRST_DELAY
+        } else {
+            (delay * 2).min(MAX_DELAY)
+        };
     }
 }
 

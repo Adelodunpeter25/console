@@ -167,6 +167,7 @@ class EventBusCoordinator(
         reconnectFailures.clear()
         for ((id, stream) in streams.toMap()) {
             stream.second.cancel()
+            connections.renew(id)
             streams[id] = stream.first to scope.launch { runStream(id, stream.first) }
         }
         chatRepository.reattachAllRuns()
@@ -368,6 +369,7 @@ class EventBusCoordinator(
             // from the kept cursor replays what was missed, or says it cannot
             // (reset), so the lists are only fetched when they are missing.
             streams.remove(id)?.second?.cancel()
+            connections.renew(id)
         }
         if (!allLive) sessionRepository.reopenOpenRun()
         reconcile(desired)

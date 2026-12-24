@@ -126,6 +126,26 @@ impl Tunnel {
         });
     }
 
+    /// Replace the connection after the device slept or changed networks. The
+    /// old one may be dead without knowing it, and everything on it would wait
+    /// out the idle timeout; closing it ends those streams at once.
+    pub fn reconnect(&self) {
+        // Before returning, so the caller's next request cannot pick it up.
+        // A held lock means a dial is already under way.
+        if let Ok(mut conn) = self.shared.conn.try_lock()
+            && let Some(conn) = conn.take()
+        {
+            conn.close(0u32.into(), b"reconnect");
+        }
+        let shared = self.shared.clone();
+        tokio::spawn(async move {
+            shared.endpoint.network_change().await;
+            if let Err(err) = shared.ensure_conn().await {
+                log::debug!("iroh redial failed: {err:#}");
+            }
+        });
+    }
+
     /// Like [`Tunnel::new`] with an endpoint and address the caller built
     /// (tests use direct addresses and no relay).
     pub async fn over(endpoint: Endpoint, addr: EndpointAddr) -> Result<Self> {

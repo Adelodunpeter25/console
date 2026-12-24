@@ -23,23 +23,57 @@ fn client_builder() -> reqwest::ClientBuilder {
         .http2_keep_alive_timeout(Duration::from_secs(20))
 }
 
-/// The process-wide client for ordinary requests.
-pub fn shared_http_client() -> reqwest::Client {
-    static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
-    CLIENT
-        .get_or_init(|| {
-            client_builder()
+struct Clients {
+    ordinary: reqwest::Client,
+    /// For requests that may stay silent for minutes.
+    slow: reqwest::Client,
+}
+
+impl Clients {
+    fn new() -> Self {
+        Self {
+            ordinary: client_builder()
                 .read_timeout(READ_TIMEOUT)
                 .build()
-                .unwrap_or_default()
-        })
+                .unwrap_or_default(),
+            slow: client_builder().build().unwrap_or_default(),
+        }
+    }
+}
+
+fn clients() -> &'static std::sync::RwLock<Clients> {
+    static CLIENTS: OnceLock<std::sync::RwLock<Clients>> = OnceLock::new();
+    CLIENTS.get_or_init(|| std::sync::RwLock::new(Clients::new()))
+}
+
+/// The process-wide client for ordinary requests. Ask for it per request: it
+/// is replaced when its connections are known to be dead.
+pub fn shared_http_client() -> reqwest::Client {
+    clients()
+        .read()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .ordinary
         .clone()
 }
 
-/// The process-wide client for requests that may stay silent for minutes.
-fn shared_slow_client() -> &'static reqwest::Client {
-    static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
-    CLIENT.get_or_init(|| client_builder().build().unwrap_or_default())
+fn shared_slow_client() -> reqwest::Client {
+    clients()
+        .read()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .slow
+        .clone()
+}
+
+/// Stop using every connection opened so far: a pooled one that died during
+/// sleep would hold the next request until its timeout.
+pub(super) async fn drop_connections() {
+    let fresh = Clients::new();
+    *clients()
+        .write()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = fresh;
+    for tunnel in shared_tunnels().read().await.values() {
+        tunnel.reconnect();
+    }
 }
 
 fn shared_tunnels() -> &'static tokio::sync::RwLock<HashMap<String, Arc<console_iroh::Tunnel>>> {
@@ -79,7 +113,6 @@ pub struct HttpTransport {
     base_url: Arc<RwLock<String>>,
     is_tunneled: Arc<RwLock<bool>>,
     auth_token: Arc<RwLock<Option<String>>>,
-    http: reqwest::Client,
 }
 
 impl HttpTransport {
@@ -88,16 +121,6 @@ impl HttpTransport {
     }
 
     pub fn new_with_auth(base_url: Option<String>, auth_token: Option<String>) -> Self {
-        Self::with_http(base_url, auth_token, shared_http_client())
-    }
-
-    /// Like [`Self::new_with_auth`], but sends through an existing HTTP client so
-    /// its connection pool is shared with other transports.
-    pub fn with_http(
-        base_url: Option<String>,
-        auth_token: Option<String>,
-        http: reqwest::Client,
-    ) -> Self {
         let resolved_url = base_url
             .or_else(|| std::env::var("CONSOLE_BACKEND_URL").ok())
             .unwrap_or_default();
@@ -106,7 +129,6 @@ impl HttpTransport {
             base_url: Arc::new(RwLock::new(resolved_url)),
             is_tunneled: Arc::new(RwLock::new(false)),
             auth_token: Arc::new(RwLock::new(auth_token)),
-            http,
         }
     }
 
@@ -195,14 +217,14 @@ impl HttpTransport {
     }
 
     /// For ordinary requests: fails after a minute without any bytes.
-    pub fn client(&self) -> &reqwest::Client {
-        &self.http
+    pub fn client(&self) -> reqwest::Client {
+        shared_http_client()
     }
 
     /// For requests that are silent for a good reason: the server works for
     /// minutes before it answers, or the body takes minutes to upload (the
     /// read timeout runs during the upload too).
-    pub fn slow_client(&self) -> &reqwest::Client {
+    pub fn slow_client(&self) -> reqwest::Client {
         shared_slow_client()
     }
 

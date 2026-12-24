@@ -271,6 +271,25 @@ pub extern "system" fn Java_com_console_mobile_SharedNative_nativeResetIrohTunne
     })
 }
 
+/// `SharedNative.reconnectIrohTunnel(nodeId)` — replace the tunnel's connection
+/// but keep its port. Called when the app returns or the phone changes network.
+#[no_mangle]
+pub extern "system" fn Java_com_console_mobile_SharedNative_nativeReconnectIrohTunnel(
+    mut env: JNIEnv,
+    _class: JClass,
+    node_id: JString,
+) {
+    crate::init_logging();
+    crate::guard((), || {
+        let Some(id) = read(&mut env, &node_id) else { return };
+        let Ok(map) = tunnels().lock() else { return };
+        let _guard = runtime().enter();
+        if let Some(tunnel) = map.get(&id) {
+            tunnel.reconnect();
+        }
+    })
+}
+
 /// The URL of a live tunnel for `id`. A cached tunnel whose accept loop has
 /// stopped is dropped and rebound: its loopback port is dead, and retrying
 /// against it would fill the client's connect timeout with no chance of

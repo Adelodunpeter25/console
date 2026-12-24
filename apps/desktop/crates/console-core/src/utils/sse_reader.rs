@@ -31,11 +31,19 @@ pub struct SseStreamReader;
 /// ping, has arrived for [`idle_timeout`].
 pub fn live_bytes(response: Response) -> impl Stream<Item = std::io::Result<Vec<u8>>> + Send {
     let idle = idle_timeout(&response);
+    let wakes = super::wake::subscribe();
     let stream = Box::pin(response.bytes_stream());
-    futures_util::stream::unfold(Some(stream), move |state| async move {
-        let mut stream = state?;
-        match tokio::time::timeout(idle, stream.next()).await {
-            Ok(Some(Ok(bytes))) => Some((Ok(bytes.to_vec()), Some(stream))),
+    futures_util::stream::unfold(Some((stream, wakes)), move |state| async move {
+        let (mut stream, mut wakes) = state?;
+        let next = tokio::select! {
+            next = tokio::time::timeout(idle, stream.next()) => next,
+            Ok(()) = wakes.changed() => {
+                let error = std::io::Error::other("the computer was asleep");
+                return Some((Err(error), None));
+            }
+        };
+        match next {
+            Ok(Some(Ok(bytes))) => Some((Ok(bytes.to_vec()), Some((stream, wakes)))),
             Ok(Some(Err(error))) => Some((Err(std::io::Error::other(error)), None)),
             Ok(None) => None,
             Err(_) => {

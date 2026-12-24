@@ -21,7 +21,7 @@ use console_shared::realtime::{
     accept_version, is_own_origin, message_session_id, next_retry_delay_ms,
 };
 use futures_util::StreamExt;
-use gpui::{Context, Task};
+use gpui::{AsyncApp, Context, Task};
 use std::rc::Rc;
 
 use super::ConsoleDesktopApp;
@@ -37,6 +37,24 @@ const BUS_STABLE_AFTER: Duration = Duration::from_secs(10);
 /// A run touches its chat many times a second; one fetch covers the burst.
 const HEADER_REFRESH_DELAY: Duration = Duration::from_millis(400);
 const QUESTION_SYNC_GRACE: Duration = Duration::from_secs(2);
+
+/// Everything replayed arrives right after the stream opens.
+const REPLAY_WINDOW: Duration = Duration::from_secs(10);
+
+/// Wait before the next connection attempt, but not past the computer waking.
+/// True when it woke.
+pub(crate) async fn retry_delay(
+    delay: Duration,
+    wakes: &mut tokio::sync::watch::Receiver<u64>,
+    cx: &AsyncApp,
+) -> bool {
+    let timer = cx.background_executor().timer(delay);
+    let woke = std::pin::pin!(wakes.changed());
+    matches!(
+        futures::future::select(woke, timer).await,
+        futures::future::Either::Left(_)
+    )
+}
 
 impl ConsoleDesktopApp {
     /// Keep one bus stream open per saved server. A stream starts as soon as
@@ -87,6 +105,7 @@ impl ConsoleDesktopApp {
     fn spawn_bus_stream(&self, env_id: String, url: String, cx: &mut Context<Self>) -> Task<()> {
         cx.spawn(async move |entity, cx| {
             let mut backoff = BUS_RECONNECT_BASE;
+            let mut wakes = console_core::utils::wake::subscribe();
             loop {
                 // Re-read the device id each attempt: a server that was
                 // unpaired when its stream started must not keep skipping (or
@@ -99,11 +118,11 @@ impl ConsoleDesktopApp {
                         .upgrade()
                         .and_then(|app| app.read(cx).bus_cursors.get(&env_id).copied())
                 });
-                // Frames at or below the cursor this connection resumed from
-                // are replay, not live: an own-origin replay must still be
-                // applied, because the local state it would have echoed may
-                // never have seen it (the stream died while disconnected).
-                let replay_cutoff = since;
+                // Replay looks like live frames, but an own-origin replay must
+                // still be applied, because the local state it would have
+                // echoed may never have seen it (the stream died while
+                // disconnected).
+                let resumed = since.is_some();
                 let client = super::environments::client_for_env(&env_id, &url).await;
                 let connections = console_core::connections::shared();
 
@@ -126,6 +145,7 @@ impl ConsoleDesktopApp {
                                     this.refresh_server_extras(&env_id, cx);
                                     this.ensure_catalog(&env_id, cx);
                                     this.reload_open_suggestions(cx);
+                                    this.retry_missed_refreshes(&env_id, cx);
                                     // No cursor means no list has landed for
                                     // this server yet (it was down at launch).
                                     // Fetch it now; the stream is already open
@@ -160,8 +180,7 @@ impl ConsoleDesktopApp {
                                     // reconnect does not replay it. Replayed
                                     // own-origin events were missed while
                                     // disconnected and must be applied.
-                                    let replayed =
-                                        replay_cutoff.is_some_and(|cutoff| event.seq <= cutoff);
+                                    let replayed = resumed && opened_at.elapsed() < REPLAY_WINDOW;
                                     if !replayed
                                         && is_own_origin(
                                             event.origin.as_deref(),
@@ -240,7 +259,10 @@ impl ConsoleDesktopApp {
                         });
                     }
                 });
-                cx.background_executor().timer(backoff).await;
+                if retry_delay(backoff, &mut wakes, cx).await {
+                    backoff = BUS_RECONNECT_BASE;
+                    continue;
+                }
                 backoff = Duration::from_millis(next_retry_delay_ms(backoff.as_millis() as u64))
                     .min(BUS_RECONNECT_MAX);
             }
@@ -402,6 +424,30 @@ impl ConsoleDesktopApp {
             .retain(|(server, _, _), _| server != env_id);
         self.load_environment_sessions(env_id.to_string(), cx);
         self.refresh_server_extras(env_id, cx);
+        // The missed events are not coming, and the lists do not say that a
+        // chat on screen has new messages.
+        for session_id in self.shown_sessions(env_id) {
+            self.refresh_open_session_transcript(&session_id, cx);
+            self.refresh_session_file_changes(&session_id, cx);
+        }
+    }
+
+    /// The chats on screen in any pane that live on this server.
+    fn shown_sessions(&self, env_id: &str) -> HashSet<String> {
+        self.workspace_root
+            .leaves()
+            .into_iter()
+            .filter_map(|leaf| self.active_session_for_pane(&leaf.id))
+            .filter(|id| self.env_id_for_session(id).as_deref() == Some(env_id))
+            .collect()
+    }
+
+    fn retry_missed_refreshes(&mut self, env_id: &str, cx: &mut Context<Self>) {
+        for session_id in self.shown_sessions(env_id) {
+            if self.transcript_refresh_missed.remove(&session_id) {
+                self.refresh_open_session_transcript(&session_id, cx);
+            }
+        }
     }
 
     /// Refetch the per-server state the bus does not carry as entities: the
@@ -544,7 +590,8 @@ impl ConsoleDesktopApp {
                         match detail {
                             Ok(detail) => this.apply_refreshed_session(&session_id, detail, cx),
                             Err(err) => {
-                                log::debug!("Failed to refresh open session {session_id}: {err:#}")
+                                log::debug!("Failed to refresh open session {session_id}: {err:#}");
+                                this.transcript_refresh_missed.insert(session_id.clone());
                             }
                         }
                         this.transcript_refresh_inflight.remove(&session_id);

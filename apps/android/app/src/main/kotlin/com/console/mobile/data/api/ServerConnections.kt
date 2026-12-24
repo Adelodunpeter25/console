@@ -79,6 +79,13 @@ class ServerConnections(
         statuses.remove(id)
     }
 
+    /** The network under this server's connections may be gone; open new ones. */
+    fun renew(id: String) {
+        // Closing a TLS socket writes to it, which Android forbids on the main thread.
+        callClient.dispatcher.executorService.execute { callClient.connectionPool.evictAll() }
+        connections[id]?.url?.let(::irohNodeId)?.let(SharedNative::reconnectIrohTunnel)
+    }
+
     fun status(id: String): ServerStatus = statuses[id] ?: ServerStatus.Unknown
 
     /** Record how a request to this server ended: null means it succeeded. */

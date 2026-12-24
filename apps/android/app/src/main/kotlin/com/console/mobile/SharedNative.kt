@@ -63,6 +63,8 @@ object SharedNative {
 
     private external fun nativeResetIrohTunnel(nodeId: String)
 
+    private external fun nativeReconnectIrohTunnel(nodeId: String)
+
     private external fun nativeParseReadFileOutput(raw: String): ByteArray?
 
     private external fun nativeGitBadgeTable(): ByteArray?
@@ -223,6 +225,14 @@ object SharedNative {
      */
     fun resetIrohTunnel(nodeId: String) {
         if (available) nativeResetIrohTunnel(nodeId)
+    }
+
+    /**
+     * Replace the tunnel's connection, keeping its port: after the phone slept
+     * or changed networks the old one may be dead without knowing it.
+     */
+    fun reconnectIrohTunnel(nodeId: String) {
+        if (available) nativeReconnectIrohTunnel(nodeId)
     }
 
     // ── Text ──────────────────────────────────────────────────────────────
