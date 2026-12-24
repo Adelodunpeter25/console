@@ -94,6 +94,7 @@ impl ConsoleDesktopApp {
         }
 
         let client = self.client_for_selected_server();
+        let server = self.settings_server_id();
         cx.spawn(async move |entity, cx| {
             let result = client
                 .auth
@@ -121,6 +122,7 @@ impl ConsoleDesktopApp {
                             creds.busy.remove(&provider);
                             cx.notify();
                         });
+                        this.invalidate_provider_models(server.as_deref(), &provider, cx);
                     });
                 }
             });
@@ -147,6 +149,7 @@ impl ConsoleDesktopApp {
         }
 
         let client = self.client_for_selected_server();
+        let server = self.settings_server_id();
         cx.spawn(async move |entity, cx| {
             let result = client.auth.clear_provider_credential(&provider).await;
             let _ = cx.update(|cx| {
@@ -170,6 +173,7 @@ impl ConsoleDesktopApp {
                             creds.busy.remove(&provider);
                             cx.notify();
                         });
+                        this.invalidate_provider_models(server.as_deref(), &provider, cx);
                     });
                 }
             });

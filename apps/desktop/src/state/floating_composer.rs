@@ -99,7 +99,7 @@ impl ConsoleDesktopApp {
             .unwrap_or_else(|| Rc::from([]));
         let catalog = self.catalog(server_id.as_deref());
         let (providers, models_by_provider, favorites) = (
-            catalog.providers.clone(),
+            catalog.offered.clone(),
             catalog.models.clone(),
             catalog.favorites.clone(),
         );
@@ -130,7 +130,7 @@ impl ConsoleDesktopApp {
             // The card starts from the pane's model, which its own server may
             // not offer.
             self.revalidate_floating_model(&server_id, None, cx);
-            self.ensure_catalog(&server_id, cx);
+            self.refresh_catalog(&server_id, cx);
         }
 
         cx.notify();
@@ -445,7 +445,7 @@ impl ConsoleDesktopApp {
         // open would otherwise never be seen.
         let server_id = self.floating_catalog_server();
         let catalog = self.catalog(server_id.as_deref());
-        let providers = catalog.providers.clone();
+        let providers = catalog.offered.clone();
         let models_by_provider = catalog.models.clone();
         let favorites = catalog.favorites.clone();
         let changed = self.floating_composer.set_autocomplete(autocomplete)

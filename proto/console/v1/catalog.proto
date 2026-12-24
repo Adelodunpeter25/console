@@ -32,6 +32,9 @@ message ProviderCatalogEntry {
   string description = 3;
   repeated Model models = 4;
   string auth_method = 5;
+  // Whether the server holds a credential for this provider. Pickers hide the
+  // entry only on an explicit false, so an older server still shows everything.
+  optional bool connected = 6;
 }
 
 message ProviderModelsResponse {

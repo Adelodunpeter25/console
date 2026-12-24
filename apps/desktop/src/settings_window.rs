@@ -1400,7 +1400,7 @@ impl Render for SettingsWindow {
                         }
                     });
                 ModelsPage {
-                    providers: app.settings_catalog().providers.clone(),
+                    providers: app.settings_catalog().offered.clone(),
                     models_by_provider: app.settings_catalog().models.clone(),
                     tabs: self.model_tabs.clone(),
                     favorites: app.settings_catalog().favorites.clone(),

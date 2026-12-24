@@ -21,6 +21,8 @@ use crate::persistence::cache::SavedCatalog;
 #[derive(Default)]
 pub struct ModelCatalog {
     pub providers: Rc<[ProviderCatalogEntry]>,
+    /// The providers the model pickers list: those not known to be logged out.
+    pub offered: Rc<[ProviderCatalogEntry]>,
     pub models: Rc<HashMap<String, Vec<Model>>>,
     /// Starred models, keyed "provider:model".
     pub favorites: Rc<HashSet<String>>,
@@ -38,6 +40,15 @@ pub struct ModelCatalog {
 }
 
 impl ModelCatalog {
+    fn set_providers(&mut self, providers: Vec<ProviderCatalogEntry>) {
+        self.offered = providers
+            .iter()
+            .filter(|p| p.connected != Some(false))
+            .cloned()
+            .collect();
+        self.providers = Rc::from(providers);
+    }
+
     /// False only when the server's own answer rules the model out.
     pub(crate) fn may_offer(&self, model: &SelectedModel) -> bool {
         if !self.listed {
@@ -68,7 +79,7 @@ impl ModelCatalog {
         }
         let Some(saved) = saved else { return };
         if !self.listed {
-            self.providers = Rc::from(saved.providers);
+            self.set_providers(saved.providers);
         }
         if !self.favorites_loaded {
             self.favorites = Rc::new(saved.favorites);
@@ -147,8 +158,17 @@ impl ConsoleDesktopApp {
 
     pub(crate) fn ensure_catalog_for_pane(&mut self, pane_id: &str, cx: &mut Context<Self>) {
         if let Some(server_id) = self.catalog_server_for_pane(pane_id) {
-            self.ensure_catalog(&server_id, cx);
+            self.refresh_catalog(&server_id, cx);
         }
+    }
+
+    /// Like `ensure_catalog`, but also re-reads which providers are logged in,
+    /// since that can change from another device.
+    pub(crate) fn refresh_catalog(&mut self, server_id: &str, cx: &mut Context<Self>) {
+        if self.catalog(Some(server_id)).listed {
+            self.fetch_providers(server_id, cx);
+        }
+        self.ensure_catalog(server_id, cx);
     }
 
     /// Re-read the providers and favorites of the server the settings pages show.
@@ -186,7 +206,7 @@ impl ConsoleDesktopApp {
                     catalog.listing = None;
                     match result {
                         Ok(providers) => {
-                            catalog.providers = Rc::from(providers);
+                            catalog.set_providers(providers);
                             catalog.listed = true;
                             catalog.unsaved = true;
                             this.schedule_list_save(&server_id, cx);
@@ -340,7 +360,7 @@ impl ConsoleDesktopApp {
         if self.starting_server_id().as_deref() != Some(server_id) {
             return;
         }
-        let providers = self.catalog(Some(server_id)).providers.clone();
+        let providers = self.catalog(Some(server_id)).offered.clone();
         let Some(first) = providers.first() else {
             return;
         };
@@ -385,7 +405,10 @@ impl ConsoleDesktopApp {
         catalog.fetched_models.remove(provider_id);
         catalog.loading_models.remove(provider_id);
         catalog.unsaved = true;
+        // A reply already in flight predates the credential change.
+        catalog.listing = None;
         self.schedule_list_save(server_id, cx);
+        self.fetch_providers(server_id, cx);
         self.load_models_for_provider(server_id, provider_id, cx);
     }
 

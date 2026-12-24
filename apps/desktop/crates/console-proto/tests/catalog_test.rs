@@ -22,6 +22,8 @@ fn decodes_golden_catalog_fixture() {
     assert_eq!(codex.description, "OpenAI");
     assert_eq!(codex.auth_method, "oauth");
     assert_eq!(codex.models.len(), 2);
+    assert_eq!(codex.connected, Some(true));
+    assert_eq!(entries[1].connected, Some(false));
     let gpt5 = &codex.models[0];
     assert_eq!(gpt5.id, "gpt-5");
     assert_eq!(gpt5.context_window, 272_000);

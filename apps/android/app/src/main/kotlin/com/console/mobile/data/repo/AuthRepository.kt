@@ -18,6 +18,7 @@ import kotlinx.coroutines.withContext
 class AuthRepository(
     private val servers: SettingsServers,
     private val authState: AuthStateHolder,
+    private val onCredentialsChanged: (serverId: String, provider: String) -> Unit,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
 ) {
     fun loadStatus(serverId: String) {
@@ -85,6 +86,7 @@ class AuthRepository(
             servers.requireApi(serverId).handleCallback(OAuthCallbackDto(provider = provider, code = code, state = state))
         }
         loadStatus(serverId)
+        onCredentialsChanged(serverId, provider)
     }
 
     /**
@@ -114,6 +116,7 @@ class AuthRepository(
                             (mutated.provider to (mutated.status ?: ProviderAuthStatus(logged_in = false))),
                 )
             }
+            onCredentialsChanged(serverId, provider)
         } catch (e: Exception) {
             authState.patch(serverId) { it.copy(accountBusy = null, error = e.message ?: busyText) }
             throw e
@@ -243,6 +246,7 @@ class AuthRepository(
                         ),
                 )
             }
+            onCredentialsChanged(serverId, provider)
         } catch (e: Exception) {
             authState.patch(serverId) { it.copy(credentialsBusy = it.credentialsBusy - provider) }
             throw e
@@ -271,6 +275,7 @@ class AuthRepository(
                         ),
                 )
             }
+            onCredentialsChanged(serverId, provider)
         } catch (e: Exception) {
             authState.patch(serverId) { it.copy(credentialsBusy = it.credentialsBusy - provider) }
             throw e

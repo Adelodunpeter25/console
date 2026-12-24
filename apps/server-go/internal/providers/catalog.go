@@ -23,19 +23,19 @@ func ListProvidersWithContext(ctx context.Context) []types.ProviderEntry {
 	for i := range entries {
 		switch entries[i].Name {
 		case "antigravity":
-			if antigravity.CredentialExists() {
+			if entries[i].Connected = antigravity.CredentialExists(); entries[i].Connected {
 				entries[i].Models = antigravity.CachedModels(ctx)
 			}
 		case "codex":
-			if codex.CredentialExists() {
+			if entries[i].Connected = codex.CredentialExists(); entries[i].Connected {
 				entries[i].Models = codex.CachedModels(ctx)
 			}
 		case "claude":
-			if claude.CredentialExists() {
+			if entries[i].Connected = claude.CredentialExists(); entries[i].Connected {
 				entries[i].Models = claude.CachedModels(ctx)
 			}
 		case "devin":
-			if devin.CredentialExists() {
+			if entries[i].Connected = devin.CredentialExists(); entries[i].Connected {
 				entries[i].Models = devin.CachedModels(ctx)
 			}
 		case "opencode":
@@ -43,6 +43,8 @@ func ListProvidersWithContext(ctx context.Context) []types.ProviderEntry {
 			// Serve the cached list so the provider entry carries models like
 			// the others; a cold cache refreshes here.
 			entries[i].Models = OpenCodeCachedModels(ctx)
+			_, err := opencode.APIKey()
+			entries[i].Connected = err == nil
 		}
 	}
 	return entries

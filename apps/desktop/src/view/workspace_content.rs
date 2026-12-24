@@ -2036,7 +2036,7 @@ impl ConsoleDesktopApp {
         let client = self.client_for_pane(pane_id);
         let catalog_server = self.catalog_server_for_pane(pane_id);
         let catalog = self.catalog(catalog_server.as_deref());
-        let providers = catalog.providers.clone();
+        let providers = catalog.offered.clone();
         let favorites = catalog.favorites.clone();
         let models_by_provider = catalog.models.clone();
 

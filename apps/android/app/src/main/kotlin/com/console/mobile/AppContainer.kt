@@ -567,6 +567,7 @@ object AppContainer {
             AuthRepository(
                 servers = settingsServers,
                 authState = authStateHolder,
+                onCredentialsChanged = { serverId, provider -> providerRepository.onCredentialsChanged(serverId, provider) },
             )
         dictationRepository = DictationRepository(authRepository, chatRepository, chatStateHolder)
         deviceRepository =

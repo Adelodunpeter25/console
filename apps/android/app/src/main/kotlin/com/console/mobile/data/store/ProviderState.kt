@@ -57,6 +57,11 @@ class ProviderStateHolder {
         it.copy(modelsByProvider = it.modelsByProvider + (providerId to models), loadingModels = it.loadingModels + (providerId to false))
     }
 
+    fun dropModels(
+        serverId: String,
+        providerId: String,
+    ) = patch(serverId) { it.copy(modelsByProvider = it.modelsByProvider - providerId) }
+
     fun setLoadingModel(
         serverId: String,
         providerId: String,

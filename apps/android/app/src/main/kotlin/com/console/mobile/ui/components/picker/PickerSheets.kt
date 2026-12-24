@@ -282,7 +282,7 @@ fun ModelPickerSheet(
     val providerState by AppContainer.providerStateHolder.slices.collectFor(serverId)
     val scope = rememberCoroutineScope()
     var search by remember { mutableStateOf("") }
-    val providers = providerState.providers
+    val providers = providerState.providers.filter { it.connected != false }
     val pageCount = 1 + providers.size
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { pageCount })
     val tabListState = rememberLazyListState()
@@ -318,8 +318,8 @@ fun ModelPickerSheet(
             val provider = key.substring(0, sep)
             val modelId = key.substring(sep + 1)
             val model = modelsByProvider[provider]?.firstOrNull { it.id == modelId } ?: return@mapNotNull null
-            val entry = providerState.providers.firstOrNull { it.name == provider }
-            FavoriteEntry(provider, model, entry?.display_name?.ifBlank { provider } ?: provider)
+            val entry = providers.firstOrNull { it.name == provider } ?: return@mapNotNull null
+            FavoriteEntry(provider, model, entry.display_name.ifBlank { provider })
         }
 
     fun toggleFavorite(
@@ -434,6 +434,10 @@ fun ModelPickerSheet(
                 when {
                     (providerState.loadingFavorites || anyModelLoading || bootstrapping) && favoriteEntries.isEmpty() -> {
                         LoadingState()
+                    }
+
+                    providers.isEmpty() && providerState.providers.isNotEmpty() -> {
+                        ModelPlaceholder("Connect a provider in Settings")
                     }
 
                     visibleFavorites.isEmpty() -> {

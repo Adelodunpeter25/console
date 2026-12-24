@@ -120,7 +120,7 @@ fun ComposerAutocompleteHost(
                 // Same catalog the model picker uses: live models per provider
                 // when loaded, static catalog entries otherwise.
                 val items = mutableListOf<Pair<String, String>>()
-                for (prov in providerState.providers) {
+                for (prov in providerState.providers.filter { it.connected != false }) {
                     val models = providerState.modelsByProvider[prov.name] ?: prov.models
                     for (m in models) {
                         if (t.query.isEmpty() ||

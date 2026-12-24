@@ -45,6 +45,7 @@ func catalogEntriesToProto(entries []types.ProviderEntry) []*consolev1.ProviderC
 		out = append(out, &consolev1.ProviderCatalogEntry{
 			Name: e.Name, DisplayName: e.DisplayName, Description: e.Description,
 			Models: models, AuthMethod: e.AuthMethod,
+			Connected: &e.Connected,
 		})
 	}
 	return out
@@ -53,7 +54,7 @@ func catalogEntriesToProto(entries []types.ProviderEntry) []*consolev1.ProviderC
 func TestProviderCatalogProtoMatchesFixture(t *testing.T) {
 	entries := catalogEntriesToProto([]types.ProviderEntry{
 		{
-			Name: "codex", DisplayName: "Codex", Description: "OpenAI", AuthMethod: "oauth",
+			Name: "codex", DisplayName: "Codex", Description: "OpenAI", AuthMethod: "oauth", Connected: true,
 			Models: []types.Model{
 				{ID: "gpt-5", Provider: "codex", ContextWindow: 272000, SupportsImages: true,
 					ThinkingLevels: []string{"low", "high"}, DefaultThinking: "medium"},

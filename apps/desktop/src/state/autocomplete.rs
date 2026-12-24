@@ -99,7 +99,7 @@ impl ConsoleDesktopApp {
         {
             let server_id = self.catalog_server_for_owner(owner);
             let catalog = self.catalog(server_id.as_deref());
-            let (providers, live_models) = (catalog.providers.clone(), catalog.models.clone());
+            let (providers, live_models) = (catalog.offered.clone(), catalog.models.clone());
             let state = self
                 .autocomplete_states
                 .entry(owner.to_owned())
