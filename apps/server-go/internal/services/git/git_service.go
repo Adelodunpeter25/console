@@ -12,7 +12,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -23,6 +22,8 @@ import (
 type GitService struct {
 	mu       sync.Mutex
 	inflight map[string]*statusCall
+	// lineCounts remembers new files' line counts per checkout.
+	lineCounts map[string]map[string]lineCount
 
 	commits valueCache[types.GitCommits]
 	files   valueCache[[]types.GitFileEntry]
@@ -39,10 +40,11 @@ type statusCall struct {
 
 func NewGitService() *GitService {
 	return &GitService{
-		inflight: make(map[string]*statusCall),
-		commits:  *newValueCache[types.GitCommits](commitLogMaxEntries),
-		files:    *newValueCache[[]types.GitFileEntry](commitObjectMaxEntries),
-		diffs:    *newValueCache[string](commitObjectMaxEntries),
+		inflight:   make(map[string]*statusCall),
+		lineCounts: make(map[string]map[string]lineCount),
+		commits:    *newValueCache[types.GitCommits](commitLogMaxEntries),
+		files:      *newValueCache[[]types.GitFileEntry](commitObjectMaxEntries),
+		diffs:      *newValueCache[string](commitObjectMaxEntries),
 	}
 }
 
@@ -306,96 +308,12 @@ func (s *GitService) numstatMap(repoPath string, untracked []string) map[string]
 		m = parseNumstatRecords(splitNUL(out))
 	}
 	// HEAD cannot see an untracked file, so `git diff HEAD` says nothing about it
-	// and the row fell back to 0/0 — which the pill drew as a blank chip. Diffing
-	// those paths against an empty directory gives their real counts, whole file
-	// as additions.
-	//
-	// That diff covers whole directories, tracked neighbours included, so only
-	// the untracked paths may be taken from it: anything else would replace an
-	// edited file's real counts with its full length.
-	counts := parseNumstatRecords(splitNUL(s.untrackedNumstat(repoPath, untracked)))
-	for _, path := range untracked {
-		if stats, ok := counts[path]; ok {
-			m[path] = stats
-		}
+	// and the row fell back to 0/0 — which the pill drew as a blank chip. Its
+	// whole content counts as additions.
+	for path, lines := range s.untrackedLineCounts(repoPath, untracked) {
+		m[path] = [2]int64{lines, 0}
 	}
 	return m
-}
-
-// untrackedNumstat is one `--no-index` per directory holding untracked files,
-// not one per file.
-//
-// `--no-index` takes directories on both sides and reports every file beneath
-// them, so a thousand new files in one folder cost one process. Measured: 15
-// files over two directories in ~6.7ms total.
-func (s *GitService) untrackedNumstat(repoPath string, untracked []string) string {
-	if len(untracked) == 0 {
-		return ""
-	}
-	// The empty "old" side. One temp dir serves every call in this sweep.
-	empty, err := os.MkdirTemp("", "console-numstat-")
-	if err != nil {
-		return ""
-	}
-	defer os.RemoveAll(empty)
-	empty += string(os.PathSeparator)
-
-	var out strings.Builder
-	// Relative to the repo, so the reported paths match the ones from status.
-	for _, dir := range untrackedDirs(untracked) {
-		// Exits 1 whenever the sides differ, which is the point of the call.
-		if text, _ := RunGit(repoPath, "diff", "--no-index", "--numstat", "-z", empty, dir); text != "" {
-			out.WriteString(text)
-		}
-	}
-	// A file at the repo root is compared to /dev/null instead: git only batches
-	// when both sides are directories, and pointing this at "." would drag in
-	// .git and every tracked file.
-	for _, file := range untrackedRootFiles(untracked) {
-		if text, _ := RunGit(repoPath, "diff", "--no-index", "--numstat", "-z", os.DevNull, file); text != "" {
-			out.WriteString(text)
-		}
-	}
-	return out.String()
-}
-
-// untrackedDirs reduces untracked paths to the shallowest directories holding
-// them, so a folder of new files costs one call rather than one per file.
-func untrackedDirs(paths []string) []string {
-	dirs := make(map[string]bool)
-	for _, p := range paths {
-		if dir := filepath.Dir(p); dir != "." && dir != "" {
-			dirs[dir] = true
-		}
-	}
-	// Drop any directory already covered by one of its ancestors: one
-	// `--no-index` on the parent reports everything beneath it.
-	targets := make([]string, 0, len(dirs))
-	for dir := range dirs {
-		covered := false
-		for other := range dirs {
-			if other != dir && strings.HasPrefix(dir, other+"/") {
-				covered = true
-				break
-			}
-		}
-		if !covered {
-			targets = append(targets, dir)
-		}
-	}
-	sort.Strings(targets)
-	return targets
-}
-
-// untrackedRootFiles are the untracked paths sitting directly in the repo root.
-func untrackedRootFiles(paths []string) []string {
-	var files []string
-	for _, p := range paths {
-		if dir := filepath.Dir(p); dir == "." || dir == "" {
-			files = append(files, p)
-		}
-	}
-	return files
 }
 
 // splitStatusBranch pulls the "## branch...upstream [ahead 1]" header line
