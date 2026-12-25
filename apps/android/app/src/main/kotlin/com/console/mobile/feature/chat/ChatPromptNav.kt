@@ -30,7 +30,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.console.mobile.core.util.formatTimeAgo
 import com.console.mobile.data.model.SessionPrompt
+import com.console.mobile.ui.components.common.new.ActionButton
+import com.console.mobile.ui.components.common.new.Banner
 import com.console.mobile.ui.components.common.new.BaseSheet
+import com.console.mobile.ui.components.common.new.LoadingState
 import com.console.mobile.ui.theme.NewTheme
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.ArrowNarrowDown
@@ -90,6 +93,8 @@ private fun PillSection(
 @Composable
 internal fun PromptsSheet(
     prompts: List<SessionPrompt>?,
+    failed: Boolean,
+    onRetry: () -> Unit,
     onSelect: (fromEnd: Int) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -110,7 +115,12 @@ internal fun PromptsSheet(
             }
         }
         if (prompts == null) {
-            Text("Loading…", color = NewTheme.TextMuted, fontSize = 15.sp, modifier = Modifier.padding(4.dp))
+            if (failed) {
+                Banner("Couldn't load prompts")
+                ActionButton("Retry", onRetry, modifier = Modifier.fillMaxWidth().padding(top = 12.dp))
+            } else {
+                LoadingState()
+            }
             return@BaseSheet
         }
         val listState = rememberLazyListState(initialFirstVisibleItemIndex = (prompts.size - 1).coerceAtLeast(0))

@@ -14,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -455,8 +456,13 @@ fun ChatScreen(
             .collectAsStateWithLifecycle()
             .value[sessionId]
     val latestUserId = turns.lastOrNull { it.userMessage != null }?.userMessage?.id
-    LaunchedEffect(promptsSheet, sessionId, latestUserId) {
-        if (promptsSheet) AppContainer.sessionRepository.ensurePrompts(sessionId, latestUserId)
+    var promptsFailed by remember(sessionId) { mutableStateOf(false) }
+    var promptsAttempt by remember { mutableIntStateOf(0) }
+    LaunchedEffect(promptsSheet, sessionId, latestUserId, promptsAttempt) {
+        if (promptsSheet) {
+            promptsFailed = false
+            promptsFailed = !AppContainer.sessionRepository.ensurePrompts(sessionId, latestUserId)
+        }
     }
     val userRows = remember { mutableListOf<Int>() }
 
@@ -810,6 +816,8 @@ fun ChatScreen(
             if (promptsSheet) {
                 PromptsSheet(
                     prompts = promptList?.prompts,
+                    failed = promptsFailed,
+                    onRetry = { promptsAttempt++ },
                     onSelect = { fromEnd ->
                         promptsSheet = false
                         jumpToPrompt(fromEnd)
