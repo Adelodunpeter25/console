@@ -184,6 +184,10 @@ fun AppNavGraph() {
         }
     }
 
+    LaunchedEffect(appState.pendingRevealPath) {
+        if (appState.pendingRevealPath != null) navController.open(RouteFiles)
+    }
+
     // Transcript links open in Chrome, like MCP sign-in links; file paths open
     // in a preview sheet. Overriding LocalUriHandler is the whole hook: Compose's
     // text links read it, so every renderer below comes through here without
