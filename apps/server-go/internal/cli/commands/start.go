@@ -133,6 +133,11 @@ func StartDaemon(options StartOptions) error {
 		fmt.Printf("Uptime: %s\n", status.Uptime)
 		os.Exit(1)
 	}
+	if status.Restarting && status.Dir == daemon.ConsoleDir() {
+		if err := daemon.KillDaemon(status.Dir); err != nil {
+			return fmt.Errorf("take over from the restarting daemon: %w", err)
+		}
+	}
 
 	// CLI flag > env > saved config > default. A bare `start` reuses the
 	// saved port/host instead of silently resetting to 3000.
@@ -177,50 +182,51 @@ func StartDaemon(options StartOptions) error {
 		fmt.Printf("Host: %s\n", host)
 		fmt.Println(firecrawlStatus)
 
+		// Another program answering /health on this port would pass for ours.
+		probe, err := net.Listen("tcp4", ":"+port)
+		if err != nil {
+			fmt.Printf("Port %s is not available: %v\n", port, err)
+			fmt.Println("❌ Failed to start daemon")
+			os.Exit(1)
+		}
+		_ = probe.Close()
+
 		logFile, err := daemon.OpenLogFile()
 		if err != nil {
 			return fmt.Errorf("open log file: %w", err)
 		}
 		defer logFile.Close()
 
-		child := exec.Command(launch.cmd, launch.args...)
-		child.Env = env
-		child.Stdin = nil
-		child.Stdout = logFile
-		child.Stderr = logFile
-		child.SysProcAttr = detachedProcAttr()
-		if err := child.Start(); err != nil {
+		// The watcher starts the server, records its pid and starts it again
+		// after a crash (see WatchDaemon). It exits when the first start fails.
+		exe, err := os.Executable()
+		if err != nil {
+			return fmt.Errorf("resolve console binary: %w", err)
+		}
+		watcher := exec.Command(exe, WatchCommand)
+		watcher.Env = env
+		watcher.Stdin = nil
+		watcher.Stdout = logFile
+		watcher.Stderr = logFile
+		watcher.SysProcAttr = detachedProcAttr()
+		if err := watcher.Start(); err != nil {
 			return fmt.Errorf("spawn daemon: %w", err)
 		}
-		pid := child.Process.Pid
-		// Reap in the background: Wait both collects the exit status and
-		// prevents a zombie (a zombie still answers kill(pid, 0), which
-		// would fake a "running" daemon). The buffered channel never blocks
-		// the reaper; the select below (then the cleanup watcher) drains it.
 		exited := make(chan error, 1)
 		go func() {
 			defer crashreport.Recover()
-			exited <- child.Wait()
+			exited <- watcher.Wait()
 		}()
 
 		// Wait for the server to answer /health instead of sleeping a fixed
 		// second: a healthy daemon is usually listening well before that, and
 		// one that dies is reported as soon as its process exits.
-		if err := waitHealthy(host, port, pid, exited); err != nil {
+		if err := waitHealthy(host, port, watcher.Process.Pid, exited); err != nil {
 			fmt.Printf("Daemon exited during startup: %v\n", err)
 			fmt.Println("❌ Failed to start daemon")
 			os.Exit(1)
 		}
-		// Keep draining so a later daemon exit is reaped (stale pid files
-		// are cleared lazily by GetStatus).
-		go func() {
-			defer crashreport.Recover()
-			<-exited
-		}()
-
-		if err := daemon.WritePidFile(pid); err != nil {
-			return fmt.Errorf("write pid file: %w", err)
-		}
+		pid := daemon.ReadPidFile(daemon.ConsoleDir()).Pid
 		fmt.Printf("Daemon started successfully (PID: %d)\n", pid)
 		// The address a client should use, not the bind address: a wildcard
 		// bind or a tunnel means the two differ.

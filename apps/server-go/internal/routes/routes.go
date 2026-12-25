@@ -63,6 +63,9 @@ type Config struct {
 	Account *cloudauth.Service
 	// StorageDir is where the account credential lives.
 	StorageDir string
+	// CrashedAt is when the previous server process crashed, zero when this
+	// one was started normally.
+	CrashedAt time.Time
 }
 
 func New(cfg Config) (*fiber.App, *run.Service, func()) {
@@ -224,7 +227,7 @@ func New(cfg Config) (*fiber.App, *run.Service, func()) {
 		}
 		return res.GetMcpApp()
 	})
-	RegisterEventRoutes(app, authManager, func(sessionID string) string {
+	RegisterEventRoutes(app, authManager, newCrashNotice(cfg.CrashedAt, cfg.Identity.Name), func(sessionID string) string {
 		header, err := sessionService.Header(sessionID)
 		if err != nil || header == nil {
 			return ""

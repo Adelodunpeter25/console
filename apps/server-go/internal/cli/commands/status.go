@@ -30,6 +30,11 @@ func StatusDaemon(options StatusOptions) error {
 		}
 		return nil
 	}
+	if status.Restarting {
+		fmt.Println("Daemon crashed and is about to restart by itself")
+		fmt.Println("Run 'console logs' to see why, or 'console stop' to keep it stopped")
+		return nil
+	}
 	if !status.Running {
 		fmt.Println("Daemon is not running")
 		fmt.Println("Run 'console start' to start the daemon")

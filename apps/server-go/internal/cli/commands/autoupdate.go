@@ -356,8 +356,8 @@ func SuperviseRestart(bin, prev, commit string) error {
 
 	fmt.Printf("auto-update: new build failed (%v); rolling back\n", err)
 	markBadCommit(bin, commit)
-	if st := daemon.GetStatus(); st.Running {
-		_ = daemon.KillDaemon(st.Pid)
+	if st := daemon.GetStatus(); st.Running || st.Restarting {
+		_ = daemon.KillDaemon(st.Dir)
 	}
 	if err := copyExecutable(prev, bin, 0o755); err != nil {
 		return fmt.Errorf("rollback failed: %w", err)
