@@ -34,10 +34,6 @@ const prCacheTTL = 30 * time.Second
 // trip on every detail read.
 var mergeMethodsTTL = 10 * time.Minute
 
-// prCacheSweepAt is the entry count past which a write to the cache drops the
-// expired entries first, so it cannot grow for the life of the process.
-var prCacheSweepAt = 256
-
 type prCacheEntry struct {
 	value     any
 	fetchedAt time.Time
@@ -413,23 +409,20 @@ func (s *Service) cachedAnyTTL(key string, ttl time.Duration, fetch func() (any,
 	// A "checking" detail is deliberately not cached: the next read should
 	// get GitHub's verdict instead of the interim answer.
 	if call.err == nil && !prIsChecking(call.value) {
-		if len(s.cache) >= prCacheSweepAt {
-			s.sweepLocked()
-		}
-		s.cache[key] = prCacheEntry{value: call.value, fetchedAt: time.Now(), ttl: ttl}
+		at := time.Now()
+		s.cache[key] = prCacheEntry{value: call.value, fetchedAt: at, ttl: ttl}
+		// One page of changed files can hold megabytes of patches, so an entry
+		// leaves when it expires instead of waiting for a sweep.
+		time.AfterFunc(ttl, func() {
+			s.mu.Lock()
+			if s.cache[key].fetchedAt.Equal(at) {
+				delete(s.cache, key)
+			}
+			s.mu.Unlock()
+		})
 	}
 	s.mu.Unlock()
 	return call.value, call.err
-}
-
-// sweepLocked drops expired entries. Reads only ever replaced a key, so a
-// long-running server accumulated one entry per PR it had ever shown.
-func (s *Service) sweepLocked() {
-	for key, entry := range s.cache {
-		if time.Since(entry.fetchedAt) >= entry.ttl {
-			delete(s.cache, key)
-		}
-	}
 }
 
 // prToken loads the stored credential for this one call. The token never
