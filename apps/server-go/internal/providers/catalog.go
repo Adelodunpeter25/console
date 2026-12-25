@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/providers/antigravity"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/providers/claude"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/providers/codex"
@@ -16,35 +17,63 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/types"
 )
 
+// catalogWait is how long the provider list waits for model discovery. A slower
+// one keeps running and fills its cache for the next read.
+const catalogWait = 5 * time.Second
+
 // ListProvidersWithContext returns catalog entries for implemented providers,
-// refreshing model snapshots from live discovery when logged in.
+// refreshing model snapshots from live discovery when logged in. Providers are
+// asked side by side, and one that does not answer in time is listed with the
+// models already known.
 func ListProvidersWithContext(ctx context.Context) []types.ProviderEntry {
 	entries := ListProviders()
+	type found struct {
+		index  int
+		models []types.Model
+	}
+	results := make(chan found, len(entries))
+	waiting := 0
+	// Discovery may outlive this request, so it must not hold its context.
+	background := context.WithoutCancel(ctx)
+	discover := func(i int, models func(context.Context) []types.Model) {
+		waiting++
+		go func() {
+			defer crashreport.Recover()
+			results <- found{i, models(background)}
+		}()
+	}
 	for i := range entries {
 		switch entries[i].Name {
 		case "antigravity":
 			if entries[i].Connected = antigravity.CredentialExists(); entries[i].Connected {
-				entries[i].Models = antigravity.CachedModels(ctx)
+				discover(i, antigravity.CachedModels)
 			}
 		case "codex":
 			if entries[i].Connected = codex.CredentialExists(); entries[i].Connected {
-				entries[i].Models = codex.CachedModels(ctx)
+				discover(i, codex.CachedModels)
 			}
 		case "claude":
 			if entries[i].Connected = claude.CredentialExists(); entries[i].Connected {
-				entries[i].Models = claude.CachedModels(ctx)
+				discover(i, claude.CachedModels)
 			}
 		case "devin":
 			if entries[i].Connected = devin.CredentialExists(); entries[i].Connected {
-				entries[i].Models = devin.CachedModels(ctx)
+				discover(i, devin.CachedModels)
 			}
 		case "opencode":
 			// Go's lineup is account-scoped and only known from discovery.
-			// Serve the cached list so the provider entry carries models like
-			// the others; a cold cache refreshes here.
-			entries[i].Models = OpenCodeCachedModels(ctx)
 			_, err := opencode.APIKey()
 			entries[i].Connected = err == nil
+			discover(i, OpenCodeCachedModels)
+		}
+	}
+	deadline := time.After(catalogWait)
+	for ; waiting > 0; waiting-- {
+		select {
+		case r := <-results:
+			entries[r.index].Models = r.models
+		case <-deadline:
+			return entries
 		}
 	}
 	return entries
