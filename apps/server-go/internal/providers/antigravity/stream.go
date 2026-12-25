@@ -290,7 +290,7 @@ func (p *Provider) RunTurn(ctx context.Context, req loop.TurnRequest, events *st
 	var lastResponseID string
 	syntheticCallIndex := 0
 
-	parseErr := shared.ParseSSE(ctx, resp.Body, slowpath.SourceAntigravity, func(chunk map[string]any) error {
+	_, parseErr := shared.ParseSSE(ctx, resp.Body, slowpath.SourceAntigravity, func(chunk map[string]any) error {
 		if errBlock, ok := chunk["error"].(map[string]any); ok {
 			code, _ := errBlock["code"].(float64)
 			status, _ := errBlock["status"].(string)

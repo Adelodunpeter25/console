@@ -374,6 +374,17 @@ func emitCall(c *shared.Call) *loop.Event {
 
 // RunTurn implements loop.Provider: one streaming assistant turn.
 func (p *Provider) RunTurn(ctx context.Context, req loop.TurnRequest, events *stream.Stream[loop.Event]) error {
+	err := p.runTurn(ctx, req, events)
+	if err != nil {
+		// A request that fails before the stream starts must still end the
+		// events, or the run waits on them until the watchdog fires. Fail is a
+		// no-op when the stream is already done.
+		events.Fail(err)
+	}
+	return err
+}
+
+func (p *Provider) runTurn(ctx context.Context, req loop.TurnRequest, events *stream.Stream[loop.Event]) error {
 	cred, err := p.loadCredential(req.AccountID)
 	if err != nil {
 		return err
@@ -426,6 +437,7 @@ func (p *Provider) RunTurn(ctx context.Context, req loop.TurnRequest, events *st
 
 	acc := shared.NewAccumulator()
 	var lastUsage any
+	completed := false
 
 	flushUsage := func() {
 		usage := NormalizeUsage(lastUsage, req.CacheRetention)
@@ -439,7 +451,7 @@ func (p *Provider) RunTurn(ctx context.Context, req loop.TurnRequest, events *st
 		events.Push(loop.Event{Kind: loop.EventUsage, Usage: usage})
 	}
 
-	parseErr := shared.ParseSSE(ctx, resp.Body, slowpath.SourceCodex, func(event map[string]any) error {
+	done, parseErr := shared.ParseSSE(ctx, resp.Body, slowpath.SourceCodex, func(event map[string]any) error {
 		typ, _ := event["type"].(string)
 		switch typ {
 		case "error":
@@ -499,6 +511,7 @@ func (p *Provider) RunTurn(ctx context.Context, req loop.TurnRequest, events *st
 				}
 			}
 		case "response.completed", "response.incomplete":
+			completed = true
 			if responseBlock, ok := event["response"].(map[string]any); ok {
 				if u, ok := responseBlock["usage"]; ok {
 					lastUsage = u
@@ -524,17 +537,21 @@ func (p *Provider) RunTurn(ctx context.Context, req loop.TurnRequest, events *st
 		return nil
 	})
 
-	// Flush incomplete calls (stream ended with only deltas) and the final
-	// usage delta before terminating. The
-	// usage push must precede Complete/Fail (Push after termination drops).
-	for _, c := range acc.Unfinalized() {
-		if ev := emitCall(c); ev != nil {
-			events.Push(*ev)
+	if parseErr == nil && !completed && !done {
+		parseErr = shared.ErrStreamCut
+	}
+	// Flush calls whose done event never came, unless the reply broke off and
+	// their arguments with it, and the final usage delta before terminating.
+	// The usage push must precede Complete/Fail (Push after termination drops).
+	if parseErr == nil {
+		for _, c := range acc.Unfinalized() {
+			if ev := emitCall(c); ev != nil {
+				events.Push(*ev)
+			}
 		}
 	}
 	flushUsage()
 	if parseErr != nil {
-		events.Fail(parseErr)
 		return parseErr
 	}
 	events.Complete()
