@@ -33,8 +33,10 @@ type BrowserActionRequest struct {
 type BrowserActionResult struct {
 	Result string `json:"result,omitempty"`
 	Error  string `json:"error,omitempty"`
-	// ImageBase64 is an optional PNG payload (screenshot action).
+	// ImageBase64 is an optional picture (screenshot action) in the ImageMime
+	// format.
 	ImageBase64 string `json:"imageBase64,omitempty"`
+	ImageMime   string `json:"imageMime,omitempty"`
 	// Status is the HTTP status of the page a navigate loaded; 0 when the
 	// page did not come over HTTP.
 	Status int `json:"status,omitempty"`

@@ -44,7 +44,11 @@ const driverShimJS = `
 })();
 `
 
-var driverInitScript = stealthInitScript + ";\n" + driverJS + ";\n" + driverShimJS
+// typedMarkJS remembers that a page was typed into, so it is kept longer when
+// its chat goes unused.
+const typedMarkJS = `addEventListener("input", () => { window.__consoleTyped = true; }, true);`
+
+var driverInitScript = stealthInitScript + ";\n" + typedMarkJS + "\n" + driverJS + ";\n" + driverShimJS
 
 // stealthInitScript hides the one automation marker most bot checks read.
 // It runs in the page world before any page script, so navigator.webdriver

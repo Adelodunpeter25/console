@@ -73,6 +73,9 @@ private val CardHeight = 132.dp
 // The page area of the server's 1280x800 browser window. The picture is wider
 // than the card, so the taller card trims its sides instead of adding bars.
 private val PictureWidth = CardHeight * (1280f / 657f)
+
+/** Pixels to ask the server for: half its full picture, plenty at this size. */
+private const val CardPictureWidth = 640
 private val EdgeGap = 10.dp
 
 /**
@@ -224,6 +227,7 @@ private fun FloatingCard(
             },
             modifier = Modifier.align(Alignment.Center).requiredSize(PictureWidth, CardHeight),
             paused = hidden,
+            pictureWidth = CardPictureWidth,
         )
         // Hides the web page's own loading spinner, which shows as a stray white arc at this size.
         if (!hasPicture) {

@@ -34,19 +34,24 @@ const STALL: Duration = Duration::from_secs(10);
 
 impl SessionService {
     /// Stream a tab until the returned receiver is dropped, reconnecting as
-    /// needed. Must be called inside the Tokio runtime.
+    /// needed. `width` asks for a smaller picture; servers that do not know it
+    /// send the full one. Must be called inside the Tokio runtime.
     pub fn watch_browser(
         &self,
         session_id: &str,
         tab_id: &str,
+        width: Option<u32>,
     ) -> watch::Receiver<BrowserStreamState> {
         let (tx, rx) = watch::channel(BrowserStreamState::default());
         let transport = self.transport.clone();
-        let path = format!(
+        let mut path = format!(
             "/api/sessions/{}/browser/ws?tab={}",
             urlencoding::encode(session_id),
             urlencoding::encode(tab_id)
         );
+        if let Some(width) = width {
+            path.push_str(&format!("&width={width}"));
+        }
         tokio::spawn(async move {
             loop {
                 tokio::select! {

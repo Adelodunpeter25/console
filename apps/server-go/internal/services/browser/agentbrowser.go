@@ -134,22 +134,6 @@ func (m *Manager) abCloseSession(ctx context.Context, e *tabEntry) {
 	_, _ = m.abRun(ctx, e, "close")
 }
 
-// abMeta refreshes a tab's cached url/title from agent-browser.
-func (m *Manager) abMeta(ctx context.Context, e *tabEntry) (string, string) {
-	if err := m.abEnsureBound(ctx, e); err != nil {
-		return e.url, e.title
-	}
-	url, err1 := m.abRun(ctx, e, "get", "url")
-	title, err2 := m.abRun(ctx, e, "get", "title")
-	if err1 == nil && strings.TrimSpace(url) != "" {
-		e.url = strings.TrimSpace(url)
-	}
-	if err2 == nil {
-		e.title = strings.TrimSpace(title)
-	}
-	return e.url, e.title
-}
-
 // abSnapshot returns agent-browser's accessibility snapshot text.
 func (m *Manager) abSnapshot(ctx context.Context, e *tabEntry, selector string) (string, error) {
 	if err := m.abEnsureBound(ctx, e); err != nil {
@@ -299,7 +283,7 @@ func (m *Manager) abHandleInteraction(ctx context.Context, e *tabEntry, req tool
 	if req.Action != "snapshot" && ref != "" && e.hasDriverRefs() {
 		return tools.BrowserActionResult{}, false
 	}
-	url, title := m.abMeta(ctx, e)
+	url, title := m.refreshTabMeta(e)
 	header := formatTabHeader(e.id, title, url)
 	switch req.Action {
 	case "snapshot":
@@ -308,7 +292,7 @@ func (m *Manager) abHandleInteraction(ctx context.Context, e *tabEntry, req tool
 			return tools.BrowserActionResult{}, false
 		}
 		e.setDriverRefs(false)
-		return tools.BrowserActionResult{Result: header + "\n\n" + out}, true
+		return tools.BrowserActionResult{Result: header + "\n\n" + capResult(out)}, true
 	case "click", "type":
 		out, err := m.abInteract(ctx, e, req.Action, ref, strings.TrimSpace(req.Selector), req.Text, req.Submit)
 		if errors.Is(err, errAbNotActed) {

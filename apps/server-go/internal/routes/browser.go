@@ -86,7 +86,7 @@ func RegisterBrowserRoutes(app *fiber.App, mgr *browser.Manager) {
 		if viewer == "" {
 			viewer = utils.RandomID()
 		}
-		frames, release, err := mgr.SubscribeTabStream(context.Background(), sessionID, tabID)
+		frames, release, err := mgr.SubscribeTabStream(context.Background(), sessionID, tabID, fiber.Query[int](c, "width"))
 		if err != nil {
 			return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"success": false, "error": err.Error()})
 		}
@@ -111,7 +111,15 @@ func RegisterBrowserRoutes(app *fiber.App, mgr *browser.Manager) {
 			disconnect := mgr.ConnectViewer(sessionID, viewer)
 			defer disconnect()
 			conn.SetReadLimit(maxInputBytes)
+			// The connection is reused once this function returns, and a read
+			// still running then brings the whole server down.
+			readerDone := make(chan struct{})
+			defer func() {
+				_ = conn.SetReadDeadline(time.Now())
+				<-readerDone
+			}()
 			go func() {
+				defer close(readerDone)
 				defer crashreport.Recover()
 				for {
 					_, raw, err := conn.ReadMessage()

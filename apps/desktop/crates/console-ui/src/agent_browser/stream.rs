@@ -22,6 +22,8 @@ pub struct BrowserStreamView {
     session_id: String,
     tab_id: Option<String>,
     frame_interval: Duration,
+    /// How wide a picture to ask for, `None` for the full size.
+    picture_width: Option<u32>,
     status: BrowserStreamStatus,
     image: Option<Arc<RenderImage>>,
     /// When the oldest frame still waiting to be drawn arrived.
@@ -48,6 +50,7 @@ impl BrowserStreamView {
             session_id,
             tab_id: None,
             frame_interval,
+            picture_width: None,
             status: BrowserStreamStatus::Connecting,
             image: None,
             undrawn_since: None,
@@ -78,12 +81,26 @@ impl BrowserStreamView {
         cx.notify();
     }
 
+    /// Reconnects at the new size on the next draw, keeping the picture up.
+    pub fn set_picture_width(&mut self, width: Option<u32>, cx: &mut Context<Self>) {
+        if self.picture_width == width {
+            return;
+        }
+        self.picture_width = width;
+        self.pump = None;
+        self.running = false;
+        cx.notify();
+    }
+
     fn ensure_running(&mut self, cx: &mut Context<Self>) {
         let Some(tab_id) = self.tab_id.as_deref().filter(|_| !self.running) else {
             return;
         };
         self.running = true;
-        let mut updates = self.client.sessions.watch_browser(&self.session_id, tab_id);
+        let mut updates =
+            self.client
+                .sessions
+                .watch_browser(&self.session_id, tab_id, self.picture_width);
         let interval = self.frame_interval;
         self.pump = Some(cx.spawn(async move |this, cx| {
             let mut shown: Option<Arc<Vec<u8>>> = None;

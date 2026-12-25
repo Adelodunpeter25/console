@@ -159,6 +159,7 @@ class DeviceRepository(
         serverId: String,
         sessionId: String,
         tabId: String? = null,
+        pictureWidth: Int? = null,
     ): String =
         withContext(Dispatchers.IO) {
             val connection = servers.requireConnection(serverId)
@@ -178,6 +179,9 @@ class DeviceRepository(
                 ?.let { params.add("token=" + URLEncoder.encode(it, "UTF-8")) }
             if (!tabId.isNullOrBlank()) {
                 params.add("tab=" + URLEncoder.encode(tabId, "UTF-8"))
+            }
+            if (pictureWidth != null) {
+                params.add("width=$pictureWidth")
             }
             val qs = if (params.isEmpty()) "" else "?" + params.joinToString("&")
             "$wsBase/api/sessions/$sessionId/browser/ws$qs"

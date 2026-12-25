@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/MoeForge/moego/json"
+	"github.com/chromedp/chromedp"
 )
 
 // The remaining page actions over agent-browser. Each mirrors the built-in
@@ -17,7 +18,7 @@ import (
 
 func capResult(s string) string {
 	if len(s) > 30000 {
-		return s[:30000] + "\n...[truncated: " + fmt.Sprint(len(s)) + " chars total]"
+		return strings.ToValidUTF8(s[:30000], "") + "\n...[truncated: " + fmt.Sprint(len(s)) + " chars total]"
 	}
 	return s
 }
@@ -210,9 +211,17 @@ func (m *Manager) abExtract(ctx context.Context, e *tabEntry, specText string) (
 			}
 		}
 		prev := m.abLastSigOf(e)
+		sigJS := abExtractSigJS(string(lit))
 		deadline := time.Now().Add(time.Duration(waitMs) * time.Millisecond)
 		for time.Now().Before(deadline) {
-			sig, err := m.abEval(ctx, e, abExtractSigJS(string(lit)))
+			var sig string
+			err := runWithTimeout(ctx, func() error {
+				v, err := chromedp.Run(e.ctx, chromedp.Evaluate[string](sigJS))
+				if err == nil {
+					sig = v
+				}
+				return err
+			})
 			// A page still loading reports no rows or a missing scope; taking
 			// that as the new page would extract it half-built.
 			pending := strings.HasPrefix(sig, "0:") || strings.HasPrefix(sig, "__")
@@ -340,49 +349,6 @@ func (m *Manager) abScroll(ctx context.Context, e *tabEntry, specText string) (s
 		return "", err
 	}
 	return capResult(val), nil
-}
-
-func (m *Manager) abWaitCheck(ctx context.Context, e *tabEntry, selector, urlContains, text string) (string, error) {
-	selLit, _ := json.Marshal(selector)
-	urlLit, _ := json.Marshal(urlContains)
-	textLit, _ := json.Marshal(text)
-	script := fmt.Sprintf(`(() => {
-		const sel = %s;
-		const urlPart = %s;
-		const waitText = %s;
-		let matches = null;
-		if (sel) {
-			try { matches = Array.from(document.querySelectorAll(sel)); }
-			catch (err) { return 'WF_ERR: Invalid selector: ' + err.message; }
-		}
-		if (urlPart && !location.href.includes(urlPart)) return 'WF_NO';
-		if (waitText && !(document.body && document.body.innerText.includes(waitText))) return 'WF_NO';
-		if (matches) {
-			if (!matches.length) return 'WF_NO';
-			const hiddenDeep = (el) => {
-				for (let n = el; n && n.nodeType === 1; n = n.parentElement) {
-					if (n.getAttribute && n.getAttribute('aria-hidden') === 'true') return true;
-					if (n.hasAttribute && (n.hasAttribute('inert') || n.inert)) return true;
-				}
-				return false;
-			};
-			const visible = matches.some((el) => {
-				if (!el.isConnected || el.hidden) return false;
-				let cs;
-				try { cs = getComputedStyle(el); } catch (_) { return false; }
-				if (cs.display === 'none' || cs.visibility === 'hidden' || cs.visibility === 'collapse' || cs.opacity === '0') return false;
-				const tag = el.tagName || '';
-				if (tag !== 'BODY' && tag !== 'HTML' && tag !== 'OPTION' && tag !== 'OPTGROUP') {
-					const r = el.getBoundingClientRect();
-					if (!r.width && !r.height) return false;
-				}
-				return !hiddenDeep(el);
-			});
-			if (!visible) return 'WF_HIDDEN';
-		}
-		return 'WF_OK';
-	})()`, string(selLit), string(urlLit), string(textLit))
-	return m.abEval(ctx, e, script)
 }
 
 func (m *Manager) abScreenshot(ctx context.Context, e *tabEntry) ([]byte, error) {

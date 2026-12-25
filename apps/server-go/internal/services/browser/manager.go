@@ -4,20 +4,12 @@ package browser
 
 import (
 	"context"
-	"errors"
-	"fmt"
-	"os"
-	"path/filepath"
 	"sync"
 	"time"
 
-	"github.com/chromedp/cdproto/browser"
-	"github.com/chromedp/cdproto/cdp"
-	"github.com/chromedp/chromedp"
-	"github.com/chromedp/chromedp/remote"
+	"github.com/chromedp/cdproto/network"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/tools"
-	"github.com/Adelodunpeter25/console/apps/server-go/internal/utils"
 )
 
 // stealthUserAgent matches a current desktop Chrome build. The default
@@ -32,32 +24,43 @@ type Manager struct {
 	// notification so clients refresh once instead of polling.
 	OnTabsChanged func(sessionID string)
 	// Proxy, when set, returns the proxy Chromium starts with; empty is direct.
-	Proxy          func() string
-	cdpSeq         int
-	cdpPortValue   int
-	userDataDir    string
-	tempProfileDir string
-	allocCtx       context.Context
-	allocCancel    context.CancelFunc
-	browserCtx     context.Context
-	browserStop    context.CancelFunc
-	sessions       map[string]*sessionTabs
-	controls       map[string]*control
-	nextTabSeq     int
-	closed         bool
+	Proxy func() string
+
+	userDataDir string
+	idleStop    time.Duration
+
+	chrome *chromium
+	// change is the start or stop under way, nil when there is none.
+	change *browserChange
+	// opening counts callers about to use the browser before they have a tab.
+	opening   int
+	idleSince time.Time
+	// savedCookies holds the sign-ins that end with the browser while it is
+	// stopped for being idle. Memory only: they are secrets.
+	savedCookies []*network.CookieParam
+
+	sessions   map[string]*sessionTabs
+	controls   map[string]*control
+	nextTabSeq int
+	closed     bool
 }
 
 // NewManager creates a browser manager with a persistent profile directory.
 // Chromium is started lazily on first use.
 func NewManager() *Manager {
-	return NewManagerWithDir(filepath.Join(utils.ProjectsDir(), "browser-profile"))
+	return NewManagerWithDir(defaultProfileDir())
 }
 
 // NewManagerWithDir creates a browser manager using userDataDir for Chromium's
 // persistent profile (empty uses a temporary profile).
 func NewManagerWithDir(userDataDir string) *Manager {
+	idleStop := agentBrowserIdle
+	if userDataDir == "" {
+		idleStop = previewBrowserIdle
+	}
 	return &Manager{
 		userDataDir: userDataDir,
+		idleStop:    idleStop,
 		sessions:    map[string]*sessionTabs{},
 	}
 }
@@ -69,7 +72,6 @@ func (m *Manager) HandlerFor(sessionID string) tools.BrowserHandler {
 	}
 }
 
-// DropSession closes all tabs owned by sessionID.
 // notifyTabsChanged fires the tab-change hook outside the lock.
 func (m *Manager) notifyTabsChanged(sessionID string) {
 	fn := m.OnTabsChanged
@@ -78,6 +80,7 @@ func (m *Manager) notifyTabsChanged(sessionID string) {
 	}
 }
 
+// DropSession closes all tabs owned by sessionID.
 func (m *Manager) DropSession(sessionID string) {
 	m.mu.Lock()
 	st := m.sessions[sessionID]
@@ -105,17 +108,10 @@ func (m *Manager) Close() {
 		return
 	}
 	m.closed = true
-	tempProfile := m.tempProfileDir
-	m.tempProfileDir = ""
 	sessions := m.sessions
 	m.sessions = map[string]*sessionTabs{}
-	browserCtx := m.browserCtx
-	browserStop := m.browserStop
-	allocCancel := m.allocCancel
-	m.browserStop = nil
-	m.allocCancel = nil
-	m.browserCtx = nil
-	m.allocCtx = nil
+	chrome, change := m.chrome, m.change
+	m.chrome = nil
 	m.mu.Unlock()
 
 	for _, st := range sessions {
@@ -125,101 +121,13 @@ func (m *Manager) Close() {
 			tab.cancel()
 		}
 	}
-	if browserCtx != nil {
-		closeCtx, cancel := context.WithTimeout(browserCtx, 3*time.Second)
-		_, _ = chromedp.Run(closeCtx, chromedp.Action[struct{}](func(ctx context.Context, t *chromedp.Target) (struct{}, error) {
-			return cdp.Call(ctx, t, browser.Close, struct{}{})
-		}))
-		cancel()
-	}
-	if browserStop != nil {
-		browserStop()
-	}
-	if allocCancel != nil {
-		allocCancel()
-	}
-	if tempProfile != "" {
-		_ = os.RemoveAll(tempProfile)
-	}
-}
-
-func (m *Manager) ensureBrowser() (context.Context, error) {
-	m.mu.Lock()
-	if m.closed {
-		m.mu.Unlock()
-		return nil, errors.New("browser manager is closed")
-	}
-	if m.browserCtx != nil && m.browserCtx.Err() == nil {
-		m.mu.Unlock()
-		return m.browserCtx, nil
-	}
-	defer m.mu.Unlock()
-
-	bin, err := findBrowserBinary()
-	if err != nil {
-		return nil, err
-	}
-
-	// A fixed loopback debugging port lets agent-browser attach over CDP
-	// when it is installed; chromedp then connects over the same websocket.
-	// The port lives as long as this manager's browser does.
-	cdpPort := 9222 + m.cdpSeq
-	m.cdpSeq++
-	opts := append(chromedp.DefaultExecAllocatorOptions[:],
-		remote.WebSocket,
-		chromedp.ExecPath(bin),
-		chromedp.Flag("remote-debugging-port", fmt.Sprint(cdpPort)),
-		chromedp.Flag("remote-debugging-address", "127.0.0.1"),
-		chromedp.Flag("headless", "new"),
-		chromedp.Flag("no-sandbox", true),
-		chromedp.Flag("disable-dev-shm-usage", true),
-		chromedp.Flag("disable-gpu", true),
-		chromedp.Flag("disable-blink-features", "AutomationControlled"),
-		chromedp.UserAgent(stealthUserAgent),
-		chromedp.WindowSize(1280, 800),
-	)
-	profileDir := m.userDataDir
-	if profileDir != "" {
-		if err := os.MkdirAll(profileDir, 0o700); err != nil {
-			return nil, fmt.Errorf("failed to create browser profile dir: %w", err)
+	if change != nil {
+		// Whoever is starting or stopping the browser ends it.
+		select {
+		case <-change.done:
+		case <-time.After(closeTimeout):
 		}
-		reclaimProfile(profileDir)
-	} else {
-		profileDir, err = os.MkdirTemp("", "console-browser-profile-")
-		if err != nil {
-			return nil, fmt.Errorf("failed to create temporary browser profile dir: %w", err)
-		}
+	} else if chrome != nil {
+		chrome.shutdown(closeTimeout)
 	}
-	if m.userDataDir == "" {
-		m.tempProfileDir = profileDir
-	}
-	opts = append(opts, chromedp.UserDataDir(profileDir))
-	if m.Proxy != nil {
-		if proxy := m.Proxy(); proxy != "" {
-			// QUIC and WebRTC use UDP, which would skip the proxy. These are
-			// launch flags, so they apply even while the proxy goes direct.
-			opts = append(opts,
-				chromedp.ProxyServer(proxy),
-				chromedp.Flag("disable-quic", true),
-				chromedp.Flag("force-webrtc-ip-handling-policy", "disable_non_proxied_udp"),
-			)
-		}
-	}
-	m.cdpPortValue = cdpPort
-	allocCtx, allocCancel := chromedp.NewExecAllocator(context.Background(), opts...)
-	browserCtx, browserStop := chromedp.NewContext(allocCtx)
-	if err := chromedp.Do(browserCtx); err != nil {
-		browserStop()
-		allocCancel()
-		if m.userDataDir == "" {
-			_ = os.RemoveAll(profileDir)
-		}
-		return nil, fmt.Errorf("failed to start headless browser (%s): %w", bin, err)
-	}
-
-	m.allocCtx = allocCtx
-	m.allocCancel = allocCancel
-	m.browserCtx = browserCtx
-	m.browserStop = browserStop
-	return m.browserCtx, nil
 }

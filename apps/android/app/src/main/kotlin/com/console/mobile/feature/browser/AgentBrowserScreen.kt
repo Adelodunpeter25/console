@@ -72,7 +72,8 @@ fun shownBrowserTab(tabs: List<AgentBrowserTab>): AgentBrowserTab? = tabs.firstO
 /**
  * One tab's live picture, view-only. It streams only while composed and the
  * app is on screen: the socket lives in the WebView, which would otherwise
- * keep receiving frames in the background.
+ * keep receiving frames in the background. [pictureWidth] asks for a smaller
+ * picture than the full one.
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -82,6 +83,7 @@ fun AgentBrowserPlayer(
     onStatus: (String) -> Unit,
     modifier: Modifier = Modifier,
     paused: Boolean = false,
+    pictureWidth: Int? = null,
 ) {
     val serverId =
         com.console.mobile.ui.components.common.new
@@ -93,7 +95,7 @@ fun AgentBrowserPlayer(
     var streamUrl by remember(serverId, sessionId, tabId) { mutableStateOf("") }
     LaunchedEffect(serverId, sessionId, tabId) {
         if (serverId == null) return@LaunchedEffect
-        runCatching { AppContainer.deviceRepository.getAgentBrowserStreamUrl(serverId, sessionId, tabId) }
+        runCatching { AppContainer.deviceRepository.getAgentBrowserStreamUrl(serverId, sessionId, tabId, pictureWidth) }
             .onSuccess { streamUrl = it }
             .onFailure { if (isActive) reportStatus("error") }
     }

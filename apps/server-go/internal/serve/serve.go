@@ -30,6 +30,7 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/routes"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/run"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/browser"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/egress"
 	fssvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/fs"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/terminal"
@@ -286,6 +287,7 @@ func Run() error {
 		Egress: egressService,
 	})
 	runs.BrowserManager().Proxy = egressService.ProxyURL
+	go browser.CleanLeftovers()
 	egressService.Start()
 	// Keeps the server on the latest release, restarting only while idle.
 	// Its routes must exist before the listener starts.
