@@ -58,37 +58,48 @@ impl TranscriptView {
         cx.notify();
     }
 
-    /// Pull the body of a result the server left out of the history page, then
-    /// swap it into the message list.
-    fn fetch_omitted_result(&mut self, call_id: String, cx: &mut Context<Self>) {
-        let Some(load) = self.load_tool_result.clone() else {
+    /// Pull the result and script the server left out of the history page, then
+    /// swap them into the message list.
+    fn fetch_omitted_bodies(&mut self, call_id: String, cx: &mut Context<Self>) {
+        let Some(load) = self.load_omitted_bodies.clone() else {
             return;
         };
-        let Some(message_id) = self.turns.iter().find_map(|turn| {
+        let Some(omitted) = self.turns.iter().find_map(|turn| {
             turn.run
                 .as_ref()?
                 .events
                 .iter()
                 .find_map(|event| match event {
-                    ActivityEvent::ToolCall(entry) if entry.call.id == call_id => entry
-                        .result
-                        .as_ref()
-                        .filter(|r| r.omitted_size > 0)
-                        .and_then(|r| r.result_message_id.clone()),
+                    ActivityEvent::ToolCall(entry) if entry.call.id == call_id => {
+                        Some(OmittedBodies {
+                            call_id: call_id.clone(),
+                            arguments_message_id: entry.call.arguments_message_id.clone(),
+                            result_message_id: entry
+                                .result
+                                .as_ref()
+                                .filter(|r| r.omitted_size > 0)
+                                .and_then(|r| r.result_message_id.clone()),
+                        })
+                    }
                     _ => None,
                 })
         }) else {
             return;
         };
-        if !self.fetching_results.insert(call_id.clone()) {
+        if omitted.arguments_message_id.is_none() && omitted.result_message_id.is_none() {
             return;
         }
-        let task = load(message_id, call_id.clone(), cx);
+        if !self.fetching_bodies.insert(call_id.clone()) {
+            return;
+        }
+        let task = load(omitted, cx);
         cx.spawn(async move |this, cx| {
-            let full = task.await;
+            let (call, result) = task.await;
             let _ = this.update(cx, |this, cx| {
-                this.fetching_results.remove(&call_id);
-                let Some(full) = full else { return };
+                this.fetching_bodies.remove(&call_id);
+                if call.is_none() && result.is_none() {
+                    return;
+                }
                 let mut updated_turn = None;
                 for (turn_index, turn) in this.turns.iter_mut().enumerate() {
                     if let Some(run) = turn.run.as_mut()
@@ -96,7 +107,12 @@ impl TranscriptView {
                             matches!(event, ActivityEvent::ToolCall(e) if e.call.id == call_id)
                         })
                     {
-                        entry.result = Some(full);
+                        if let Some(call) = call {
+                            entry.call = call;
+                        }
+                        if result.is_some() {
+                            entry.result = result;
+                        }
                         updated_turn = Some(turn_index);
                         break;
                     }
@@ -109,6 +125,28 @@ impl TranscriptView {
             });
         })
         .detach();
+    }
+
+    /// The server's copy of a turn leaves out bodies that open rows were showing.
+    pub(super) fn refetch_expanded_bodies(&mut self, turn: usize, cx: &mut Context<Self>) {
+        let open: Vec<String> = {
+            let state = self.tool_calls_state.borrow();
+            let run = self.turns.get(turn).and_then(|turn| turn.run.as_ref());
+            run.into_iter()
+                .flat_map(|run| &run.events)
+                .filter_map(|event| match event {
+                    ActivityEvent::ToolCall(entry)
+                        if state.expanded_calls.contains(&entry.call.id) =>
+                    {
+                        Some(entry.call.id.clone())
+                    }
+                    _ => None,
+                })
+                .collect()
+        };
+        for call_id in open {
+            self.fetch_omitted_bodies(call_id, cx);
+        }
     }
 
     pub(crate) fn apply_tool_calls_action(
@@ -135,7 +173,7 @@ impl TranscriptView {
                 if expanded {
                     state.expanded_calls.insert(call_id.clone());
                     drop(state);
-                    self.fetch_omitted_result(call_id.clone(), cx);
+                    self.fetch_omitted_bodies(call_id.clone(), cx);
                     self.fetch_tool_call_diff(call_id, cx);
                     cx.notify();
                     return;

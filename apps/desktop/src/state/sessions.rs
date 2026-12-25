@@ -2248,6 +2248,7 @@ impl ConsoleDesktopApp {
                                     crate::state::pagination::SessionPaginationState {
                                         has_more: detail.has_more,
                                         next_cursor: detail.next_cursor,
+                                        changes_partial: bootstrap.changes_partial,
                                     },
                                     cx,
                                 );

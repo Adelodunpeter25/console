@@ -40,13 +40,14 @@ impl TranscriptView {
         self.on_preview_image = Some(Rc::new(handler));
     }
 
-    /// Wire the loader for tool-result bodies that history pages omit. Called
-    /// with (message id, call id) when such a call is expanded.
-    pub fn set_load_tool_result(
+    /// Wire the loader for tool results and scripts that history pages omit.
+    /// Called when such a call is expanded.
+    pub fn set_load_omitted_bodies(
         &mut self,
-        handler: impl Fn(String, String, &mut App) -> gpui::Task<Option<ToolResult>> + 'static,
+        handler: impl Fn(OmittedBodies, &mut App) -> gpui::Task<(Option<ToolCall>, Option<ToolResult>)>
+        + 'static,
     ) {
-        self.load_tool_result = Some(Rc::new(handler));
+        self.load_omitted_bodies = Some(Rc::new(handler));
     }
 
     pub fn set_on_view_subagent(

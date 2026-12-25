@@ -187,6 +187,7 @@ class ChatStreamClient(
                     .url(url)
                     .addHeader("Accept", "text/event-stream")
                     .addHeader("Cache-Control", "no-cache")
+                    .addHeader(StepText.HEADER, "1")
             if (authToken != null) builder.addHeader("Authorization", "Bearer $authToken")
             when (method) {
                 is Method.Post -> builder.post(method.bodyJson.toRequestBody("application/json; charset=utf-8".toMediaType()))
@@ -246,6 +247,7 @@ class ChatStreamClient(
                                     var aborted = false
                                     var lastId: Long? = null
                                     var data = StringBuilder()
+                                    val step = StepText()
                                     while (reader.readLine().also { line = it } != null) {
                                         if (call.isCanceled()) {
                                             aborted = true
@@ -260,7 +262,7 @@ class ChatStreamClient(
                                                 data = StringBuilder()
                                                 if (raw.isEmpty()) continue
                                                 try {
-                                                    val event = json.decodeFromString<AgentSessionEvent>(raw)
+                                                    val event = step.restore(json.decodeFromString<AgentSessionEvent>(raw))
                                                     // Fall back to seq from inline id when the event has none.
                                                     trySend(StreamOutcome.Frame(SseStreamFrame(lastId, event)))
                                                 } catch (_: Exception) {

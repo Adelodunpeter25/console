@@ -119,6 +119,9 @@ data class AgentSessionEvent(
     // Turn-close snapshot: raw until consumed below; the payload is
     // console.v1.AgentAssistantMessage, decoded with Moshi in ChatEvents.
     val turn: JsonElement? = null,
+    // The turn's text was left blank because it was already streamed;
+    // StepText puts it back before anything reads the event.
+    val textStreamed: Boolean = false,
     // turnStart payload: raw until consumed below; the full user message
     // (console.v1.AgentUserMessage) so drained/steered turns paint their
     // attachments live instead of only after a history reload.

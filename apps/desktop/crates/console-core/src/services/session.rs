@@ -238,7 +238,8 @@ impl SessionService {
             .client()
             .get(&url)
             .headers(self.transport.build_headers().await)
-            .header(reqwest::header::ACCEPT, PROTO_CONTENT_TYPE);
+            .header(reqwest::header::ACCEPT, PROTO_CONTENT_TYPE)
+            .query(&[("lazy", "scripts")]);
         if let Some(opts) = options {
             if let Some(limit) = opts.limit {
                 req = req.query(&[("limit", limit)]);
@@ -319,8 +320,8 @@ impl SessionService {
 
     async fn request_bootstrap(&self, id: &str, known: Option<&str>) -> Result<reqwest::Response> {
         let path = match known {
-            Some(known) => format!("/api/sessions/{id}/bootstrap?{known}"),
-            None => format!("/api/sessions/{id}/bootstrap"),
+            Some(known) => format!("/api/sessions/{id}/bootstrap?lazy=scripts,changes&{known}"),
+            None => format!("/api/sessions/{id}/bootstrap?lazy=scripts,changes"),
         };
         self.transport
             .client()
@@ -584,6 +585,67 @@ impl SessionService {
                     .unwrap_or_else(|| "Failed to load tool result".into())
             )),
         }
+    }
+
+    /// `GET /api/sessions/:id/messages/:messageId/calls/:callId` — a tool call
+    /// with the script that history pages leave out.
+    pub async fn get_tool_call(
+        &self,
+        id: &str,
+        message_id: &str,
+        call_id: &str,
+    ) -> Result<ToolCall> {
+        let url = self
+            .transport
+            .url(&format!(
+                "/api/sessions/{}/messages/{}/calls/{}",
+                id,
+                urlencoding::encode(message_id),
+                urlencoding::encode(call_id)
+            ))
+            .await;
+        let resp = self
+            .transport
+            .client()
+            .get(&url)
+            .headers(self.transport.build_headers().await)
+            .send()
+            .await
+            .context("Failed to get tool call")?;
+        let body: ApiResponse<console_proto::ToolCall> = self
+            .transport
+            .decode_json(resp)
+            .await
+            .context("Failed to parse tool call response")?;
+        match (body.success, body.data) {
+            (true, Some(data)) => Ok(ToolCall::from_proto(&data)),
+            (_, _) => Err(anyhow!(
+                body.error
+                    .unwrap_or_else(|| "Failed to load tool call".into())
+            )),
+        }
+    }
+
+    /// Load what a history page left out of one tool call. A part that was not
+    /// left out, or could not be loaded, comes back as `None`.
+    pub async fn get_omitted_bodies(
+        &self,
+        id: &str,
+        omitted: &OmittedBodies,
+    ) -> (Option<ToolCall>, Option<ToolResult>) {
+        let call = async {
+            let message_id = omitted.arguments_message_id.as_ref()?;
+            self.get_tool_call(id, message_id, &omitted.call_id)
+                .await
+                .ok()
+        };
+        let result = async {
+            let message_id = omitted.result_message_id.as_ref()?;
+            self.get_tool_result(id, message_id, &omitted.call_id)
+                .await
+                .ok()
+        };
+        futures_util::future::join(call, result).await
     }
 
     /// `GET /api/sessions/:id/suggestions` — follow-up prompts kept for a

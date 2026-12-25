@@ -295,25 +295,26 @@ fn wire_open_url(transcript: &mut TranscriptView, entity: WeakEntity<ConsoleDesk
     });
 }
 
-/// Fetch the body of a tool result that history pages omit.
+/// Fetch the tool results and scripts that history pages omit.
 pub(crate) fn wire_tool_result_for_pane(
     transcript: &mut TranscriptView,
     entity: WeakEntity<ConsoleDesktopApp>,
     pane_id: String,
 ) {
-    transcript.set_load_tool_result(move |message_id, call_id, cx| {
+    transcript.set_load_omitted_bodies(move |omitted, cx| {
         let target = entity.upgrade().and_then(|app| {
             let app = app.read(cx);
             app.active_session_for_pane(&pane_id)
                 .map(|session_id| (app.client_for_session(&session_id), session_id))
         });
         cx.spawn(async move |_cx| {
-            let (client, session_id) = target?;
+            let Some((client, session_id)) = target else {
+                return (None, None);
+            };
             client
                 .sessions
-                .get_tool_result(&session_id, &message_id, &call_id)
+                .get_omitted_bodies(&session_id, &omitted)
                 .await
-                .ok()
         })
     });
 }
@@ -323,7 +324,7 @@ pub(crate) fn wire_view_subagent(
     entity: WeakEntity<ConsoleDesktopApp>,
 ) {
     let tool_entity = entity.clone();
-    transcript.set_load_tool_result(move |message_id, call_id, cx| {
+    transcript.set_load_omitted_bodies(move |omitted, cx| {
         let target = tool_entity.upgrade().and_then(|app| {
             let app = app.read(cx);
             let pane_id = app
@@ -334,12 +335,13 @@ pub(crate) fn wire_view_subagent(
                 .map(|session_id| (app.client_for_session(&session_id), session_id))
         });
         cx.spawn(async move |_cx| {
-            let (client, session_id) = target?;
+            let Some((client, session_id)) = target else {
+                return (None, None);
+            };
             client
                 .sessions
-                .get_tool_result(&session_id, &message_id, &call_id)
+                .get_omitted_bodies(&session_id, &omitted)
                 .await
-                .ok()
         })
     });
     transcript.set_on_view_subagent(move |_call_id, window, cx| {

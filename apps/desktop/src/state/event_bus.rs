@@ -495,7 +495,11 @@ impl ConsoleDesktopApp {
     /// Refetch one session's recorded file changes into whichever pane shows
     /// it, so turn chips and the pill totals land while the run is still going.
     /// A pane that is not showing the chat has nothing on screen to update.
-    fn refresh_session_file_changes(&mut self, session_id: &str, cx: &mut Context<Self>) {
+    pub(crate) fn refresh_session_file_changes(
+        &mut self,
+        session_id: &str,
+        cx: &mut Context<Self>,
+    ) {
         if self.pane_showing_session(session_id).is_none() {
             return;
         }
@@ -633,6 +637,7 @@ impl ConsoleDesktopApp {
             crate::state::pagination::SessionPaginationState {
                 has_more,
                 next_cursor,
+                changes_partial: false,
             },
             cx,
         );

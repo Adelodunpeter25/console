@@ -1040,11 +1040,8 @@ class ChatRepository(
         }
     }
 
-    fun setSubagents(
-        sessionId: String,
-        subagents: List<SubagentInfo>,
-    ) {
-        chats.update(sessionId) { it.copy(subagents = subagents) }
+    fun clearSubagents(sessionId: String) {
+        chats.update(sessionId) { it.copy(subagents = emptyList()) }
     }
 
     fun setSuggestions(
@@ -1102,16 +1099,6 @@ class ChatRepository(
             )
         }
         setSuggestions(sessionId, emptyList())
-    }
-
-    fun loadSubagents(sessionId: String) {
-        scope.launch {
-            try {
-                val subagents = withContext(Dispatchers.IO) { apiFor(sessionId).getSubagents(sessionId) }
-                setSubagents(sessionId, subagents)
-            } catch (_: Exception) {
-            }
-        }
     }
 
     /**
@@ -1432,26 +1419,49 @@ class ChatRepository(
         scope.launch {
             try {
                 val full = withContext(Dispatchers.IO) { apiFor(sessionId).getToolResult(sessionId, messageId, callId) }
-                chats.update(sessionId) { current ->
-                    val updatedTurns =
-                        current.turns.map { turn ->
-                            val run = turn.run ?: return@map turn
-                            var changed = false
-                            val updatedEvents =
-                                run.events.map { ev ->
-                                    if (ev is com.console.mobile.core.chat.ActivityEvent.ToolCallEvent && ev.call.id == callId) {
-                                        changed = true
-                                        ev.copy(result = full)
-                                    } else {
-                                        ev
-                                    }
-                                }
-                            if (changed) turn.copy(run = run.copy(events = updatedEvents)) else turn
-                        }
-                    current.copy(turns = updatedTurns)
-                }
+                updateToolCall(sessionId, callId) { it.copy(result = full) }
             } catch (_: Exception) {
             }
+        }
+    }
+
+    /** Load a script that history pages leave out. */
+    fun fetchToolArguments(
+        sessionId: String,
+        messageId: String,
+        callId: String,
+    ) {
+        scope.launch {
+            try {
+                val call = withContext(Dispatchers.IO) { apiFor(sessionId).getToolCall(sessionId, messageId, callId) }
+                updateToolCall(sessionId, callId) { it.copy(call = call) }
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun updateToolCall(
+        sessionId: String,
+        callId: String,
+        update: (com.console.mobile.core.chat.ActivityEvent.ToolCallEvent) -> com.console.mobile.core.chat.ActivityEvent,
+    ) {
+        chats.update(sessionId) { current ->
+            val updatedTurns =
+                current.turns.map { turn ->
+                    val run = turn.run ?: return@map turn
+                    var changed = false
+                    val updatedEvents =
+                        run.events.map { ev ->
+                            if (ev is com.console.mobile.core.chat.ActivityEvent.ToolCallEvent && ev.call.id == callId) {
+                                changed = true
+                                update(ev)
+                            } else {
+                                ev
+                            }
+                        }
+                    if (changed) turn.copy(run = run.copy(events = updatedEvents)) else turn
+                }
+            current.copy(turns = updatedTurns)
         }
     }
 
