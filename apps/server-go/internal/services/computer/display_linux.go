@@ -18,9 +18,41 @@ import (
 const DefaultDisplay = ":99"
 
 type displayManager struct {
-	xvfbCmd    *exec.Cmd
-	sessionCmd *exec.Cmd
+	xvfb       *process
+	session    *process
 	displayNum string
+}
+
+// process is a started process group. It is reaped when it ends: Xvfb refuses
+// a display while the process that last held it still has an entry, even a dead
+// one.
+type process struct {
+	pid    int
+	exited chan struct{}
+}
+
+func startProcess(cmd *exec.Cmd) (*process, error) {
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	p := &process{pid: cmd.Process.Pid, exited: make(chan struct{})}
+	go func() {
+		_ = cmd.Wait()
+		close(p.exited)
+	}()
+	return p, nil
+}
+
+func (p *process) stop() {
+	if p == nil {
+		return
+	}
+	select {
+	case <-p.exited:
+	default:
+		_ = syscall.Kill(-p.pid, syscall.SIGTERM)
+	}
 }
 
 func newDisplayManager() *displayManager {
@@ -77,10 +109,8 @@ func (d *displayManager) EnsureDisplay(ctx context.Context) (string, error) {
 	}
 
 	// No CommandContext here: the display outlives the viewer's context.
-	d.xvfbCmd = exec.Command(xvfbPath, d.displayNum, "-screen", "0", "1920x1080x24", "-shmem", "-ac", "-nolisten", "tcp")
-	d.xvfbCmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	if err := d.xvfbCmd.Start(); err != nil {
-		d.xvfbCmd = nil
+	d.xvfb, err = startProcess(exec.Command(xvfbPath, d.displayNum, "-screen", "0", "1920x1080x24", "-shmem", "-ac", "-nolisten", "tcp"))
+	if err != nil {
 		return "", fmt.Errorf("failed to start Xvfb: %w", err)
 	}
 
@@ -177,24 +207,19 @@ func (d *displayManager) startSession() {
 	for _, c := range candidates {
 		cmd := exec.Command(c.path, c.args...)
 		cmd.Env = env
-		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-		if err := cmd.Start(); err != nil {
+		session, err := startProcess(cmd)
+		if err != nil {
 			slog.Warn("computer: failed to start desktop session", "command", c.path, "error", err)
 			continue
 		}
-		d.sessionCmd = cmd
+		d.session = session
 		return
 	}
 	slog.Warn("computer: no desktop session or window manager found; streaming a bare X display")
 }
 
 func (d *displayManager) Close() {
-	if d.sessionCmd != nil && d.sessionCmd.Process != nil {
-		_ = syscall.Kill(-d.sessionCmd.Process.Pid, syscall.SIGTERM)
-		d.sessionCmd = nil
-	}
-	if d.xvfbCmd != nil && d.xvfbCmd.Process != nil {
-		_ = syscall.Kill(-d.xvfbCmd.Process.Pid, syscall.SIGTERM)
-		d.xvfbCmd = nil
-	}
+	d.session.stop()
+	d.xvfb.stop()
+	d.session, d.xvfb = nil, nil
 }
