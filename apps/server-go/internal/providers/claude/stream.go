@@ -253,7 +253,7 @@ type toolCallState struct {
 	index     int
 	id        string
 	name      string
-	arguments string
+	arguments strings.Builder
 	finalized bool
 }
 
@@ -440,7 +440,7 @@ func (p *Provider) RunTurn(ctx context.Context, req loop.TurnRequest, events *st
 			return
 		}
 		state.finalized = true
-		args := state.arguments
+		args := state.arguments.String()
 		if args == "" {
 			args = "{}"
 		}
@@ -504,7 +504,7 @@ func (p *Provider) RunTurn(ctx context.Context, req loop.TurnRequest, events *st
 			case "input_json_delta":
 				if fragment, ok := delta["partial_json"].(string); ok {
 					if state, ok := calls[int(index)]; ok {
-						state.arguments += fragment
+						state.arguments.WriteString(fragment)
 					}
 				}
 			}

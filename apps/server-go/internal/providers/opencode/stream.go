@@ -397,6 +397,7 @@ func emitCall(events *stream.Stream[loop.Event], call *shared.Call) error {
 type chatCall struct {
 	id        string
 	name      string
+	partial   strings.Builder
 	arguments string
 }
 
@@ -428,7 +429,7 @@ func (a *chatCallAccumulator) add(raw any) error {
 			call.name = value
 		}
 		if value := stringValue(function["arguments"]); value != "" {
-			call.arguments += value
+			call.partial.WriteString(value)
 		}
 	}
 	return nil
@@ -443,7 +444,7 @@ func (a *chatCallAccumulator) flush() error {
 		if call.id == "" {
 			call.id = fmt.Sprintf("opencode_call_%d", index)
 		}
-		arguments := call.arguments
+		arguments := call.partial.String()
 		if strings.TrimSpace(arguments) == "" {
 			arguments = "{}"
 		}
