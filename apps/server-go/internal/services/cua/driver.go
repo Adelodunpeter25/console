@@ -47,10 +47,6 @@ typedef void (*cua_buffer_free_v1_t)(CuaDriverBuffer *buffer);
 typedef CuaDriverStatus (*cua_create_v1_t)(const uint8_t *options_json, size_t options_len,
                                             void **out_handle, CuaDriverBuffer *out_error);
 typedef void (*cua_destroy_v1_t)(void **handle);
-typedef CuaDriverStatus (*cua_is_available_v1_t)(void *handle, bool *out_available,
-                                                 CuaDriverBuffer *out_error);
-typedef CuaDriverStatus (*cua_metadata_json_v1_t)(void *handle, CuaDriverBuffer *out_json,
-                                                  CuaDriverBuffer *out_error);
 typedef CuaDriverStatus (*cua_list_tools_json_v1_t)(void *handle, CuaDriverBuffer *out_json,
                                                     CuaDriverBuffer *out_error);
 typedef CuaDriverStatus (*cua_invoke_v1_t)(void *handle, const uint8_t *name, size_t name_len,
@@ -68,8 +64,6 @@ static cua_abi_compatible_v1_t p_abi_compatible;
 static cua_buffer_free_v1_t p_buffer_free;
 static cua_create_v1_t p_create;
 static cua_destroy_v1_t p_destroy;
-static cua_is_available_v1_t p_is_available;
-static cua_metadata_json_v1_t p_metadata_json;
 static cua_list_tools_json_v1_t p_list_tools_json;
 static cua_invoke_v1_t p_invoke;
 static cua_shutdown_v1_t p_shutdown;
@@ -97,10 +91,6 @@ static bool cua_bind_all(void *dl) {
 	if (!p_create) return false;
 	p_destroy = (cua_destroy_v1_t)cua_symbol(dl, "cua_driver_destroy_v1");
 	if (!p_destroy) return false;
-	p_is_available = (cua_is_available_v1_t)cua_symbol(dl, "cua_driver_is_available_v1");
-	if (!p_is_available) return false;
-	p_metadata_json = (cua_metadata_json_v1_t)cua_symbol(dl, "cua_driver_metadata_json_v1");
-	if (!p_metadata_json) return false;
 	p_list_tools_json = (cua_list_tools_json_v1_t)cua_symbol(dl, "cua_driver_list_tools_json_v1");
 	if (!p_list_tools_json) return false;
 	p_invoke = (cua_invoke_v1_t)cua_symbol(dl, "cua_driver_invoke_v1");
@@ -121,12 +111,6 @@ static CuaDriverStatus go_create(const uint8_t *o, size_t n, void **h, CuaDriver
 	return p_create(o, n, h, e);
 }
 static void go_destroy(void **h) { p_destroy(h); }
-static CuaDriverStatus go_is_available(void *h, bool *a, CuaDriverBuffer *e) {
-	return p_is_available(h, a, e);
-}
-static CuaDriverStatus go_metadata_json(void *h, CuaDriverBuffer *j, CuaDriverBuffer *e) {
-	return p_metadata_json(h, j, e);
-}
 static CuaDriverStatus go_list_tools_json(void *h, CuaDriverBuffer *j, CuaDriverBuffer *e) {
 	return p_list_tools_json(h, j, e);
 }
@@ -142,58 +126,24 @@ static CuaDriverStatus go_shutdown(void *h, CuaDriverCompletionV1 cb, void *ctx,
 static void go_operation_cancel(void *op) { p_operation_cancel(op); }
 static void go_operation_release(void **op) { p_operation_release(op); }
 
-// The completion lands through a single process-wide slot rather than a Go
-// callback. cgo cannot export a Go func with C struct parameters, and the
-// driver calls the completion exactly once per admitted operation. Calls are
-// already serialized by a mutex in Go, so one slot is sufficient and keeps the
-// native-to-Go boundary free of //export.
+// CuaCompletion is one call's own answer: the driver may finish a call after
+// its caller gave up and another one started.
 typedef struct {
+	uintptr_t handle;
 	CuaDriverStatus status;
 	CuaDriverBuffer result;
 	CuaDriverBuffer error;
-	int done;
-} CuaCompletionSlot;
+} CuaCompletion;
 
-static CuaCompletionSlot g_slot;
+extern void goCuaCompleted(uintptr_t handle);
 static void cua_on_complete(void *ctx, CuaDriverStatus status,
                              CuaDriverBuffer result, CuaDriverBuffer error) {
-	(void)ctx;
-	g_slot.status = status;
-	g_slot.result = result;
-	g_slot.error = error;
-	g_slot.done = 1;
+	CuaCompletion *c = ctx;
+	c->status = status;
+	c->result = result;
+	c->error = error;
+	goCuaCompleted(c->handle);
 }
-
-// cua_slot_reset clears the slot before an operation is admitted, so a stale
-// completion from an earlier call can never be mistaken for this one.
-static void cua_slot_reset(void) {
-	g_slot.status = 0;
-	g_slot.result.data = NULL;
-	g_slot.result.len = 0;
-	g_slot.result.capacity = 0;
-	g_slot.error.data = NULL;
-	g_slot.error.len = 0;
-	g_slot.error.capacity = 0;
-	g_slot.done = 0;
-}
-
-static int cua_slot_done(void) { return g_slot.done; }
-static CuaDriverStatus cua_slot_status(void) { return g_slot.status; }
-static CuaDriverBuffer cua_slot_result(void) { return g_slot.result; }
-static CuaDriverBuffer cua_slot_error(void) { return g_slot.error; }
-static void cua_slot_clear(void) {
-	// Take ownership so Go copies the bytes exactly once, then release here.
-	p_buffer_free(&g_slot.result);
-	p_buffer_free(&g_slot.error);
-	g_slot.result.data = NULL;
-	g_slot.result.len = 0;
-	g_slot.result.capacity = 0;
-	g_slot.error.data = NULL;
-	g_slot.error.len = 0;
-	g_slot.error.capacity = 0;
-	g_slot.done = 0;
-}
-
 static CuaDriverCompletionV1 cua_completion(void) { return cua_on_complete; }
 */
 import "C"
@@ -207,6 +157,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"runtime/cgo"
 	"strconv"
 	"strings"
 	"sync"
@@ -230,15 +181,14 @@ const (
 	statusCancelled = 5
 )
 
-// cancelPollInterval matches the reference hosts' completion wait, which
-// polls every 50ms so a Stop is noticed promptly rather than after the call
-// finishes on its own.
-const cancelPollInterval = 50 * time.Millisecond
+// cancelGrace is how long a stopped call waits for the driver, which drains an
+// action it has started rather than aborting it.
+const cancelGrace = 2 * time.Second
 
 // shutdownDrainTimeout bounds the wait for the driver's asynchronous
 // shutdown. Cua drains admitted work before finalizing; a wedged drain must
 // not block the server's own shutdown.
-const shutdownDrainTimeout = 10 * time.Second
+const shutdownDrainTimeout = 5 * time.Second
 
 // ErrStopped reports that a call was cancelled. The action's completion is
 // deliberately NOT reported as unknown here; see CancelledError.
@@ -385,16 +335,6 @@ func candidatePaths(exeDir, cwd string, names []string) []string {
 	return out
 }
 
-// CandidatePathsForTest exposes the location order so it is pinned without
-// touching the filesystem: beside the binary, the repo layouts for dev
-// servers and test binaries, then the system dir.
-func CandidatePathsForTest(exeDir, cwd string, names ...string) []string {
-	if len(names) == 0 {
-		names = libraryNames()
-	}
-	return candidatePaths(exeDir, cwd, names)
-}
-
 // Load resolves the Cua Driver library at runtime. It is safe to call
 // repeatedly; the attempt happens once.
 func Load() error {
@@ -456,9 +396,6 @@ func checkABI() error {
 	}
 	return nil
 }
-
-// Available reports whether the library loaded and its ABI matches.
-func Available() bool { return Load() == nil }
 
 // ABIVersion is the loaded library's reported ABI.
 func ABIVersion() (major, minor, patch int, err error) {
@@ -530,12 +467,10 @@ func statusError(status int32, detail []byte) error {
 // executor threads, so a driver is expected to be long-lived: create one and
 // keep it.
 type Driver struct {
-	mu        sync.Mutex
-	handle    unsafe.Pointer
-	operation unsafe.Pointer
-	cancelled bool
-	closed    bool
-	shutdown  bool
+	mu     sync.Mutex
+	handle unsafe.Pointer
+	// turn is held by the running call: all chats drive one screen.
+	turn chan struct{}
 }
 
 // RuntimeAuthorizationOptions configures the driver's runtime permission
@@ -589,34 +524,7 @@ func Open(opts Options) (*Driver, error) {
 	if handle == nil {
 		return nil, errors.New("cua driver create returned a null handle")
 	}
-	return &Driver{handle: handle}, nil
-}
-
-// IsAvailable reports whether the driver still accepts operations.
-func (d *Driver) IsAvailable() (bool, error) {
-	if d == nil {
-		return false, errors.New("cua driver is not open")
-	}
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	if d.handle == nil {
-		return false, errors.New("cua driver is closed")
-	}
-	var available C.bool
-	var errBuf C.CuaDriverBuffer
-	defer freeBuffer(&errBuf)
-	status := C.go_is_available(d.handle, &available, &errBuf)
-	if err := statusError(int32(status), takeBuffer(errBuf)); err != nil {
-		return false, err
-	}
-	return bool(available), nil
-}
-
-// Metadata returns the driver's metadata JSON.
-func (d *Driver) Metadata() (json.RawMessage, error) {
-	return d.callJSON(func(handle unsafe.Pointer, out, errBuf *C.CuaDriverBuffer) C.CuaDriverStatus {
-		return C.go_metadata_json(handle, out, errBuf)
-	})
+	return &Driver{handle: handle, turn: make(chan struct{}, 1)}, nil
 }
 
 // ListTools returns the canonical advertised tool inventory.
@@ -663,32 +571,64 @@ func (d *Driver) callJSON(call func(unsafe.Pointer, *C.CuaDriverBuffer, *C.CuaDr
 	return json.RawMessage(raw), nil
 }
 
-// Call invokes one tool by name. cancel is polled while the call is in flight
-// so a Stop interrupts admitted work rather than waiting for it to finish.
-func (d *Driver) Call(ctx context.Context, name string, args map[string]any, cancel func() bool) (*ToolResult, error) {
+// completion is a CuaCompletion the driver fills in, and done once it has.
+type completion struct {
+	c         *C.CuaCompletion
+	operation unsafe.Pointer
+	done      chan struct{}
+}
+
+func newCompletion() *completion {
+	p := &completion{c: (*C.CuaCompletion)(C.calloc(1, C.sizeof_CuaCompletion)), done: make(chan struct{})}
+	p.c.handle = C.uintptr_t(cgo.NewHandle(p.done))
+	return p
+}
+
+//export goCuaCompleted
+func goCuaCompleted(handle C.uintptr_t) {
+	close(cgo.Handle(handle).Value().(chan struct{}))
+}
+
+// free must wait for done once the driver has accepted the operation.
+func (p *completion) free() {
+	C.go_operation_release(&p.operation)
+	cgo.Handle(p.c.handle).Delete()
+	freeBuffer(&p.c.result)
+	freeBuffer(&p.c.error)
+	C.free(unsafe.Pointer(p.c))
+}
+
+// wait reports whether the operation completed in time. Afterwards p belongs
+// to the caller only when it did.
+func (p *completion) wait(limit time.Duration) bool {
+	timer := time.NewTimer(limit)
+	defer timer.Stop()
+	select {
+	case <-p.done:
+		return true
+	case <-timer.C:
+		go func() {
+			<-p.done
+			p.free()
+		}()
+		return false
+	}
+}
+
+// Call invokes one tool by name, one call at a time. Ending ctx cancels an
+// admitted call instead of waiting for it to finish.
+func (d *Driver) Call(ctx context.Context, name string, args map[string]any) (*ToolResult, error) {
 	if d == nil {
 		return nil, errors.New("cua driver is not open")
-	}
-	if err := Load(); err != nil {
-		return nil, err
 	}
 	encoded, err := json.Marshal(args)
 	if err != nil {
 		return nil, err
 	}
-	if len(encoded) == 0 {
-		encoded = []byte("{}")
-	}
-
-	d.mu.Lock()
-	if d.handle == nil || d.closed {
-		d.mu.Unlock()
-		return nil, errors.New("cua driver is closed")
-	}
-	if d.cancelled {
-		// Never start work after a stop: an action whose start we refused has
-		// no unknown outcome, so this is not a CancelledError.
-		d.mu.Unlock()
+	select {
+	case d.turn <- struct{}{}:
+		defer func() { <-d.turn }()
+	case <-ctx.Done():
 		return nil, &CancelledError{}
 	}
 
@@ -697,161 +637,72 @@ func (d *Driver) Call(ctx context.Context, name string, args map[string]any, can
 	cArgs := C.CBytes(encoded)
 	defer C.free(cArgs)
 
-	var operation unsafe.Pointer
+	p := newCompletion()
 	var errBuf C.CuaDriverBuffer
-	C.cua_slot_reset()
+	d.mu.Lock()
+	if d.handle == nil {
+		d.mu.Unlock()
+		p.free()
+		return nil, errors.New("cua driver is closed")
+	}
 	status := C.go_invoke(
 		d.handle,
 		(*C.uint8_t)(cName), C.size_t(len(name)),
 		(*C.uint8_t)(cArgs), C.size_t(len(encoded)),
-		C.cua_completion(), nil,
-		&operation, &errBuf,
+		C.cua_completion(), unsafe.Pointer(p.c),
+		&p.operation, &errBuf,
 	)
-	// The operation token must be tracked before we release the lock so a
-	// concurrent Stop can cancel work that is already admitted.
-	d.operation = operation
-	admitted := status == statusOK
-	detail := takeBuffer(errBuf)
 	d.mu.Unlock()
-	defer func() {
-		d.mu.Lock()
-		if d.operation == operation {
-			d.operation = nil
-		}
-		d.mu.Unlock()
-		var op unsafe.Pointer = operation
-		C.go_operation_release(&op)
-	}()
-
-	if !admitted {
+	if status != statusOK {
 		// A rejected admission never invokes the completion callback.
+		detail := takeBuffer(errBuf)
+		freeBuffer(&errBuf)
+		p.free()
 		return nil, statusError(int32(status), detail)
 	}
 
-	stopped := false
-	for {
-		if C.cua_slot_done() != 0 {
-			status := int32(C.cua_slot_status())
-			raw := takeBuffer(C.cua_slot_result())
-			detail := takeBuffer(C.cua_slot_error())
-			// Clear the slot so the buffers are released exactly once and the
-			// next admission starts from a clean state.
-			C.cua_slot_clear()
-			if err := statusError(status, detail); err != nil {
-				var se *StatusError
-				if errors.As(err, &se) && se.Cancelled() {
-					return nil, &CancelledError{Unknown: true}
-				}
-				return nil, err
-			}
-			result, err := parseResult(raw)
-			if err != nil {
-				return nil, err
-			}
-			if stopped {
-				return nil, &CancelledError{Unknown: true}
-			}
-			return result, nil
+	select {
+	case <-p.done:
+	case <-ctx.Done():
+		C.go_operation_cancel(p.operation)
+		if p.wait(cancelGrace) {
+			p.free()
 		}
-		select {
-		case <-ctx.Done():
-			if stopped {
-				continue
-			}
-			stopped = true
-			// Request cancellation once; the driver drains rather than
-			// aborting, and the completion may still arrive normally.
-			d.cancelOperation(operation)
-		case <-time.After(cancelPollInterval):
-			if cancel != nil && cancel() && !stopped && !d.stopped() {
-				stopped = true
-				d.cancelOperation(operation)
-			}
+		return nil, &CancelledError{Unknown: true}
+	}
+	defer p.free()
+	if err := statusError(int32(p.c.status), takeBuffer(p.c.error)); err != nil {
+		var se *StatusError
+		if errors.As(err, &se) && se.Cancelled() {
+			return nil, &CancelledError{Unknown: true}
 		}
+		return nil, err
 	}
+	return parseResult(takeBuffer(p.c.result))
 }
 
-// cancelOperation requests cancellation of an admitted operation, if it is
-// still the one in flight.
-func (d *Driver) cancelOperation(operation unsafe.Pointer) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	if d.operation == operation && operation != nil {
-		C.go_operation_cancel(operation)
-	}
-}
-
-func (d *Driver) stopped() bool {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return d.cancelled
-}
-
-// Stop refuses new work and cancels anything admitted. An action already in
-// flight may still complete; its outcome is reported as unknown.
-func (d *Driver) Stop() {
-	if d == nil {
-		return
-	}
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	d.cancelled = true
-	if d.operation != nil {
-		C.go_operation_cancel(d.operation)
-	}
-}
-
-// Resume clears a previous stop so the driver accepts work again.
-func (d *Driver) Resume() {
-	if d == nil {
-		return
-	}
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	d.cancelled = false
-}
-
-// Shutdown stops admission, drains admitted calls, and finalizes the runtime.
-// It must not race an in-flight Call: callers serialize through the manager.
+// Shutdown stops admission, drains the running call, and finalizes the runtime.
 func (d *Driver) Shutdown() error {
 	if d == nil {
 		return nil
 	}
 	d.mu.Lock()
-	if d.handle == nil || d.shutdown {
-		d.mu.Unlock()
+	defer d.mu.Unlock()
+	if d.handle == nil {
 		return nil
 	}
-	d.shutdown = true
-	handle := d.handle
-	var operation unsafe.Pointer
+	p := newCompletion()
 	var errBuf C.CuaDriverBuffer
-	C.cua_slot_reset()
-	status := C.go_shutdown(handle,
-		C.cua_completion(), nil,
-		&operation, &errBuf)
-	detail := takeBuffer(errBuf)
-	d.mu.Unlock()
-
-	if status == statusOK {
-		// Shutdown is asynchronous; drain it so the handle is finalized
-		// before destroy. Bound the wait: a stuck drain must not wedge the
-		// server's shutdown path.
-		deadline := time.Now().Add(shutdownDrainTimeout)
-		for C.cua_slot_done() == 0 && time.Now().Before(deadline) {
-			time.Sleep(cancelPollInterval)
-		}
-	}
-	C.cua_slot_clear()
-	var op unsafe.Pointer = operation
-	C.go_operation_release(&op)
-
-	d.mu.Lock()
+	defer freeBuffer(&errBuf)
+	status := C.go_shutdown(d.handle,
+		C.cua_completion(), unsafe.Pointer(p.c),
+		&p.operation, &errBuf)
 	d.handle = nil
-	d.closed = true
-	d.mu.Unlock()
-
-	return statusError(int32(status), detail)
+	// Bound the wait: a stuck drain must not wedge the server's shutdown.
+	if status != statusOK || p.wait(shutdownDrainTimeout) {
+		p.free()
+	}
+	return statusError(int32(status), takeBuffer(errBuf))
 }
 
 // parseResult decodes the driver's JSON envelope. Image data arrives base64

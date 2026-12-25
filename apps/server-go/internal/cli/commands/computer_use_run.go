@@ -373,7 +373,7 @@ func executeDriverStep(driver *cua.Driver, step ScriptStep, args map[string]any,
 	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(timeoutMs)*time.Millisecond)
 	defer cancel()
 
-	result, err := driver.Call(ctx, step.Tool, args, nil)
+	result, err := driver.Call(ctx, step.Tool, args)
 	if err != nil {
 		// Surface cancellations with the honest wording: an interrupted action
 		// may already have taken effect, so the transcript must not suggest
@@ -478,7 +478,7 @@ func executeWaitWindow(driver *cua.Driver, args map[string]any, step ScriptStep,
 	deadline := time.Now().Add(time.Duration(timeoutMs) * time.Millisecond)
 	for time.Now().Before(deadline) {
 		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-		result, err := driver.Call(ctx, "list_windows", map[string]any{"pid": pid}, nil)
+		result, err := driver.Call(ctx, "list_windows", map[string]any{"pid": pid})
 		cancel()
 		if err != nil {
 			entry.Error = err.Error()

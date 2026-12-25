@@ -40,9 +40,6 @@ func EnsureHostEnv() string {
 	return os.Getenv(EnvHostBundleID)
 }
 
-// PlistStringForTest exposes the plist scan so its behaviour is pinned without
-// needing a real bundle on disk.
-func PlistStringForTest(plist, key string) string { return plistStringValue(plist, key) }
 func ownBundleID() string {
 	exe, err := os.Executable()
 	if err != nil {

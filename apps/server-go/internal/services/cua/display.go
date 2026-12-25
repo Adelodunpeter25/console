@@ -52,12 +52,6 @@ func PlanDisplay() (DisplayPlan, error) {
 	return planDisplay(os.Getenv("DISPLAY"), x11SocketDir, os.Getuid(), exec.LookPath)
 }
 
-// PlanDisplayForTest exposes planning against a temporary socket directory and
-// a stubbed Xvfb lookup.
-func PlanDisplayForTest(current, socketDir string, uid int, lookPath func(string) (string, error)) (DisplayPlan, error) {
-	return planDisplay(current, socketDir, uid, lookPath)
-}
-
 func planDisplay(current, socketDir string, uid int, lookPath func(string) (string, error)) (DisplayPlan, error) {
 	display, err := resolveDisplay(current, socketDir, uid)
 	if err == nil {
@@ -74,12 +68,6 @@ func planDisplay(current, socketDir string, uid int, lookPath func(string) (stri
 		return DisplayPlan{}, ErrXvfbMissing
 	}
 	return DisplayPlan{Source: "xvfb"}, nil
-}
-
-// ResolveDisplayForTest exposes resolution so the order is pinned against a
-// temporary socket directory.
-func ResolveDisplayForTest(current, socketDir string, uid int) (string, error) {
-	return resolveDisplay(current, socketDir, uid)
 }
 
 // resolveDisplay returns the display to use: current if it answers, otherwise

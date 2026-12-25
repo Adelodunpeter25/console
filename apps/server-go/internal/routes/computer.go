@@ -7,7 +7,7 @@ import (
 	_ "embed"
 	"github.com/MoeForge/moego/json"
 	"log/slog"
-	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/fasthttp/websocket"
@@ -28,18 +28,12 @@ var computerUpgrader = websocket.FastHTTPUpgrader{
 	},
 }
 
-type computerInMsg struct {
-	Type   string `json:"type"`
-	X      int32  `json:"x,omitempty"`
-	Y      int32  `json:"y,omitempty"`
-	Mask   uint32 `json:"mask,omitempty"`
-	Wheel  int32  `json:"wheel,omitempty"`
-	Keysym uint32 `json:"keysym,omitempty"`
-	Down   bool   `json:"down,omitempty"`
-	Width  uint32 `json:"width,omitempty"`
-	Height uint32 `json:"height,omitempty"`
-	Text   string `json:"text,omitempty"`
-}
+const (
+	computerPingInterval = 20 * time.Second
+	// A viewer that answers no ping for this long is asleep or gone.
+	computerPongWait  = 60 * time.Second
+	computerWriteWait = 5 * time.Second
+)
 
 // RegisterComputerRoutes registers the desktop streaming endpoints.
 func RegisterComputerRoutes(app *fiber.App, svc *computer.Service) {
@@ -61,73 +55,72 @@ func RegisterComputerRoutes(app *fiber.App, svc *computer.Service) {
 		return computerUpgrader.Upgrade(c.RequestCtx(), func(conn *websocket.Conn) {
 			defer conn.Close()
 
-			var writeMu sync.Mutex
-			ctx, cancel := context.WithCancel(context.Background())
-			defer cancel()
-
-			write := func(msgType int, data []byte) {
-				writeMu.Lock()
-				defer writeMu.Unlock()
-				_ = conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
-				_ = conn.WriteMessage(msgType, data)
-			}
-
-			writeText := func(text string) {
-				msg, err := json.Marshal(map[string]string{"type": "clipboard", "text": text})
-				if err != nil {
-					return
-				}
-				write(websocket.TextMessage, msg)
-			}
-
-			// Frames must reach the viewer in order and unreduced: H.264 deltas
-			// reference the frames before them, so dropping one out of the
-			// middle of a GOP corrupts every frame after it until the next key
-			// frame. Any throttling belongs on the viewer, which can resync.
-			unsub, err := svc.Subscribe(ctx, func(kind uint32, data []byte) {
-				write(websocket.BinaryMessage, data)
-			}, writeText, saver)
+			viewer, err := svc.Subscribe(context.Background(), saver)
 			if err != nil {
 				slog.Error("computer: subscribe failed", "err", err)
 				return
 			}
-			defer unsub()
-			if text, ok := svc.LastClipboard(); ok {
-				writeText(text)
-			}
 
+			// The connection is recycled when this handler returns, so only
+			// this goroutine writes, and the reader has to end first.
+			var leaving atomic.Bool
+			readerDone := make(chan struct{})
+			go func() {
+				defer close(readerDone)
+				readComputerInput(conn, viewer, &leaving)
+			}()
+			defer func() {
+				viewer.Close()
+				leaving.Store(true)
+				_ = conn.SetReadDeadline(time.Now())
+				<-readerDone
+			}()
+
+			ping := time.NewTicker(computerPingInterval)
+			defer ping.Stop()
 			for {
-				msgType, msgBytes, err := conn.ReadMessage()
-				if err != nil {
-					break
+				msgType, data := websocket.PingMessage, []byte(nil)
+				select {
+				case m := <-viewer.Messages:
+					if m.Frame != nil {
+						msgType, data = websocket.BinaryMessage, m.Frame
+					} else {
+						msgType = websocket.TextMessage
+						data, _ = json.Marshal(map[string]string{"type": "clipboard", "text": m.Clipboard})
+					}
+				case <-ping.C:
+				case <-viewer.Done:
+					return
+				case <-readerDone:
+					return
 				}
-
-				if msgType == websocket.TextMessage {
-					var in computerInMsg
-					if err := json.Unmarshal(msgBytes, &in); err != nil {
-						continue
-					}
-
-					switch in.Type {
-					case "mouse":
-						_ = svc.SendMouse(in.X, in.Y, in.Mask, in.Wheel)
-					case "key":
-						_ = svc.SendKey(in.Keysym, in.Down)
-					case "resize":
-						if in.Width > 0 && in.Height > 0 {
-							_ = svc.Resize(in.Width, in.Height)
-						}
-					case "clipboard":
-						if svc.ClipboardSupported() {
-							_ = svc.SetClipboard(in.Text)
-						} else {
-							// The old three-argument libvoxl has no clipboard;
-							// clear the browser's optimistic copy immediately.
-							writeText("")
-						}
-					}
+				_ = conn.SetWriteDeadline(time.Now().Add(computerWriteWait))
+				if err := conn.WriteMessage(msgType, data); err != nil {
+					return
 				}
 			}
 		})
 	})
+}
+
+func readComputerInput(conn *websocket.Conn, viewer *computer.Viewer, leaving *atomic.Bool) {
+	extend := func(string) error {
+		err := conn.SetReadDeadline(time.Now().Add(computerPongWait))
+		if leaving.Load() {
+			err = conn.SetReadDeadline(time.Now())
+		}
+		return err
+	}
+	conn.SetPongHandler(extend)
+	_ = extend("")
+	for {
+		msgType, data, err := conn.ReadMessage()
+		if err != nil {
+			return
+		}
+		var in computer.Input
+		if msgType == websocket.TextMessage && json.Unmarshal(data, &in) == nil {
+			viewer.Send(in)
+		}
+	}
 }
