@@ -181,6 +181,11 @@ pub struct ConsoleDesktopApp {
         std::cell::RefCell<std::collections::HashSet<(String, String)>>,
     /// Sessions with a debounced server draft push in flight.
     pub(crate) drafts_push_pending: std::collections::HashSet<String>,
+    /// Drafts (and clears) the server has not confirmed, kept on disk until it has.
+    pub(crate) unsynced_drafts:
+        std::collections::HashMap<String, crate::persistence::drafts::SavedDraft>,
+    /// Drafts whose next write to disk is already scheduled.
+    pub(crate) drafts_save_pending: std::collections::HashSet<String>,
     /// Bumped on every `schedule_draft_push` so a stale debounce task stands down (trailing debounce). Keyed by session/draft key.
     pub(crate) draft_push_generations: std::collections::HashMap<String, u64>,
     /// User-picked folder per session awaiting server confirmation

@@ -44,7 +44,7 @@ fn root() -> PathBuf {
 }
 
 /// Ids come from servers, so they are not trusted as file names.
-fn file_name(id: &str) -> String {
+pub(super) fn file_name(id: &str) -> String {
     id.bytes()
         .map(|byte| match byte {
             b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' => char::from(byte).to_string(),
@@ -63,7 +63,7 @@ fn chat_path(server_id: &str, session_id: &str) -> PathBuf {
         .join(format!("{}.pb", file_name(session_id)))
 }
 
-fn run_in_background(job: Job) {
+pub(super) fn run_in_background(job: Job) {
     static WORKER: OnceLock<Mutex<mpsc::Sender<Job>>> = OnceLock::new();
     let worker = WORKER.get_or_init(|| {
         let (sender, jobs) = mpsc::channel::<Job>();
@@ -76,6 +76,17 @@ fn run_in_background(job: Job) {
     });
     if let Ok(sender) = worker.lock() {
         let _ = sender.send(job);
+    }
+}
+
+/// Wait for the writes asked for so far, for at most `timeout`.
+pub fn finish_writes(timeout: std::time::Duration) {
+    let (done, finished) = mpsc::channel();
+    run_in_background(Box::new(move || {
+        let _ = done.send(());
+    }));
+    if finished.recv_timeout(timeout).is_err() {
+        log::warn!("Timed out writing saved copies");
     }
 }
 
@@ -100,7 +111,7 @@ fn create_private_directory(directory: &Path) -> std::io::Result<()> {
 
 /// Replace `path` in one step, readable by this user only: these are the
 /// user's conversations.
-fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+pub(super) fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     if let Some(directory) = path.parent() {
         create_private_directory(directory)?;
     }

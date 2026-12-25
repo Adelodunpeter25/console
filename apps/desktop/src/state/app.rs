@@ -458,7 +458,7 @@ impl ConsoleDesktopApp {
                         let session_id = this.active_session_for_pane("pane-main");
                         let attachments = this.attachments_for_pane("pane-main");
                         let annotations = this.annotations_for_pane("pane-main");
-                        this.save_draft_for_session_with_context(
+                        let changed = this.save_draft_for_session_with_context(
                             session_id.as_deref(),
                             &text,
                             &mentions,
@@ -467,7 +467,7 @@ impl ConsoleDesktopApp {
                             &annotations,
                             cx,
                         );
-                        if let Some(session_id) = session_id {
+                        if changed && let Some(session_id) = session_id {
                             this.schedule_draft_push(session_id, cx);
                         }
                     }
@@ -647,6 +647,8 @@ impl ConsoleDesktopApp {
             session_layouts_pending: std::cell::RefCell::new(std::collections::HashSet::new()),
             session_layouts_restoring: std::cell::RefCell::new(std::collections::HashSet::new()),
             drafts_push_pending: std::collections::HashSet::new(),
+            unsynced_drafts: std::collections::HashMap::new(),
+            drafts_save_pending: std::collections::HashSet::new(),
             draft_push_generations: std::collections::HashMap::new(),
             pending_project_override: std::collections::HashMap::new(),
             active_pane_id: initial_active_pane_id,
@@ -981,6 +983,7 @@ impl ConsoleDesktopApp {
             },
         );
 
+        app.load_saved_drafts();
         let initial_session = app.active_session_for_pane("pane-main");
         app.restore_draft_for_pane("pane-main", initial_session.as_deref(), cx);
 

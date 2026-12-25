@@ -4,27 +4,204 @@
 //! Pull on open, push after a typing pause. The server keeps one draft per
 //! chat and the newest `updated_at` wins, so every push carries the whole
 //! draft (a removed comment or cleared text has to propagate) and a clear is
-//! pushed as an empty draft rather than skipped. The floating composer's draft
-//! also has a copy in the persistence store, the offline fallback for its
-//! server pull; chat drafts are memory-only.
+//! pushed as an empty draft rather than skipped. Until the server confirms a
+//! draft it is also kept on disk (`persistence::drafts`), and pushed again when
+//! the server is back. Staged pictures are not part of either copy.
 
 use std::time::Duration;
 
 use console_proto::{ChatDraft, DraftMention};
 use console_ui::ComposerMention;
-use gpui::Context;
+use gpui::{AsyncApp, Context, WeakEntity};
 
 use super::app::ConsoleDesktopApp;
 use super::floating_composer::FLOATING_KEY;
 use super::types::{InMemoryDraft, InMemoryDraftMention};
+use crate::persistence::drafts::{self, SavedDraft};
 
 /// Trailing delay before a draft goes to the server; typing bursts coalesce.
 const DRAFT_PUSH_DEBOUNCE: Duration = Duration::from_millis(500);
+/// Longest that typed text is only in memory.
+const DRAFT_SAVE_INTERVAL: Duration = Duration::from_millis(500);
 /// Upper bound on the quit flush. Quit handlers run on the UI thread, so a
 /// server that is slow or gone must not stall the exit.
 const SHUTDOWN_DRAFT_FLUSH_TIMEOUT: Duration = Duration::from_millis(1500);
 
+fn composer_mentions(draft: &ChatDraft) -> Vec<ComposerMention> {
+    draft
+        .mentions
+        .iter()
+        .map(|mention| ComposerMention {
+            range: mention.start as usize..mention.end as usize,
+            path: mention.path.clone(),
+            label: mention.label.clone(),
+        })
+        .collect()
+}
+
+fn in_memory_draft(draft: &ChatDraft) -> InMemoryDraft {
+    InMemoryDraft {
+        prompt: draft.text.clone(),
+        updated_at: draft.updated_at,
+        mentions: draft
+            .mentions
+            .iter()
+            .map(|mention| InMemoryDraftMention {
+                start: mention.start as usize,
+                end: mention.end as usize,
+                path: mention.path.clone(),
+                label: Some(mention.label.clone()),
+            })
+            .collect(),
+        context_files: console_shared::composer::mentions::context_file_paths(&composer_mentions(
+            draft,
+        )),
+        attachments: Vec::new(),
+        annotations: Vec::new(),
+        floating: draft.floating.clone(),
+    }
+}
+
+/// Send one unsynced draft and settle what the server answers. A failed push
+/// stays unsynced, for the next edit or the next connection.
+async fn push_draft(entity: WeakEntity<ConsoleDesktopApp>, key: String, cx: &AsyncApp) {
+    let prepared = cx.update(|cx| {
+        let app = entity.upgrade()?;
+        let this = app.read(cx);
+        let draft = this.unsynced_drafts.get(&key)?.draft.clone();
+        Some((this.client_for_draft_key(&key)?, draft))
+    });
+    let Some((client, draft)) = prepared else {
+        return;
+    };
+    let response = match client.drafts.put(&draft).await {
+        Ok(response) => response,
+        Err(error) => {
+            log::warn!("Draft push failed for {key}: {error:#}");
+            return;
+        }
+    };
+    cx.update(|cx| {
+        let Some(app) = entity.upgrade() else { return };
+        app.update(cx, |this, cx| {
+            // Edited again meanwhile: that edit has its own push coming.
+            let current = this
+                .unsynced_drafts
+                .get(&key)
+                .is_some_and(|saved| saved.draft == draft);
+            if !current {
+                return;
+            }
+            this.forget_unsynced_draft(&key, draft.updated_at);
+            // Another device wrote later: take its draft instead of fighting it.
+            if !response.applied
+                && let Some(remote) = response.draft
+            {
+                this.adopt_remote_draft(remote, cx);
+            }
+        });
+    });
+}
+
 impl ConsoleDesktopApp {
+    /// Bring back the drafts the last run could not hand to a server.
+    pub(crate) fn load_saved_drafts(&mut self) {
+        if !self.is_main_window {
+            return;
+        }
+        for saved in drafts::load_all() {
+            let key = saved.draft.session_id.clone();
+            // An empty draft is a clear the server has not heard of.
+            if !saved.draft.text.trim().is_empty() || saved.draft.floating.is_some() {
+                self.drafts
+                    .insert(key.clone(), in_memory_draft(&saved.draft));
+            }
+            if key != FLOATING_KEY
+                && !saved.draft.text.trim().is_empty()
+                && self.pane_showing_session(&key).is_none()
+            {
+                self.sidebar_draft_ids.insert(key.clone());
+            }
+            self.unsynced_drafts.insert(key, saved);
+        }
+    }
+
+    /// A server is reachable (again): hand it the drafts it missed.
+    pub(crate) fn push_unsynced_drafts(&mut self, env_id: &str, cx: &mut Context<Self>) {
+        let keys: Vec<String> = self
+            .unsynced_drafts
+            .keys()
+            // A queued push is about to send these anyway.
+            .filter(|key| !self.drafts_push_pending.contains(*key))
+            .filter(|key| self.draft_server_id(key).as_deref() == Some(env_id))
+            .cloned()
+            .collect();
+        for key in keys {
+            cx.spawn(async move |entity, cx| push_draft(entity, key, cx).await)
+                .detach();
+        }
+    }
+
+    fn draft_server_id(&self, key: &str) -> Option<String> {
+        if key == FLOATING_KEY {
+            self.starting_server_id()
+        } else {
+            self.env_id_for_session(key)
+        }
+    }
+
+    /// The draft is settled up to `updated_at`; later edits are kept.
+    pub(crate) fn forget_unsynced_draft(&mut self, key: &str, updated_at: i64) {
+        if self
+            .unsynced_drafts
+            .get(key)
+            .is_some_and(|saved| saved.draft.updated_at <= updated_at)
+        {
+            self.unsynced_drafts.remove(key);
+            drafts::remove(key, updated_at);
+        }
+    }
+
+    /// A removed server takes its unsynced drafts with it.
+    pub(crate) fn forget_server_drafts(&mut self, env_id: &str) {
+        let keys: Vec<String> = self
+            .unsynced_drafts
+            .iter()
+            .filter(|(_, saved)| saved.server_id.as_deref() == Some(env_id))
+            .map(|(key, _)| key.clone())
+            .collect();
+        for key in keys {
+            self.forget_unsynced_draft(&key, i64::MAX);
+        }
+    }
+
+    /// Note the draft as unsynced and write it to disk within
+    /// [`DRAFT_SAVE_INTERVAL`], however long the typing goes on.
+    fn save_unsynced_draft(&mut self, key: &str, cx: &mut Context<Self>) {
+        let saved = SavedDraft {
+            server_id: self.draft_server_id(key),
+            draft: self.build_server_draft(key),
+        };
+        self.unsynced_drafts.insert(key.to_string(), saved);
+        if !self.drafts_save_pending.insert(key.to_string()) {
+            return;
+        }
+        let key = key.to_string();
+        cx.spawn(async move |entity, cx| {
+            cx.background_executor().timer(DRAFT_SAVE_INTERVAL).await;
+            cx.update(|cx| {
+                let Some(app) = entity.upgrade() else { return };
+                app.update(cx, |this, _| {
+                    this.drafts_save_pending.remove(&key);
+                    if let Some(saved) = this.unsynced_drafts.get(&key) {
+                        drafts::save(saved.clone());
+                    }
+                });
+            });
+        })
+        .detach();
+    }
+
     fn draft_push_generation(&self, session_id: &str) -> u64 {
         self.draft_push_generations
             .get(session_id)
@@ -41,6 +218,7 @@ impl ConsoleDesktopApp {
             next
         };
         self.drafts_push_pending.insert(session_id.clone());
+        self.save_unsynced_draft(&session_id, cx);
         cx.spawn(async move |entity, cx| {
             cx.background_executor().timer(DRAFT_PUSH_DEBOUNCE).await;
             // Trailing debounce: a newer edit restarted the window (generation
@@ -53,71 +231,37 @@ impl ConsoleDesktopApp {
             if superseded {
                 return;
             }
-            let prepared = cx.update(|cx| {
-                let app = entity.upgrade()?;
-                app.update(cx, |this, _| {
-                    this.drafts_push_pending.remove(&session_id);
-                    let draft = this.build_server_draft(&session_id)?;
-                    let client = this.client_for_draft_key(&session_id)?;
-                    Some((client, draft))
-                })
-            });
-            let Some((client, draft)) = prepared else {
-                return;
-            };
-            // Offline or server error: log it and retry on the next edit/open
-            // rather than dropping the picks silently.
-            let response = match client.drafts.put(&draft).await {
-                Ok(response) => response,
-                Err(error) => {
-                    log::warn!("Draft push failed for {session_id}: {error:#}");
-                    return;
+            cx.update(|cx| {
+                if let Some(app) = entity.upgrade() {
+                    app.update(cx, |this, _| this.drafts_push_pending.remove(&session_id));
                 }
-            };
-            if response.applied {
-                return;
-            }
-            // Another device wrote later: take its draft instead of fighting it.
-            if let Some(remote) = response.draft {
-                cx.update(|cx| {
-                    let Some(handle) = cx.active_window() else {
-                        return;
-                    };
-                    let _ = handle.update(cx, |_, _window, cx| {
-                        if let Some(app) = entity.upgrade() {
-                            app.update(cx, |this, cx| this.adopt_remote_draft(remote, cx));
-                        }
-                    });
-                });
-            }
+            });
+            push_draft(entity, session_id, cx).await;
         })
         .detach();
     }
 
-    /// Best-effort push of every draft still held in memory, run synchronously
-    /// from the quit handler. Detached debounce tasks cannot be awaited after
-    /// quit starts, so this blocks the UI thread for at most
+    /// Write the unsynced drafts to disk, then try to push them, run
+    /// synchronously from the quit handler. Detached debounce tasks cannot be
+    /// awaited after quit starts, so this blocks the UI thread for at most
     /// [`SHUTDOWN_DRAFT_FLUSH_TIMEOUT`] while the app's Tokio runtime drives
-    /// the requests. Both held drafts and queued clears are sent: a sent
-    /// prompt's empty draft must reach the server too.
+    /// the requests. What does not make it is pushed on the next launch.
     pub(crate) fn flush_drafts_for_shutdown(&self) {
-        let keys: std::collections::BTreeSet<&str> = self
-            .drafts
-            .keys()
-            .map(String::as_str)
-            .chain(self.drafts_push_pending.iter().map(String::as_str))
-            .collect();
+        if self.unsynced_drafts.is_empty() {
+            return;
+        }
+        for saved in self.unsynced_drafts.values() {
+            drafts::save(saved.clone());
+        }
+        crate::persistence::cache::finish_writes(SHUTDOWN_DRAFT_FLUSH_TIMEOUT);
         let Ok(runtime) = tokio::runtime::Handle::try_current() else {
             log::warn!("No Tokio runtime to flush drafts on exit");
             return;
         };
-        let pushes: Vec<_> = keys
-            .into_iter()
-            .filter_map(|key| {
-                let client = self.client_for_draft_key(key)?;
-                let draft = self.build_server_draft(key)?;
-                Some((client, draft))
-            })
+        let pushes: Vec<_> = self
+            .unsynced_drafts
+            .iter()
+            .filter_map(|(key, saved)| Some((self.client_for_draft_key(key)?, saved.draft.clone())))
             .collect();
         if pushes.is_empty() {
             return;
@@ -128,8 +272,9 @@ impl ConsoleDesktopApp {
         for (client, draft) in pushes {
             let tx = tx.clone();
             runtime.spawn(async move {
-                if let Err(error) = client.drafts.put(&draft).await {
-                    log::debug!("Failed to flush draft on exit: {error:#}");
+                match client.drafts.put(&draft).await {
+                    Ok(_) => drafts::remove(&draft.session_id, draft.updated_at),
+                    Err(error) => log::debug!("Failed to flush draft on exit: {error:#}"),
                 }
                 let _ = tx.send(());
             });
@@ -144,6 +289,7 @@ impl ConsoleDesktopApp {
                 break;
             }
         }
+        crate::persistence::cache::finish_writes(Duration::from_millis(200));
     }
 
     /// Drop the floating composer's draft everywhere it may have been stored.
@@ -176,6 +322,7 @@ impl ConsoleDesktopApp {
         self.draft_push_generations
             .insert(FLOATING_KEY.to_string(), generation);
         self.drafts_push_pending.remove(FLOATING_KEY);
+        self.forget_unsynced_draft(FLOATING_KEY, i64::MAX);
         let mut clients: Vec<_> = self
             .environments
             .iter()
@@ -234,10 +381,10 @@ impl ConsoleDesktopApp {
             .map(|leaf| leaf.id.clone())
     }
 
-    /// The draft as the server stores it. `None` when the chat has no local draft state to push.
-    fn build_server_draft(&self, session_id: &str) -> Option<ChatDraft> {
+    /// The draft as the server stores it; empty when it was cleared here.
+    fn build_server_draft(&self, session_id: &str) -> ChatDraft {
         let local = self.drafts.get(session_id);
-        Some(ChatDraft {
+        ChatDraft {
             session_id: session_id.to_string(),
             text: local.map(|draft| draft.prompt.clone()).unwrap_or_default(),
             mentions: local
@@ -255,9 +402,14 @@ impl ConsoleDesktopApp {
                 })
                 .unwrap_or_default(),
             comments: Vec::new(),
-            updated_at: chrono::Utc::now().timestamp_millis(),
+            // When it was edited, not when it is sent: a draft that waited for
+            // the network must not beat a newer one from another device.
+            updated_at: local.map_or_else(
+                || chrono::Utc::now().timestamp_millis(),
+                |draft| draft.updated_at,
+            ),
             floating: local.and_then(|draft| draft.floating.clone()),
-        })
+        }
     }
 
     /// Adopt the draft bundled in a session bootstrap response, if any.
@@ -285,20 +437,19 @@ impl ConsoleDesktopApp {
             .drafts
             .get(&session_id)
             .map(|draft| draft.updated_at)
+            // A clear leaves no draft here, only the unsynced record of it.
+            .max(
+                self.unsynced_drafts
+                    .get(&session_id)
+                    .map(|saved| saved.draft.updated_at),
+            )
             .unwrap_or(0);
         if remote.updated_at <= local_ms {
             return;
         }
+        self.forget_unsynced_draft(&session_id, remote.updated_at);
 
-        let mentions: Vec<ComposerMention> = remote
-            .mentions
-            .iter()
-            .map(|mention| ComposerMention {
-                range: mention.start as usize..mention.end as usize,
-                path: mention.path.clone(),
-                label: mention.label.clone(),
-            })
-            .collect();
+        let mentions = composer_mentions(&remote);
 
         let attachments = self
             .drafts
@@ -321,24 +472,9 @@ impl ConsoleDesktopApp {
             self.drafts.insert(
                 session_id.clone(),
                 InMemoryDraft {
-                    prompt: remote.text.clone(),
-                    updated_at: remote.updated_at,
-                    mentions: remote
-                        .mentions
-                        .iter()
-                        .map(|mention| InMemoryDraftMention {
-                            start: mention.start as usize,
-                            end: mention.end as usize,
-                            path: mention.path.clone(),
-                            label: Some(mention.label.clone()),
-                        })
-                        .collect(),
-                    context_files: console_shared::composer::mentions::context_file_paths(
-                        &mentions,
-                    ),
                     attachments,
                     annotations,
-                    floating: remote.floating.clone(),
+                    ..in_memory_draft(&remote)
                 },
             );
             if session_id != FLOATING_KEY
@@ -445,6 +581,15 @@ impl ConsoleDesktopApp {
             cx.update(|cx| {
                 if let Some(app) = entity.upgrade() {
                     app.update(cx, |this, cx| {
+                        // What this device has not handed over yet is newer
+                        // than what the server just listed.
+                        for (id, saved) in &this.unsynced_drafts {
+                            if saved.draft.text.trim().is_empty() {
+                                all.remove(id);
+                            } else {
+                                all.insert(id.clone());
+                            }
+                        }
                         all.retain(|id| {
                             this.find_session(id).is_some()
                                 && this.pane_showing_session(id).is_none()

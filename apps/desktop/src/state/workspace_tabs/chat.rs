@@ -188,7 +188,7 @@ impl ConsoleDesktopApp {
                     let session_id = this.active_session_for_pane(&edit_pane_id);
                     let attachments = this.attachments_for_pane(&edit_pane_id);
                     let annotations = this.annotations_for_pane(&edit_pane_id);
-                    this.save_draft_for_session_with_context(
+                    let changed = this.save_draft_for_session_with_context(
                         session_id.as_deref(),
                         &text,
                         &mentions,
@@ -204,7 +204,9 @@ impl ConsoleDesktopApp {
                         {
                             this.sidebar_draft_ids.remove(&session_id);
                         }
-                        this.schedule_draft_push(session_id, cx);
+                        if changed {
+                            this.schedule_draft_push(session_id, cx);
+                        }
                     }
                 }
                 ComposerEvent::HistoryRecalled {
