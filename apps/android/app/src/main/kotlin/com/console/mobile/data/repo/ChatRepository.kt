@@ -766,9 +766,8 @@ class ChatRepository(
             current.copy(attachments = current.attachments.map { if (images.any { i -> i.id == it.id }) it.withUpload(uploading = true) else it })
         }
         scope.launch {
-            val api = apiFor(sessionId)
             for (image in images) {
-                val path = uploadImage(api, sessionId, image)
+                val path = uploadImage(sessionId, image)
                 var kept = false
                 chats.update(sessionId) { current ->
                     kept = current.attachments.any { it.id == image.id }
@@ -784,13 +783,12 @@ class ChatRepository(
 
     /** The image's server path, or null when it could not be uploaded. */
     private suspend fun uploadImage(
-        api: ConsoleApi,
         sessionId: String,
         image: ImageAttachment,
     ): String? {
         repeat(IMAGE_UPLOAD_TRIES) { attempt ->
             try {
-                return withContext(Dispatchers.IO) { api.uploadFile(sessionId, "image", image.bytes, image.mimeType).path }
+                return withContext(Dispatchers.IO) { apiFor(sessionId).uploadFile(sessionId, "image", image.bytes, image.mimeType).path }
             } catch (_: IOException) {
                 // Not after the last try: the caller is waiting to send the image inline.
                 if (attempt < IMAGE_UPLOAD_TRIES - 1) NetworkMonitor.waitForRetry(RunStreamController.RECONNECT_BACKOFF_MS[attempt])
@@ -808,10 +806,9 @@ class ChatRepository(
     ) {
         if (paths.isEmpty()) return
         scope.launch {
-            val api = apiFor(sessionId)
             for (path in paths) {
                 try {
-                    withContext(Dispatchers.IO) { api.deleteUpload(sessionId, path) }
+                    withContext(Dispatchers.IO) { apiFor(sessionId).deleteUpload(sessionId, path) }
                 } catch (_: Exception) {
                     // The server's sweeper reclaims what a failed delete leaves behind.
                 }
@@ -838,9 +835,8 @@ class ChatRepository(
             )
         }
         scope.launch {
-            val api = apiFor(sessionId)
             try {
-                val path = withContext(Dispatchers.IO) { api.createPaste(sessionId, text).path }
+                val path = withContext(Dispatchers.IO) { apiFor(sessionId).createPaste(sessionId, text).path }
                 chats.update(sessionId) { current ->
                     current.copy(
                         input = current.input.replaceFirst(token, "@$path "),
@@ -915,13 +911,12 @@ class ChatRepository(
                     draftUpdatedAt = System.currentTimeMillis(),
                 )
             }
-            val api = apiFor(sessionId)
             for ((index, file) in files.withIndex()) {
                 val placeholder = placeholders[index]
                 try {
                     val path =
                         withContext(Dispatchers.IO) {
-                            api
+                            apiFor(sessionId)
                                 .uploadFile(uploadTo, file.fileName, file.bytes, file.mimeType) { sent ->
                                     val percent = (sent * 100 / file.bytes.size.coerceAtLeast(1)).coerceIn(0, 100)
                                     chats.update(sessionId) { current ->
@@ -1000,12 +995,11 @@ class ChatRepository(
         files: List<StagedFile>,
     ): Pair<List<String>, List<String>> =
         withContext(Dispatchers.IO) {
-            val api = apiFor(sessionId)
             val paths = mutableListOf<String>()
             val errors = mutableListOf<String>()
             for (file in files) {
                 try {
-                    paths += api.uploadFile(sessionId, file.fileName, file.bytes, file.mimeType).path
+                    paths += apiFor(sessionId).uploadFile(sessionId, file.fileName, file.bytes, file.mimeType).path
                 } catch (e: Exception) {
                     errors += "${file.fileName}: ${e.message ?: "upload failed"}"
                 }
@@ -1761,9 +1755,9 @@ class ChatRepository(
     ): List<ImageAttachment> {
         if (attachments.none { it.uploadedPath == null }) return attachments
         // No server for this chat: the send itself reports it.
-        val api = router.serverIdFor(sessionId)?.let { router.apiForServer(it) } ?: return attachments
+        if (router.serverIdFor(sessionId)?.let { router.apiForServer(it) } == null) return attachments
         return attachments.map { image ->
-            if (image.uploadedPath != null) image else uploadImage(api, sessionId, image)?.let { image.withUpload(path = it, uploading = false) } ?: image
+            if (image.uploadedPath != null) image else uploadImage(sessionId, image)?.let { image.withUpload(path = it, uploading = false) } ?: image
         }
     }
 
@@ -1948,7 +1942,17 @@ class ChatRepository(
         val session = chats.get(sessionId)
         val q = session.queuedPrompt ?: return
         scope.launch {
+            val attachments: List<ImageAttachment>
             try {
+                // Decoded first: a damaged image must not cost the user the queued prompt.
+                attachments =
+                    q.attachments.map {
+                        ImageAttachment(
+                            id = UUID.randomUUID().toString(),
+                            bytes = android.util.Base64.decode(it.data_, android.util.Base64.DEFAULT),
+                            mimeType = it.mime_type,
+                        )
+                    }
                 withContext(Dispatchers.IO) { apiFor(sessionId).deleteQueuedPrompt(sessionId, q.id) }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
@@ -1957,14 +1961,6 @@ class ChatRepository(
             }
             loadQueuedPrompt(sessionId)
             chats.update(sessionId) { current ->
-                val attachments =
-                    q.attachments.map {
-                        ImageAttachment(
-                            id = UUID.randomUUID().toString(),
-                            bytes = android.util.Base64.decode(it.data_, android.util.Base64.DEFAULT),
-                            mimeType = it.mime_type,
-                        )
-                    }
                 current.copy(
                     queuedPrompt = null,
                     input = q.prompt,
