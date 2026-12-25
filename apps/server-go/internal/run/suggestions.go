@@ -18,12 +18,16 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/suggestions"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 	consolev1 "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/session"
 )
 
 const (
 	suggestionTimeout    = 15 * time.Second
 	maxSuggestionTurns   = 3
 	maxToolDigestEntries = 8
+	// suggestionPrompts is how many user rows to read back: maxSuggestionTurns
+	// plus room for the wake-ups between them, which are skipped.
+	suggestionPrompts = 4 * maxSuggestionTurns
 )
 
 // SuggestionsNotification carries the chips for one chat.
@@ -93,10 +97,11 @@ func (s *Service) cancelSuggestions(sessionID string) {
 }
 
 func (s *Service) generateSuggestions(ctx context.Context, sessionID, providerID, modelID, ref string, pins *accountPins) []string {
-	history, err := s.LoadHistory(sessionID)
+	splits, err := s.sessions.LoadSplit(sessionID, session.SplitQuery{RecentPrompts: suggestionPrompts})
 	if err != nil {
 		return nil
 	}
+	history, _ := decodeSplits(splits)
 	in, ok := suggestionInput(history)
 	if !ok {
 		return nil

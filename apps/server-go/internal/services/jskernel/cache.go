@@ -1,9 +1,6 @@
 package jskernel
 
-import (
-	"strings"
-	"sync"
-)
+import "sync"
 
 // Cache keeps one runtime per key, evicting the least recently used when the
 // capacity is exceeded. Eviction only drops the map entry: a caller still
@@ -64,22 +61,6 @@ func (c *Cache[T]) Drop(key string) {
 			return
 		}
 	}
-}
-
-// DropPrefix forgets every key with the prefix, so a caller keyed by
-// session:mode can reset one session's kernels in one call.
-func (c *Cache[T]) DropPrefix(prefix string) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	kept := c.order[:0]
-	for _, key := range c.order {
-		if strings.HasPrefix(key, prefix) {
-			delete(c.entries, key)
-			continue
-		}
-		kept = append(kept, key)
-	}
-	c.order = kept
 }
 
 // Len reports how many entries are live, for status surfaces and tests.

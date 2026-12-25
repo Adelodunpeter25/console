@@ -137,9 +137,6 @@ func RegisterRunRoutes(app *fiber.App, runs *run.Service) {
 		})
 	})
 
-	// GET /api/sessions/:id/context — estimated context-window occupancy
-	// for the footer ring. Served from the per-session cache when the
-	// message count hasn't moved; recomputed otherwise.
 	app.Get("/api/sessions/:id/background-work", func(c fiber.Ctx) error {
 		items := runs.BackgroundWorkManager().List(c.Params("id"))
 		return c.JSON(fiber.Map{"success": true, "data": items})
@@ -364,23 +361,6 @@ func RegisterRunRoutes(app *fiber.App, runs *run.Service) {
 			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"success": false, "error": "encode failed"})
 		}
 		return c.JSON(fiber.Map{"success": true, "data": data})
-	})
-
-	// GET /api/sessions/:id/queue/all — every queued prompt, next to run first.
-	app.Get("/api/sessions/:id/queue/all", func(c fiber.Ctx) error {
-		queue, err := runs.QueuedPrompts(c.Params("id"))
-		if err != nil {
-			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"success": false, "error": err.Error()})
-		}
-		items := make([]any, 0, len(queue))
-		for i := range queue {
-			item, err := run.QueuedPromptData(&queue[i])
-			if err != nil {
-				return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"success": false, "error": "encode failed"})
-			}
-			items = append(items, item)
-		}
-		return c.JSON(fiber.Map{"success": true, "data": fiber.Map{"queuedPrompts": items}})
 	})
 
 	// DELETE /api/sessions/:id/queue/:queueId — discard one queued prompt.

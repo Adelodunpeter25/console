@@ -13,10 +13,10 @@ type loopStream = stream.Stream[loop.Event]
 
 // runAgentEvents pumps one agent's flat provider stream into the desktop wire
 // vocabulary. Terminal metrics are logged once per turn.
-func (s *Service) runAgentEvents(ctx context.Context, sessionID, providerID, modelID string, usage *loop.UsageTracker, events *loopStream, hub *Hub) error {
+func (s *Service) runAgentEvents(ctx context.Context, sessionID, providerID, modelID string, agent *loop.Agent, events *loopStream, hub *Hub) error {
 	turner := newTurnTranslator(hub)
 	defer func() {
-		total := usage.Snapshot().Total()
+		total := agent.Usage.Snapshot().Total()
 		slog.Info("run usage", "session", sessionID, "provider", providerID, "model", modelID,
 			"turns", total.Turns, "input", total.Input, "cacheRead", total.CacheRead,
 			"cacheWrite", total.CacheWrite, "output", total.Output, "coldMisses", total.ColdMisses,
@@ -30,15 +30,15 @@ func (s *Service) runAgentEvents(ctx context.Context, sessionID, providerID, mod
 			turner.flushTools()
 			if err != nil {
 				if errors.Is(err, context.Canceled) || ctx.Err() != nil {
-					s.broadcastContextUsage(ctx, sessionID, hub)
+					s.broadcastContextUsage(ctx, sessionID, hub, agent.Transcript())
 					return context.Canceled
 				}
 				hub.Broadcast(loop.Event{Kind: loop.EventError, Text: err.Error()})
 				s.notifyEvent(ctx, sessionID, loop.Event{Kind: loop.EventError, Text: err.Error()})
-				s.broadcastContextUsage(ctx, sessionID, hub)
+				s.broadcastContextUsage(ctx, sessionID, hub, agent.Transcript())
 				return err
 			}
-			s.broadcastContextUsage(ctx, sessionID, hub)
+			s.broadcastContextUsage(ctx, sessionID, hub, agent.Transcript())
 			return nil
 		}
 		turner.translate(event)

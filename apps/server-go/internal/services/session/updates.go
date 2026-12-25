@@ -1,11 +1,10 @@
 // Session mutations beyond create/list/load: restore, permanent delete,
-// field updates, status, subagents.
+// field updates, status.
 package session
 
 import (
 	"database/sql"
 	"fmt"
-	"github.com/MoeForge/moego/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -261,11 +260,7 @@ func (s *Service) Header(sessionID string) (*types.SessionHeader, error) {
 // HeaderIncludingDeleted returns the indexed header even for a
 // soft-deleted (trashed) session; nil for an unknown id.
 func (s *Service) HeaderIncludingDeleted(sessionID string) (*types.SessionHeader, error) {
-	rows, err := s.manager.Global().Query(`
-		SELECT id, title, cwd, project_id, model_id, provider, approval_mode,
-			thinking_level, pinned_at, settled_at, snoozed_until, created_at, updated_at, message_count, status, deleted_at,
-			worktree_path, worktree_branch, worktree_repo, box_path, box_source, box_name, last_activity_at, last_read_at
-		FROM sessions WHERE id = ?`, sessionID)
+	rows, err := s.manager.Global().Query(`SELECT `+sessionColumns+` FROM sessions WHERE id = ?`, sessionID)
 	if err != nil {
 		return nil, err
 	}
@@ -625,54 +620,4 @@ func (s *Service) UpdateStatusOnly(sessionID, status string) error {
 	}
 	s.publishUpdated(sessionID)
 	return nil
-}
-
-// GetSubagents returns live (running) subagents
-// only, empty for unknown sessions.
-func (s *Service) GetSubagents(sessionID string) ([]types.SubagentInfo, error) {
-	projectID, ok, err := s.projectIDBySession(sessionID)
-	if err != nil {
-		return nil, err
-	}
-	if !ok {
-		return []types.SubagentInfo{}, nil
-	}
-	conn, err := s.manager.Session(sessionID, projectID)
-	if err != nil {
-		return nil, err
-	}
-	rows, err := conn.Query(`
-		SELECT id, parent_tool_call_id, name, role, prompt, current_turn,
-			status, summary, error, activities, created_at, updated_at
-		FROM session_subagents WHERE status = 'running' ORDER BY created_at ASC`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := make([]types.SubagentInfo, 0)
-	for rows.Next() {
-		var info types.SubagentInfo
-		var summary, errText sql.NullString
-		var activities string
-		if err := rows.Scan(&info.SubagentID, &info.ParentToolCallID, &info.Name,
-			&info.Role, &info.Prompt, &info.CurrentTurn, &info.Status,
-			&summary, &errText, &activities, &info.CreatedAt, &info.UpdatedAt); err != nil {
-			return nil, err
-		}
-		if summary.Valid {
-			info.Summary = &summary.String
-		}
-		if errText.Valid {
-			info.Error = &errText.String
-		}
-		info.Activities = []types.SubagentActivityItem{}
-		if activities != "" {
-			var parsed []types.SubagentActivityItem
-			if err := json.Unmarshal([]byte(activities), &parsed); err == nil {
-				info.Activities = parsed
-			}
-		}
-		out = append(out, info)
-	}
-	return out, rows.Err()
 }

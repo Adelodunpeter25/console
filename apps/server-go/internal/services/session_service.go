@@ -305,16 +305,12 @@ func (s *SessionService) LoadPrompt(sessionID string) (string, error) {
 	return s.inner.LoadPrompt(sessionID)
 }
 
-func (s *SessionService) ClearPrompt(sessionID string) error {
-	return s.inner.ClearPrompt(sessionID)
+func (s *SessionService) SaveCompactionResume(sessionID, signature, resume string) error {
+	return s.inner.SaveCompactionResume(sessionID, signature, resume)
 }
 
-func (s *SessionService) ClearCompaction(sessionID string) error {
-	return s.inner.ClearCompaction(sessionID)
-}
-
-func (s *SessionService) LoadSplit(sessionID string) ([]session.StoredSplit, error) {
-	return s.inner.LoadSplit(sessionID)
+func (s *SessionService) LoadSplit(sessionID string, q session.SplitQuery) ([]session.StoredSplit, error) {
+	return s.inner.LoadSplit(sessionID, q)
 }
 
 // Cross-chat reference operations (see services/session/reference.go).
@@ -544,10 +540,6 @@ func (s *SessionService) UpdateStatusOnly(sessionID, status string) error {
 	return s.inner.UpdateStatusOnly(sessionID, status)
 }
 
-func (s *SessionService) GetSubagents(sessionID string) ([]types.SubagentInfo, error) {
-	return s.inner.GetSubagents(sessionID)
-}
-
 func (s *SessionService) ProjectByDir(dir string) (string, error) {
 	return s.inner.ProjectByDir(dir)
 }
@@ -564,8 +556,8 @@ func (s *SessionService) UpdateMessage(sessionID, messageID string, data []byte)
 	return s.inner.UpdateMessage(sessionID, messageID, data)
 }
 
-func (s *SessionService) ReplaceMessages(sessionID string, messages []types.AgentMessage) error {
-	return s.inner.ReplaceMessages(sessionID, messages)
+func (s *SessionService) AppendInterruptedResult(sessionID, assistantID string, msg types.AgentMessage) error {
+	return s.inner.AppendInterruptedResult(sessionID, assistantID, msg)
 }
 
 func (s *SessionService) SaveSessionSuggestions(sessionID string, items []string) error {
@@ -584,16 +576,8 @@ func (s *SessionService) RecordFileChange(sessionID string, change types.Session
 	return s.inner.RecordFileChange(sessionID, change)
 }
 
-func (s *SessionService) GetSessionFileChanges(sessionID string, turnIndex int) ([]types.SessionFileChange, error) {
-	return s.inner.GetSessionFileChanges(sessionID, turnIndex)
-}
-
 func (s *SessionService) GetSessionFileChangesWithoutDiff(sessionID string, turnIndex int) ([]types.SessionFileChange, error) {
 	return s.inner.GetSessionFileChangesWithoutDiff(sessionID, turnIndex)
-}
-
-func (s *SessionService) GetFileChangeSummary(sessionID string, turnIndex int) (*session.FileChangeSummary, error) {
-	return s.inner.GetFileChangeSummary(sessionID, turnIndex)
 }
 
 func (s *SessionService) GetFileChangeDiff(sessionID, path string, turnIndex int) (*string, error) {

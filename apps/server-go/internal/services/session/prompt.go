@@ -44,16 +44,3 @@ func (s *Service) LoadPrompt(sessionID string) (string, error) {
 	}
 	return state, nil
 }
-
-func (s *Service) ClearPrompt(sessionID string) error {
-	projectID, ok, err := s.projectIDBySession(sessionID)
-	if err != nil || !ok {
-		return err
-	}
-	conn, err := s.manager.Session(sessionID, projectID)
-	if err != nil {
-		return err
-	}
-	_, err = conn.Exec(`DELETE FROM session_prompt`)
-	return err
-}

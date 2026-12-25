@@ -3,7 +3,6 @@ package session
 
 import (
 	"database/sql"
-	"github.com/MoeForge/moego/json"
 )
 
 // projectIDBySession returns the project id for a session and whether the
@@ -72,13 +71,4 @@ func derefString(p *string) string {
 
 func projectIDFrom(p *string) string {
 	return derefString(p)
-}
-
-func jsonEncodeMessage(i int, data json.RawMessage) string {
-	return jsonEncode(map[string]any{"index": i, "data": data})
-}
-
-func jsonEncode(v any) string {
-	raw, _ := json.Marshal(v)
-	return string(raw)
 }

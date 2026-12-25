@@ -334,6 +334,7 @@ func (c *promptCache) forget(sessionID string) {
 // sessionPrompt returns the session's prompt, restoring the saved one first
 // after a restart so the cached prefix is reproduced byte for byte.
 func (s *Service) sessionPrompt(sessionID string, opts systemprompt.BuildOptions) systemprompt.Result {
+	s.touchChat(sessionID)
 	if s.sessions != nil && !s.prompts.has(sessionID) {
 		if raw, err := s.sessions.LoadPrompt(sessionID); err == nil && raw != "" {
 			var st promptState

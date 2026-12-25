@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/compaction"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/loop"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/systemprompt"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/tools"
@@ -13,7 +14,7 @@ import (
 // countUserMessages returns how many user messages a decoded history holds,
 // which is the zero-based index of the next turn.
 func countUserMessages(history []any) int {
-	n := 0
+	n := compaction.Turns(history)
 	for _, msg := range history {
 		if user, ok := msg.(loop.UserMessage); ok && !user.Synthetic {
 			n++
@@ -100,6 +101,11 @@ func withoutTool(list []tools.Tool, name string) []tools.Tool {
 // ranCode reports whether the conversation holds a code script.
 func ranCode(history []any) bool {
 	for _, message := range history {
+		// Which tools the summarized part used is not kept; assume code, as
+		// nearly every step is a script.
+		if _, summarized := message.(compaction.Resumed); summarized {
+			return true
+		}
 		assistant, ok := asAssistant(message)
 		if !ok {
 			continue
@@ -113,7 +119,6 @@ func ranCode(history []any) bool {
 	return false
 }
 
-// systemSections labels the built prompt's blocks for request breakdowns.
 // hitRate is the share of input tokens served from cache, as a percentage.
 func hitRate(u loop.RunUsage) string {
 	all := u.Input + u.CacheRead + u.CacheWrite
@@ -133,6 +138,7 @@ func nonEmpty(in []string) []string {
 	return out
 }
 
+// systemSections labels the built prompt's blocks for request breakdowns.
 func systemSections(sections []systemprompt.Section) []loop.NamedText {
 	out := make([]loop.NamedText, len(sections))
 	for i, section := range sections {

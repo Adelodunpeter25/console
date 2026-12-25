@@ -46,7 +46,7 @@ func (s *Service) Compact(ctx context.Context, sessionID string) error {
 	}
 	model := s.resolveModel(ctx, header.Provider, header.ModelID)
 	prompt := s.sessionPrompt(sessionID, systemprompt.BuildOptions{Cwd: header.Cwd, Model: header.ModelID})
-	history, err := s.LoadHistory(sessionID)
+	history, err := s.LoadHistory(sessionID, withImages)
 	if err != nil {
 		return err
 	}
@@ -57,7 +57,7 @@ func (s *Service) Compact(ctx context.Context, sessionID string) error {
 	if reused {
 		trustFrom = checkpoint.PrefixLen()
 	} else {
-		working = history
+		working = compaction.Expand(history)
 	}
 	defs := tools.NewRegistry(tools.DefaultTools()...).Definitions()
 	if reused && compaction.EstimatePayloadTokens(working[trustFrom:], "", nil).Tokens < minTokensSinceCompaction {

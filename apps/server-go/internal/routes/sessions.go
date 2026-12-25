@@ -28,40 +28,6 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/utils"
 )
 
-// subagentToProto converts a service row to the canonical wire type.
-// Activity args cross as raw JSON bytes; counts narrow to int32.
-func subagentToProto(s types.SubagentInfo) *consolev1.SubagentInfo {
-	out := &consolev1.SubagentInfo{
-		SubagentId: s.SubagentID, ParentToolCallId: s.ParentToolCallID,
-		Name: s.Name, Role: s.Role, Prompt: s.Prompt,
-		CurrentTurn: int32(s.CurrentTurn),
-		Status:      s.Status, CreatedAt: s.CreatedAt, UpdatedAt: s.UpdatedAt,
-	}
-	if s.Summary != nil {
-		out.Summary = s.Summary
-	}
-	if s.Error != nil {
-		out.Error = s.Error
-	}
-	for _, a := range s.Activities {
-		item := &consolev1.SubagentActivityItem{
-			TurnIndex: int32(a.TurnIndex), ToolCallId: a.ToolCallID,
-			ToolName: a.ToolName, Status: a.Status,
-		}
-		if a.Summary != nil {
-			item.Summary = a.Summary
-		}
-		if len(a.Args) > 0 {
-			item.Args = append([]byte(nil), a.Args...)
-		}
-		if a.Error != nil {
-			item.Error = a.Error
-		}
-		out.Activities = append(out.Activities, item)
-	}
-	return out
-}
-
 func sessionBoxToProto(b *types.SessionBox) *consolev1.SessionBox {
 	if b == nil {
 		return nil
@@ -911,21 +877,10 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 		})
 	})
 
-	// GET /api/sessions/:id/subagents — live (running) subagents.
+	// GET /api/sessions/:id/subagents — always empty, since subagents are only
+	// reported on the run stream. Older Android apps ask on every chat they open.
 	h.Get("/:id/subagents", func(c fiber.Ctx) error {
-		subagents, err := sessions.GetSubagents(c.Params("id"))
-		if err != nil {
-			return sessionError(c, fiber.StatusInternalServerError, err.Error())
-		}
-		items := make([]*consolev1.SubagentInfo, 0, len(subagents))
-		for _, sub := range subagents {
-			items = append(items, subagentToProto(sub))
-		}
-		data, err := marshalProtoList(items)
-		if err != nil {
-			return sessionError(c, fiber.StatusInternalServerError, "encode failed")
-		}
-		return c.JSON(fiber.Map{"success": true, "data": data})
+		return c.JSON(fiber.Map{"success": true, "data": []any{}})
 	})
 
 	// GET /api/sessions/:id/suggestions — the latest follow-up prompts, kept
@@ -961,9 +916,7 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 		if turnStr := c.Query("turnIndex"); turnStr != "" {
 			turnIndex = fiber.Query[int](c, "turnIndex", 0)
 		}
-		var changes []types.SessionFileChange
-		var err error
-		changes, err = sessions.GetSessionFileChangesWithoutDiff(sessionID, turnIndex)
+		changes, err := sessions.GetSessionFileChangesWithoutDiff(sessionID, turnIndex)
 		if err != nil {
 			return sessionError(c, fiber.StatusInternalServerError, err.Error())
 		}
@@ -973,29 +926,6 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 			return sessionError(c, fiber.StatusInternalServerError, "encode failed")
 		}
 		return c.JSON(fiber.Map{"success": true, "data": data})
-	})
-
-	// GET /api/sessions/:id/changes/summary — totals over the same rows as
-	// /changes, with the same optional turnIndex filter.
-	h.Get("/:id/changes/summary", func(c fiber.Ctx) error {
-		sessionID := c.Params("id")
-		turnIndex := -1
-		if turnStr := c.Query("turnIndex"); turnStr != "" {
-			turnIndex = fiber.Query[int](c, "turnIndex", 0)
-		}
-		summary, err := sessions.GetFileChangeSummary(sessionID, turnIndex)
-		if err != nil {
-			return sessionError(c, fiber.StatusInternalServerError, err.Error())
-		}
-		raw, err := protoMarshal.Marshal(&consolev1.FileChangeSummary{
-			Files:     uint32(summary.Files),
-			Additions: uint32(summary.Additions),
-			Deletions: uint32(summary.Deletions),
-		})
-		if err != nil {
-			return sessionError(c, fiber.StatusInternalServerError, "encode failed")
-		}
-		return c.JSON(fiber.Map{"success": true, "data": json.RawMessage(raw)})
 	})
 
 	// GET /api/sessions/:id/changes/diff — raw diff text for a specific file change.

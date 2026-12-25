@@ -4,6 +4,8 @@ import (
 	"log/slog"
 	"sync"
 
+	"github.com/MoeForge/moego/json"
+
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/compaction"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/loop"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/session"
@@ -12,6 +14,12 @@ import (
 type compactionStore struct {
 	mu      sync.Mutex
 	entries map[string]*compaction.Checkpoint
+}
+
+func (c *compactionStore) forget(sessionID string) {
+	c.mu.Lock()
+	delete(c.entries, sessionID)
+	c.mu.Unlock()
 }
 
 // checkpoint returns the session's checkpoint. On first use after a restart it
@@ -33,7 +41,11 @@ func (s *Service) checkpoint(sessionID string) *compaction.Checkpoint {
 			slog.Warn("load compaction checkpoint failed", "session", sessionID, "error", err)
 		} else if stored != nil {
 			if prefix, ok := decodePrefix(stored.Prefix); ok {
-				cp.Restore(stored.Covered, stored.Signature, prefix)
+				var resume *compaction.Resumed
+				if stored.Resume != "" {
+					_ = json.Unmarshal([]byte(stored.Resume), &resume)
+				}
+				cp.Restore(stored.Covered, stored.Signature, prefix, resume)
 			}
 		}
 	}
