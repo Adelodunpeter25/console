@@ -8,6 +8,7 @@ import (
 	device "github.com/Adelodunpeter25/console/apps/server-go/internal/services/device"
 	"github.com/MoeForge/moego/json"
 	"log/slog"
+	"sync/atomic"
 	"time"
 
 	"github.com/Adelodunpeter25/sim-go/sdk"
@@ -134,7 +135,7 @@ func registerDeviceRoutes(app *fiber.App, svc *device.Service) {
 
 	h.Get("/:id/stream", func(c fiber.Ctx) error {
 		// Attach before upgrading so not-booted / bad platform stay HTTP errors.
-		st, err := svc.OpenStream(c.RequestCtx(), c.Query("platform"), c.Params("id"), sdk.ParseQuality(func(k string) string { return c.Query(k) }))
+		viewer, err := svc.OpenStream(c.RequestCtx(), c.Query("platform"), c.Params("id"), sdk.ParseQuality(func(k string) string { return c.Query(k) }))
 		if err != nil {
 			return deviceFail(c, err)
 		}
@@ -145,10 +146,10 @@ func registerDeviceRoutes(app *fiber.App, svc *device.Service) {
 					slog.Error("device stream panic", "panic", r)
 				}
 			}()
-			device.PumpStream(newDeviceWSConn(conn), st)
+			device.PumpStream(newDeviceWSConn(conn), viewer)
 		})
 		if wsErr != nil {
-			_ = st.Close()
+			viewer.Close()
 			return deviceFail(c, errors.Join(device.ErrBadRequest, wsErr))
 		}
 		return nil
@@ -157,16 +158,24 @@ func registerDeviceRoutes(app *fiber.App, svc *device.Service) {
 
 // deviceWSConn adapts fasthttp/websocket to device.StreamConn.
 type deviceWSConn struct {
-	conn *websocket.Conn
+	conn     *websocket.Conn
+	stopping atomic.Bool
 }
 
 func newDeviceWSConn(conn *websocket.Conn) *deviceWSConn {
+	w := &deviceWSConn{conn: conn}
 	conn.SetReadLimit(deviceMaxInput)
-	_ = conn.SetReadDeadline(time.Now().Add(device.DeviceStreamPongTTL))
-	conn.SetPongHandler(func(string) error {
-		return conn.SetReadDeadline(time.Now().Add(device.DeviceStreamPongTTL))
-	})
-	return &deviceWSConn{conn: conn}
+	_ = w.extendRead()
+	conn.SetPongHandler(func(string) error { return w.extendRead() })
+	return w
+}
+
+func (w *deviceWSConn) extendRead() error {
+	err := w.conn.SetReadDeadline(time.Now().Add(device.DeviceStreamPongTTL))
+	if w.stopping.Load() {
+		err = w.conn.SetReadDeadline(time.Now())
+	}
+	return err
 }
 
 func (w *deviceWSConn) write(kind int, data []byte) error {
@@ -197,13 +206,15 @@ func (w *deviceWSConn) WriteClose() error {
 	return w.write(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseNormalClosure, ""))
 }
 
-// CloseConn tears the underlying connection down so a blocked ReadText
-// returns. PumpStream calls it before returning from the upgrade handler:
-// fasthttp releases the hijacked connection on return, and a read that
-// outlives the handler dereferences a released conn and crashes the
-// server (seen in production as a SIGSEGV inside fasthttp's hijackConn).
-func (w *deviceWSConn) CloseConn() {
-	_ = w.conn.Close()
+// StopReading ends a blocked ReadText. PumpStream calls it before returning
+// from the upgrade handler: fasthttp releases the hijacked connection on
+// return, and a read that outlives the handler dereferences a released conn
+// and crashes the server (seen in production as a SIGSEGV inside fasthttp's
+// hijackConn). Closing would not do: fasthttp ignores it until the handler
+// returns.
+func (w *deviceWSConn) StopReading() {
+	w.stopping.Store(true)
+	_ = w.conn.SetReadDeadline(time.Now())
 }
 
 func (w *deviceWSConn) ReadText() ([]byte, error) {
@@ -212,7 +223,7 @@ func (w *deviceWSConn) ReadText() ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		_ = w.conn.SetReadDeadline(time.Now().Add(device.DeviceStreamPongTTL))
+		_ = w.extendRead()
 		if typ == websocket.TextMessage {
 			return data, nil
 		}

@@ -266,6 +266,9 @@ func New(cfg Config) (*fiber.App, *run.Service, func()) {
 	deviceSvc := device.NewService()
 	registerDeviceRoutes(app, deviceSvc)
 	runSvc.SetDevices(deviceSvc)
+	deviceSvc.ShutdownUnused(func() time.Duration {
+		return time.Duration(settings.NewService().Load().Devices.ShutdownAfterMinutes) * time.Minute
+	}, runSvc.Busy)
 	registerAssistRoutes(app, services.NewSessionService(cfg.DB), fs.NewFsService(), skills.NewService())
 	registerChromeImportRoutes(app, runSvc.BrowserManager())
 	RegisterBrowserRoutes(app, runSvc.BrowserManager())

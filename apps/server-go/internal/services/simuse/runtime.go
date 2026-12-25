@@ -18,9 +18,6 @@ type Runtime struct {
 	sessionID string
 	mu        sync.Mutex
 	sessions  map[string]*sdk.Session
-	// Test seams: nil means the real sdk client.
-	listFn    func(ctx context.Context) ([]sdk.Device, error)
-	restoreFn func(ctx context.Context, platform, id string) error
 }
 
 func NewRuntime(m *Manager, sessionID string) (*Runtime, error) {

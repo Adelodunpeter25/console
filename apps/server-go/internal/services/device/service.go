@@ -35,18 +35,36 @@ const (
 	deviceBootTimeout   = 5 * time.Minute
 	DeviceStreamPongTTL = 60 * time.Second
 	deviceStreamPing    = DeviceStreamPongTTL * 9 / 10
-	// Max wait for the read goroutine to acknowledge a forced close before
-	// the upgrade handler returns (it is normally st.WriteClose-fast: the
-	// unblocked read errors out in milliseconds).
+	// Max wait for the read goroutine before the upgrade handler returns. The
+	// unblocked read normally errors out in milliseconds.
 	deviceReaderWait = 5 * time.Second
+	// A player skips to the next key frame when its decoder has more than 4
+	// pictures waiting, unless it is told that they are a catch-up.
+	replayNotice = 4
 )
+
+// deviceListTTL is how long the agent's actions reuse a device list: every
+// fresh one runs adb several times.
+const deviceListTTL = 10 * time.Second
 
 type Service struct {
 	client *sdk.Client
+
+	mu       sync.Mutex
+	live     map[string]*live
+	starting int
+	devices  []sdk.Device
+	listedAt time.Time
+	// booted holds the devices this server started while shutdownAfter was
+	// set, by the id asked for, and used when each device was last used.
+	booted        map[string]bool
+	used          map[string]time.Time
+	shutdownAfter func() time.Duration
+	stop          func()
 }
 
 func NewService() *Service {
-	return &Service{client: sdk.New()}
+	return &Service{client: sdk.New(), live: map[string]*live{}, booted: map[string]bool{}, used: map[string]time.Time{}}
 }
 
 // Client exposes the shared SDK client so the agent's sim kernel drives the
@@ -54,7 +72,46 @@ func NewService() *Service {
 func (s *Service) Client() *sdk.Client { return s.client }
 
 // Close tears down pooled helpers (idb companions, stream sessions).
-func (s *Service) Close() error { return s.client.Close() }
+func (s *Service) Close() error {
+	s.mu.Lock()
+	stop := s.stop
+	s.mu.Unlock()
+	if stop != nil {
+		stop()
+	}
+	return s.client.Close()
+}
+
+// Devices lists every device from the platforms' tools.
+func (s *Service) Devices(ctx context.Context) ([]sdk.Device, error) {
+	devs, err := s.client.ListAll(ctx)
+	if err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	s.devices, s.listedAt = devs, time.Now()
+	s.mu.Unlock()
+	return devs, nil
+}
+
+// RecentDevices is Devices, or a list a few seconds old (cached is true).
+func (s *Service) RecentDevices(ctx context.Context) (devs []sdk.Device, cached bool, err error) {
+	s.mu.Lock()
+	devs, cached = s.devices, time.Since(s.listedAt) < deviceListTTL
+	s.mu.Unlock()
+	if cached {
+		return devs, true, nil
+	}
+	devs, err = s.Devices(ctx)
+	return devs, false, err
+}
+
+// ForgetDevices makes the next RecentDevices list them again.
+func (s *Service) ForgetDevices() {
+	s.mu.Lock()
+	s.listedAt = time.Time{}
+	s.mu.Unlock()
+}
 
 func deviceState(d sdk.Device) string {
 	switch d.State {
@@ -75,7 +132,7 @@ func toDescriptor(d sdk.Device) *consolev1.DeviceDescriptor {
 }
 
 func (s *Service) List(ctx context.Context) ([]*consolev1.DeviceDescriptor, error) {
-	devs, err := s.client.ListAll(ctx)
+	devs, err := s.Devices(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -113,11 +170,6 @@ func (s *Service) Diagnostics(ctx context.Context) *consolev1.DeviceDiagnostics 
 	return out
 }
 
-// defaultAndroidRAMMB is the emulator RAM console requests unless the
-// operator overrides it via SIM_GO_ANDROID_RAM_MB (read live by sim-go at
-// boot; its own fallback is 4096).
-const defaultAndroidRAMMB = "6144"
-
 // Boot validates the platform, then boots in the background: Android waits
 // for boot_completed (minutes), so callers poll List instead of blocking.
 // Devices are slimmed as part of boot to keep the simulator lightweight.
@@ -125,23 +177,37 @@ func (s *Service) Boot(platform, id string) error {
 	if _, err := s.client.Driver(platform); err != nil {
 		return fmt.Errorf("%w: %v", ErrInvalidPlatform, err)
 	}
-	if platform == "android" {
-		if _, ok := os.LookupEnv("SIM_GO_ANDROID_RAM_MB"); !ok {
-			os.Setenv("SIM_GO_ANDROID_RAM_MB", defaultAndroidRAMMB)
-		}
-	}
 	go func() {
 		defer crashreport.Recover()
 		ctx, cancel := context.WithTimeout(context.Background(), deviceBootTimeout)
 		defer cancel()
-		if err := s.client.BootWith(ctx, platform, id, sdk.BootOptions{Slim: true}); err != nil {
+		if err := s.BootAndWait(ctx, platform, id, true); err != nil {
 			slog.Warn("device boot failed", "platform", platform, "id", id, "error", err)
 		}
 	}()
 	return nil
 }
 
+// BootAndWait boots a device and waits until it is ready.
+func (s *Service) BootAndWait(ctx context.Context, platform, id string, slim bool) error {
+	defer s.ForgetDevices()
+	running, _ := s.client.IsBooted(ctx, platform, id)
+	err := s.client.BootWith(ctx, platform, id, sdk.BootOptions{Slim: slim})
+	s.mu.Lock()
+	after := s.shutdownAfter
+	s.mu.Unlock()
+	if !running && after != nil && after() > 0 {
+		if now, _ := s.client.IsBooted(ctx, platform, id); now {
+			s.mu.Lock()
+			s.booted[id], s.used[id] = true, time.Now()
+			s.mu.Unlock()
+		}
+	}
+	return err
+}
+
 func (s *Service) Shutdown(ctx context.Context, platform, id string) error {
+	defer s.ForgetDevices()
 	return s.client.Shutdown(ctx, platform, id)
 }
 
@@ -156,7 +222,7 @@ func (s *Service) ShutdownAll(ctx context.Context) error {
 		if deviceState(d) != "booted" {
 			continue
 		}
-		if err := s.client.Shutdown(ctx, d.Platform, d.ID); err != nil {
+		if err := s.Shutdown(ctx, d.Platform, d.ID); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", d.Name, err))
 		}
 	}
@@ -165,6 +231,7 @@ func (s *Service) ShutdownAll(ctx context.Context) error {
 
 // OpenApp installs a package path (.apk/.app) or launches a bundle/package id.
 func (s *Service) OpenApp(ctx context.Context, platform, id, app string) (string, error) {
+	s.Used(id)
 	if app == "" {
 		return "", fmt.Errorf("%w: app is required", ErrBadRequest)
 	}
@@ -184,6 +251,7 @@ func pixel(v *float64) int {
 // Interact dispatches a one-shot REST action. Unknown actions are treated
 // as hardware buttons (home, back, power, volume_up, ...).
 func (s *Service) Interact(ctx context.Context, platform, id string, a *consolev1.DeviceActionRequest) error {
+	s.Used(id)
 	switch a.Action {
 	case "tap":
 		return s.client.Tap(ctx, platform, id, pixel(a.X), pixel(a.Y))
@@ -235,15 +303,6 @@ func (s *Service) Screenshot(ctx context.Context, platform, id string) ([]byte, 
 	return os.ReadFile(out)
 }
 
-// OpenStream attaches a viewer to a booted device. Call before the
-// websocket upgrade so failures can still be plain HTTP errors.
-//
-// quality only applies when this viewer starts the device session; later
-// viewers join the running one as-is.
-func (s *Service) OpenStream(ctx context.Context, platform, id string, quality sdk.StreamQuality) (*sdk.Stream, error) {
-	return s.client.StreamWith(ctx, platform, id, quality)
-}
-
 // StreamConn is the slice of a websocket the pump needs. Writes happen
 // only from PumpStream's goroutine; ReadText is called from another.
 type StreamConn interface {
@@ -253,9 +312,8 @@ type StreamConn interface {
 	WriteFrame(tag byte, data []byte) error
 	WritePing() error
 	WriteClose() error
-	// CloseConn tears the underlying websocket down (unblocking a blocked
-	// ReadText) without implying any wire close status.
-	CloseConn()
+	// StopReading ends a blocked ReadText.
+	StopReading()
 	// ReadText blocks for the next text frame; non-text frames are skipped
 	// by the adapter. Any error ends the stream.
 	ReadText() ([]byte, error)
@@ -264,25 +322,24 @@ type StreamConn interface {
 // PumpStream serves one viewer until either side ends. Wire:
 //
 //	server -> viewer  text    DeviceStreamMeta
+//	server -> viewer  text    {"type":"replay","frames":n}: n pictures follow
+//	                          at once, to catch up with the live screen
 //	server -> viewer  binary  [tag] payload (description | key | delta)
-//	viewer -> server  text    sdk.Input JSON
+//	viewer -> server  text    sdk.Input JSON, or {"type":"replay"}
 //
-// plus a ping every ~54s. Closes st.
+// plus a ping every ~54s. Closes v.
 //
 // Lifecycle discipline (this used to crash the whole server): the reader
 // below runs on the hijacked fasthttp connection, which is released the
 // moment the upgrade handler returns. So on every exit path the handler
-// first closes the underlying websocket (unblocking the reader), then waits
-// for the reader to acknowledge before returning. The reader additionally
-// recovers hard from its own panics as defense in depth: a goroutine panic
-// would take the whole daemon down.
-func PumpStream(conn StreamConn, st *sdk.Stream) {
-	device := st.Meta().Name
+// first stops the reader's pending read, then waits for it before
+// returning. The reader additionally recovers hard from its own panics as
+// defense in depth: a goroutine panic would take the whole daemon down.
+func PumpStream(conn StreamConn, v *Viewer) {
+	device := v.Name()
 	stats := newStreamStats(device)
 	defer func() { stats.flush(true) }()
-	var once sync.Once
-	detach := func() { once.Do(func() { _ = st.Close() }) }
-	defer detach()
+	defer v.Close()
 
 	readerDone := make(chan struct{})
 	go func() {
@@ -293,7 +350,6 @@ func PumpStream(conn StreamConn, st *sdk.Stream) {
 				slog.Error("device stream reader panic", "panic", r)
 			}
 		}()
-		defer detach() // ends Packets, which ends the writer
 		for {
 			data, err := conn.ReadText()
 			if err != nil {
@@ -308,48 +364,85 @@ func PumpStream(conn StreamConn, st *sdk.Stream) {
 			}
 			// Synchronous keeps touch down/move/up ordered; a rejected
 			// input never ends the session.
-			_ = st.Input(in)
+			_ = v.Input(in)
 		}
 	}()
 
+	writeViewer(conn, v, stats, readerDone)
+
+	// Wait for the reader before returning from the upgrade handler.
+	conn.StopReading()
+	select {
+	case <-readerDone:
+	case <-time.After(deviceReaderWait):
+	}
+}
+
+func writeViewer(conn StreamConn, v *Viewer, stats *streamStats, readerDone <-chan struct{}) {
 	ping := time.NewTicker(deviceStreamPing)
 	defer ping.Stop()
 	statsTick := time.NewTicker(deviceStatsEvery)
 	defer statsTick.Stop()
-loop:
+	announced := 0
 	for {
+		// A long catch-up must not hold up the pings.
 		select {
-		case p, ok := <-st.Packets():
-			if !ok {
-				_ = conn.WriteClose()
-				break loop
-			}
-			queued := len(st.Packets())
-			began := time.Now()
-			if err := writePacket(conn, p); err != nil {
-				break loop
-			}
-			if p.Kind == sdk.PacketKeyFrame || p.Kind == sdk.PacketDelta {
-				var age time.Duration
-				if !p.At.IsZero() {
-					age = began.Sub(p.At)
-				}
-				stats.frame(p.Kind == sdk.PacketKeyFrame, len(p.Data), age, time.Since(began), queued)
+		case <-readerDone:
+			return
+		case <-ping.C:
+			if conn.WritePing() != nil {
+				return
 			}
 		case <-statsTick.C:
 			stats.flush(false)
-		case <-ping.C:
-			if err := conn.WritePing(); err != nil {
-				break loop
+		default:
+		}
+		p, behind, ok := v.next()
+		if !ok {
+			announced = 0
+			select {
+			case <-v.wake:
+			case <-v.done:
+				_ = conn.WriteClose()
+				return
+			case <-readerDone:
+				return
+			case <-ping.C:
+				if conn.WritePing() != nil {
+					return
+				}
+			case <-statsTick.C:
+				stats.flush(false)
+			}
+			continue
+		}
+		if !isPicture(p) {
+			if writePacket(conn, p) != nil {
+				return
+			}
+			continue
+		}
+		if p.Kind == sdk.PacketKeyFrame {
+			announced = 0
+		}
+		if behind > replayNotice && announced == 0 {
+			announced = behind
+			if conn.WriteText([]byte(fmt.Sprintf(`{"type":"replay","frames":%d}`, behind))) != nil {
+				return
 			}
 		}
-	}
-
-	// Wait for the reader before returning from the upgrade handler.
-	conn.CloseConn()
-	select {
-	case <-readerDone:
-	case <-time.After(deviceReaderWait):
+		if announced > 0 {
+			announced--
+		}
+		began := time.Now()
+		if writePacket(conn, p) != nil {
+			return
+		}
+		var age time.Duration
+		if !p.At.IsZero() {
+			age = began.Sub(p.At)
+		}
+		stats.frame(p.Kind == sdk.PacketKeyFrame, len(p.Data), age, time.Since(began), behind-1)
 	}
 }
 
