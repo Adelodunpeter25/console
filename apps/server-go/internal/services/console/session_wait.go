@@ -323,7 +323,7 @@ func (r *Runtime) lastReply(id string, max int) string {
 // By default it searches the current session's project (or, with no project, its
 // directory) and leaves out the session the agent is running in: that one is
 // already in context, and finding the agent's own words again is noise.
-func (r *Runtime) sessionsSearch(_ context.Context, args map[string]any) (*jskernel.Result, error) {
+func (r *Runtime) sessionsSearch(ctx context.Context, args map[string]any) (*jskernel.Result, error) {
 	if err := r.requireSessions(); err != nil {
 		return nil, err
 	}
@@ -358,7 +358,7 @@ func (r *Runtime) sessionsSearch(_ context.Context, args map[string]any) (*jsker
 		scope.IncludeDeleted = b
 	}
 
-	scoped := 0
+	scoped, narrowed := 0, false
 	for _, set := range []bool{sessionID != "", projectID != "", cwd != "", allProjects} {
 		if set {
 			scoped++
@@ -382,6 +382,7 @@ func (r *Runtime) sessionsSearch(_ context.Context, args map[string]any) (*jsker
 	case allProjects:
 		// every session
 	default:
+		narrowed = true
 		// The current project, or the current directory when there is none.
 		if r.projectID != "" {
 			scope.ProjectID = r.projectID
@@ -423,9 +424,16 @@ func (r *Runtime) sessionsSearch(_ context.Context, args map[string]any) (*jsker
 		opts.PerSession = n
 	}
 
-	result, err := r.sessions.Search(scope, query, opts)
+	if opts.Cursor, err = optionalString(args, "cursor"); err != nil {
+		return nil, err
+	}
+
+	result, err := r.sessions.Search(ctx, scope, query, opts)
 	if err != nil {
 		return nil, err
+	}
+	if narrowed && len(result.Hits) == 0 && result.Note == "" {
+		result.Note = "only this project was searched; pass all_projects: true to search every session"
 	}
 	return marshalResult(result)
 }

@@ -3,6 +3,7 @@
 package services
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -243,6 +244,10 @@ func (s *SessionService) provisionWorktree(repoDir, root, wantBranch, wantBase s
 
 func (s *SessionService) ListFiltered(f session.ListFilter) ([]types.SessionHeader, error) {
 	return s.inner.ListFiltered(f)
+}
+
+func (s *SessionService) ListPage(f session.ListFilter) (list []types.SessionHeader, hasMore bool, err error) {
+	return s.inner.ListPage(f)
 }
 
 func (s *SessionService) Load(sessionID string, limit int64, before int64) (*types.LoadedSession, error) {
@@ -490,8 +495,8 @@ func (s *SessionService) UpdateApprovalMode(sessionID, approvalMode string) erro
 
 // Search finds messages whose words contain every word of query. See
 // session.Service.Search.
-func (s *SessionService) Search(scope session.SearchScope, query string, opts session.SearchOptions) (*session.SearchResult, error) {
-	return s.inner.Search(scope, query, opts)
+func (s *SessionService) Search(ctx context.Context, scope session.SearchScope, query string, opts session.SearchOptions) (*session.SearchResult, error) {
+	return s.inner.Search(ctx, scope, query, opts)
 }
 
 // Capabilities lists the built-in capabilities switched on for a session.

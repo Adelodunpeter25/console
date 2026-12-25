@@ -272,7 +272,7 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 		if query == "" {
 			query = c.Query("q")
 		}
-		list, err := sessions.ListFiltered(session.ListFilter{
+		list, hasMore, err := sessions.ListPage(session.ListFilter{
 			Cwd:         c.Query("cwd"),
 			ProjectID:   c.Query("projectId"),
 			Query:       query,
@@ -299,7 +299,8 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 		if err != nil {
 			return sessionError(c, fiber.StatusInternalServerError, "encode failed")
 		}
-		return c.JSON(fiber.Map{"success": true, "data": data, "seq": seq})
+		// hasMore: a chat missing from data may still exist.
+		return c.JSON(fiber.Map{"success": true, "data": data, "seq": seq, "hasMore": hasMore})
 	})
 
 	// POST /api/sessions — create a new session. Defaults: fallback

@@ -84,7 +84,7 @@ func consoleCatalog() []methodDef {
 		{name: "session.delete", description: "Soft-delete a session; it must not be running.", requiresFullAccess: true, args: map[string]ArgSpec{"session_id": str(true, "session id")}, handler: (*Runtime).sessionsDelete},
 		{name: "session.settle", description: "Settle a finished chat: moves it to the Settled section, unpins and unsnoozes it, and closes its browser tabs. Chats left settled for 7 days are soft-deleted. It must not be running or have a queued prompt.", requiresFullAccess: true, args: map[string]ArgSpec{"session_id": str(true, "session id")}, handler: (*Runtime).sessionsSettle},
 		{name: "session.unsettle", description: "Move a settled chat back to active.", requiresFullAccess: true, args: map[string]ArgSpec{"session_id": str(true, "session id")}, handler: (*Runtime).sessionsUnsettle},
-		{name: "session.search", description: "Find messages containing every word of a query across sessions.", args: map[string]ArgSpec{
+		{name: "session.search", description: "Find messages containing every word of a query across this project's sessions, or every session with all_projects. When it stops early, note says how many sessions were covered and next_cursor carries on.", args: map[string]ArgSpec{
 			"query":           str(true, "words to search for, case-insensitive"),
 			"session_id":      str(false, "search one session"),
 			"project_id":      str(false, "search one project's sessions"),
@@ -93,6 +93,7 @@ func consoleCatalog() []methodDef {
 			"roles":           array(false, "message roles to search, e.g. [\"user\",\"assistant\"]"),
 			"limit":           integer(false, "max hits overall"),
 			"per_session":     integer(false, "max hits per session"),
+			"cursor":          str(false, "next_cursor from a previous search with the same arguments"),
 			"include_deleted": boolean(false, "also search soft-deleted sessions"),
 		}, handler: (*Runtime).sessionsSearch},
 		{name: "session.fork", description: "Copy a session's history through a message into a new idle session.", args: map[string]ArgSpec{

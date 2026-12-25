@@ -193,30 +193,56 @@ func (d *DB) evictLocked() {
 // Session returns the cached connection for a session, opening and
 // initializing it on first use. projectID == "" means a scratch session.
 func (d *DB) Session(sessionID, projectID string) (*sql.DB, error) {
+	conn, _, err := d.session(sessionID, projectID, true)
+	return conn, err
+}
+
+// SessionOnce is Session for a read that visits many chats once: a chat that is
+// not open yet does not take the place of one in use, and release closes it.
+func (d *DB) SessionOnce(sessionID, projectID string) (conn *sql.DB, release func(), err error) {
+	// Opening would create the file, bringing back a chat deleted meanwhile.
+	if path := d.sessionPath(sessionID, projectID); path != ":memory:" {
+		if _, err := os.Stat(path); err != nil {
+			return nil, nil, err
+		}
+	}
+	conn, cached, err := d.session(sessionID, projectID, d.storageDir == ":memory:")
+	if err != nil {
+		return nil, nil, err
+	}
+	if cached {
+		return conn, func() {}, nil
+	}
+	return conn, func() { conn.Close() }, nil
+}
+
+func (d *DB) session(sessionID, projectID string, keep bool) (conn *sql.DB, cached bool, err error) {
 	d.mu.Lock()
 	d.waitOpenLocked(sessionID)
 	if conn, ok := d.sessionDBs[sessionID]; ok {
-		d.touchLocked(sessionID)
+		if keep {
+			d.touchLocked(sessionID)
+		}
 		d.mu.Unlock()
-		return conn, nil
+		return conn, true, nil
 	}
 	done := make(chan struct{})
 	d.opening[sessionID] = done
 	d.mu.Unlock()
 
-	conn, err := d.openSession(sessionID, projectID)
+	conn, err = d.openSession(sessionID, projectID)
 
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	delete(d.opening, sessionID)
 	close(done)
-	if err != nil {
-		return nil, err
+	if err != nil || !keep {
+		return conn, false, err
 	}
 	d.evictLocked()
 	d.sessionDBs[sessionID] = conn
 	d.order = append(d.order, sessionID)
-	return conn, nil
+	return conn, true, nil
 }
 
 // waitOpenLocked returns, with mu held, once nobody is opening the session.
@@ -232,16 +258,19 @@ func (d *DB) waitOpenLocked(sessionID string) {
 	}
 }
 
-func (d *DB) openSession(sessionID, projectID string) (*sql.DB, error) {
-	var path string
+func (d *DB) sessionPath(sessionID, projectID string) string {
 	switch {
 	case d.storageDir == ":memory:":
-		path = ":memory:"
+		return ":memory:"
 	case projectID != "":
-		path = utils.SessionDBPath(d.storageDir, projectID, sessionID)
+		return utils.SessionDBPath(d.storageDir, projectID, sessionID)
 	default:
-		path = utils.ScratchSessionDBPath(d.storageDir, sessionID)
+		return utils.ScratchSessionDBPath(d.storageDir, sessionID)
 	}
+}
+
+func (d *DB) openSession(sessionID, projectID string) (*sql.DB, error) {
+	path := d.sessionPath(sessionID, projectID)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil && path != ":memory:" {
 		return nil, err
 	}
