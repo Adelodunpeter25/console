@@ -28,13 +28,42 @@ fn idle_timeout(response: &Response) -> std::time::Duration {
 
 pub struct SseStreamReader;
 
+/// Hold bytes back until their line is complete. The event parser rereads an
+/// unfinished line from its start on every chunk, so a line of a few megabytes
+/// (the git status of a huge change) would otherwise take minutes.
+fn whole_lines<B: AsRef<[u8]>, E>(
+    stream: impl Stream<Item = std::result::Result<B, E>>,
+) -> impl Stream<Item = std::result::Result<Vec<u8>, E>> {
+    let mut held = Vec::new();
+    stream.filter_map(move |item| {
+        std::future::ready(match item {
+            Ok(bytes) => {
+                let bytes = bytes.as_ref();
+                match bytes.iter().rposition(|byte| *byte == b'\n') {
+                    Some(end) => {
+                        let mut lines = std::mem::take(&mut held);
+                        lines.extend_from_slice(&bytes[..=end]);
+                        held.extend_from_slice(&bytes[end + 1..]);
+                        Some(Ok(lines))
+                    }
+                    None => {
+                        held.extend_from_slice(bytes);
+                        None
+                    }
+                }
+            }
+            Err(error) => Some(Err(error)),
+        })
+    })
+}
+
 /// The response's bytes, ended with an error once nothing at all, not even a
 /// ping, has arrived for [`idle_timeout`].
 pub fn live_bytes(response: Response) -> impl Stream<Item = std::io::Result<Vec<u8>>> + Send {
     let idle = idle_timeout(&response);
     let wakes = super::wake::subscribe();
     let stream = Box::pin(response.bytes_stream());
-    futures_util::stream::unfold(Some((stream, wakes)), move |state| async move {
+    let bytes = futures_util::stream::unfold(Some((stream, wakes)), move |state| async move {
         let (mut stream, mut wakes) = state?;
         let next = tokio::select! {
             next = tokio::time::timeout(idle, stream.next()) => next,
@@ -53,7 +82,8 @@ pub fn live_bytes(response: Response) -> impl Stream<Item = std::io::Result<Vec<
                 Some((Err(error), None))
             }
         }
-    })
+    });
+    whole_lines(bytes)
 }
 
 /// One raw SSE frame: the optional event name, its resume cursor, and its data.
@@ -102,8 +132,7 @@ impl SseStreamReader {
     pub fn parse_typed_stream<T: DeserializeOwned + Send + 'static>(
         response: Response,
     ) -> impl Stream<Item = Result<T>> {
-        response
-            .bytes_stream()
+        whole_lines(response.bytes_stream())
             .eventsource()
             .filter_map(|item| async move {
                 let event = match item.context("SSE stream connection error") {
