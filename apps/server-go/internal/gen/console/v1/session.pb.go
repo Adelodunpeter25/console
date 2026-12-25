@@ -1986,9 +1986,12 @@ type SessionBootstrapResponse struct {
 	TurnHashes []string `protobuf:"bytes,15,rep,name=turn_hashes,json=turnHashes,proto3" json:"turn_hashes,omitempty"`
 	// Fingerprint of `changes`, which is left out when it equals the client's
 	// `haveChanges`.
-	ChangesHash   string `protobuf:"bytes,16,opt,name=changes_hash,json=changesHash,proto3" json:"changes_hash,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	ChangesHash string `protobuf:"bytes,16,opt,name=changes_hash,json=changesHash,proto3" json:"changes_hash,omitempty"`
+	// `changes` covers only the turns on this page (requests with `lazy=changes`
+	// only). GET /changes has the rest; file_change_summary counts them all.
+	ChangesPartial bool `protobuf:"varint,17,opt,name=changes_partial,json=changesPartial,proto3" json:"changes_partial,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *SessionBootstrapResponse) Reset() {
@@ -2110,6 +2113,13 @@ func (x *SessionBootstrapResponse) GetChangesHash() string {
 		return x.ChangesHash
 	}
 	return ""
+}
+
+func (x *SessionBootstrapResponse) GetChangesPartial() bool {
+	if x != nil {
+		return x.ChangesPartial
+	}
+	return false
 }
 
 var File_console_v1_session_proto protoreflect.FileDescriptor
@@ -2384,7 +2394,7 @@ const file_console_v1_session_proto_rawDesc = "" +
 	"\f_finished_atB\n" +
 	"\n" +
 	"\b_summaryB\b\n" +
-	"\x06_error\"\x9b\x06\n" +
+	"\x06_error\"\xc4\x06\n" +
 	"\x18SessionBootstrapResponse\x121\n" +
 	"\x06header\x18\x01 \x01(\v2\x19.console.v1.SessionHeaderR\x06header\x12\x19\n" +
 	"\bhas_more\x18\x03 \x01(\bR\ahasMore\x12$\n" +
@@ -2401,7 +2411,8 @@ const file_console_v1_session_proto_rawDesc = "" +
 	"\x13file_change_summary\x18\x0e \x01(\v2\x1d.console.v1.FileChangeSummaryH\x02R\x11fileChangeSummary\x88\x01\x01\x12\x1f\n" +
 	"\vturn_hashes\x18\x0f \x03(\tR\n" +
 	"turnHashes\x12!\n" +
-	"\fchanges_hash\x18\x10 \x01(\tR\vchangesHashB\x0e\n" +
+	"\fchanges_hash\x18\x10 \x01(\tR\vchangesHash\x12'\n" +
+	"\x0fchanges_partial\x18\x11 \x01(\bR\x0echangesPartialB\x0e\n" +
 	"\f_next_cursorB\b\n" +
 	"\x06_draftB\x16\n" +
 	"\x14_file_change_summaryJ\x04\b\x02\x10\x03J\x04\b\x06\x10\aJ\x04\b\v\x10\fR\bmessagesR\fwake_recordsR\x05todosBUZSgithub.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1;consolev1b\x06proto3"

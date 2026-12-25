@@ -255,8 +255,8 @@ func (s *SessionService) Load(sessionID string, limit int64, before int64) (*typ
 }
 
 // LoadTurns is the turn-paged read behind the transcript endpoints.
-func (s *SessionService) LoadTurns(sessionID string, limit int64, before int64, active bool) (*session.LoadedTurns, error) {
-	loaded, err := s.inner.LoadTurns(sessionID, limit, before, active)
+func (s *SessionService) LoadTurns(sessionID string, limit int64, before int64, active, lazyScripts bool) (*session.LoadedTurns, error) {
+	loaded, err := s.inner.LoadTurns(sessionID, limit, before, active, lazyScripts)
 	if err == nil && loaded != nil && loaded.Header.Cwd != "" {
 		fssvc.PrewarmFff(loaded.Header.Cwd)
 	}
@@ -270,6 +270,10 @@ func (s *SessionService) HasMessage(sessionID, messageID string) (bool, error) {
 
 func (s *SessionService) ToolResult(sessionID, messageID, callID string) (*consolev1.ToolResult, error) {
 	return s.inner.ToolResult(sessionID, messageID, callID)
+}
+
+func (s *SessionService) ToolCall(sessionID, messageID, callID string) (*consolev1.ToolCall, error) {
+	return s.inner.ToolCall(sessionID, messageID, callID)
 }
 
 func (s *SessionService) ListPrompts(sessionID string) ([]session.PromptEntry, error) {

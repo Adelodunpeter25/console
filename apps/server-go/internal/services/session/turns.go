@@ -44,8 +44,9 @@ type LoadedTurns struct {
 // LoadTurns returns up to limit whole turns older than the before rowid
 // (limit <= 0 means every turn). A turn starts at a user row, real or
 // synthetic wake, and is never split across pages. active marks the newest
-// turn as still running.
-func (s *Service) LoadTurns(sessionID string, limit int64, before int64, active bool) (*LoadedTurns, error) {
+// turn as still running. With lazyScripts, long scripts are left out for the
+// client to load with ToolCall.
+func (s *Service) LoadTurns(sessionID string, limit int64, before int64, active, lazyScripts bool) (*LoadedTurns, error) {
 	header, conn, err := s.openForRead(sessionID, false)
 	if err != nil || header == nil {
 		return nil, err
@@ -58,21 +59,14 @@ func (s *Service) LoadTurns(sessionID string, limit int64, before int64, active 
 	if err != nil {
 		return nil, err
 	}
-	projectID := projectIDFrom(header.ProjectID)
-	bodies := s.materialize(sessionID, projectID, conn, rows, false)
-	msgs := make([]RowMessage, 0, len(rows))
-	for i, r := range rows {
-		if bodies[i] == "" {
-			continue
-		}
-		var m consolev1.AgentMessage
-		if err := rowUnmarshal.Unmarshal(withCreatedAt(bodies[i], r.createdAt, r.id), &m); err != nil {
-			continue
-		}
-		stripInlineImages(&m)
-		msgs = append(msgs, RowMessage{Rowid: r.rowid, Msg: &m})
+	msgs, err := s.readTranscript(sessionID, projectIDFrom(header.ProjectID), conn, rows)
+	if err != nil {
+		return nil, err
 	}
 	out := &LoadedTurns{Header: *header, Turns: AssembleTurns(msgs, active), HasMore: hasMore}
+	for _, turn := range out.Turns {
+		limitTurn(turn, lazyScripts)
+	}
 	if hasMore {
 		cursor := lower
 		out.NextCursor = &cursor
@@ -158,6 +152,9 @@ func readTurnRows(conn *sql.DB, lower, before int64, id string) ([]storedRow, er
 // ErrToolResultNotFound is returned when a message or call id does not exist.
 var ErrToolResultNotFound = errors.New("tool result not found")
 
+// ErrToolCallNotFound is returned when a message or call id does not exist.
+var ErrToolCallNotFound = errors.New("tool call not found")
+
 // HasMessage reports whether the session holds a stored message with this id.
 func (s *Service) HasMessage(sessionID, messageID string) (bool, error) {
 	header, conn, err := s.openForRead(sessionID, true)
@@ -211,10 +208,39 @@ func (s *Service) ToolResult(sessionID, messageID, callID string) (*consolev1.To
 	return nil, ErrToolResultNotFound
 }
 
+// ToolCall returns one tool call in full from the assistant message that made it.
+func (s *Service) ToolCall(sessionID, messageID, callID string) (*consolev1.ToolCall, error) {
+	header, conn, err := s.openForRead(sessionID, true)
+	if err != nil {
+		return nil, err
+	}
+	if header == nil {
+		return nil, ErrToolCallNotFound
+	}
+	rows, err := readTurnRows(conn, 0, 0, messageID)
+	if err != nil {
+		return nil, err
+	}
+	msgs, err := s.readTranscript(sessionID, projectIDFrom(header.ProjectID), conn, rows)
+	if err != nil {
+		return nil, err
+	}
+	for _, m := range msgs {
+		for _, part := range m.Msg.GetAssistant().GetContent() {
+			if call := part.GetToolCall(); call != nil && call.GetId() == callID {
+				return call, nil
+			}
+		}
+	}
+	return nil, ErrToolCallNotFound
+}
+
 // RowMessage is a decoded stored row with its rowid.
 type RowMessage struct {
 	Rowid int64
 	Msg   *consolev1.AgentMessage
+	// Omitted has the size of each result whose body was too big to read.
+	Omitted map[*consolev1.ToolResult]uint32
 }
 
 // stripInlineImages replaces hydrated attachment image bytes with a compact
@@ -316,7 +342,7 @@ func AssembleTurns(rows []RowMessage, active bool) []*consolev1.TranscriptTurn {
 						cur.Run.Events = append(cur.Run.Events, textEvent(cur, false, p.Text.GetText()))
 					}
 				case *consolev1.AssistantContentPart_ToolCall:
-					tc := &consolev1.RunToolCall{Call: p.ToolCall}
+					tc := &consolev1.RunToolCall{Call: p.ToolCall, CallMessageId: m.GetId()}
 					calls[p.ToolCall.GetId()] = tc
 					cur.Run.Events = append(cur.Run.Events, &consolev1.RunActivityEvent{
 						Id:    p.ToolCall.GetId(),
@@ -327,7 +353,7 @@ func AssembleTurns(rows []RowMessage, active bool) []*consolev1.TranscriptTurn {
 		case m.GetToolResult() != nil:
 			for _, res := range m.GetToolResult().GetResults() {
 				if tc := calls[res.GetToolCallId()]; tc != nil {
-					tc.Result, tc.ResultSize = summarizeResult(res)
+					tc.Result, tc.ResultSize = summarizeResult(res, row.Omitted[res])
 					tc.ResultMessageId = m.GetId()
 				}
 			}
@@ -397,8 +423,9 @@ func textEvent(t *consolev1.TranscriptTurn, thinking bool, text string) *console
 // clients need). Large artifact payloads (visual specs and HTML snapshots) are
 // trimmed too: a transcript page should scale with visible text, not with
 // screenshots or rendered previews captured during a run.
-func summarizeResult(res *consolev1.ToolResult) (*consolev1.ToolResult, uint32) {
-	out, size := summarizeResultBody(res)
+// omitted is the size of a body that was not even read, else 0.
+func summarizeResult(res *consolev1.ToolResult, omitted uint32) (*consolev1.ToolResult, uint32) {
+	out, size := summarizeResultBody(res, omitted)
 	// A view's input and result can run to hundreds of KB; clients opening
 	// the card send the result's ids and the server reads them from storage.
 	if app := out.GetMcpApp(); app != nil && len(app.GetToolInput())+len(app.GetToolResult()) > InlineResultLimit {
@@ -412,18 +439,23 @@ func summarizeResult(res *consolev1.ToolResult) (*consolev1.ToolResult, uint32) 
 	return out, size
 }
 
-func summarizeResultBody(res *consolev1.ToolResult) (*consolev1.ToolResult, uint32) {
-	size := uint32(len(res.GetContent()))
+// withoutBody copies a result, leaving out its content.
+func withoutBody(res *consolev1.ToolResult) *consolev1.ToolResult {
+	return &consolev1.ToolResult{
+		ToolCallId: res.GetToolCallId(),
+		ToolName:   res.ToolName,
+		IsError:    res.IsError,
+		Visual:     res.Visual,
+		Html:       res.Html,
+		McpApp:     res.McpApp,
+		Calls:      res.Calls,
+	}
+}
+
+func summarizeResultBody(res *consolev1.ToolResult, omitted uint32) (*consolev1.ToolResult, uint32) {
+	size := max(uint32(len(res.GetContent())), omitted)
 	if size > InlineResultLimit {
-		out := &consolev1.ToolResult{
-			ToolCallId: res.GetToolCallId(),
-			ToolName:   res.ToolName,
-			IsError:    res.IsError,
-			Visual:     res.Visual,
-			Html:       res.Html,
-			McpApp:     res.McpApp,
-			Calls:      res.Calls,
-		}
+		out := withoutBody(res)
 		if out.Visual != nil && len(out.Visual.Spec) > InlineResultLimit {
 			out.Visual = &consolev1.VisualPart{Version: out.Visual.Version}
 		}

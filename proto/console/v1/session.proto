@@ -327,4 +327,7 @@ message SessionBootstrapResponse {
   // Fingerprint of `changes`, which is left out when it equals the client's
   // `haveChanges`.
   string changes_hash = 16;
+  // `changes` covers only the turns on this page (requests with `lazy=changes`
+  // only). GET /changes has the rest; file_change_summary counts them all.
+  bool changes_partial = 17;
 }

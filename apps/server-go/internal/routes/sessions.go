@@ -361,7 +361,7 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 			return sessionError(c, fiber.StatusBadRequest, "'limit' and 'before' must be non-negative integers.")
 		}
 		active := runs.IsActive(id)
-		result, err := sessions.LoadTurns(id, limit, before, active)
+		result, err := sessions.LoadTurns(id, limit, before, active, isLazy(c, "scripts"))
 		if err != nil {
 			return sessionError(c, fiber.StatusInternalServerError, err.Error())
 		}
@@ -477,6 +477,23 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 			return c.Send(raw)
 		}
 		raw, err := protoMarshal.Marshal(res)
+		if err != nil {
+			return sessionError(c, fiber.StatusInternalServerError, "encode failed")
+		}
+		return c.JSON(fiber.Map{"success": true, "data": json.RawMessage(raw)})
+	})
+
+	// GET /api/sessions/:id/messages/:messageId/calls/:callId — a tool call
+	// with the script that pages asked for with lazy=scripts leave out.
+	h.Get("/:id/messages/:messageId/calls/:callId", func(c fiber.Ctx) error {
+		call, err := sessions.ToolCall(c.Params("id"), c.Params("messageId"), c.Params("callId"))
+		if errors.Is(err, session.ErrToolCallNotFound) {
+			return sessionError(c, fiber.StatusNotFound, "Tool call not found.")
+		}
+		if err != nil {
+			return sessionError(c, fiber.StatusInternalServerError, err.Error())
+		}
+		raw, err := protoMarshal.Marshal(call)
 		if err != nil {
 			return sessionError(c, fiber.StatusInternalServerError, "encode failed")
 		}
