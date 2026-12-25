@@ -497,14 +497,32 @@ func (s *ProjectScriptsService) ListRunsIn(projectID, cwd string) []types.Script
 	return s.listRuns(projectID, &root)
 }
 
+// listRuns returns the runs oldest first: clients keep the last run they see
+// per script. Only a script's latest run carries its output, and only once it
+// has finished, because a running script's stream replays the output itself.
 func (s *ProjectScriptsService) listRuns(projectID string, root *string) []types.ScriptRun {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	out := make([]types.ScriptRun, 0)
+	runs := make([]*managedRun, 0)
 	for _, run := range s.runs {
 		if run.ProjectID == projectID && (root == nil || run.root == *root) {
-			out = append(out, run.snapshot())
+			runs = append(runs, run)
 		}
+	}
+	s.mu.Unlock()
+	sort.Slice(runs, func(i, j int) bool { return runs[i].StartedAt < runs[j].StartedAt })
+	latest := make(map[string]*managedRun, len(runs))
+	for _, run := range runs {
+		latest[run.root+"\x00"+run.ScriptID] = run
+	}
+	out := make([]types.ScriptRun, 0, len(runs))
+	for _, run := range runs {
+		run.mu.Lock()
+		item := run.ScriptRun
+		if item.Status != "running" && latest[run.root+"\x00"+run.ScriptID] == run {
+			item.Stdout, item.Stderr = string(run.out.tail()), string(run.err.tail())
+		}
+		run.mu.Unlock()
+		out = append(out, item)
 	}
 	return out
 }
