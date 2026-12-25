@@ -40,6 +40,12 @@ var pullRequestClient = &http.Client{
 // 403 when rate limited), so both paths map through the same error
 // vocabulary.
 func graphqlRequest(ctx context.Context, token, query string, variables map[string]any, out any) error {
+	return graphqlDo(ctx, token, query, variables, out, false)
+}
+
+// graphqlDo is graphqlRequest; partial accepts an answer in which some objects
+// were not found or not visible, leaving those null in out.
+func graphqlDo(ctx context.Context, token, query string, variables map[string]any, out any, partial bool) error {
 	payload, err := json.Marshal(map[string]any{"query": query, "variables": variables})
 	if err != nil {
 		return err
@@ -81,7 +87,11 @@ func graphqlRequest(ctx context.Context, token, query string, variables map[stri
 	if err := json.Unmarshal(body, &parsed); err != nil {
 		return fmt.Errorf("Could not read the GitHub response: %w", err)
 	}
+	partial = partial && len(parsed.Data) > 0 && string(parsed.Data) != "null"
 	for _, e := range parsed.Errors {
+		if partial && (e.Type == "NOT_FOUND" || e.Type == "FORBIDDEN") {
+			continue
+		}
 		switch e.Type {
 		case "RATE_LIMITED":
 			return &RateLimitError{ResetAt: time.Now().Add(time.Minute)} // GraphQL does not report a reset time
@@ -93,7 +103,7 @@ func graphqlRequest(ctx context.Context, token, query string, variables map[stri
 		// A query-level validation error; surface the message.
 		return &ValidationError{Detail: e.Message}
 	}
-	if len(parsed.Errors) > 0 || len(parsed.Data) == 0 {
+	if len(parsed.Data) == 0 || (len(parsed.Errors) > 0 && !partial) {
 		return fmt.Errorf("GitHub returned no data for this query.")
 	}
 	return json.Unmarshal(parsed.Data, out)

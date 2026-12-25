@@ -5,6 +5,8 @@
 // attached once the call appears.
 package shared
 
+import "strings"
+
 // Call is one reassembled function call.
 type Call struct {
 	ItemID    string
@@ -13,6 +15,9 @@ type Call struct {
 	Arguments string
 	Finalized bool
 	Emitted   bool
+	// partial collects argument fragments; Arguments is set from it once the
+	// call is handed out, so a long argument is not copied for each fragment.
+	partial strings.Builder
 }
 
 type pendingFinal struct {
@@ -26,7 +31,7 @@ type Accumulator struct {
 	byItem  map[string]*Call
 	byCall  map[string]*Call
 	order   []string
-	deltas  map[string]string
+	deltas  map[string]*strings.Builder
 	pending map[string]pendingFinal
 }
 
@@ -35,7 +40,7 @@ func NewAccumulator() *Accumulator {
 	return &Accumulator{
 		byItem:  map[string]*Call{},
 		byCall:  map[string]*Call{},
-		deltas:  map[string]string{},
+		deltas:  map[string]*strings.Builder{},
 		pending: map[string]pendingFinal{},
 	}
 }
@@ -43,9 +48,10 @@ func NewAccumulator() *Accumulator {
 // Add registers output_item.added. Returns the call when a buffered done
 // event already finalized it.
 func (a *Accumulator) Add(itemID, callID, name, args string) *Call {
-	c := &Call{ItemID: itemID, CallID: callID, Name: name, Arguments: args}
+	c := &Call{ItemID: itemID, CallID: callID, Name: name}
+	c.partial.WriteString(args)
 	if buffered, ok := a.deltas[itemID]; ok {
-		c.Arguments += buffered
+		c.partial.WriteString(buffered.String())
 		delete(a.deltas, itemID)
 	}
 	if buffered, ok := a.pending[itemID]; ok {
@@ -68,9 +74,14 @@ func (a *Accumulator) Add(itemID, callID, name, args string) *Call {
 // Delta appends an argument fragment for itemID.
 func (a *Accumulator) Delta(itemID, fragment string) {
 	if c, ok := a.byItem[itemID]; ok {
-		c.Arguments += fragment
+		c.partial.WriteString(fragment)
 	} else if itemID != "" {
-		a.deltas[itemID] += fragment
+		buffered := a.deltas[itemID]
+		if buffered == nil {
+			buffered = &strings.Builder{}
+			a.deltas[itemID] = buffered
+		}
+		buffered.WriteString(fragment)
 	}
 }
 
@@ -96,6 +107,7 @@ func (a *Accumulator) Unfinalized() []*Call {
 	var out []*Call
 	for _, callID := range a.order {
 		if c, ok := a.byCall[callID]; ok && !c.Finalized {
+			c.Arguments = c.partial.String()
 			out = append(out, c)
 		}
 	}

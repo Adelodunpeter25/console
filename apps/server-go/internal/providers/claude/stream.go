@@ -42,7 +42,7 @@ func (p *Provider) httpClient() *http.Client {
 	if p.HTTPClient != nil {
 		return p.HTTPClient
 	}
-	return &http.Client{Transport: shared.Transport, Timeout: 0}
+	return shared.StreamClient
 }
 
 func (p *Provider) loadCredential(accountID string) (ParsedCredential, error) {
@@ -210,7 +210,7 @@ func parseAnthropicSSE(ctx context.Context, r io.Reader, handle func(sseFrame) e
 	defer watch.Finish(slowpath.SourceClaude, "anthropic-stream")
 
 	scanner := bufio.NewScanner(r)
-	scanner.Buffer(make([]byte, 64*1024), 4*1024*1024)
+	scanner.Buffer(make([]byte, 64*1024), shared.SSEMaxEventBytes)
 	currentEvent := ""
 	for scanner.Scan() {
 		select {
@@ -253,7 +253,7 @@ type toolCallState struct {
 	index     int
 	id        string
 	name      string
-	arguments string
+	arguments strings.Builder
 	finalized bool
 }
 
@@ -433,6 +433,7 @@ func (p *Provider) RunTurn(ctx context.Context, req loop.TurnRequest, events *st
 	calls := map[int]*toolCallState{}
 	var inputUsage, outputUsage map[string]any
 	var stopReason, refusalCategory string
+	completed := false
 	adaptive := thinkingConfig(req.Model)["type"] == "adaptive"
 
 	emitFinal := func(state *toolCallState) {
@@ -440,7 +441,7 @@ func (p *Provider) RunTurn(ctx context.Context, req loop.TurnRequest, events *st
 			return
 		}
 		state.finalized = true
-		args := state.arguments
+		args := state.arguments.String()
 		if args == "" {
 			args = "{}"
 		}
@@ -504,7 +505,7 @@ func (p *Provider) RunTurn(ctx context.Context, req loop.TurnRequest, events *st
 			case "input_json_delta":
 				if fragment, ok := delta["partial_json"].(string); ok {
 					if state, ok := calls[int(index)]; ok {
-						state.arguments += fragment
+						state.arguments.WriteString(fragment)
 					}
 				}
 			}
@@ -513,6 +514,8 @@ func (p *Provider) RunTurn(ctx context.Context, req loop.TurnRequest, events *st
 			if state, ok := calls[int(index)]; ok {
 				emitFinal(state)
 			}
+		case "message_stop":
+			completed = true
 		case "message_delta":
 			if usage, ok := f.data["usage"].(map[string]any); ok {
 				outputUsage = usage
@@ -527,9 +530,15 @@ func (p *Provider) RunTurn(ctx context.Context, req loop.TurnRequest, events *st
 		return nil
 	})
 
-	// Flush incomplete calls (truncated stream) before terminating.
-	for _, state := range calls {
-		emitFinal(state)
+	if parseErr == nil && !completed && stopReason == "" {
+		parseErr = shared.ErrStreamCut
+	}
+	// Flush calls whose stop event never came, unless the reply broke off and
+	// their arguments with it.
+	if parseErr == nil {
+		for _, state := range calls {
+			emitFinal(state)
+		}
 	}
 	usage := NormalizeUsage(inputUsage, outputUsage, req.CacheRetention)
 	if usage == nil {

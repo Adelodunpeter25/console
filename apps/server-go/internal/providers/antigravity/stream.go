@@ -73,7 +73,7 @@ func (p *Provider) httpClient() *http.Client {
 	if p.HTTPClient != nil {
 		return p.HTTPClient
 	}
-	return &http.Client{Transport: shared.Transport, Timeout: 0}
+	return shared.StreamClient
 }
 
 func (p *Provider) loadCredential(accountID string) (ParsedCredential, error) {
@@ -290,7 +290,7 @@ func (p *Provider) RunTurn(ctx context.Context, req loop.TurnRequest, events *st
 	var lastResponseID string
 	syntheticCallIndex := 0
 
-	parseErr := shared.ParseSSE(ctx, resp.Body, slowpath.SourceAntigravity, func(chunk map[string]any) error {
+	_, parseErr := shared.ParseSSE(ctx, resp.Body, slowpath.SourceAntigravity, func(chunk map[string]any) error {
 		if errBlock, ok := chunk["error"].(map[string]any); ok {
 			code, _ := errBlock["code"].(float64)
 			status, _ := errBlock["status"].(string)

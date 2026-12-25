@@ -38,7 +38,7 @@ func (p *Provider) httpClient() *http.Client {
 	if p.HTTPClient != nil {
 		return p.HTTPClient
 	}
-	return &http.Client{Transport: shared.Transport, Timeout: 0}
+	return shared.StreamClient
 }
 
 // RunTurn implements loop.Provider. Discovery is a deliberate preflight for
@@ -181,7 +181,8 @@ func (p *Provider) runChat(ctx context.Context, req loop.TurnRequest, events *st
 	calls := newChatCallAccumulator()
 	var usage any
 	var stopReason loop.StopReason
-	parseErr := shared.ParseSSE(ctx, resp.Body, slowpath.SourceOpencode, func(event map[string]any) error {
+	completed := false
+	done, parseErr := shared.ParseSSE(ctx, resp.Body, slowpath.SourceOpencode, func(event map[string]any) error {
 		if err := streamError(event); err != nil {
 			return err
 		}
@@ -193,8 +194,11 @@ func (p *Provider) runChat(ctx context.Context, req loop.TurnRequest, events *st
 			return nil
 		}
 		choice, _ := choices[0].(map[string]any)
-		if stringValue(choice["finish_reason"]) == "length" {
-			stopReason = loop.StopMaxTok
+		if reason := stringValue(choice["finish_reason"]); reason != "" {
+			completed = true
+			if reason == "length" {
+				stopReason = loop.StopMaxTok
+			}
 		}
 		delta, _ := choice["delta"].(map[string]any)
 		if delta == nil {
@@ -217,6 +221,12 @@ func (p *Provider) runChat(ctx context.Context, req loop.TurnRequest, events *st
 		return nil
 	})
 
+	if parseErr != nil {
+		return parseErr
+	}
+	if !completed && !done {
+		return shared.ErrStreamCut
+	}
 	if err := calls.flush(); err != nil {
 		return err
 	}
@@ -228,9 +238,6 @@ func (p *Provider) runChat(ctx context.Context, req loop.TurnRequest, events *st
 		}})
 	}
 	events.Push(loop.Event{Kind: loop.EventUsage, Usage: NormalizeChatUsage(usage), StopReason: stopReason})
-	if parseErr != nil {
-		return parseErr
-	}
 	events.Complete()
 	return nil
 }
@@ -267,7 +274,8 @@ func (p *Provider) runResponses(ctx context.Context, req loop.TurnRequest, event
 
 	acc := shared.NewAccumulator()
 	var usage any
-	parseErr := shared.ParseSSE(ctx, resp.Body, slowpath.SourceOpencode, func(event map[string]any) error {
+	completed := false
+	done, parseErr := shared.ParseSSE(ctx, resp.Body, slowpath.SourceOpencode, func(event map[string]any) error {
 		if err := streamError(event); err != nil {
 			return err
 		}
@@ -309,6 +317,7 @@ func (p *Provider) runResponses(ctx context.Context, req loop.TurnRequest, event
 				}
 			}
 		case "response.completed", "response.incomplete":
+			completed = true
 			response, _ := event["response"].(map[string]any)
 			if response != nil {
 				if value, ok := response["usage"]; ok {
@@ -330,15 +339,18 @@ func (p *Provider) runResponses(ctx context.Context, req loop.TurnRequest, event
 		return nil
 	})
 
+	if parseErr != nil {
+		return parseErr
+	}
+	if !completed && !done {
+		return shared.ErrStreamCut
+	}
 	for _, call := range acc.Unfinalized() {
 		if err := emitCall(events, call); err != nil {
 			return err
 		}
 	}
 	events.Push(loop.Event{Kind: loop.EventUsage, Usage: NormalizeResponsesUsage(usage, req.CacheRetention)})
-	if parseErr != nil {
-		return parseErr
-	}
 	events.Complete()
 	return nil
 }
@@ -397,6 +409,7 @@ func emitCall(events *stream.Stream[loop.Event], call *shared.Call) error {
 type chatCall struct {
 	id        string
 	name      string
+	partial   strings.Builder
 	arguments string
 }
 
@@ -428,7 +441,7 @@ func (a *chatCallAccumulator) add(raw any) error {
 			call.name = value
 		}
 		if value := stringValue(function["arguments"]); value != "" {
-			call.arguments += value
+			call.partial.WriteString(value)
 		}
 	}
 	return nil
@@ -443,7 +456,7 @@ func (a *chatCallAccumulator) flush() error {
 		if call.id == "" {
 			call.id = fmt.Sprintf("opencode_call_%d", index)
 		}
-		arguments := call.arguments
+		arguments := call.partial.String()
 		if strings.TrimSpace(arguments) == "" {
 			arguments = "{}"
 		}
