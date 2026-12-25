@@ -30,13 +30,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.console.mobile.AppContainer
@@ -48,10 +51,13 @@ import com.console.mobile.ui.components.FileIcon
 import com.console.mobile.ui.components.common.new.ActionButton
 import com.console.mobile.ui.components.common.new.ActionButtonKind
 import com.console.mobile.ui.components.common.new.BaseSheet
+import com.console.mobile.ui.components.common.new.BlurredBottomBar
 import com.console.mobile.ui.components.common.new.EmptyView
 import com.console.mobile.ui.components.common.new.HeaderIconButton
 import com.console.mobile.ui.components.common.new.OptionRow
 import com.console.mobile.ui.components.common.new.PageHeader
+import com.console.mobile.ui.components.common.new.PageHeaderHeight
+import com.console.mobile.ui.components.common.new.ProvideHazeState
 import com.console.mobile.ui.components.common.new.SkeletonBlock
 import com.console.mobile.ui.components.common.new.TintPill
 import com.console.mobile.ui.theme.ConsoleMonoFamily
@@ -59,6 +65,7 @@ import com.console.mobile.ui.theme.NewTheme
 import console.v1.PullRequestCommit
 import console.v1.PullRequestDetail
 import console.v1.PullRequestFile
+import dev.chrisbanes.haze.hazeSource
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.ChevronDown
 import io.github.lyxnx.compose.ui.tablericons.outline.ChevronRight
@@ -114,70 +121,83 @@ fun PullRequestDetailScreen(
     }
 
     val summary = detail?.summary
-    Column(modifier = modifier.fillMaxSize().background(NewTheme.Background)) {
-        PageHeader(
-            title = "#$number",
-            subtitle = "$owner/$repo",
-            onBack = onBack,
-            actions = {
-                summary?.url?.takeIf { it.isNotBlank() }?.let {
-                    HeaderIconButton(TablerIcons.Outline.ExternalLink, "Open on GitHub", { openInBrowser(context, it) })
+    val density = LocalDensity.current
+    var barHeight by remember { mutableStateOf(0.dp) }
+    val showMergeBar = summary?.state == "open" && merged == null
+    ProvideHazeState { hazeState ->
+        Box(modifier = modifier.fillMaxSize().background(NewTheme.Background)) {
+            val d = detail
+            when {
+                d != null && summary != null -> {
+                    Box(Modifier.fillMaxSize().hazeSource(state = hazeState)) {
+                        OverviewPage(
+                            d = d,
+                            merged = merged,
+                            bottomPadding = if (showMergeBar) barHeight else 0.dp,
+                            onChecks = { checksSheet = true },
+                            onReviews = { reviewsSheet = true },
+                            onComments = { commentsSheet = true },
+                            onFiles = onOpenFiles,
+                            onCommits = { commitsSheet = true },
+                            onSessions = {
+                                val only = d.linked_sessions.singleOrNull()
+                                if (only != null) onOpenSession(only.id) else sessionsSheet = true
+                            },
+                        )
+                    }
+                    if (showMergeBar) {
+                        MergeBar(
+                            modifier =
+                                Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .onSizeChanged { barHeight = with(density) { it.height.toDp() } },
+                            d = d,
+                            merging = merging,
+                            markingReady = markingReady,
+                            error = mergeError,
+                            onMerge = { mergeSheet = true },
+                            onMarkReady = {
+                                markingReady = true
+                                mergeError = null
+                                AppContainer.actionScope.launch {
+                                    repository
+                                        .markReady(serverId, owner, repo, number)
+                                        .onSuccess { reload++ }
+                                        .onFailure { mergeError = it.message ?: "Could not mark ready" }
+                                    markingReady = false
+                                }
+                            },
+                        )
+                    }
                 }
-            },
-        )
-        val d = detail
-        when {
-            d != null && summary != null -> {
-                Box(Modifier.weight(1f)) {
-                    OverviewPage(
-                        d = d,
-                        merged = merged,
-                        onChecks = { checksSheet = true },
-                        onReviews = { reviewsSheet = true },
-                        onComments = { commentsSheet = true },
-                        onFiles = onOpenFiles,
-                        onCommits = { commitsSheet = true },
-                        onSessions = {
-                            val only = d.linked_sessions.singleOrNull()
-                            if (only != null) onOpenSession(only.id) else sessionsSheet = true
-                        },
+
+                error != null -> {
+                    EmptyView(
+                        title = "Could not load pull request",
+                        modifier = Modifier.padding(top = PageHeaderHeight),
+                        description = error,
+                        icon = TablerIcons.Outline.GitPullRequest,
+                        iconTint = NewTheme.Danger,
+                        action = { ActionButton("Retry", { reload++ }) },
                     )
                 }
-                if (summary.state == "open" && merged == null) {
-                    MergeBar(
-                        d = d,
-                        merging = merging,
-                        markingReady = markingReady,
-                        error = mergeError,
-                        onMerge = { mergeSheet = true },
-                        onMarkReady = {
-                            markingReady = true
-                            mergeError = null
-                            AppContainer.actionScope.launch {
-                                repository
-                                    .markReady(serverId, owner, repo, number)
-                                    .onSuccess { reload++ }
-                                    .onFailure { mergeError = it.message ?: "Could not mark ready" }
-                                markingReady = false
-                            }
-                        },
-                    )
+
+                else -> {
+                    Box(Modifier.padding(top = PageHeaderHeight)) { DetailSkeleton() }
                 }
             }
-
-            error != null -> {
-                EmptyView(
-                    title = "Could not load pull request",
-                    description = error,
-                    icon = TablerIcons.Outline.GitPullRequest,
-                    iconTint = NewTheme.Danger,
-                    action = { ActionButton("Retry", { reload++ }) },
-                )
-            }
-
-            else -> {
-                DetailSkeleton()
-            }
+            PageHeader(
+                title = "#$number",
+                subtitle = "$owner/$repo",
+                onBack = onBack,
+                blurred = true,
+                modifier = Modifier.align(Alignment.TopCenter),
+                actions = {
+                    summary?.url?.takeIf { it.isNotBlank() }?.let {
+                        HeaderIconButton(TablerIcons.Outline.ExternalLink, "Open on GitHub", { openInBrowser(context, it) })
+                    }
+                },
+            )
         }
     }
 
@@ -266,6 +286,7 @@ private fun mergeHint(method: String) =
 
 @Composable
 private fun MergeBar(
+    modifier: Modifier,
     d: PullRequestDetail,
     merging: Boolean,
     markingReady: Boolean,
@@ -273,28 +294,30 @@ private fun MergeBar(
     onMerge: () -> Unit,
     onMarkReady: () -> Unit,
 ) {
-    Column(
-        Modifier.fillMaxWidth().background(NewTheme.Background).padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        error?.let { Text(it, color = NewTheme.Danger, fontSize = 13.sp) }
-        if (d.merge_state == "draft") {
-            ActionButton(
-                text = if (markingReady) "Marking ready…" else "Ready for review",
-                onClick = onMarkReady,
-                loading = markingReady,
-                kind = ActionButtonKind.Primary,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        } else {
-            ActionButton(
-                text = if (merging) "Merging…" else "Merge pull request",
-                onClick = onMerge,
-                loading = merging,
-                enabled = d.merge_state == "ready" && d.allowed_merge_methods.isNotEmpty(),
-                kind = ActionButtonKind.Primary,
-                modifier = Modifier.fillMaxWidth(),
-            )
+    BlurredBottomBar(modifier = modifier) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            error?.let { Text(it, color = NewTheme.Danger, fontSize = 13.sp) }
+            if (d.merge_state == "draft") {
+                ActionButton(
+                    text = if (markingReady) "Marking ready…" else "Ready for review",
+                    onClick = onMarkReady,
+                    loading = markingReady,
+                    kind = ActionButtonKind.Primary,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            } else {
+                ActionButton(
+                    text = if (merging) "Merging…" else "Merge pull request",
+                    onClick = onMerge,
+                    loading = merging,
+                    enabled = d.merge_state == "ready" && d.allowed_merge_methods.isNotEmpty(),
+                    kind = ActionButtonKind.Primary,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
         }
     }
 }
@@ -303,6 +326,7 @@ private fun MergeBar(
 private fun OverviewPage(
     d: PullRequestDetail,
     merged: String?,
+    bottomPadding: Dp,
     onChecks: () -> Unit,
     onReviews: () -> Unit,
     onComments: () -> Unit,
@@ -315,7 +339,7 @@ private fun OverviewPage(
         modifier = Modifier.fillMaxSize(),
         contentPadding =
             androidx.compose.foundation.layout
-                .PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
+                .PaddingValues(start = 16.dp, end = 16.dp, top = PageHeaderHeight + 8.dp, bottom = bottomPadding + 24.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         item {
@@ -617,9 +641,17 @@ fun PullRequestFilesScreen(
     number: Int,
     onBack: () -> Unit,
 ) {
-    Column(Modifier.fillMaxSize().background(NewTheme.Background)) {
-        PageHeader(title = "Files changed", subtitle = "$owner/$repo #$number", onBack = onBack)
-        Box(Modifier.weight(1f)) { CodeTab(serverId, owner, repo, number) }
+    ProvideHazeState { hazeState ->
+        Box(Modifier.fillMaxSize().background(NewTheme.Background)) {
+            Box(Modifier.fillMaxSize().hazeSource(state = hazeState)) { CodeTab(serverId, owner, repo, number) }
+            PageHeader(
+                title = "Files changed",
+                subtitle = "$owner/$repo #$number",
+                onBack = onBack,
+                blurred = true,
+                modifier = Modifier.align(Alignment.TopCenter),
+            )
+        }
     }
 }
 
@@ -653,6 +685,7 @@ private fun CodeTab(
         state.files.isEmpty() && state.error != null -> {
             EmptyView(
                 "Could not load files",
+                modifier = Modifier.padding(top = PageHeaderHeight),
                 description = state.error,
                 icon = TablerIcons.Outline.GitPullRequest,
                 iconTint = NewTheme.Danger,
@@ -660,11 +693,11 @@ private fun CodeTab(
         }
 
         state.files.isEmpty() && (state.loading || !state.requested) -> {
-            FilesSkeleton()
+            Box(Modifier.padding(top = PageHeaderHeight)) { FilesSkeleton() }
         }
 
         state.files.isEmpty() -> {
-            EmptyView("No changed files", icon = TablerIcons.Outline.GitPullRequest)
+            EmptyView("No changed files", modifier = Modifier.padding(top = PageHeaderHeight), icon = TablerIcons.Outline.GitPullRequest)
         }
 
         else -> {
@@ -673,7 +706,7 @@ private fun CodeTab(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding =
                     androidx.compose.foundation.layout
-                        .PaddingValues(16.dp),
+                        .PaddingValues(start = 16.dp, end = 16.dp, top = PageHeaderHeight + 16.dp, bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 items(state.files.size, key = { state.files[it].filename }, contentType = { "file-card" }) { i ->

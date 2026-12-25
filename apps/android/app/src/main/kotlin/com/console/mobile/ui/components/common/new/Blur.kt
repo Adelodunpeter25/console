@@ -53,12 +53,13 @@ fun BoxScope.BlurredHeaderScrim(
     backgroundColor: Color = NewTheme.Background,
     blurRadius: Dp = HeaderBlurRadius,
     hazeState: HazeState? = LocalHazeState.current,
+    height: Dp = PageHeaderHeight,
 ) {
     if (hazeState != null) {
-        // The scrim is as tall as the header, which includes the status bar, so
+        // The scrim is [height] tall, which includes the status bar, so
         // the strip's share of the height says where the softer part ends.
         val statusFraction =
-            (WindowInsets.statusBars.asPaddingValues().calculateTopPadding() / PageHeaderHeight).coerceIn(0f, 0.9f)
+            (WindowInsets.statusBars.asPaddingValues().calculateTopPadding() / height).coerceIn(0f, 0.9f)
         val statusMask =
             remember(statusFraction) {
                 Brush.verticalGradient(
