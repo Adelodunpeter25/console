@@ -220,9 +220,11 @@ pub async fn fresh_server_token_for_url(
         .insert(server_id.to_string(), (token.clone(), ends));
     if let Some(url) = url {
         let directory = crate::persistence::store::storage_directory();
-        let _ = console_core::utils::server_auth_store::save_account_token(
+        if let Err(error) = console_core::utils::server_auth_store::save_account_token(
             &directory, url, &token, ends,
-        );
+        ) {
+            log::warn!("Could not save a server token: {error}");
+        }
     }
     Some(token)
 }
@@ -400,7 +402,9 @@ impl ConsoleDesktopApp {
                 app.update(cx, |this, cx| match result {
                     Ok(session) => {
                         let directory = crate::persistence::store::storage_directory();
-                        let _ = account::save_session(&directory, &session);
+                        if let Err(error) = account::save_session(&directory, &session) {
+                            log::warn!("Could not save the account sign-in: {error}");
+                        }
                         this.account.update(cx, |state, cx| {
                             state.session = Some(session);
                             state.busy = false;

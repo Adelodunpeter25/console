@@ -373,7 +373,9 @@ class ChatRepository(
             try {
                 val remote = withContext(Dispatchers.IO) { apiFor(sessionId).getDraft(key) }
                 if (remote != null) adoptDraft(sessionId, remote)
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                android.util.Log.w("ChatRepository", "Draft load failed", e)
             }
             pushIfDirty(sessionId)
         }
@@ -1062,7 +1064,9 @@ class ChatRepository(
             try {
                 val items = withContext(Dispatchers.IO) { apiFor(sessionId).getSuggestions(sessionId) }
                 setSuggestions(sessionId, if (chats.get(sessionId).running) emptyList() else items)
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                android.util.Log.w("ChatRepository", "Suggestions load failed", e)
             }
         }
     }
@@ -1151,7 +1155,9 @@ class ChatRepository(
                         it.copy(backgroundWork = work, subagents = settled)
                     }
                 }
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                android.util.Log.w("ChatRepository", "Background work load failed", e)
             }
         }
     }
@@ -1190,7 +1196,9 @@ class ChatRepository(
             try {
                 val queued = withContext(Dispatchers.IO) { apiFor(sessionId).getQueuedPrompt(sessionId) }
                 chats.update(sessionId) { it.copy(queuedPrompt = queued) }
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                android.util.Log.w("ChatRepository", "Queued prompt load failed", e)
             }
         }
     }
@@ -1201,7 +1209,9 @@ class ChatRepository(
             try {
                 val snap = withContext(Dispatchers.IO) { apiFor(sessionId).getSessionContext(sessionId) } ?: return@launch
                 chats.update(sessionId) { if (it.context == null) it.copy(context = snap) else it }
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                android.util.Log.w("ChatRepository", "Context load failed", e)
             }
         }
     }
@@ -1420,7 +1430,9 @@ class ChatRepository(
             try {
                 val full = withContext(Dispatchers.IO) { apiFor(sessionId).getToolResult(sessionId, messageId, callId) }
                 updateToolCall(sessionId, callId) { it.copy(result = full) }
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                android.util.Log.w("ChatRepository", "Tool result load failed", e)
             }
         }
     }
@@ -1435,7 +1447,9 @@ class ChatRepository(
             try {
                 val call = withContext(Dispatchers.IO) { apiFor(sessionId).getToolCall(sessionId, messageId, callId) }
                 updateToolCall(sessionId, callId) { it.copy(call = call) }
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                android.util.Log.w("ChatRepository", "Tool arguments load failed", e)
             }
         }
     }
@@ -1922,7 +1936,9 @@ class ChatRepository(
                 withContext(Dispatchers.IO) { apiFor(sessionId).deleteQueuedPrompt(sessionId, q.id) }
                 chats.update(sessionId) { it.copy(queuedPrompt = null) }
                 loadQueuedPrompt(sessionId)
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                markError(sessionId, "Queued message not removed. " + (e.message ?: "Check the connection and try again."))
             }
         }
     }
@@ -1934,7 +1950,10 @@ class ChatRepository(
         scope.launch {
             try {
                 withContext(Dispatchers.IO) { apiFor(sessionId).deleteQueuedPrompt(sessionId, q.id) }
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                markError(sessionId, "Queued message not opened for editing. " + (e.message ?: "Check the connection and try again."))
+                return@launch
             }
             loadQueuedPrompt(sessionId)
             chats.update(sessionId) { current ->

@@ -3,6 +3,7 @@ package session
 
 import (
 	"database/sql"
+	"log/slog"
 )
 
 // projectIDBySession returns the project id for a session and whether the
@@ -39,7 +40,9 @@ func (s *Service) recordMessages(sessionID string, now int64, count int, bumpUpd
 		query = `UPDATE sessions SET updated_at = ?, message_count = message_count + ? WHERE id = ?`
 		args = append([]any{now}, args...)
 	}
-	_, _ = s.manager.Global().Exec(query, args...)
+	if _, err := s.manager.Global().Exec(query, args...); err != nil {
+		slog.Warn("update message count failed", "session", sessionID, "error", err)
+	}
 }
 
 // ProjectByDir is the exported wrapper for create/update project inference.

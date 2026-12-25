@@ -12,6 +12,7 @@ package run
 import (
 	"fmt"
 	"github.com/MoeForge/moego/json"
+	"log/slog"
 	"slices"
 	"strings"
 	"sync"
@@ -351,6 +352,8 @@ func (s *Service) savePrompt(sessionID string) {
 		return
 	}
 	if state, changed := s.prompts.snapshot(sessionID); changed {
-		_ = s.sessions.SavePrompt(sessionID, state)
+		if err := s.sessions.SavePrompt(sessionID, state); err != nil {
+			slog.Warn("save system prompt failed", "session", sessionID, "error", err)
+		}
 	}
 }

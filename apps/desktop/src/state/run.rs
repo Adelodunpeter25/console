@@ -396,9 +396,9 @@ impl ConsoleDesktopApp {
         let Some(session_id) = self.active_session_for_pane(&pane_id) else {
             return;
         };
-        self.remove_queued_prompt_for_session(&session_id, &prompt_id);
+        let removed = self.remove_queued_prompt_for_session(&session_id, &prompt_id);
         cx.notify();
-        self.delete_server_queued_prompt(&session_id, &prompt_id, cx);
+        self.delete_server_queued_prompt(&session_id, &prompt_id, removed, cx);
     }
 
     pub fn edit_queued_prompt_for_pane(
@@ -429,24 +429,43 @@ impl ConsoleDesktopApp {
             self.set_annotations_for_pane(&pane_id, annotations);
         }
         cx.notify();
-        self.delete_server_queued_prompt(&session_id, &prompt_id, cx);
+        self.delete_server_queued_prompt(&session_id, &prompt_id, None, cx);
     }
 
     /// Drop one card from the server's queue so it does not run later too.
+    /// `restore` goes back on screen if the server could not be told.
     fn delete_server_queued_prompt(
         &mut self,
         session_id: &str,
         prompt_id: &str,
+        restore: Option<console_core::QueuedPrompt>,
         cx: &mut Context<Self>,
     ) {
         let client = self.client_for_session(session_id);
         let session_id = session_id.to_string();
         let prompt_id = prompt_id.to_string();
-        cx.spawn(async move |_, _| {
-            let _ = client
+        cx.spawn(async move |entity, cx| {
+            let Err(error) = client
                 .runs
                 .delete_queued_prompt(&session_id, &prompt_id)
-                .await;
+                .await
+            else {
+                return;
+            };
+            cx.update(|cx| {
+                if let Some(app) = entity.upgrade() {
+                    app.update(cx, |this, cx| {
+                        if let Some(queued) = restore {
+                            this.add_queued_prompt_for_session(&session_id, queued);
+                        }
+                        this.set_error_for_session(
+                            &session_id,
+                            format!("Queued message not removed, so it may still run. ({error})"),
+                            cx,
+                        );
+                    });
+                }
+            });
         })
         .detach();
     }
