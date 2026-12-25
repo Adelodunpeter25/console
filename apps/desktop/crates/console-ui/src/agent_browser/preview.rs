@@ -23,6 +23,9 @@ const BOTTOM_CLEARANCE: f32 = 52.0;
 const ASPECT: f32 = 1280.0 / 657.0;
 const MIN_WIDTH: f32 = 200.0;
 const MAX_WIDTH: f32 = 640.0;
+/// A card up to this wide gets the smaller picture.
+const SMALL_CARD: f32 = 400.0;
+const SMALL_PICTURE: u32 = 640;
 const HANDLE_HEIGHT: f32 = 72.0;
 /// Movement that turns a press into a drag instead of a click.
 const DRAG_SLOP: f32 = 4.0;
@@ -109,6 +112,12 @@ impl AgentBrowserPreview {
     }
 
     pub fn set_context(&mut self, tabs: &[AgentBrowserTab], working: bool, cx: &mut Context<Self>) {
+        if self.drag.is_none() {
+            let small = cx.default_global::<Placement>().width <= SMALL_CARD;
+            self.stream.update(cx, |stream, cx| {
+                stream.set_picture_width(small.then_some(SMALL_PICTURE), cx)
+            });
+        }
         let tab = shown_tab(tabs).cloned();
         if self.tab == tab && self.working == working {
             return;
