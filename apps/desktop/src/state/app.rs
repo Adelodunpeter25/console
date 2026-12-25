@@ -835,6 +835,7 @@ impl ConsoleDesktopApp {
             github_repos_loading: false,
             github_repos_error: None,
             github_repos_loaded: false,
+            github_repos_generation: 0,
             repo_task_cloning: None,
             provider_credentials: cx.new(|_| super::ProviderCredentialSettings::default()),
             stt: cx.new(|_| super::SttSettings::default()),

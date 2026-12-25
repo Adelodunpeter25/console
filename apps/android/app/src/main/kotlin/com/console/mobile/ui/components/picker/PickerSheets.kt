@@ -72,6 +72,8 @@ import io.github.lyxnx.compose.ui.tablericons.outline.GitBranch
 import io.github.lyxnx.compose.ui.tablericons.outline.Refresh
 import io.github.lyxnx.compose.ui.tablericons.outline.Star
 import io.github.lyxnx.compose.ui.tablericons.outline.X
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
@@ -155,6 +157,9 @@ fun ProjectPickerSheet(
     }
 }
 
+// Must match the server's picker page size.
+private const val GITHUB_PAGE_SIZE = 30
+
 /**
  * The GitHub part of a project picker: the connected account's repositories,
  * cloned on tap and then selected like any local project — the clone lands in
@@ -180,12 +185,27 @@ private fun GithubPickerSection(
     val cloning = serverId?.let { clones[it] }
     var cloneError by remember { mutableStateOf<String?>(null) }
 
+    var loadJob by remember { mutableStateOf<Job?>(null) }
+
     fun load() {
-        scope.launch {
+        loadJob?.cancel()
+        loadJob = scope.launch {
             loading = true
             error = null
             try {
-                repos = AppContainer.projectRepository.listGithubRepos(serverId ?: error("No server is saved"))
+                val target = serverId ?: error("No server is saved")
+                var all = emptyList<GithubRepo>()
+                var page = 1
+                do {
+                    val batch = AppContainer.projectRepository.listGithubRepos(target, page++)
+                    val before = all.size
+                    all = (all + batch).distinctBy { it.fullName }
+                    repos = all
+                    loading = false
+                    // A server that predates paging repeats the same list.
+                } while (batch.size == GITHUB_PAGE_SIZE && all.size > before)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: ApiException) {
                 if (e.code != "409") error = e.message ?: "Couldn't load repositories"
             } catch (_: Exception) {
@@ -219,7 +239,7 @@ private fun GithubPickerSection(
                 Note("Loading repositories…")
             }
 
-            error != null -> {
+            error != null && repos == null -> {
                 Note("Couldn't load repositories")
                 ActionRow(icon = TablerIcons.Outline.Refresh, title = "Retry") { load() }
             }

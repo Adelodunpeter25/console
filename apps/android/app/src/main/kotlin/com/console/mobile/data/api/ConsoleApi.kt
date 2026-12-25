@@ -473,7 +473,7 @@ interface ConsoleApi {
     suspend fun disconnectGitHub()
 
     // repos of the connected GitHub account, for the pickers' GitHub section
-    suspend fun getGithubRepos(): List<com.console.mobile.data.model.GithubRepo>
+    suspend fun getGithubRepos(page: Int): List<com.console.mobile.data.model.GithubRepo>
 
     /** POST /api/projects/clone — clone a remote repo and register it; empty parentDir means the server's projects root. */
     suspend fun cloneProject(

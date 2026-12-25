@@ -343,6 +343,8 @@ impl ConsoleDesktopApp {
                     self.stt.update(cx, |stt, _| stt.status = None);
                     self.github_repos = None;
                     self.github_repos_loaded = false;
+                    self.github_repos_loading = false;
+                    self.github_repos_generation += 1;
                 }
                 let rebuild_id = env_id.clone();
                 cx.spawn(async move |entity, cx| {

@@ -217,8 +217,11 @@ impl ProjectService {
     /// connected (or a revoked token) fails with [`GithubNotConnected`] —
     /// check with [`is_github_not_connected`] so the picker can point at
     /// Accounts.
-    pub async fn list_github_repos(&self) -> Result<Vec<GithubRepo>> {
-        let url = self.transport.url("/api/github/repos").await;
+    pub async fn list_github_repos(&self, page: usize) -> Result<Vec<GithubRepo>> {
+        let url = self
+            .transport
+            .url(&format!("/api/github/repos?page={page}"))
+            .await;
         let resp = self
             .transport
             .client()

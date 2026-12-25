@@ -649,6 +649,8 @@ pub struct ConsoleDesktopApp {
     /// list is ready by the second open without a boot-time request that
     /// would race the environment's base URL.
     pub github_repos_loaded: bool,
+    /// Bumped to make an in-flight paged fetch drop its remaining pages.
+    pub github_repos_generation: u64,
     /// The status line of the clone a repo task (clone + open or clone +
     /// select) is waiting on, like "Cloning console… 45%". The footer chip and
     /// the floating card show it, and a second tap waits instead of firing a

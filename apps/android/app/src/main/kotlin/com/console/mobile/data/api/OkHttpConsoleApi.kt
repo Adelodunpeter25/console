@@ -1220,8 +1220,8 @@ class OkHttpConsoleApi(
         http.unwrapOrRaw(raw, JsonElement.serializer(), "disconnect GitHub")
     }
 
-    override suspend fun getGithubRepos(): List<com.console.mobile.data.model.GithubRepo> {
-        val raw = http.get("/api/github/repos")
+    override suspend fun getGithubRepos(page: Int): List<com.console.mobile.data.model.GithubRepo> {
+        val raw = http.get("/api/github/repos?page=$page")
         return http.unwrapOrRaw(
             raw,
             ListSerializer(

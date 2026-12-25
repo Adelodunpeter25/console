@@ -77,9 +77,12 @@ class ProjectRepository(
         }
 
     /** Repos of the connected GitHub account, for the pickers' GitHub section. */
-    suspend fun listGithubRepos(serverId: String): List<com.console.mobile.data.model.GithubRepo> =
+    suspend fun listGithubRepos(
+        serverId: String,
+        page: Int,
+    ): List<com.console.mobile.data.model.GithubRepo> =
         withContext(Dispatchers.IO) {
-            apiOf(serverId).getGithubRepos()
+            apiOf(serverId).getGithubRepos(page)
         }
 
     /**
