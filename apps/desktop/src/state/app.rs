@@ -471,7 +471,11 @@ impl ConsoleDesktopApp {
                             this.schedule_draft_push(session_id, cx);
                         }
                     }
-                    ComposerEvent::Focus => cx.notify(),
+                    ComposerEvent::Focus => {
+                        this.transcript_view
+                            .update(cx, |transcript, cx| transcript.drop_selection(cx));
+                        cx.notify();
+                    }
                     // Backspace on an empty composer removes the last staged
                     // attachment, the chat idiom for discarding a chip.
                     ComposerEvent::BackspaceOnEmpty

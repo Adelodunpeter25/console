@@ -220,6 +220,10 @@ impl ConsoleDesktopApp {
                         cx,
                     );
                 }
+                ComposerEvent::Focus => {
+                    this.transcript_for_pane(&edit_pane_id)
+                        .update(cx, |transcript, cx| transcript.drop_selection(cx));
+                }
                 _ => {}
             },
         ));
