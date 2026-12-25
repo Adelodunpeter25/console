@@ -1,6 +1,6 @@
 // Managed script runs: one child shell
 // per run in the project's own process group, output ring-buffered to
-// 256KB, subscriber fan-out, SIGTERM-to-group stop.
+// 256KB, subscriber fan-out, SIGTERM-to-group stop with a SIGKILL follow-up.
 package projects
 
 import (
@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	boxsvc "github.com/Adelodunpeter25/console/apps/server-go/internal/box"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
@@ -30,6 +31,16 @@ const scriptMaxOutput = 256 * 1024
 // processes are never evicted; older finished runs drop off with their output.
 const scriptRunHistoryLimit = 20
 
+const (
+	// scriptStopGrace is how long a stopped script may take to exit before its
+	// process group is killed; server shutdown allows less.
+	scriptStopGrace     = 5 * time.Second
+	scriptShutdownGrace = 2 * time.Second
+	// scriptPipeGrace bounds the wait for a killed script's pipes: a process
+	// that left the group can hold them open for good.
+	scriptPipeGrace = time.Second
+)
+
 type managedRun struct {
 	types.ScriptRun
 	// root is the checkout the run started in (the project folder or one of
@@ -38,37 +49,54 @@ type managedRun struct {
 	// worktrees at once.
 	root    string
 	process *exec.Cmd
-	// outTotal / errTotal count every byte ever written to each stream, so a
-	// reader cursor is an absolute offset that stays valid after the head of
-	// the buffer is trimmed.
-	outTotal    int64
-	errTotal    int64
-	mu          sync.Mutex
+	mu      sync.Mutex
+	// out and err hold the streams; ScriptRun.Stdout/Stderr are only filled on
+	// copies handed out.
+	out, err outputTail
+	stopping bool
+	// done is closed once the run has its final status.
+	done        chan struct{}
 	subscribers map[chan types.ScriptRunEvent]bool
 }
 
+// outputTail keeps the last scriptMaxOutput bytes of a stream. It trims only
+// once it holds twice that, so a chatty script does not copy the whole buffer
+// on every read.
+type outputTail struct {
+	buf []byte
+	// total counts every byte ever written, so a reader cursor is an absolute
+	// offset that stays valid after the head is trimmed.
+	total int64
+}
+
+func (t *outputTail) write(text string) {
+	t.total += int64(len(text))
+	t.buf = append(t.buf, text...)
+	if len(t.buf) > 2*scriptMaxOutput {
+		t.buf = append(t.buf[:0], t.tail()...)
+	}
+}
+
+func (t *outputTail) tail() []byte {
+	if len(t.buf) <= scriptMaxOutput {
+		return t.buf
+	}
+	b := t.buf[len(t.buf)-scriptMaxOutput:]
+	for len(b) > 0 && !utf8.RuneStart(b[0]) {
+		b = b[1:]
+	}
+	return b
+}
+
+// compact releases the slack once no more output can arrive.
+func (t *outputTail) compact() { t.buf = append([]byte(nil), t.tail()...) }
+
+// publish delivers under r.mu, so finish can never close a channel that a
+// send is still using. Output is dropped for a subscriber that is behind.
 func (r *managedRun) publish(event types.ScriptRunEvent) {
 	r.mu.Lock()
-	subs := make([]chan types.ScriptRunEvent, 0, len(r.subscribers))
+	defer r.mu.Unlock()
 	for ch := range r.subscribers {
-		subs = append(subs, ch)
-	}
-	r.mu.Unlock()
-	for _, ch := range subs {
-		if event.Type == "exit" {
-			// The exit event is the only signal that flips a script tab out
-			// of "Running" client-side, and subscribers are wiped right
-			// after this call — a dropped exit leaves the client watching a
-			// dead channel until it manually refreshes. Chatty output can
-			// fill the 256-slot buffer before the drop, so give this one a
-			// bounded blocking send instead of the fire-and-forget default.
-			select {
-			case ch <- event:
-			case <-time.After(2 * time.Second):
-			}
-			close(ch)
-			continue
-		}
 		select {
 		case ch <- event:
 		default:
@@ -76,32 +104,82 @@ func (r *managedRun) publish(event types.ScriptRunEvent) {
 	}
 }
 
+// finish settles the run once. The exit event is the only signal that flips a
+// script tab out of "Running", so it takes the oldest slot of a full buffer
+// rather than being dropped.
+func (r *managedRun) finish(status types.ScriptRunStatus, exitCode *int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.Status != "running" {
+		return
+	}
+	event := types.ScriptRunEvent{Type: "exit", Status: status, ExitCode: exitCode}
+	if r.stopping {
+		sig := "SIGTERM"
+		r.Signal = &sig
+		event = types.ScriptRunEvent{Type: "exit", Status: "stopped", Signal: &sig}
+	} else {
+		r.ExitCode = exitCode
+	}
+	r.Status = event.Status
+	ended := utils.NowISO()
+	r.EndedAt = &ended
+	r.out.compact()
+	r.err.compact()
+	for ch := range r.subscribers {
+		for sent := false; !sent; {
+			select {
+			case ch <- event:
+				sent = true
+			default:
+				select {
+				case <-ch:
+				default:
+				}
+			}
+		}
+		close(ch)
+	}
+	r.subscribers = nil
+	close(r.done)
+}
+
+func (r *managedRun) waitDone(d time.Duration) bool {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-r.done:
+		return true
+	case <-t.C:
+		return false
+	}
+}
+
 func (r *managedRun) appendOutput(stream, text string) {
 	r.mu.Lock()
-	if stream == "stdout" {
-		r.Stdout = capOutput(r.Stdout + text)
-		r.outTotal += int64(len(text))
-	} else {
-		r.Stderr = capOutput(r.Stderr + text)
-		r.errTotal += int64(len(text))
+	defer r.mu.Unlock()
+	if r.Status != "running" {
+		return
 	}
-	r.mu.Unlock()
+	if stream == "stdout" {
+		r.out.write(text)
+	} else {
+		r.err.write(text)
+	}
 }
 
 func (r *managedRun) snapshot() types.ScriptRun {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	out := r.ScriptRun
-	out.Stdout = r.Stdout
-	out.Stderr = r.Stderr
+	out.Stdout, out.Stderr = string(r.out.tail()), string(r.err.tail())
 	return out
 }
 
-func capOutput(s string) string {
-	if len(s) > scriptMaxOutput {
-		return s[len(s)-scriptMaxOutput:]
-	}
-	return s
+func (r *managedRun) status() types.ScriptRunStatus {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.Status
 }
 
 // BuildScriptEnv strips daemon-owned env vars so project dev servers that
@@ -266,10 +344,7 @@ func (s *ProjectScriptsService) RunIn(projectID, scriptID, cwd string) (types.Sc
 	}
 	s.mu.Unlock()
 	for _, run := range candidates {
-		run.mu.Lock()
-		running := run.Status == "running"
-		run.mu.Unlock()
-		if running {
+		if run.status() == "running" {
 			return types.ScriptRun{}, fmt.Errorf("Script '%s' is already running.", scriptID)
 		}
 	}
@@ -302,6 +377,7 @@ func (s *ProjectScriptsService) RunIn(projectID, scriptID, cwd string) (types.Sc
 		},
 		root:        root,
 		process:     cmd,
+		done:        make(chan struct{}),
 		subscribers: make(map[chan types.ScriptRunEvent]bool),
 	}
 	s.mu.Lock()
@@ -343,27 +419,15 @@ func (s *ProjectScriptsService) RunIn(projectID, scriptID, cwd string) (types.Sc
 		}()
 		pumps.Wait()
 		err := cmd.Wait()
-		run.mu.Lock()
-		if run.Status != "stopped" {
-			code := 0
-			if exitErr, ok := err.(*exec.ExitError); ok {
-				code = exitErr.ExitCode()
-			}
-			run.ExitCode = &code
-			ended := utils.NowISO()
-			run.EndedAt = &ended
-			if code == 0 {
-				run.Status = "succeeded"
-			} else {
-				run.Status = "failed"
-			}
-			finalStatus := run.Status
-			run.mu.Unlock()
-			run.publish(types.ScriptRunEvent{Type: "exit", Status: finalStatus, ExitCode: &code})
-			run.mu.Lock()
-			run.subscribers = make(map[chan types.ScriptRunEvent]bool)
+		code := 0
+		if exitErr, ok := err.(*exec.ExitError); ok {
+			code = exitErr.ExitCode()
 		}
-		run.mu.Unlock()
+		status := types.ScriptRunStatus("succeeded")
+		if code != 0 {
+			status = "failed"
+		}
+		run.finish(status, &code)
 		if clearPorts != nil {
 			clearPorts()
 		}
@@ -404,9 +468,8 @@ func (s *ProjectScriptsService) pruneFinishedRuns(projectID, root string) {
 		if run.ProjectID != projectID || run.root != root {
 			continue
 		}
-		snap := run.snapshot()
-		if snap.Status != "running" {
-			finished = append(finished, finishedRun{id: snap.RunID, started: snap.StartedAt})
+		if run.status() != "running" {
+			finished = append(finished, finishedRun{id: run.RunID, started: run.StartedAt})
 		}
 	}
 	if len(finished) <= scriptRunHistoryLimit {
@@ -457,6 +520,9 @@ func (s *ProjectScriptsService) GetRun(projectID, runID string) *types.ScriptRun
 	return &snap
 }
 
+// Stop asks a run to end and returns at once. The run stays "running" until
+// its processes are gone, so a second copy cannot start beside a script that is
+// slow to stop or ignores SIGTERM; that one is killed after scriptStopGrace.
 func (s *ProjectScriptsService) Stop(projectID, runID string) bool {
 	s.mu.Lock()
 	run := s.runs[runID]
@@ -464,30 +530,39 @@ func (s *ProjectScriptsService) Stop(projectID, runID string) bool {
 	if run == nil || run.ProjectID != projectID {
 		return false
 	}
-	run.mu.Lock()
-	if run.Status != "running" {
-		run.mu.Unlock()
+	if !run.beginStop() {
+		return run.status() == "running"
+	}
+	go func() {
+		defer crashreport.Recover()
+		run.awaitStop(scriptStopGrace)
+	}()
+	return true
+}
+
+// beginStop sends SIGTERM to the run's process group, once.
+func (r *managedRun) beginStop() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.Status != "running" || r.stopping {
 		return false
 	}
-	// Signal the whole process group; TermTree falls back to the direct child.
-	if run.process.Process != nil {
-		sysproc.TermTree(run.process.Process.Pid)
-	}
-	sig := "SIGTERM"
-	run.Signal = &sig
-	run.Status = "stopped"
-	ended := utils.NowISO()
-	run.EndedAt = &ended
-	run.mu.Unlock()
-
-	run.publish(types.ScriptRunEvent{Type: "exit", Status: "stopped", Signal: &sig})
-	run.mu.Lock()
-	run.subscribers = make(map[chan types.ScriptRunEvent]bool)
-	run.mu.Unlock()
-	if s.ports != nil {
-		s.ports.RemoveOwner(terminalsvc.PortOwner{Kind: "job", ID: runID})
-	}
+	r.stopping = true
+	sysproc.TermTree(r.process.Process.Pid)
 	return true
+}
+
+// awaitStop kills the process group if it outlives grace, then settles the run
+// even when something outside the group still holds its pipes.
+func (r *managedRun) awaitStop(grace time.Duration) {
+	if r.waitDone(grace) {
+		return
+	}
+	// The run is not reaped yet, so the pid is still this script's.
+	sysproc.KillTree(r.process.Process.Pid)
+	if !r.waitDone(scriptPipeGrace) {
+		r.finish("stopped", nil)
+	}
 }
 
 // AnyRunning reports whether a managed script is still running.
@@ -499,7 +574,7 @@ func (s *ProjectScriptsService) AnyRunning() bool {
 	}
 	s.mu.Unlock()
 	for _, run := range runs {
-		if run.snapshot().Status == "running" {
+		if run.status() == "running" {
 			return true
 		}
 	}
@@ -514,9 +589,16 @@ func (s *ProjectScriptsService) StopAll() {
 		runs = append(runs, run)
 	}
 	s.mu.Unlock()
+	var wg sync.WaitGroup
 	for _, run := range runs {
-		s.Stop(run.ProjectID, run.RunID)
+		run.beginStop()
+		wg.Go(func() {
+			if run.status() == "running" {
+				run.awaitStop(scriptShutdownGrace)
+			}
+		})
 	}
+	wg.Wait()
 }
 
 // Subscribe replays current status + buffered output, then streams live
@@ -529,13 +611,11 @@ func (s *ProjectScriptsService) Subscribe(projectID, runID string) (chan types.S
 		return nil, false
 	}
 
-	// Register and seed under the run lock: the finish path publishes `exit`
-	// and then replaces the subscriber map, so registering after reading the
-	// status can land on the fresh map and never see the terminal event.
+	// Register and seed under the run lock: a run that finishes in between
+	// would never send this subscriber its exit event.
 	run.mu.Lock()
 	snap := run.ScriptRun
-	snap.Stdout = run.Stdout
-	snap.Stderr = run.Stderr
+	snap.Stdout, snap.Stderr = string(run.out.tail()), string(run.err.tail())
 	ch := make(chan types.ScriptRunEvent, 256)
 	ch <- types.ScriptRunEvent{Type: "status", Status: snap.Status}
 	if snap.Stdout != "" {
@@ -569,8 +649,10 @@ func (s *ProjectScriptsService) Unsubscribe(projectID, runID string, ch chan typ
 
 // IsRunning reports whether the run is still live (stream termination).
 func (s *ProjectScriptsService) IsRunning(projectID, runID string) bool {
-	snap := s.GetRun(projectID, runID)
-	return snap != nil && snap.Status == "running"
+	s.mu.Lock()
+	run := s.runs[runID]
+	s.mu.Unlock()
+	return run != nil && run.ProjectID == projectID && run.status() == "running"
 }
 
 // OutputChunk is one page of a run's output: Text covers [From, Next) of the
@@ -605,10 +687,11 @@ func (s *ProjectScriptsService) ReadOutput(projectID, runID, stream string, curs
 		limit = scriptMaxOutput
 	}
 	run.mu.Lock()
-	buf, total := run.Stdout, run.outTotal
+	tail := &run.out
 	if stream == "stderr" {
-		buf, total = run.Stderr, run.errTotal
+		tail = &run.err
 	}
+	buf, total := string(tail.tail()), tail.total
 	run.mu.Unlock()
 
 	start := total - int64(len(buf)) // absolute offset of buf[0]

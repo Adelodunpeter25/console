@@ -647,8 +647,30 @@ func (m *BashJobManager) KillAll() {
 		recs = append(recs, rec)
 	}
 	m.mu.Unlock()
+	running := recs[:0]
 	for _, rec := range recs {
+		rec.mu.Lock()
+		if rec.Status == BashJobRunning {
+			running = append(running, rec)
+		}
+		rec.mu.Unlock()
+	}
+	if len(running) == 0 {
+		return
+	}
+	for _, rec := range running {
 		m.killRecord(rec)
+	}
+	// safeKillGroup's SIGKILL runs on a timer that this process may not live to
+	// see, so the shutdown path waits the grace out itself.
+	time.Sleep(killGrace)
+	for _, rec := range running {
+		rec.mu.Lock()
+		exited := rec.exited
+		rec.mu.Unlock()
+		if !exited {
+			sysproc.KillTree(rec.cmd.Process.Pid)
+		}
 	}
 }
 
@@ -809,11 +831,13 @@ func (r *bashJobRecord) unblockDrains() {
 	})
 }
 
+const killGrace = 300 * time.Millisecond
+
 // safeKillGroup signals the whole process group; TermTree falls back to the
 // direct pid if the group signal fails (e.g. already reaped).
 func safeKillGroup(pid int) {
 	sysproc.TermTree(pid)
-	time.AfterFunc(300*time.Millisecond, func() {
+	time.AfterFunc(killGrace, func() {
 		sysproc.KillTree(pid)
 	})
 }
