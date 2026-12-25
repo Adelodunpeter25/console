@@ -6,6 +6,7 @@ package run
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"strings"
 	"time"
@@ -102,6 +103,22 @@ func ServerUpdatingNotification(commit string) *consolev1.NotificationEvent {
 	return &consolev1.NotificationEvent{
 		Type: "notification", Kind: "server_updating", Title: "Console server is updating",
 		Body: "Restarting on " + commit + ". Reconnecting in a moment.",
+	}
+}
+
+// ServerCrashedNotification tells a client that the server went down without
+// being asked to and is back, so replies that were running are gone.
+func ServerCrashedNotification(server string, ago time.Duration) *consolev1.NotificationEvent {
+	when := ""
+	switch {
+	case ago >= 2*time.Hour:
+		when = fmt.Sprintf(" %d hours ago", int(ago.Hours()))
+	case ago >= 2*time.Minute:
+		when = fmt.Sprintf(" %d minutes ago", int(ago.Minutes()))
+	}
+	return &consolev1.NotificationEvent{
+		Type: "notification", Kind: "server_crashed", Title: "Console server restarted after a crash",
+		Body: fmt.Sprintf("The server on %s crashed%s and restarted. Replies that were in progress stopped, so send those prompts again.", server, when),
 	}
 }
 

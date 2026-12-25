@@ -158,6 +158,13 @@ func Execute() {
 	superviseCmd.Flags().StringVar(&superviseCommit, "commit", "", "Commit being installed")
 	root.AddCommand(superviseCmd)
 
+	root.AddCommand(&cobra.Command{
+		Use:    commands.WatchCommand,
+		Short:  "Internal: run the server and restart it after a crash",
+		Hidden: true,
+		RunE:   func(cmd *cobra.Command, args []string) error { return commands.WatchDaemon() },
+	})
+
 	restartPort := ""
 	restartHost := ""
 	restartDev := false

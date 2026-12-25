@@ -10,7 +10,10 @@ import (
 
 type Status struct {
 	Running bool
-	Pid     int
+	// Restarting means the server crashed and its watcher is about to start it
+	// again. Running is false meanwhile.
+	Restarting bool
+	Pid        int
 	// Uptime is the running daemon's age, empty when it cannot be measured.
 	Uptime string
 	Port   string
@@ -29,19 +32,27 @@ type Status struct {
 // A PID file only counts when the process it names is still the process that
 // wrote it: a bare pid outlives a reboot and is then reused, so trusting one
 // would mean reporting a stranger as the daemon and signalling it on stop.
+// The file of a crashed server stays while its watcher waits to restart it.
 func GetStatus() Status {
+	waiting := Status{}
 	for _, dir := range []string{ConsoleDir(), AlternateConsoleDir()} {
 		rec := ReadPidFile(dir)
+		if rec.Alive() {
+			return buildRunningStatus(rec, dir)
+		}
 		if rec.Pid == 0 {
 			continue
 		}
-		if !rec.Alive() {
+		if !readRecord(watchFilePath(dir)).Alive() {
 			RemovePidFile(dir)
 			continue
 		}
-		return buildRunningStatus(rec, dir)
+		if waiting.Dir == "" {
+			waiting = buildRunningStatus(Record{}, dir)
+			waiting.Running, waiting.Restarting = false, true
+		}
 	}
-	return Status{Running: false}
+	return waiting
 }
 
 func buildRunningStatus(rec Record, dir string) Status {

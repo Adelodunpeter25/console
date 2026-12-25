@@ -25,6 +25,10 @@ impl ConsoleDesktopApp {
             cx.spawn(async move |_entity, cx| {
                 while let Some(session_id) = click_rx.recv().await {
                     macos_notifications::clear_for_session(&session_id);
+                    // A banner about the server has no chat to open.
+                    if session_id.is_empty() {
+                        continue;
+                    }
                     let _ = cx.update(|cx| {
                         if let Some(app) = click_entity.upgrade() {
                             app.update(cx, |this, cx| {
@@ -120,6 +124,17 @@ impl ConsoleDesktopApp {
                 // have no chat to open.
                 self.set_error(event.body.clone(), cx);
             }
+            "server_crashed" => {
+                // Nobody may be looking when the server comes back, and the
+                // in-app banner is gone in seconds, so a background window
+                // gets a system one. It belongs to no chat.
+                if self.is_window_active {
+                    self.set_error(event.body, cx);
+                } else {
+                    let title = normalize_notification_title(&event.title);
+                    Self::post_system_banner("", title, String::new(), event.body, cx);
+                }
+            }
             "browser_tabs" => {
                 // Silent: the chat's agent browser tabs changed. Refresh
                 // once so the Watch Browser pill follows without polling.
@@ -176,26 +191,39 @@ impl ConsoleDesktopApp {
         match decide_notification(None, &session_id) {
             NotificationDecision::SuppressViewing => {}
             NotificationDecision::Notify => {
-                #[cfg(target_os = "macos")]
-                macos_notifications::notify_session(&session_id, &title, &subtitle, &body);
-                #[cfg(not(target_os = "macos"))]
-                {
-                    let full_body = if subtitle.is_empty() {
-                        body
-                    } else if body.is_empty() {
-                        subtitle
-                    } else {
-                        format!("{subtitle}\n{body}")
-                    };
-                    cx.show_system_notification(gpui::SystemNotification {
-                        tag: notification_ident(&session_id).into(),
-                        title: title.into(),
-                        body: full_body.into(),
-                        actions: Vec::new(),
-                    });
-                }
+                Self::post_system_banner(&session_id, title, subtitle, body, cx);
             }
             NotificationDecision::SkipEmpty => {}
+        }
+    }
+
+    fn post_system_banner(
+        session_id: &str,
+        title: String,
+        subtitle: String,
+        body: String,
+        cx: &mut Context<Self>,
+    ) {
+        #[cfg(target_os = "macos")]
+        {
+            let _ = cx;
+            macos_notifications::notify_session(session_id, &title, &subtitle, &body);
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let full_body = if subtitle.is_empty() {
+                body
+            } else if body.is_empty() {
+                subtitle
+            } else {
+                format!("{subtitle}\n{body}")
+            };
+            cx.show_system_notification(gpui::SystemNotification {
+                tag: notification_ident(session_id).into(),
+                title: title.into(),
+                body: full_body.into(),
+                actions: Vec::new(),
+            });
         }
     }
 

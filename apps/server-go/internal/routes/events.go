@@ -23,12 +23,13 @@ import (
 // /api/sessions/:id/header encodes it, or "" when there is none.
 type sessionHeaderJSON func(sessionID string) string
 
-func RegisterEventRoutes(app *fiber.App, authenticator authManager, header sessionHeaderJSON) {
+func RegisterEventRoutes(app *fiber.App, authenticator authManager, crash *crashNotice, header sessionHeaderJSON) {
 	app.Get("/api/events", func(c fiber.Ctx) error {
 		// The stream outlives the request that opened it, so the credential
 		// is captured here and validated on every ping: a device revoked
 		// while connected loses the stream within one interval.
 		credential := bearer(c)
+		device, _ := c.Locals("authenticatedDeviceID").(string)
 		var since *int64
 		if raw := c.Query("since"); raw != "" {
 			v, err := parseSince(raw)
@@ -59,6 +60,9 @@ func RegisterEventRoutes(app *fiber.App, authenticator authManager, header sessi
 				if err := sendBusEvent(sse, e, header); err != nil {
 					return
 				}
+			}
+			if err := crash.send(sse, device, snap.Seq); err != nil {
+				return
 			}
 			if err := sse.Flush(); err != nil {
 				return

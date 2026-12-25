@@ -194,6 +194,14 @@ func Run() error {
 	}))
 	slog.SetDefault(logger)
 
+	// Read once and removed: everything the server spawns inherits its env.
+	var crashedAt time.Time
+	if ms, err := strconv.ParseInt(os.Getenv(utils.CrashedAtEnv), 10, 64); err == nil {
+		crashedAt = time.UnixMilli(ms)
+		slog.Warn("restarted after a crash", "crashed_at", crashedAt)
+	}
+	_ = os.Unsetenv(utils.CrashedAtEnv)
+
 	// The per-machine env file holds provider keys and harness flags.
 	// `console start` merges it into the daemon environment, but a server
 	// started any other way (go run ./cmd/server, make dev-server) would
@@ -283,7 +291,7 @@ func Run() error {
 		DB: manager, Watch: watch, Ports: ports, Notifications: notifications,
 		TokenIssuer: tokenIssuer, Identity: identity,
 		Account: account, StorageDir: utils.ConsoleStorageDir(),
-		Egress: egressService,
+		Egress: egressService, CrashedAt: crashedAt,
 	})
 	runs.BrowserManager().Proxy = egressService.ProxyURL
 	egressService.Start()
