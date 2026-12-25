@@ -131,7 +131,7 @@ impl ConsoleDesktopApp {
         };
         let attachments = self.attachments_for_pane(pane_id);
         let annotations = self.annotations_for_pane(pane_id);
-        self.save_draft_for_session_with_context(
+        let changed = self.save_draft_for_session_with_context(
             session_id.as_deref(),
             &text,
             &mentions,
@@ -140,7 +140,7 @@ impl ConsoleDesktopApp {
             &annotations,
             cx,
         );
-        if let Some(session_id) = session_id {
+        if changed && let Some(session_id) = session_id {
             self.schedule_draft_push(session_id, cx);
         }
     }
@@ -154,7 +154,7 @@ impl ConsoleDesktopApp {
         attachments: &[console_core::ImageAttachment],
         annotations: &[console_core::BrowserElementAnnotation],
         cx: &mut Context<Self>,
-    ) {
+    ) -> bool {
         let key = session_id.unwrap_or("new_chat");
         self.save_draft_for_key(
             key,
@@ -164,9 +164,12 @@ impl ConsoleDesktopApp {
             attachments,
             annotations,
             cx,
-        );
+        )
     }
 
+    /// Returns whether the draft changed. Only a change may be pushed: filling
+    /// or emptying the composer on a chat switch also reports an edit, and
+    /// pushing that would clear a draft written on another device.
     pub(crate) fn save_draft_for_key(
         &mut self,
         key: &str,
@@ -176,7 +179,7 @@ impl ConsoleDesktopApp {
         attachments: &[console_core::ImageAttachment],
         annotations: &[console_core::BrowserElementAnnotation],
         cx: &mut Context<Self>,
-    ) {
+    ) -> bool {
         let key = key.to_string();
         let _ = cx;
         if text.trim().is_empty()
@@ -184,7 +187,7 @@ impl ConsoleDesktopApp {
             && attachments.is_empty()
             && annotations.is_empty()
         {
-            self.drafts.remove(&key);
+            self.drafts.remove(&key).is_some()
         } else {
             let in_memory_mentions = mentions
                 .iter()
@@ -200,7 +203,6 @@ impl ConsoleDesktopApp {
                 Some(existing) => {
                     existing.prompt != text
                         || existing.mentions != in_memory_mentions
-                        || existing.context_files != context_files
                         || existing.attachments != attachments
                         || existing.annotations != annotations
                 }
@@ -219,7 +221,12 @@ impl ConsoleDesktopApp {
                         floating: existing_floating,
                     },
                 );
+            } else if !context_files.is_empty()
+                && let Some(existing) = self.drafts.get_mut(&key)
+            {
+                existing.context_files = context_files.to_vec();
             }
+            changed
         }
     }
 

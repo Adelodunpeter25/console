@@ -394,6 +394,7 @@ impl ConsoleDesktopApp {
         if self.pull_requests_server_id.as_deref() == Some(env_id.as_str()) {
             self.pull_requests_server_id = None;
         }
+        self.forget_server_drafts(&env_id);
         self.environments.retain(|e| e.id != env_id);
         self.env_probes.remove(&env_id);
         console_core::connections::shared().remove(&env_id);
@@ -672,6 +673,7 @@ impl ConsoleDesktopApp {
             .remove(&(env_id.to_string(), session_id.to_string()));
         crate::persistence::cache::remove_chat(env_id, session_id);
         self.unsent_prompts.remove(session_id);
+        self.forget_unsynced_draft(session_id, i64::MAX);
         self.pending_chat_loads
             .retain(|(_, pending)| pending != session_id);
         self.chat_load_retried.remove(session_id);

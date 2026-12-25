@@ -1263,17 +1263,21 @@ class SessionRepository(
     private val _promptLists = MutableStateFlow<Map<String, PromptList>>(emptyMap())
     val promptLists: StateFlow<Map<String, PromptList>> = _promptLists.asStateFlow()
 
-    /** Fetch the prompt list unless the cached one already covers [latestUserId]. Fails soft. */
+    /** Fetch the prompt list unless the cached one already covers [latestUserId]. Returns false if the fetch failed. */
     suspend fun ensurePrompts(
         sessionId: String,
         latestUserId: String?,
-    ) {
-        if (_promptLists.value[sessionId]?.forLatestUserId == latestUserId) return
-        try {
+    ): Boolean {
+        if (_promptLists.value[sessionId]?.forLatestUserId == latestUserId) return true
+        return try {
             val prompts = withContext(Dispatchers.IO) { router.apiFor(sessionId).getSessionPrompts(sessionId) }
             _promptLists.update { it + (sessionId to PromptList(prompts, latestUserId)) }
+            true
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             android.util.Log.w("SessionRepository", "ensurePrompts($sessionId) failed", e)
+            false
         }
     }
 

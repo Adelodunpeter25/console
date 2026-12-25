@@ -146,6 +146,7 @@ impl ConsoleDesktopApp {
                                     this.ensure_catalog(&env_id, cx);
                                     this.reload_open_suggestions(cx);
                                     this.retry_missed_refreshes(&env_id, cx);
+                                    this.push_unsynced_drafts(&env_id, cx);
                                     // No cursor means no list has landed for
                                     // this server yet (it was down at launch).
                                     // Fetch it now; the stream is already open

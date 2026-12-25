@@ -366,6 +366,7 @@ impl ConsoleDesktopApp {
             &annotations,
             cx,
         );
+        self.schedule_draft_push(session_id.to_string(), cx);
         true
     }
 
