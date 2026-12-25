@@ -21,7 +21,8 @@ import (
 )
 
 const (
-	probeTimeout = 2 * time.Second
+	probeTimeout      = 2 * time.Second
+	maxParallelProbes = 32
 	// How long Forward waits for a new port's public URL.
 	urlWait = 10 * time.Second
 	// A candidate (host:port) is well under this, so the carried partial line
@@ -164,6 +165,25 @@ func isListening(port int) bool {
 	return true
 }
 
+// probePorts runs probe on every port side by side, so one slow port can't
+// hold up the rest, and returns the answers in the order of ports.
+func probePorts(ports []int, probe func(int) bool) []bool {
+	out := make([]bool, len(ports))
+	slots := make(chan struct{}, maxParallelProbes)
+	var wg sync.WaitGroup
+	for i, port := range ports {
+		slots <- struct{}{}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			defer func() { <-slots }()
+			out[i] = probe(port)
+		}()
+	}
+	wg.Wait()
+	return out
+}
+
 func (r *PortRegistry) registerDetected(port int, owner PortOwner, projectID string) {
 	key := owner.Kind + ":" + owner.ID
 	r.mu.Lock()
@@ -294,9 +314,13 @@ func (r *PortRegistry) List(projectID string) []types.ClientPort {
 		entries = append(entries, e)
 	}
 	r.mu.Unlock()
-	for _, e := range entries {
-		if !isListening(e.Port) {
-			r.Remove(e.Port, "")
+	ports := make([]int, len(entries))
+	for i, e := range entries {
+		ports[i] = e.Port
+	}
+	for i, up := range probePorts(ports, isListening) {
+		if !up {
+			r.Remove(ports[i], "")
 		}
 	}
 	r.mu.Lock()
@@ -359,9 +383,9 @@ func (r *PortRegistry) DetectListening() []int {
 	ports, ok := scanListeningPorts()
 	if !ok {
 		ports = nil
-		for _, p := range defaultCandidatePorts {
-			if isListening(p) {
-				ports = append(ports, p)
+		for i, up := range probePorts(defaultCandidatePorts, isListening) {
+			if up {
+				ports = append(ports, defaultCandidatePorts[i])
 			}
 		}
 	}
@@ -387,12 +411,14 @@ func (r *PortRegistry) DetectListening() []int {
 // autoForward registers newly listening HTTP servers regardless of how they
 // were started, so a nohup/systemd/docker server needs no terminal output.
 func (r *PortRegistry) autoForward() {
+	ports := r.DetectListening()
 	count := 0
-	for _, p := range r.DetectListening() {
+	for i, web := range probePorts(ports, speaksHTTP) {
 		if count >= maxAutoPerSweep {
 			return
 		}
-		if !speaksHTTP(p) {
+		p := ports[i]
+		if !web {
 			r.mu.Lock()
 			r.nonHTTP[p] = time.Now()
 			r.mu.Unlock()
@@ -463,20 +489,11 @@ func (r *PortRegistry) reap() {
 		ports = append(ports, p)
 	}
 	r.mu.Unlock()
-	// Probe concurrently so one slow port (filtered connection, 2s dial
-	// timeout) can't stretch the whole sweep — sequential probing let
-	// removals lag far behind the reaper interval.
-	var wg sync.WaitGroup
-	for _, p := range ports {
-		wg.Add(1)
-		go func(port int) {
-			defer wg.Done()
-			if !isListening(port) {
-				r.Remove(port, "")
-			}
-		}(p)
+	for i, up := range probePorts(ports, isListening) {
+		if !up {
+			r.Remove(ports[i], "")
+		}
 	}
-	wg.Wait()
 	r.mu.Lock()
 	r.reaping = false
 	r.mu.Unlock()
