@@ -363,7 +363,7 @@ func browserCatalog() []browserMethodDef {
 			sample:  `{script: "document.title"}`,
 		},
 		{
-			name: "screenshot", description: "Capture the target tab as a PNG; make it the final expression so the image is attached.",
+			name: "screenshot", description: "Capture the target tab as an image; make it the final expression so the image is attached.",
 			args:    map[string]browserArgSpec{"tabId": arg("string", "target tab id")},
 			handler: (*JSRuntime).screenshot,
 		},
@@ -1012,7 +1012,7 @@ func (r *JSRuntime) query(ctx context.Context, args map[string]any) (any, error)
 	return decoded, nil
 }
 
-// screenshot captures the target tab's visible viewport and returns the PNG
+// screenshot captures the target tab's visible viewport and returns it
 // as an image object. jskernel promotes image-shaped objects in the completion
 // to provider image parts, so the model receives the picture, not base64 text.
 func (r *JSRuntime) screenshot(ctx context.Context, args map[string]any) (any, error) {
@@ -1041,7 +1041,7 @@ func (r *JSRuntime) screenshot(ctx context.Context, args map[string]any) (any, e
 		"image": map[string]any{
 			"type":     "image",
 			"data":     res.ImageBase64,
-			"mimeType": "image/png",
+			"mimeType": res.ImageMime,
 		},
 	}, nil
 }

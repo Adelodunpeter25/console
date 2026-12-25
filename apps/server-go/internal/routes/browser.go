@@ -86,7 +86,7 @@ func RegisterBrowserRoutes(app *fiber.App, mgr *browser.Manager) {
 		if viewer == "" {
 			viewer = utils.RandomID()
 		}
-		frames, release, err := mgr.SubscribeTabStream(context.Background(), sessionID, tabID)
+		frames, release, err := mgr.SubscribeTabStream(context.Background(), sessionID, tabID, fiber.Query[int](c, "width"))
 		if err != nil {
 			return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"success": false, "error": err.Error()})
 		}

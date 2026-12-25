@@ -12,6 +12,7 @@ import (
 	"github.com/chromedp/chromedp"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/tools"
+	imageutil "github.com/Adelodunpeter25/console/apps/server-go/internal/utils/image"
 )
 
 const (
@@ -32,8 +33,11 @@ func (m *Manager) handle(ctx context.Context, sessionID string, req tools.Browse
 	}
 	ctx, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
+	m.noticeLoss()
+	m.markUsed(sessionID)
 	before := m.TabsSnapshot(sessionID)
 	defer func() {
+		m.markUsed(sessionID)
 		// Watchers show the page's address and follow the tab in use, which
 		// change without the tab set changing.
 		if !slices.Equal(before, m.TabsSnapshot(sessionID)) {
@@ -45,10 +49,11 @@ func (m *Manager) handle(ctx context.Context, sessionID string, req tools.Browse
 	case "tabs", "tabs_json":
 		m.syncTabs(ctx, sessionID)
 	case "navigate", "close_tab":
-	case "click", "type", "run_js":
-		acts = true
-		m.focusTab(ctx, sessionID, req.TabID)
 	default:
+		if err := m.readyTab(ctx, sessionID, req.TabID); err != nil {
+			return tools.BrowserActionResult{Error: err.Error(), Notes: m.takeNotes(sessionID)}, nil
+		}
+		acts = req.Action == "click" || req.Action == "type" || req.Action == "run_js"
 		m.focusTab(ctx, sessionID, req.TabID)
 	}
 	endAccept := func(context.Context) {}
@@ -67,6 +72,10 @@ func (m *Manager) handle(ctx context.Context, sessionID string, req tools.Browse
 	}
 	if acts {
 		m.syncTabs(ctx, sessionID)
+		// The page's own answer also means its status events have arrived.
+		if entry, err := m.pickTab(sessionID, req.TabID); err == nil && entry.away == "" {
+			m.refreshTabMeta(entry)
+		}
 	}
 	res.Notes = append(res.Notes, m.takeNotes(sessionID)...)
 	return res, err
@@ -82,7 +91,7 @@ func (m *Manager) dispatch(ctx context.Context, sessionID string, req tools.Brow
 		return tools.BrowserActionResult{Result: string(raw)}, nil
 
 	case "tabs":
-		rows := m.listTabs(sessionID)
+		rows := m.tabRows(sessionID, true)
 		if len(rows) == 0 {
 			return tools.BrowserActionResult{Result: "No browser tabs are open in this session. Use navigate to open one."}, nil
 		}
@@ -153,7 +162,7 @@ func (m *Manager) dispatch(ctx context.Context, sessionID string, req tools.Brow
 		}
 		if m.abAvailable() {
 			if val, err := m.abGetContent(ctx, entry, strings.TrimSpace(req.Selector)); err == nil {
-				u, t := m.abMeta(ctx, entry)
+				u, t := m.refreshTabMeta(entry)
 				return tools.BrowserActionResult{Result: fmt.Sprintf("%s\n\n%s", formatTabHeader(entry.id, t, u), val)}, nil
 			}
 		}
@@ -263,11 +272,7 @@ func (m *Manager) dispatch(ctx context.Context, sessionID string, req tools.Brow
 		}
 		if m.abAvailable() {
 			if shot, err := m.abScreenshot(ctx, entry); err == nil && len(shot) > 0 {
-				u, t := m.abMeta(ctx, entry)
-				return tools.BrowserActionResult{
-					Result:      formatTabHeader(entry.id, t, u) + "\nScreenshot attached.",
-					ImageBase64: base64.StdEncoding.EncodeToString(shot),
-				}, nil
+				return m.screenshotResult(entry, shot), nil
 			}
 		}
 		var buf []byte
@@ -279,35 +284,21 @@ func (m *Manager) dispatch(ctx context.Context, sessionID string, req tools.Brow
 		if err != nil {
 			return tools.BrowserActionResult{Error: fmt.Sprintf("[tab %s] screenshot failed: %v", entry.id, err)}, nil
 		}
-		u, t := m.refreshTabMeta(entry)
-		return tools.BrowserActionResult{
-			Result:      formatTabHeader(entry.id, t, u) + "\nScreenshot attached.",
-			ImageBase64: base64.StdEncoding.EncodeToString(buf),
-		}, nil
+		return m.screenshotResult(entry, buf), nil
 
 	default:
 		return tools.BrowserActionResult{Error: fmt.Sprintf("Unknown browser action: %s", req.Action)}, nil
 	}
 }
 
-// resolveNavEntry mirrors handleNavigate's tab choice so the agent-browser
-// path and the driver path open the same tab.
-func (m *Manager) resolveNavEntry(sessionID string, req tools.BrowserActionRequest) (*tabEntry, error) {
-	if req.NewTab {
-		return m.newTab(sessionID)
+func (m *Manager) screenshotResult(entry *tabEntry, png []byte) tools.BrowserActionResult {
+	u, t := m.refreshTabMeta(entry)
+	shot, mime := imageutil.Smaller(png, "image/png")
+	return tools.BrowserActionResult{
+		Result:      formatTabHeader(entry.id, t, u) + "\nScreenshot attached.",
+		ImageBase64: base64.StdEncoding.EncodeToString(shot),
+		ImageMime:   mime,
 	}
-	if strings.TrimSpace(req.TabID) != "" {
-		return m.pickTab(sessionID, req.TabID)
-	}
-	if matched := m.findMatchingTab(sessionID, req.URL); matched != nil {
-		m.mu.Lock()
-		if st := m.sessions[sessionID]; st != nil {
-			st.activeID = matched.id
-		}
-		m.mu.Unlock()
-		return matched, nil
-	}
-	return m.newTab(sessionID)
 }
 
 func (m *Manager) handleNavigate(ctx context.Context, sessionID string, req tools.BrowserActionRequest) (tools.BrowserActionResult, error) {
@@ -320,7 +311,7 @@ func (m *Manager) handleNavigate(ctx context.Context, sessionID string, req tool
 	}
 	var entry *tabEntry
 	if req.NewTab {
-		entry, err = m.newTab(sessionID)
+		entry, err = m.newTab(ctx, sessionID)
 	} else if strings.TrimSpace(req.TabID) != "" {
 		entry, err = m.pickTab(sessionID, req.TabID)
 	} else if matched := m.findMatchingTab(sessionID, targetURL); matched != nil {
@@ -331,27 +322,27 @@ func (m *Manager) handleNavigate(ctx context.Context, sessionID string, req tool
 		}
 		m.mu.Unlock()
 	} else {
-		entry, err = m.newTab(sessionID)
+		entry, err = m.newTab(ctx, sessionID)
+	}
+	if err == nil && entry.away != "" {
+		entry, _, err = m.reopenTab(ctx, sessionID, entry)
 	}
 	if err != nil {
 		return tools.BrowserActionResult{Error: err.Error()}, nil
 	}
+	m.focusTab(ctx, sessionID, entry.id)
 	if m.abAvailable() {
 		err := m.abNavigate(ctx, entry, targetURL)
 		if emptyErrorPage(err) {
 			return m.emptyErrorResult(entry, targetURL), nil
 		}
 		if err == nil {
-			u, t := m.abMeta(ctx, entry)
-			if u == "" {
-				u = targetURL
-			}
 			m.mu.Lock()
-			entry.url, entry.title = u, t
+			entry.url, entry.title = targetURL, ""
 			m.mu.Unlock()
 			// A command on our own connection: the status events of this page
 			// arrive before its reply.
-			m.refreshTabMeta(entry)
+			u, t := m.refreshTabMeta(entry)
 			return tools.BrowserActionResult{Result: formatTabHeader(entry.id, t, u), Status: entry.httpStatus()}, nil
 		}
 	}
@@ -470,23 +461,15 @@ func (m *Manager) handleWaitFor(ctx context.Context, sessionID string, req tools
 	for {
 		value := ""
 		var title, url string
-		if m.abAvailable() {
-			if v, err := m.abWaitCheck(ctx, entry, strings.TrimSpace(req.Selector), req.URLContains, req.Text); err == nil {
-				value = v
-				url, title = m.abMeta(ctx, entry)
-			}
-		}
-		if value == "" {
-			if out, err := m.callDriver(ctx, entry, map[string]any{
-				"op":          "wait",
-				"selector":    strings.TrimSpace(req.Selector),
-				"urlContains": req.URLContains,
-				"text":        req.Text,
-			}); err == nil && out.OK {
-				value = out.Value
-				title = out.Title
-				url = out.URL
-			}
+		if out, err := m.callDriver(ctx, entry, map[string]any{
+			"op":          "wait",
+			"selector":    strings.TrimSpace(req.Selector),
+			"urlContains": req.URLContains,
+			"text":        req.Text,
+		}); err == nil && out.OK {
+			value = out.Value
+			title = out.Title
+			url = out.URL
 		}
 		if value != "" {
 			switch {

@@ -60,6 +60,10 @@ Tabs you open with `browser.open` are **kernel-owned**: only `browser_reset`,
 **persist between runs**: a tab left open stays open, on its page, for the
 user's next message, and settling or deleting the chat closes what is left.
 
+After hours without use a page is put away to save memory. Its tab keeps its id
+and opens its address again when you next use it, and a `Note` says so. Do not
+count on text left in a form until then.
+
 That persistence is the point, so **do not close tabs just because your own
 work is done**. Close a tab only when the task is finished and nothing points
 to it being needed again — the user asked you to close it, the workflow is

@@ -47,6 +47,11 @@ type tabEntry struct {
 	// openerID is the tab whose page opened this one, empty otherwise.
 	openerID string
 
+	// away says why the tab has no page behind it (awayIdle, awayCrashed),
+	// empty for a live tab. It never changes: reopening makes a new entry.
+	away     string
+	reopenMu sync.Mutex
+
 	// docStatus holds the statuses of documents still loading, by loader;
 	// the main frame's becomes status once that document commits.
 	navMu     sync.Mutex
@@ -67,6 +72,9 @@ type sessionTabs struct {
 	// frontID is the tab last brought to the front, empty when unknown.
 	frontID string
 	notes   []string
+	// usedAt is when the agent last used, or a viewer last watched, a tab.
+	usedAt  time.Time
+	viewers int
 	// syncMu keeps two syncs from adopting the same tab twice.
 	syncMu sync.Mutex
 }
@@ -89,18 +97,19 @@ type tabRow struct {
 func (m *Manager) sessionLocked(sessionID string) *sessionTabs {
 	st, ok := m.sessions[sessionID]
 	if !ok {
-		st = &sessionTabs{tabs: map[string]*tabEntry{}}
+		st = &sessionTabs{tabs: map[string]*tabEntry{}, usedAt: time.Now()}
 		m.sessions[sessionID] = st
 	}
 	return st
 }
 
-func (m *Manager) newTab(sessionID string) (*tabEntry, error) {
-	browserCtx, err := m.ensureBrowser()
+func (m *Manager) newTab(ctx context.Context, sessionID string) (*tabEntry, error) {
+	chrome, release, err := m.useBrowser(ctx)
 	if err != nil {
 		return nil, err
 	}
-	entry, err := m.attachTab(browserCtx, sessionID, "", "")
+	defer release()
+	entry, err := m.attachTab(chrome, sessionID, "", "", nil)
 	if err != nil {
 		return nil, err
 	}
@@ -114,14 +123,15 @@ func (m *Manager) newTab(sessionID string) (*tabEntry, error) {
 }
 
 // attachTab registers a browser tab with the session: the existing one named
-// by targetID, or a fresh one when that is empty.
-func (m *Manager) attachTab(browserCtx context.Context, sessionID, openerID string, targetID target.ID) (*tabEntry, error) {
+// by targetID, or a fresh one when that is empty. It takes the place of
+// replace, a tab that was put away, when that is set.
+func (m *Manager) attachTab(chrome *chromium, sessionID, openerID string, targetID target.ID, replace *tabEntry) (*tabEntry, error) {
 	entry := &tabEntry{url: "about:blank", title: "New Tab", openerID: openerID}
 	opts := []chromedp.ContextOption{chromedp.WithListener(entry.onEvent)}
 	if targetID != "" {
 		opts = append(opts, chromedp.WithTargetID(targetID))
 	}
-	entry.ctx, entry.cancel = chromedp.NewContext(browserCtx, opts...)
+	entry.ctx, entry.cancel = chromedp.NewContext(chrome.ctx, opts...)
 	// Not derived from entry.ctx: the first command's context is the one the
 	// tab lives on, so a timeout there would end the tab with it.
 	initCtx, initCancel := context.WithTimeout(context.Background(), defaultActionTimeout)
@@ -148,11 +158,26 @@ func (m *Manager) attachTab(browserCtx context.Context, sessionID, openerID stri
 	defer m.mu.Unlock()
 	if m.closed {
 		entry.cancel()
-		return nil, errors.New("browser manager is closed")
+		return nil, errManagerClosed
+	}
+	if m.chrome != chrome {
+		entry.cancel()
+		return nil, errors.New("the browser stopped while the tab was opening")
+	}
+	entry.cdpPort = chrome.port
+	if replace != nil {
+		st := m.sessions[sessionID]
+		if st == nil || st.tabs[replace.id] != replace {
+			entry.cancel()
+			return nil, fmt.Errorf("tab %s was closed", replace.id)
+		}
+		entry.id, entry.url, entry.title = replace.id, replace.url, replace.title
+		st.tabs[entry.id] = entry
+		st.frontID = ""
+		return entry, nil
 	}
 	m.nextTabSeq++
 	entry.id = fmt.Sprintf("tab-%d", m.nextTabSeq)
-	entry.cdpPort = m.cdpPortValue
 	st := m.sessionLocked(sessionID)
 	st.tabs[entry.id] = entry
 	st.order = append(st.order, entry.id)
@@ -160,8 +185,6 @@ func (m *Manager) attachTab(browserCtx context.Context, sessionID, openerID stri
 	return entry, nil
 }
 
-// onEvent runs on the tab's message loop, so it must not block or send
-// commands.
 func (e *tabEntry) setViewSize(width, height float64) {
 	e.viewMu.Lock()
 	defer e.viewMu.Unlock()
@@ -177,6 +200,8 @@ func (e *tabEntry) viewSize() (float64, float64) {
 	return e.viewW, e.viewH
 }
 
+// onEvent runs on the tab's message loop, so it must not block or send
+// commands.
 func (e *tabEntry) onEvent(ev any) {
 	switch ev := ev.(type) {
 	case *page.EventJavascriptDialogOpening:
@@ -322,7 +347,12 @@ func (m *Manager) closeTab(sessionID, tabID string) (*tabEntry, string, error) {
 
 // TabsSnapshot returns the session's open tabs from cached metadata, without
 // a CDP round-trip, so clients can refresh cheaply on a browser_tabs push.
+// Tabs lost in a crash are left out until the agent opens them again.
 func (m *Manager) TabsSnapshot(sessionID string) []TabRow {
+	return m.tabRows(sessionID, false)
+}
+
+func (m *Manager) tabRows(sessionID string, withCrashed bool) []TabRow {
 	m.mu.Lock()
 	st := m.sessions[sessionID]
 	if st == nil {
@@ -332,41 +362,12 @@ func (m *Manager) TabsSnapshot(sessionID string) []TabRow {
 	rows := make([]TabRow, 0, len(st.order))
 	for _, id := range st.order {
 		e, ok := st.tabs[id]
-		if !ok {
+		if !ok || (e.away == awayCrashed && !withCrashed) {
 			continue
 		}
 		rows = append(rows, TabRow{ID: e.id, URL: e.url, Title: e.title, Active: e.id == st.activeID})
 	}
 	m.mu.Unlock()
-	return rows
-}
-
-func (m *Manager) listTabs(sessionID string) []tabRow {
-	m.mu.Lock()
-	st := m.sessions[sessionID]
-	if st == nil {
-		m.mu.Unlock()
-		return nil
-	}
-	entries := make([]*tabEntry, 0, len(st.order))
-	activeID := st.activeID
-	for _, id := range st.order {
-		if e, ok := st.tabs[id]; ok {
-			entries = append(entries, e)
-		}
-	}
-	m.mu.Unlock()
-
-	rows := make([]tabRow, 0, len(entries))
-	for _, e := range entries {
-		u, t := m.refreshTabMeta(e)
-		rows = append(rows, tabRow{
-			ID:     e.id,
-			URL:    u,
-			Title:  t,
-			Active: e.id == activeID,
-		})
-	}
 	return rows
 }
 
@@ -399,7 +400,7 @@ func formatTabHeader(id, title, url string) string {
 }
 
 func (m *Manager) kernelTabs(sessionID string) []kernelTabRow {
-	rows := m.listTabs(sessionID)
+	rows := m.tabRows(sessionID, true)
 	out := make([]kernelTabRow, 0, len(rows))
 	m.mu.Lock()
 	defer m.mu.Unlock()
