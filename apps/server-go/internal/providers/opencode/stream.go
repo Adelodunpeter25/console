@@ -38,7 +38,7 @@ func (p *Provider) httpClient() *http.Client {
 	if p.HTTPClient != nil {
 		return p.HTTPClient
 	}
-	return &http.Client{Transport: shared.Transport, Timeout: 0}
+	return shared.StreamClient
 }
 
 // RunTurn implements loop.Provider. Discovery is a deliberate preflight for
