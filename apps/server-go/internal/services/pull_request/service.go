@@ -184,7 +184,8 @@ func (s *Service) detailUncached(ctx context.Context, owner, repo string, number
 
 	// Mergeability is computed lazily by GitHub: UNKNOWN right after a push.
 	// Re-read once, then report checking rather than guessing.
-	if detail.Mergeable == "UNKNOWN" {
+	// A merged or closed PR stays UNKNOWN, so there is nothing to wait for.
+	if detail.Mergeable == "UNKNOWN" && detail.Summary.State == "open" {
 		select {
 		case <-ctx.Done():
 			return nil, ctx.Err()
@@ -215,7 +216,7 @@ func (s *Service) mergeMethods(ctx context.Context, token, owner, repo string) (
 // cached — the next read should get the verdict instead.
 func prIsChecking(value any) bool {
 	detail, ok := value.(*consolev1.PullRequestDetail)
-	return ok && detail.MergeState == "checking"
+	return ok && detail.MergeState == "checking" && detail.GetSummary().GetState() == "open"
 }
 
 // Files lists one page of a PR's changed files without patches (paths, status,
