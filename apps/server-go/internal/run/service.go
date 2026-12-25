@@ -565,6 +565,7 @@ wait:
 	if s.previewBrowserManager != nil {
 		s.previewBrowserManager.Close()
 	}
+	_ = s.cuaManager.Close()
 }
 
 // SetDecisionTimeout overrides how long question/approval waits block

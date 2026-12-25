@@ -68,7 +68,7 @@ grants. To check the bundle's own grants, launch it through Launch Services:
 				return err
 			}
 			defer driver.Shutdown()
-			res, err := driver.Call(context.Background(), "check_permissions", map[string]any{}, nil)
+			res, err := driver.Call(context.Background(), "check_permissions", map[string]any{})
 			if err != nil {
 				return err
 			}
@@ -220,7 +220,7 @@ func computerUseProbeCmd() *cobra.Command {
 			ctx := context.Background()
 
 			fmt.Printf("launching %s…\n", app)
-			res, err := driver.Call(ctx, "launch_app", map[string]any{"bundle_id": app}, nil)
+			res, err := driver.Call(ctx, "launch_app", map[string]any{"bundle_id": app})
 			if err != nil {
 				return err
 			}
@@ -241,7 +241,7 @@ func computerUseProbeCmd() *cobra.Command {
 			if query != "" {
 				args["query"] = query
 			}
-			res, err = driver.Call(ctx, "get_window_state", args, nil)
+			res, err = driver.Call(ctx, "get_window_state", args)
 			if err != nil {
 				return err
 			}
@@ -260,7 +260,7 @@ func computerUseProbeCmd() *cobra.Command {
 // window_ready=false: the window does not exist at the instant launch returns.
 func waitForWindow(ctx context.Context, driver *cua.Driver, pid int) (uint64, error) {
 	for attempt := 0; attempt < 20; attempt++ {
-		res, err := driver.Call(ctx, "list_windows", map[string]any{"pid": pid}, nil)
+		res, err := driver.Call(ctx, "list_windows", map[string]any{"pid": pid})
 		if err != nil {
 			return 0, err
 		}
@@ -540,7 +540,3 @@ func computerUseResetCmd() *cobra.Command {
 		},
 	}
 }
-
-// BundlePlistForTest exposes the generated plist so its load-bearing fields can
-// be asserted without writing to /Applications.
-func BundlePlistForTest(executable string) string { return bundlePlist(executable) }

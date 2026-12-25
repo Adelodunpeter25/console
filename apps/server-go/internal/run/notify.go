@@ -166,12 +166,14 @@ func SessionDeletedNotification(sessionID string) *consolev1.NotificationEvent {
 	}
 }
 
-// NotifySessionSettled closes the browser tabs a settled chat leaves open:
+// NotifySessionSettled drops a settled chat's computer-use screenshots and
+// variables, and closes the browser tabs it leaves open:
 // tabs persist between runs, so settling is the end of their lifecycle.
 // Refused while a run is active (the settle route guarantees that), so this
 // can never race a live run opening tabs. Best-effort: a failed close stays
 // owned and the tab stays open rather than leaking silently — the log names it.
 func (s *Service) NotifySessionSettled(sessionID string) {
+	s.cuaManager.Drop(sessionID)
 	if s.browseruseManager == nil || s.browserManager == nil {
 		return
 	}
@@ -190,6 +192,7 @@ func (s *Service) NotifySessionSettled(sessionID string) {
 func (s *Service) NotifySessionDeleted(sessionID string) {
 	s.browseruseManager.DropSession(sessionID)
 	s.simManager.Drop(sessionID)
+	s.cuaManager.Drop(sessionID)
 	if s.browserManager != nil {
 		s.browserManager.DropSession(sessionID)
 	}

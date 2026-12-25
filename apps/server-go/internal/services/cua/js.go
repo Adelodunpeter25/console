@@ -28,12 +28,13 @@ import (
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/tools"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/jskernel"
+	imageutil "github.com/Adelodunpeter25/console/apps/server-go/internal/utils/image"
 )
 
 // JSCaller is what the runtime drives: one tool call by name. Satisfied by
 // *Driver; fakes satisfy it in tests so no native library is needed.
 type JSCaller interface {
-	Call(ctx context.Context, name string, args map[string]any, cancel func() bool) (*ToolResult, error)
+	Call(ctx context.Context, name string, args map[string]any) (*ToolResult, error)
 	ListTools() ([]ToolDef, error)
 }
 
@@ -45,7 +46,6 @@ type JSCaller interface {
 type JSRuntime struct {
 	kernel              *jskernel.Runtime
 	caller              JSCaller
-	cancel              func() bool
 	captures            captureStore
 	revisionsBySnapshot map[string]int64
 }
@@ -87,13 +87,6 @@ func NewJSRuntime(caller JSCaller) (*JSRuntime, error) {
 	}
 	r.kernel = kernel
 	return r, nil
-}
-
-// SetCancel installs the stop hook polled while a driver call is in flight, so
-// a Manager Stop interrupts admitted work.
-func (r *JSRuntime) SetCancel(fn func() bool) {
-	r.cancel = fn
-	r.kernel.SetCancel(fn)
 }
 
 // Eval runs code and converts the outcome to harness content parts.
@@ -398,7 +391,7 @@ func (r *JSRuntime) callDriver(ctx context.Context, name string, args map[string
 	if err := r.requireFreshCapture(name, args); err != nil {
 		return nil, err
 	}
-	result, err := r.caller.Call(ctx, name, args, r.cancel)
+	result, err := r.caller.Call(ctx, name, args)
 	if err != nil {
 		return nil, fmt.Errorf("cua.%s failed: %w", name, err)
 	}
@@ -576,13 +569,18 @@ func (r *JSRuntime) diffCapturesMethod(ctx context.Context, args map[string]any)
 	return structuredResult(result)
 }
 
-// kernelResult adapts a driver result to the kernel's content-part shape.
+// kernelResult adapts a driver result to the kernel's content-part shape. The
+// model gets whichever of PNG and JPEG is smaller, at the same size in pixels:
+// coordinates are measured on it. diff_captures keeps the driver's PNG.
 func kernelResult(result *ToolResult) *jskernel.Result {
 	if result == nil {
 		return &jskernel.Result{}
 	}
 	out := &jskernel.Result{StructuredContent: result.StructuredContent, IsError: result.IsError}
 	for _, part := range result.Content {
+		if part.Type == "image" {
+			part.Data, part.MIMEType = imageutil.Smaller(part.Data, part.MIMEType)
+		}
 		out.Content = append(out.Content, jskernel.Part{
 			Type: part.Type, Text: part.Text, Data: part.Data, MIMEType: part.MIMEType,
 		})

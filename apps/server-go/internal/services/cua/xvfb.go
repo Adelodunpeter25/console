@@ -84,12 +84,3 @@ func (x *xvfb) Stop() {
 		_ = x.cmd.Wait()
 	})
 }
-
-// StartXvfbForTest exposes startup against a stand-in binary.
-func StartXvfbForTest(bin string, timeout time.Duration) (display string, stop func(), err error) {
-	x, err := startXvfb(bin, timeout)
-	if err != nil {
-		return "", nil, err
-	}
-	return x.Display(), x.Stop, nil
-}
