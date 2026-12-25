@@ -70,7 +70,14 @@ func kernelMethods(r *Runtime) []jskernel.Method {
 				if err := jskernel.OnlyArgs(args, allowed...); err != nil {
 					return nil, err
 				}
-				return def.handler(r, ctx, args)
+				out, err := def.handler(r, ctx, args)
+				if err != nil {
+					// The device may be gone.
+					if svc := r.manager.deviceService(); svc != nil {
+						svc.ForgetDevices()
+					}
+				}
+				return out, err
 			},
 		})
 	}

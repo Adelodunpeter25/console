@@ -59,6 +59,7 @@ func (r *Runtime) Boot(ctx context.Context, args map[string]any) (*jskernel.Resu
 		return marshalResult(bootPayload(platform, serial, name, slim, true))
 	}
 	m := r.manager
+	svc := m.deviceService()
 	key := platform + ":" + id
 	m.mu.Lock()
 	op, joined := m.booting[key]
@@ -69,7 +70,7 @@ func (r *Runtime) Boot(ctx context.Context, args map[string]any) (*jskernel.Resu
 		go func() {
 			defer crashreport.Recover()
 			defer cancel()
-			err := c.BootWith(bctx, platform, id, sdk.BootOptions{Slim: slim})
+			err := svc.BootAndWait(bctx, platform, id, slim)
 			if err == nil {
 				op.serial, op.name = liveDevice(c, platform, id)
 			}

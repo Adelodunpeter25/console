@@ -22,7 +22,12 @@
   const ctx = canvas.getContext('2d', { alpha: false, desynchronized: true });
   let cfg = null, ws = null, decoder = null;
   let streamW = 0, streamH = 0, codec = '', desc = null, needKey = true, seq = 0, gotFrame = false;
-  let retry = null, retryMs = 500, lastReset = 0;
+  let retry = null, retryMs = 500, lastReset = 0, hideTimer = null;
+  // The server announces pictures it sends at once to catch up. They are
+  // decoded as fast as possible, however many wait.
+  let replayNext = 0, replayLeft = 0, catchingUp = false;
+  const MAX_DECODE_QUEUE = 4;
+  const HIDDEN_DISCONNECT_MS = 3000;
   // Only the newest decoded frame is painted, once per animation frame.
   let pendingFrame = null, pendingAt = 0, rafId = 0, pendingMove = null;
 
@@ -96,16 +101,29 @@
 
   function closeDecoder() {
     try { if (decoder && decoder.state !== 'closed') decoder.close(); } catch (e) {}
-    decoder = null; needKey = true; sentAt.clear();
+    decoder = null; needKey = true; catchingUp = false; sentAt.clear();
     if (pendingFrame) { pendingFrame.close(); pendingFrame = null; }
   }
 
-  function stopAll() {
+  function disconnect() {
     if (retry) { clearTimeout(retry); retry = null; }
     if (ws) { ws.onclose = null; try { ws.close(); } catch (e) {} ws = null; }
     closeDecoder(); pendingMove = null;
     codec = ''; desc = null; streamW = 0; streamH = 0; seq = 0; gotFrame = false;
+    replayNext = 0; replayLeft = 0;
   }
+
+  function stopAll() {
+    clearTimeout(hideTimer);
+    disconnect();
+  }
+
+  // The device records and sends for as long as this page is connected.
+  document.addEventListener('visibilitychange', () => {
+    clearTimeout(hideTimer);
+    if (document.hidden) hideTimer = setTimeout(disconnect, HIDDEN_DISCONNECT_MS);
+    else if (cfg && !ws && !retry) connect();
+  });
 
   // A cold stream's meta can be sent before the device has reported its
   // encoder config, and then carries no codec at all. The avcC description
@@ -117,6 +135,11 @@
     if (!d || d.length < 4 || d[0] !== 1) return '';
     const hex = (n) => n.toString(16).padStart(2, '0');
     return 'avc1.' + hex(d[1]) + hex(d[2]) + hex(d[3]);
+  }
+
+  function configureDecoder() {
+    decoder.configure({ codec, description: desc, optimizeForLatency: true, hardwareAcceleration: 'prefer-hardware' });
+    needKey = true; sentAt.clear();
   }
 
   function ensureDecoder() {
@@ -141,10 +164,10 @@
           // Usually a missed description/key frame: reset, don't reconnect.
           closeDecoder();
           send({ type: 'reset' });
+          send({ type: 'replay' });
         },
       });
-      decoder.configure({ codec, description: desc, optimizeForLatency: true, hardwareAcceleration: 'prefer-hardware' });
-      needKey = true;
+      configureDecoder();
       return true;
     } catch (e) {
       setStatus('decoder error: ' + (e && e.message || e), true);
@@ -164,8 +187,7 @@
       if (decoder && decoder.state === 'configured' && nextCodec && nextCodec === codec) {
         desc = next;
         try {
-          decoder.configure({ codec, description: desc, optimizeForLatency: true, hardwareAcceleration: 'prefer-hardware' });
-          needKey = true; sentAt.clear();
+          configureDecoder();
           return;
         } catch (e) { /* fall through to a rebuild */ }
       }
@@ -175,8 +197,18 @@
     if (!ensureDecoder()) return;
     // The first chunk after configure() must be a key frame.
     if (needKey && tag !== 2) return;
+    if (tag === 2) {
+      replayLeft = 0; catchingUp = false;
+      // Everything still waiting is older than this picture.
+      if (decoder.decodeQueueSize > MAX_DECODE_QUEUE) {
+        try { decoder.reset(); configureDecoder(); } catch (e) { closeDecoder(); if (!ensureDecoder()) return; }
+      }
+    }
+    if (replayNext) { replayLeft = replayNext; replayNext = 0; catchingUp = true; }
+    if (replayLeft > 0) replayLeft--;
+    else if (decoder.decodeQueueSize <= MAX_DECODE_QUEUE) catchingUp = false;
     // A decoder falling behind only adds latency: skip to the next key frame.
-    if (tag === 3 && decoder.decodeQueueSize > 4) {
+    if (tag === 3 && !catchingUp && decoder.decodeQueueSize > MAX_DECODE_QUEUE) {
       needKey = true; st.backlogSkips++;
       const now = Date.now();
       if (now - lastReset > 1000) { lastReset = now; send({ type: 'reset' }); }
@@ -205,6 +237,8 @@
         if (m.type === 'meta') {
           streamW = m.width; streamH = m.height;
           if (m.codec && m.codec !== codec) { codec = m.codec; closeDecoder(); }
+        } else if (m.type === 'replay') {
+          replayNext = m.frames;
         }
         return;
       }
