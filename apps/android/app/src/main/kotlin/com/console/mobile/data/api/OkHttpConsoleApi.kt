@@ -46,6 +46,7 @@ import console.v1.GitCommitsResponse
 import console.v1.GitDiffResponse
 import console.v1.GitStatusSummary
 import console.v1.McpServerStatus
+import console.v1.McpTool
 import console.v1.Model
 import console.v1.ModelFavorite
 import console.v1.OAuthLoginUrlResponse
@@ -1512,15 +1513,25 @@ class OkHttpConsoleApi(
     }
 
     private val mcpServerAdapter = wireMoshi.adapter(McpServerStatus::class.java)
+    private val mcpToolAdapter = wireMoshi.adapter(McpTool::class.java)
 
     override suspend fun listMcpServers(): List<McpServerStatus> {
-        val raw = http.get("/api/mcp/servers")
+        val raw = http.get("/api/mcp/servers", mapOf("tools" to "0"))
         // Envelope stays kotlinx; the rows are Wire types.
         val element = http.unwrap(raw, JsonElement.serializer(), "list MCP servers")
         val array = element as? JsonArray ?: throw ApiException("Failed to list MCP servers")
         return array.map { item ->
             mcpServerAdapter.fromJson(item.toString())
                 ?: throw ApiException("Failed to list MCP servers")
+        }
+    }
+
+    override suspend fun getMcpServerTools(id: String): List<McpTool> {
+        val raw = http.get("/api/mcp/servers/${enc(id)}")
+        val detail = http.unwrap(raw, JsonObject.serializer(), "load MCP tools")
+        return (detail["tools"] as? JsonArray).orEmpty().map { item ->
+            mcpToolAdapter.fromJson(item.toString())
+                ?: throw ApiException("Failed to load MCP tools")
         }
     }
 

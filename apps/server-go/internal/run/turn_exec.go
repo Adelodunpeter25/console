@@ -347,14 +347,7 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 			return nil
 		},
 		ToolDefs: func() []tools.Definition {
-			var defs []tools.Definition
-			for _, def := range registry.Definitions() {
-				switch def.Name {
-				case "code", "codeReset", "code_reset":
-					defs = append(defs, def)
-				}
-			}
-			return defs
+			return registry.DefinitionsOf("code", "codeReset", "code_reset")
 		},
 		SystemPrompt:   prompt.StableSystem,
 		Setup:          setup,
@@ -408,10 +401,8 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 	// the same position an in-run loadTools call appends them, so the tool
 	// order matches the previous run's turns.
 	if mcpManager != nil {
-		for _, group := range s.groups.list(sessionID) {
-			if _, _, err := mcp.LoadGroup(ctx, mcpManager, registry, group); err != nil {
-				slog.Warn("restore tool group failed", "session", sessionID, "group", group, "error", err)
-			}
+		for group, err := range mcp.RestoreGroups(ctx, mcpManager, registry, s.groups.list(sessionID)) {
+			slog.Warn("restore tool group failed", "session", sessionID, "group", group, "error", err)
 		}
 	}
 	executor = loop.NewExecutor(registry, mode)
@@ -448,14 +439,7 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 	agent.Usage = usage
 	agent.UserMessageID = turn.UserMessageID
 	agent.ToolDefs = func() []tools.Definition {
-		var defs []tools.Definition
-		for _, def := range registry.Definitions() {
-			switch def.Name {
-			case "code", "codeReset", "code_reset":
-				defs = append(defs, def)
-			}
-		}
-		return defs
+		return registry.DefinitionsOf("code", "codeReset", "code_reset")
 	}
 	agent.SystemPrompt = prompt.StableSystem
 	agent.Setup = setup

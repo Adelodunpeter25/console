@@ -6,7 +6,9 @@ use crate::markdown::render::MONO_FAMILY;
 use crate::primitives::icons::{IconName, app_icon};
 use crate::primitives::motion;
 use crate::theme::Theme;
-use console_core::types::mcp::{McpConnectionStatus, McpServerConfig, McpTransportType};
+use console_core::types::mcp::{
+    McpConnectionStatus, McpServerConfig, McpToolInfo, McpTransportType,
+};
 use gpui::prelude::FluentBuilder;
 use gpui::{
     App, ElementId, InteractiveElement, IntoElement, ParentElement, RenderOnce,
@@ -25,6 +27,8 @@ pub struct McpPage {
     pub servers: Vec<McpServerConfig>,
     pub loading: bool,
     pub expanded_server_id: Option<String>,
+    /// The expanded server's tools; `None` while they load.
+    pub expanded_tools: Option<Vec<McpToolInfo>>,
     pub action_error: Option<String>,
 
     // Callbacks
@@ -104,7 +108,7 @@ impl McpPage {
             let needs_auth = server.status == McpConnectionStatus::NeedsAuth;
             let (status, color) = match &server.status {
                 McpConnectionStatus::Connected => (
-                    format!("Connected · {} tools", server.tools.len()),
+                    format!("Connected · {} tools", server.tool_count),
                     theme.success,
                 ),
                 McpConnectionStatus::Connecting => ("Connecting…".to_string(), theme.warning),
@@ -194,7 +198,7 @@ impl McpPage {
                 .min_w_0()
                 .when(index > 0, |el| el.border_t_1().border_color(theme.border))
                 .child(header)
-                .when(!server.tools.is_empty(), |el| {
+                .when(server.tool_count > 0, |el| {
                     el.child(
                         row(&theme, 1)
                             .id(ElementId::from(format!("mcp-tools-{id}")))
@@ -215,11 +219,19 @@ impl McpPage {
                                 12.0,
                                 theme.text_secondary,
                             ))
-                            .child(note(&theme, format!("{} tools", server.tools.len()))),
+                            .child(note(&theme, format!("{} tools", server.tool_count))),
+                    )
+                })
+                .when(is_expanded && self.expanded_tools.is_none(), |el| {
+                    el.child(
+                        row(&theme, 1)
+                            .min_h(px(44.0))
+                            .pl(px(46.0))
+                            .child(note(&theme, "Loading tools…")),
                     )
                 })
                 .when(is_expanded, |el| {
-                    el.children(server.tools.iter().map(|tool| {
+                    el.children(self.expanded_tools.iter().flatten().map(|tool| {
                         row(&theme, 1).min_h(px(44.0)).pl(px(46.0)).child(
                             div()
                                 .flex_1()

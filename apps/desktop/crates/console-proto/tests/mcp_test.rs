@@ -30,8 +30,7 @@ fn decodes_golden_servers_fixture() {
         Some("write")
     );
     assert_eq!(full.enabled, Some(true));
-    // int64 timestamps arrive as protojson strings (unread client-side).
-    assert_eq!(full.created_at, 1700000000000);
+    assert_eq!(full.keep_alive, Some(true));
     assert_eq!(full.status, "connected");
     assert_eq!(full.tool_count, 2);
     assert_eq!(full.tools.len(), 2);
@@ -48,6 +47,7 @@ fn decodes_golden_servers_fixture() {
     assert_eq!(minimal.command.as_deref(), Some("npx"));
     assert_eq!(minimal.args, vec!["-y".to_string(), "pkg".to_string()]);
     assert_eq!(minimal.enabled, Some(false));
+    assert_eq!(minimal.keep_alive, None);
     assert_eq!(minimal.status, "disconnected");
     assert!(minimal.tools.is_empty());
 }

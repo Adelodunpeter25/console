@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"github.com/MoeForge/moego/json"
 	"github.com/MoeForge/moego/regexp"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -88,8 +89,19 @@ type ServerConfig struct {
 	Auth          *AuthConfig       `json:"auth,omitempty"`
 	TierOverrides map[string]string `json:"tierOverrides,omitempty"`
 	Enabled       bool              `json:"enabled"`
-	CreatedAt     int64             `json:"createdAt"`
-	UpdatedAt     int64             `json:"updatedAt"`
+	// KeepAlive exempts a local server from the idle stop, for one whose
+	// in-memory state matters between calls, such as an open browser.
+	KeepAlive bool  `json:"keepAlive,omitempty"`
+	CreatedAt int64 `json:"createdAt"`
+	UpdatedAt int64 `json:"updatedAt"`
+}
+
+// sameConnection reports whether o is reached the same way as c, so a live
+// session of one still serves the other.
+func (c ServerConfig) sameConnection(o ServerConfig) bool {
+	sameAuth := c.Auth == o.Auth || (c.Auth != nil && o.Auth != nil && *c.Auth == *o.Auth)
+	return sameAuth && c.Transport == o.Transport && c.URL == o.URL && c.Command == o.Command &&
+		slices.Equal(c.Args, o.Args) && maps.Equal(c.Env, o.Env)
 }
 
 type configFile struct {
@@ -100,6 +112,16 @@ type configFile struct {
 type ConfigStore struct {
 	mu   sync.Mutex
 	path string
+
+	// cached is the parsed file while its stamp still matches the disk, so a
+	// hand edit is picked up. Callers must not change what it holds.
+	cached      configFile
+	cachedStamp fileStamp
+}
+
+type fileStamp struct {
+	modTime time.Time
+	size    int64
 }
 
 // NewConfigStore stores under dir; an empty dir uses the console storage dir.
@@ -151,24 +173,31 @@ func ValidateServer(c ServerConfig) error {
 }
 
 func (s *ConfigStore) load() (configFile, error) {
-	file := configFile{Servers: map[string]ServerConfig{}}
-	data, err := os.ReadFile(s.path)
+	info, err := os.Stat(s.path)
 	if os.IsNotExist(err) {
-		return file, nil
+		return configFile{}, nil
 	}
 	if err != nil {
-		return file, err
+		return configFile{}, err
 	}
+	stamp := fileStamp{modTime: info.ModTime(), size: info.Size()}
+	if s.cached.Servers != nil && stamp == s.cachedStamp {
+		return s.cached, nil
+	}
+	data, err := os.ReadFile(s.path)
+	if err != nil {
+		return configFile{}, err
+	}
+	var file configFile
 	if err := json.Unmarshal(data, &file); err != nil {
-		return file, fmt.Errorf("invalid %s: %w", filepath.Base(s.path), err)
+		return configFile{}, fmt.Errorf("invalid %s: %w", filepath.Base(s.path), err)
 	}
-	if file.Servers == nil {
-		file.Servers = map[string]ServerConfig{}
-	}
+	s.cached, s.cachedStamp = file, stamp
 	return file, nil
 }
 
 func (s *ConfigStore) write(file configFile) error {
+	s.cached = configFile{}
 	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
 		return err
 	}
@@ -231,8 +260,12 @@ func (s *ConfigStore) Save(c ServerConfig) (ServerConfig, error) {
 		c.CreatedAt = now
 	}
 	c.UpdatedAt = now
-	file.Servers[c.ID] = c
-	return c, s.write(file)
+	servers := maps.Clone(file.Servers)
+	if servers == nil {
+		servers = map[string]ServerConfig{}
+	}
+	servers[c.ID] = c
+	return c, s.write(configFile{Servers: servers})
 }
 
 // Delete removes a server; it reports whether one existed.
@@ -246,6 +279,7 @@ func (s *ConfigStore) Delete(id string) (bool, error) {
 	if _, ok := file.Servers[id]; !ok {
 		return false, nil
 	}
-	delete(file.Servers, id)
-	return true, s.write(file)
+	servers := maps.Clone(file.Servers)
+	delete(servers, id)
+	return true, s.write(configFile{Servers: servers})
 }

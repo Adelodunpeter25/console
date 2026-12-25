@@ -3,6 +3,7 @@
 package mcp
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"github.com/MoeForge/moego/json"
@@ -17,10 +18,12 @@ import (
 
 // RemoteTool is one tool advertised by an MCP server.
 type RemoteTool struct {
-	Name        string         `json:"name"`
-	Description string         `json:"description"`
-	InputSchema map[string]any `json:"inputSchema"`
-	ReadOnly    bool           `json:"readOnly"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	// InputSchema stays raw JSON: decoded, a schema takes about four times the
+	// memory, and most are never read.
+	InputSchema json.RawMessage `json:"inputSchema"`
+	ReadOnly    bool            `json:"readOnly"`
 	// UIResourceURI is the ui:// MCP App view the tool's results render in.
 	UIResourceURI string `json:"uiResourceUri,omitempty"`
 	// Visibility is the tool's _meta.ui.visibility. Nil means the default,
@@ -118,7 +121,7 @@ func buildTransport(cfg ServerConfig, creds *CredentialStore, handler auth.OAuth
 		for k, v := range cfg.Env {
 			cmd.Env = append(cmd.Env, k+"="+v)
 		}
-		return &sdk.CommandTransport{Command: cmd}, nil
+		return &processTransport{cmd: cmd}, nil
 	case TransportHTTP:
 		t := &sdk.StreamableClientTransport{Endpoint: cfg.URL}
 		if cfg.Auth != nil {
@@ -141,14 +144,21 @@ func buildTransport(cfg ServerConfig, creds *CredentialStore, handler auth.OAuth
 	return nil, fmt.Errorf("unknown transport %q", cfg.Transport)
 }
 
-// ListTools returns every tool the server advertises.
-func (c *Client) ListTools(ctx context.Context) ([]RemoteTool, error) {
+// ListTools returns every tool the server advertises. first is true for the
+// listing made while connecting, before any call can run.
+func (c *Client) ListTools(ctx context.Context, first bool) ([]RemoteTool, error) {
 	var out []RemoteTool
 	for t, err := range c.session.Tools(ctx, nil) {
 		if err != nil {
 			return nil, err
 		}
-		rt := RemoteTool{Name: t.Name, Description: t.Description, InputSchema: schemaMap(t.InputSchema)}
+		rt := RemoteTool{Name: t.Name, Description: t.Description, InputSchema: rawSchema(t.InputSchema)}
+		// The SDK may cache this same tool for the session. It reads raw JSON
+		// as well, so hand it ours instead of keeping the decoded copy alive.
+		// Later listings can race with a call reading the cache.
+		if first {
+			t.InputSchema = rt.InputSchema
+		}
 		if t.Annotations != nil {
 			rt.ReadOnly = t.Annotations.ReadOnlyHint
 		}
@@ -158,21 +168,23 @@ func (c *Client) ListTools(ctx context.Context) ([]RemoteTool, error) {
 	return out, nil
 }
 
-func schemaMap(v any) map[string]any {
-	m, ok := v.(map[string]any)
-	if !ok {
-		raw, err := json.Marshal(v)
-		if err == nil {
-			_ = json.Unmarshal(raw, &m)
-		}
+// rawSchema encodes a tool's input schema, defaulting it to an object.
+func rawSchema(v any) json.RawMessage {
+	if raw, ok := v.(json.RawMessage); ok {
+		return raw
 	}
+	m, _ := v.(map[string]any)
 	if m == nil {
 		m = map[string]any{}
 	}
 	if _, ok := m["type"]; !ok {
 		m["type"] = "object"
 	}
-	return m
+	raw, err := json.Marshal(m)
+	if err != nil {
+		return json.RawMessage(`{"type":"object"}`)
+	}
+	return bytes.Clone(raw)
 }
 
 func (c *Client) Call(ctx context.Context, name string, args map[string]any) (*sdk.CallToolResult, error) {

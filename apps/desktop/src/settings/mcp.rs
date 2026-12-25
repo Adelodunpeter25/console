@@ -17,7 +17,7 @@ const TIMEOUT_MSG: &str = "The local sign-in listener timed out before the brows
 
 use console_core::signals;
 use console_core::types::mcp::{
-    McpAuthType, McpConnectionStatus, McpServerConfig, McpTransportType,
+    McpAuthType, McpConnectionStatus, McpServerConfig, McpToolInfo, McpTransportType,
 };
 use console_ui::input::ComposerInput;
 use console_ui::settings::{McpModalMode, McpPage};
@@ -33,6 +33,8 @@ pub struct McpTabState {
     pub modal_mode: McpModalMode,
     pub selected_transport: McpTransportType,
     pub selected_auth: McpAuthType,
+    /// `None` hides the choice: the server is too old to have it.
+    pub selected_keep_alive: Option<bool>,
     pub name_input: Entity<ComposerInput>,
     pub url_input: Entity<ComposerInput>,
     pub command_input: Entity<ComposerInput>,
@@ -43,6 +45,8 @@ pub struct McpTabState {
     /// editing: an empty field leaves the stored token alone.
     pub token_input: Entity<ComposerInput>,
     pub expanded_server_id: Option<String>,
+    /// The expanded server's tools; `None` while they load.
+    pub expanded_tools: Option<Vec<McpToolInfo>>,
     pub action_error: Option<String>,
     pub is_submitting: bool,
     pub is_loading: bool,
@@ -94,6 +98,7 @@ impl McpTabState {
             modal_mode: McpModalMode::Add,
             selected_transport: McpTransportType::Stdio,
             selected_auth: McpAuthType::None,
+            selected_keep_alive: Some(false),
             name_input,
             url_input,
             command_input,
@@ -101,6 +106,7 @@ impl McpTabState {
             env_input,
             token_input,
             expanded_server_id: None,
+            expanded_tools: None,
             action_error: None,
             is_submitting: false,
             is_loading: false,
@@ -164,6 +170,51 @@ impl McpTabState {
         .detach();
     }
 
+    /// Loads the tools of the server just expanded. An older server has
+    /// already sent them with the list.
+    fn fetch_expanded_tools(&mut self, id: String, cx: &mut Context<SettingsWindow>) {
+        self.expanded_tools = self
+            .servers
+            .iter()
+            .find(|s| s.id == id)
+            .filter(|s| !s.tools.is_empty())
+            .map(|s| s.tools.clone());
+        if self.expanded_tools.is_some() {
+            return;
+        }
+        let Some(app_entity) = self.app.upgrade() else {
+            return;
+        };
+        let server = app_entity.read(cx).settings_server_id();
+        let client = app_entity.read(cx).client_for_selected_server();
+        let app = self.app.clone();
+        cx.spawn(async move |entity, cx| {
+            let result = client.mcp.server_tools(&id).await;
+            let _ = cx.update(|cx| {
+                let still_shown = app
+                    .upgrade()
+                    .is_some_and(|app| app.read(cx).settings_still_shows(&server));
+                if !still_shown {
+                    return;
+                }
+                let _ = entity.update(cx, |window: &mut SettingsWindow, cx| {
+                    if window.mcp.expanded_server_id.as_deref() != Some(id.as_str()) {
+                        return;
+                    }
+                    match result {
+                        Ok(tools) => window.mcp.expanded_tools = Some(tools),
+                        Err(e) => {
+                            window.mcp.expanded_server_id = None;
+                            window.mcp.action_error = Some(format!("Failed to load tools: {}", e));
+                        }
+                    }
+                    cx.notify();
+                });
+            });
+        })
+        .detach();
+    }
+
     fn apply_server_list(&mut self, result: anyhow::Result<Vec<McpServerConfig>>) {
         self.is_loading = false;
         match result {
@@ -186,6 +237,7 @@ struct McpModalCallbacks {
     on_close_modal: Rc<dyn Fn(&mut Window, &mut App) + 'static>,
     on_select_transport: Rc<dyn Fn(McpTransportType, &mut Window, &mut App) + 'static>,
     on_select_auth: Rc<dyn Fn(McpAuthType, &mut Window, &mut App) + 'static>,
+    on_select_keep_alive: Rc<dyn Fn(bool, &mut Window, &mut App) + 'static>,
     on_save: Rc<dyn Fn(&mut Window, &mut App) + 'static>,
 }
 
@@ -217,6 +269,7 @@ impl McpTabState {
                     this.mcp.modal_mode = McpModalMode::Add;
                     this.mcp.selected_transport = McpTransportType::Stdio;
                     this.mcp.selected_auth = McpAuthType::None;
+                    this.mcp.selected_keep_alive = Some(false);
                     this.mcp.action_error = None;
                     cx.notify();
                 });
@@ -261,6 +314,7 @@ impl McpTabState {
                         this.mcp.modal_mode = McpModalMode::Edit(server_id.clone());
                         this.mcp.selected_transport = srv.transport.clone();
                         this.mcp.selected_auth = srv.auth_type.clone();
+                        this.mcp.selected_keep_alive = srv.keep_alive;
                         this.mcp.action_error = None;
                         cx.notify();
                     }
@@ -294,6 +348,16 @@ impl McpTabState {
             Rc::new(move |auth, _w: &mut Window, cx: &mut App| {
                 entity.update(cx, |this, cx| {
                     this.mcp.selected_auth = auth;
+                    cx.notify();
+                });
+            })
+        };
+
+        let on_select_keep_alive: Rc<dyn Fn(bool, &mut Window, &mut App) + 'static> = {
+            let entity = cx.entity();
+            Rc::new(move |keep_alive, _w: &mut Window, cx: &mut App| {
+                entity.update(cx, |this, cx| {
+                    this.mcp.selected_keep_alive = Some(keep_alive);
                     cx.notify();
                 });
             })
@@ -349,7 +413,7 @@ impl McpTabState {
                         .collect()
                 };
 
-                let (transport, auth, id) = {
+                let (transport, auth, keep_alive, id) = {
                     let w = entity.read(cx);
                     let t = w.mcp.selected_transport.clone();
                     let a = w.mcp.selected_auth.clone();
@@ -360,7 +424,7 @@ impl McpTabState {
                             .replace(|c: char| !c.is_alphanumeric() && c != '-', ""),
                         McpModalMode::Edit(id) => id.clone(),
                     };
-                    (t, a, srv_id)
+                    (t, a, w.mcp.selected_keep_alive, srv_id)
                 };
 
                 let server = McpServerConfig {
@@ -382,7 +446,9 @@ impl McpTabState {
                     env,
                     status: McpConnectionStatus::Disconnected,
                     auth_url: None,
+                    tool_count: 0,
                     tools: Vec::new(),
+                    keep_alive,
                     // A blank field keeps the stored token: the server
                     // only replaces it when a new one is sent.
                     token: if transport == McpTransportType::Http
@@ -437,6 +503,7 @@ impl McpTabState {
             on_close_modal,
             on_select_transport,
             on_select_auth,
+            on_select_keep_alive,
             on_save,
         }
     }
@@ -695,7 +762,8 @@ impl McpTabState {
                     if this.mcp.expanded_server_id.as_deref() == Some(&id) {
                         this.mcp.expanded_server_id = None;
                     } else {
-                        this.mcp.expanded_server_id = Some(id);
+                        this.mcp.expanded_server_id = Some(id.clone());
+                        this.mcp.fetch_expanded_tools(id, cx);
                     }
                     cx.notify();
                 });
@@ -706,6 +774,7 @@ impl McpTabState {
             servers: self.servers.clone(),
             loading: self.is_loading,
             expanded_server_id: self.expanded_server_id.clone(),
+            expanded_tools: self.expanded_tools.clone(),
             action_error: self.action_error.clone(),
             on_open_add: modal.on_open_add,
             on_open_edit: modal.on_open_edit,
@@ -728,6 +797,7 @@ impl McpTabState {
             modal_mode: self.modal_mode.clone(),
             selected_transport: self.selected_transport.clone(),
             selected_auth: self.selected_auth.clone(),
+            selected_keep_alive: self.selected_keep_alive,
             name_input: Some(self.name_input.clone()),
             url_input: Some(self.url_input.clone()),
             command_input: Some(self.command_input.clone()),
@@ -739,6 +809,7 @@ impl McpTabState {
             on_close_modal: modal.on_close_modal,
             on_select_transport: modal.on_select_transport,
             on_select_auth: modal.on_select_auth,
+            on_select_keep_alive: modal.on_select_keep_alive,
             on_save: modal.on_save,
         }
         .into_any_element()

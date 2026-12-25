@@ -43,8 +43,7 @@ class McpFixtureTest {
         assertEquals("atlassian", full.auth?.token_ref)
         assertEquals("write", full.tier_overrides["read"])
         assertEquals(true, full.enabled)
-        // int64 timestamps arrive as protojson strings (unread client-side).
-        assertEquals(1700000000000L, full.created_at)
+        assertEquals(true, full.keep_alive)
         assertEquals("connected", full.status)
         assertEquals(2, full.tool_count)
         assertEquals(2, full.tools.size)
@@ -61,6 +60,7 @@ class McpFixtureTest {
         assertEquals("npx", minimal.command)
         assertEquals(listOf("-y", "pkg"), minimal.args)
         assertEquals(false, minimal.enabled)
+        assertNull(minimal.keep_alive)
         assertEquals("disconnected", minimal.status)
         assertTrue(minimal.tools.isEmpty())
     }
@@ -91,20 +91,17 @@ class McpFixtureTest {
     }
 
     @Test
-    fun rowSerializesTimestampsAsStrings() {
-        // int64 fields encode as protojson strings; counts stay numbers.
+    fun rowSerializesCountsAsNumbers() {
         val encoded =
             moshi.adapter(McpServerStatus::class.java).toJson(
                 McpServerStatus(
                     id = "s",
                     transport = "stdio",
                     enabled = true,
-                    created_at = 1700000000000L,
                     status = "disconnected",
                     tool_count = 2,
                 ),
             )
-        assertTrue("unexpected encoding: $encoded", encoded.contains("\"createdAt\":\"1700000000000\""))
         assertTrue("unexpected encoding: $encoded", encoded.contains("\"toolCount\":2"))
     }
 }
