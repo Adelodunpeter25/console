@@ -34,7 +34,7 @@ type Repo struct {
 }
 
 // ListRepos returns the connected account's repositories, most recently
-// pushed first. A nil client gets the default (5s timeout) client.
+// pushed first. A nil client gets the default (5s per page) client.
 func ListRepos(ctx context.Context, client *http.Client) ([]Repo, error) {
 	cred, err := LoadCredential()
 	if err != nil || strings.TrimSpace(cred.Token) == "" {
@@ -43,12 +43,28 @@ func ListRepos(ctx context.Context, client *http.Client) ([]Repo, error) {
 	if client == nil {
 		client = &http.Client{Timeout: 5 * time.Second}
 	}
+	repos := []Repo{}
+	for page := 1; ; page++ {
+		batch, err := listReposPage(ctx, client, cred.Token, page)
+		if err != nil {
+			return nil, err
+		}
+		repos = append(repos, batch...)
+		if len(batch) < reposPerPage {
+			return repos, nil
+		}
+	}
+}
+
+const reposPerPage = 100
+
+func listReposPage(ctx context.Context, client *http.Client, token string, page int) ([]Repo, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
-		APIBase+"/user/repos?per_page=100&sort=pushed&direction=desc&affiliation=owner,collaborator,organization_member", nil)
+		fmt.Sprintf("%s/user/repos?per_page=%d&page=%d&sort=pushed&direction=desc&affiliation=owner,collaborator,organization_member", APIBase, reposPerPage, page), nil)
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("Authorization", "Bearer "+cred.Token)
+	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
 	req.Header.Set("User-Agent", "console-agent")
@@ -71,7 +87,7 @@ func ListRepos(ctx context.Context, client *http.Client) ([]Repo, error) {
 		return nil, fmt.Errorf("GitHub returned an unexpected response (%d).", resp.StatusCode)
 	}
 	if readErr != nil {
-		return nil, fmt.Errorf("Could not read the GitHub response: %w", err)
+		return nil, fmt.Errorf("Could not read the GitHub response: %w", readErr)
 	}
 
 	var parsed []struct {

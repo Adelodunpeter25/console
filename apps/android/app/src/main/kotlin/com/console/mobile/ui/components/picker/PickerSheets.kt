@@ -237,7 +237,7 @@ private fun GithubPickerSection(
             }
 
             else -> {
-                repos?.take(20)?.forEach { repo ->
+                repos?.forEach { repo ->
                     val label = repo.fullName.ifBlank { repo.name }
                     val busy = cloning?.label == label
                     val percent =

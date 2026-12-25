@@ -32,7 +32,7 @@ pub fn github_menu_section(
         if repos.is_empty() {
             items.push(MenuItem::new("No repositories found", |_, _| {}).disabled(true));
         }
-        for repo in repos.iter().take(20) {
+        for repo in repos.iter() {
             let repo_for_render = repo.clone();
             let repo_for_click = repo.clone();
             let on_open = on_open.clone();
