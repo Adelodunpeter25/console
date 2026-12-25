@@ -44,7 +44,7 @@ func NewGitService() *GitService {
 		lineCounts: make(map[string]map[string]lineCount),
 		commits:    *newValueCache[types.GitCommits](commitLogMaxEntries),
 		files:      *newValueCache[[]types.GitFileEntry](commitObjectMaxEntries),
-		diffs:      *newValueCache[string](commitObjectMaxEntries),
+		diffs:      *newDiffCache(),
 	}
 }
 

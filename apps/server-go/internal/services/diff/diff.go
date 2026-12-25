@@ -9,19 +9,26 @@
 package diff
 
 import (
+	"fmt"
 	"strconv"
 	"strings"
 
 	consolev1 "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1"
 )
 
+// maxDiffLines is how many lines of a diff are sent. A rewritten generated file
+// runs to hundreds of thousands, which no one reads and the clients must lay out.
+const maxDiffLines = 50000
+
 // ParseUnifiedDiff parses raw unified diff output into display lines with
-// 1-based line numbers and added/removed counts.
+// 1-based line numbers and added/removed counts. The counts always cover the
+// whole diff; lines past maxDiffLines are replaced by one note.
 func ParseUnifiedDiff(raw string) *consolev1.ParsedDiff {
 	out := &consolev1.ParsedDiff{}
 	var oldNo, newNo uint32
 	inHunk := false
-	for _, line := range strings.Split(raw, "\n") {
+	hidden := 0
+	for line := range strings.SplitSeq(raw, "\n") {
 		if strings.HasPrefix(line, "@@") {
 			inHunk = true
 			if oldStart, newStart, ok := parseHunkHeader(line); ok {
@@ -30,6 +37,18 @@ func ParseUnifiedDiff(raw string) *consolev1.ParsedDiff {
 			continue
 		}
 		if !inHunk {
+			continue
+		}
+		if len(out.Lines) >= maxDiffLines {
+			switch {
+			case strings.HasPrefix(line, "+"):
+				out.Added++
+			case strings.HasPrefix(line, "-"):
+				out.Removed++
+			case strings.HasPrefix(line, "\\"):
+				continue
+			}
+			hidden++
 			continue
 		}
 		switch {
@@ -64,6 +83,12 @@ func ParseUnifiedDiff(raw string) *consolev1.ParsedDiff {
 			oldNo++
 			newNo++
 		}
+	}
+	if hidden > 0 {
+		out.Lines = append(out.Lines, &consolev1.DiffLine{
+			Kind: consolev1.DiffLineKind_DIFF_LINE_KIND_CONTEXT,
+			Text: fmt.Sprintf("… %d more lines not shown, this diff is too large", hidden),
+		})
 	}
 	return out
 }
