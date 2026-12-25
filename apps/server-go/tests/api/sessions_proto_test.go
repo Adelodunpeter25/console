@@ -49,10 +49,16 @@ func canonicalHeader() *consolev1.SessionHeader {
 
 func TestSessionBootstrapDeltaProtoMatchesFixture(t *testing.T) {
 	raw, err := protojson.Marshal(&consolev1.SessionBootstrapResponse{
-		Header:      &consolev1.SessionHeader{Id: "s1", Title: "Demo"},
-		Turns:       []*consolev1.TranscriptTurn{{Id: "t2", CreatedAt: 1700000000001}},
-		TurnHashes:  []string{"00112233aabbccdd", "ffeeddcc99887766"},
-		ChangesHash: "0123456789abcdef",
+		Header: &consolev1.SessionHeader{Id: "s1", Title: "Demo"},
+		Turns: []*consolev1.TranscriptTurn{{Id: "t2", CreatedAt: 1700000000001, Run: &consolev1.RunActivity{
+			RunId: "t2",
+			Events: []*consolev1.RunActivityEvent{{Id: "call_1", Event: &consolev1.RunActivityEvent_ToolCall{ToolCall: &consolev1.RunToolCall{
+				Call: &consolev1.ToolCall{Id: "call_1", Name: "code"}, ArgumentsSize: 5000, CallMessageId: "msg_2",
+			}}}},
+		}}},
+		TurnHashes:     []string{"00112233aabbccdd", "ffeeddcc99887766"},
+		ChangesHash:    "0123456789abcdef",
+		ChangesPartial: true,
 	})
 	if err != nil {
 		t.Fatal(err)

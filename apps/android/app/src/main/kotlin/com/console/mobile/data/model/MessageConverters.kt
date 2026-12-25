@@ -213,7 +213,10 @@ internal fun console.v1.RunActivity.toUi(wakeLabel: String? = null): com.console
                     }
 
                     is console.v1.RunActivityEvent.Event.ToolCall -> {
-                        val call = e.value.call?.toUi() ?: return@mapNotNull null
+                        val call =
+                            e.value.call?.toUi()?.let { c ->
+                                if (e.value.arguments_size > 0) c.copy(argumentsMessageId = e.value.call_message_id) else c
+                            } ?: return@mapNotNull null
                         val res =
                             e.value.result?.toUi()?.let { r ->
                                 val size = e.value.result_size

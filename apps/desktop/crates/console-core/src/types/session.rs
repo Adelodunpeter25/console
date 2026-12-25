@@ -153,6 +153,9 @@ pub struct SessionBootstrapResponse {
     pub draft: Option<console_proto::ChatDraft>,
     #[serde(default)]
     pub pending_questions: Vec<console_proto::AskQuestionRequest>,
+    /// `changes` covers only the turns on this page.
+    #[serde(default)]
+    pub changes_partial: bool,
 }
 
 impl SessionDetailResponse {
@@ -191,6 +194,7 @@ impl SessionBootstrapResponse {
                 .collect(),
             draft: p.draft,
             pending_questions: p.pending_questions,
+            changes_partial: p.changes_partial,
         }
     }
 }

@@ -3,6 +3,7 @@ package com.console.mobile
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.Types
 import com.squareup.wire.WireJsonAdapterFactory
+import console.v1.RunActivityEvent
 import console.v1.SessionBootstrapResponse
 import console.v1.SessionFileChange
 import console.v1.SessionFileChangeDiff
@@ -55,6 +56,11 @@ class SessionChangesFixtureTest {
         assertEquals(1, msg.turns.size)
         assertEquals(listOf("00112233aabbccdd", "ffeeddcc99887766"), msg.turn_hashes)
         assertEquals("0123456789abcdef", msg.changes_hash)
+        assertTrue(msg.changes_partial)
+        val event = msg.turns[0].run!!.events[0].event as RunActivityEvent.Event.ToolCall
+        val call = event.value
+        assertEquals(5000, call.arguments_size)
+        assertEquals("msg_2", call.call_message_id)
     }
 
     @Test

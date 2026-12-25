@@ -67,7 +67,6 @@ import console.v1.SessionSnoozeResponse
 import console.v1.SetFavoriteRequest
 import console.v1.SetProviderCredentialResponse
 import console.v1.SlashCommandInfo
-import console.v1.SubagentInfo
 import console.v1.UsageReport
 import console.v1.UsageStats
 import kotlinx.coroutines.Dispatchers
@@ -116,7 +115,6 @@ class OkHttpConsoleApi(
     private val sessionChangeAdapter by lazy { wireMoshi.adapter(SessionFileChange::class.java) }
     private val sessionChangeDiffAdapter by lazy { wireMoshi.adapter(console.v1.SessionFileChangeDiff::class.java) }
     private val queuedPromptAdapter by lazy { wireMoshi.adapter(QueuedPrompt::class.java) }
-    private val subagentAdapter by lazy { wireMoshi.adapter(SubagentInfo::class.java) }
     private val turnMoshi by lazy { wireMoshi.adapter(console.v1.TranscriptTurn::class.java) }
     private val toolResultMoshi by lazy { wireMoshi.adapter(console.v1.ToolResult::class.java) }
     private val gitDiffAdapter by lazy { wireMoshi.adapter(GitDiffResponse::class.java) }
@@ -231,7 +229,7 @@ class OkHttpConsoleApi(
         limit: Int?,
         before: Long?,
     ): SessionDetailResponse {
-        val params = mutableMapOf<String, String?>()
+        val params = mutableMapOf<String, String?>("lazy" to "scripts")
         if (limit != null) params["limit"] = limit.toString()
         if (before != null) params["before"] = before.toString()
         val (contentType, bytes) = http.getRaw("/api/sessions/${enc(id)}", "application/x-protobuf", params)
@@ -284,6 +282,17 @@ class OkHttpConsoleApi(
         val obj = http.unwrap(bytes.toString(Charsets.UTF_8), JsonObject.serializer(), "load tool result")
         return toolResultMoshi.fromJson(obj.toString())?.toUi()
             ?: throw ApiException("Failed to decode tool result")
+    }
+
+    override suspend fun getToolCall(
+        sessionId: String,
+        messageId: String,
+        callId: String,
+    ): com.console.mobile.data.model.ToolCall {
+        val raw = http.get("/api/sessions/${enc(sessionId)}/messages/${enc(messageId)}/calls/${enc(callId)}")
+        val obj = http.unwrap(raw, JsonObject.serializer(), "load tool call")
+        return wireMoshi.adapter(console.v1.ToolCall::class.java).fromJson(obj.toString())?.toUi()
+            ?: throw ApiException("Failed to decode tool call")
     }
 
     private fun decodeSessionDetail(
@@ -370,16 +379,17 @@ class OkHttpConsoleApi(
     ): SessionBootstrapResponse {
         val path = "/api/sessions/${enc(id)}/bootstrap"
         val proto = "application/x-protobuf"
+        val lazy = mapOf("lazy" to "scripts,changes")
         val base = saved?.let(::bootstrapBase)
         val known =
             base?.let { mapOf("have" to it.turn_hashes.joinToString(","), "haveChanges" to it.changes_hash) }.orEmpty()
-        var (contentType, bytes) = http.getRaw(path, proto, known)
+        var (contentType, bytes) = http.getRaw(path, proto, lazy + known)
         if (base != null && contentType.startsWith(proto)) {
             val merged = mergeBootstrap(base, console.v1.SessionBootstrapResponse.ADAPTER.decode(bytes.toByteString()))
             if (merged != null) {
                 bytes = merged.encode()
             } else {
-                val whole = http.getRaw(path, proto)
+                val whole = http.getRaw(path, proto, lazy)
                 contentType = whole.first
                 bytes = whole.second
             }
@@ -438,6 +448,7 @@ class OkHttpConsoleApi(
                 backgroundWork = wire.background_work.map { it.toUi() },
                 draft = wire.draft,
                 pendingQuestions = wire.pending_questions,
+                changesPartial = wire.changes_partial,
             )
         }
         val raw = bytes.toString(Charsets.UTF_8)
@@ -465,6 +476,7 @@ class OkHttpConsoleApi(
                 list("pendingQuestions") {
                     wireMoshi.adapter(console.v1.AskQuestionRequest::class.java).fromJson(it.toString())
                 },
+            changesPartial = obj["changesPartial"]?.jsonPrimitive?.booleanOrNull ?: false,
         )
     }
 
@@ -688,16 +700,6 @@ class OkHttpConsoleApi(
         val element = http.unwrap(raw, JsonElement.serializer(), "get session suggestions")
         val array = element as? JsonArray ?: throw ApiException("Failed to get session suggestions")
         return array.map { it.jsonPrimitive.content }
-    }
-
-    override suspend fun getSubagents(id: String): List<SubagentInfo> {
-        val raw = http.get("/api/sessions/${enc(id)}/subagents")
-        val element = http.unwrap(raw, JsonElement.serializer(), "get session subagents")
-        val array = element as? JsonArray ?: throw ApiException("Failed to get session subagents")
-        return array.map { item ->
-            subagentAdapter.fromJson(item.toString())
-                ?: throw ApiException("Failed to get session subagents")
-        }
     }
 
     override suspend fun getBackgroundWork(id: String): List<BackgroundWork> {

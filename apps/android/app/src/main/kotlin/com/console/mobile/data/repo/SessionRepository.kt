@@ -1197,6 +1197,9 @@ class SessionRepository(
             chatRepo.applyBootstrap(sessionId, b)
             sessions.setSessionChanges(sessionId, b.changes)
             sessions.setChangeSummary(sessionId, b.fileChangeSummary ?: fallbackSummary(b.changes))
+            if (b.changesPartial) partialChanges.add(sessionId) else partialChanges.remove(sessionId)
+            // Older pages that stayed loaded need their changes too.
+            if (chats.get(sessionId).turns.size > b.detail.turns.size) completeChanges(sessionId)
             b.detail.header
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
@@ -1236,6 +1239,7 @@ class SessionRepository(
                 val detail = withContext(Dispatchers.IO) { router.apiFor(sessionId).getSession(sessionId, limit, before) }
                 chatRepo.prependTurns(sessionId, detail.turns)
                 chatRepo.setPagination(sessionId, detail.hasMore, detail.nextCursor)
+                completeChanges(sessionId)
             } catch (e: Exception) {
                 android.util.Log.w("SessionRepository", "loadOlder($sessionId, before=$before) failed", e)
             } finally {
@@ -1302,6 +1306,7 @@ class SessionRepository(
                 val detail = withContext(Dispatchers.IO) { router.apiFor(sessionId).getSession(sessionId, OLDER_PAGE, before) }
                 chatRepo.prependTurns(sessionId, detail.turns)
                 chatRepo.setPagination(sessionId, detail.hasMore, detail.nextCursor)
+                completeChanges(sessionId)
             } catch (e: Exception) {
                 android.util.Log.w("SessionRepository", "loadUntilUserMessages($sessionId, $count) failed", e)
                 return false
@@ -1325,6 +1330,13 @@ class SessionRepository(
     /** One file-change refetch at a time per chat; a burst adds one more. */
     private val fileChangesInFlight = mutableSetOf<String>()
     private val fileChangesQueued = mutableSetOf<String>()
+
+    /** Chats whose loaded file changes cover only the newest page. */
+    private val partialChanges = mutableSetOf<String>()
+
+    private fun completeChanges(sessionId: String) {
+        if (partialChanges.remove(sessionId)) loadSessionChanges(sessionId)
+    }
 
     /** Load a session's file changes into state. Empty when none. */
     fun loadSessionChanges(sessionId: String) {

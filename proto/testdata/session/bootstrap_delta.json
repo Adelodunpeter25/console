@@ -1,1 +1,1 @@
-{"header":{"id":"s1","title":"Demo"},"turns":[{"id":"t2","createdAt":"1700000000001"}],"turnHashes":["00112233aabbccdd","ffeeddcc99887766"],"changesHash":"0123456789abcdef"}
+{"header":{"id":"s1","title":"Demo"},"turns":[{"id":"t2","createdAt":"1700000000001","run":{"runId":"t2","events":[{"id":"call_1","toolCall":{"call":{"id":"call_1","name":"code"},"argumentsSize":5000,"callMessageId":"msg_2"}}]}}],"turnHashes":["00112233aabbccdd","ffeeddcc99887766"],"changesHash":"0123456789abcdef","changesPartial":true}

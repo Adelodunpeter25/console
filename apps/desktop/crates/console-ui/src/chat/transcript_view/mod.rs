@@ -3,7 +3,7 @@
 use console_core::types::{FileChangeSummary, SessionFileChange};
 use console_core::{
     ActivityEvent, AgentMessage, AssistantContentPart, AssistantMessage, ImageAttachment,
-    ToolCallEntry, ToolResult, Turn, TurnRun,
+    OmittedBodies, ToolCall, ToolCallEntry, ToolResult, Turn, TurnRun,
 };
 use gpui::{
     App, Context, FocusHandle, FollowMode, IntoElement, KeyDownEvent, ListAlignment, ListOffset,
@@ -36,8 +36,8 @@ mod tool_activity;
 pub use tool_activity::{RunActivityBlock, run_block_for_turn};
 mod wake;
 
-type LoadToolResultHandler =
-    Rc<dyn Fn(String, String, &mut App) -> Task<Option<ToolResult>> + 'static>;
+type LoadOmittedBodiesHandler =
+    Rc<dyn Fn(OmittedBodies, &mut App) -> Task<(Option<ToolCall>, Option<ToolResult>)> + 'static>;
 
 type MarkdownViewCache = Rc<RefCell<HashMap<(usize, usize), Rc<RefCell<MarkdownView>>>>>;
 
@@ -193,8 +193,8 @@ pub struct TranscriptView {
     pub(crate) on_preview_image:
         Option<Rc<dyn Fn(Arc<gpui::Image>, &mut Window, &mut App) + 'static>>,
     on_view_subagent: Option<Rc<dyn Fn(String, &mut Window, &mut App) + 'static>>,
-    load_tool_result: Option<LoadToolResultHandler>,
-    fetching_results: HashSet<String>,
+    load_omitted_bodies: Option<LoadOmittedBodiesHandler>,
+    fetching_bodies: HashSet<String>,
     on_open_file_raw: Option<Rc<dyn Fn(String, &mut Window, &mut App) + 'static>>,
     pub(crate) on_open_url_raw: Option<Rc<dyn Fn(String, &mut Window, &mut App) + 'static>>,
     pub(crate) on_open_html_editor: Option<Rc<dyn Fn(String, &mut Window, &mut App) + 'static>>,
@@ -278,8 +278,8 @@ impl TranscriptView {
             on_load_older: None,
             on_preview_image: None,
             on_view_subagent: None,
-            load_tool_result: None,
-            fetching_results: HashSet::new(),
+            load_omitted_bodies: None,
+            fetching_bodies: HashSet::new(),
             on_open_file_raw: None,
             on_open_url_raw: None,
             on_open_html_editor: None,

@@ -163,7 +163,11 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 		return err
 	}
 
-	history, err := s.LoadHistory(sessionID)
+	images := withImages
+	if stripImages {
+		images = withoutImages
+	}
+	history, err := s.LoadHistory(sessionID, images)
 	if err != nil {
 		hub.Broadcast(loop.Event{Kind: loop.EventError, Text: err.Error()})
 		return err
@@ -428,6 +432,7 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 	}
 	rt, err := cmManager.Get(sessionID, executor)
 	if err == nil {
+		defer rt.ReleaseCaller(executor)
 		if ranCode(history) {
 			rt.WarnIfNew()
 		}
@@ -507,6 +512,6 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 		hub.Broadcast(loop.Event{Kind: loop.EventError, Text: err.Error()})
 		return err
 	}
-	return s.runAgentEvents(ctx, sessionID, providerID, modelID, usage, events, hub)
+	return s.runAgentEvents(ctx, sessionID, providerID, modelID, agent, events, hub)
 
 }

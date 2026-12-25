@@ -1705,8 +1705,12 @@ type RunToolCall struct {
 	ResultSize uint32                 `protobuf:"varint,3,opt,name=result_size,json=resultSize,proto3" json:"result_size,omitempty"`
 	// Row id of the tool-result message holding the full content.
 	ResultMessageId string `protobuf:"bytes,4,opt,name=result_message_id,json=resultMessageId,proto3" json:"result_message_id,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// Set when the script in `call` was left out (requests with `lazy=scripts`
+	// only): its size, and the message to fetch it from.
+	ArgumentsSize uint32 `protobuf:"varint,5,opt,name=arguments_size,json=argumentsSize,proto3" json:"arguments_size,omitempty"`
+	CallMessageId string `protobuf:"bytes,6,opt,name=call_message_id,json=callMessageId,proto3" json:"call_message_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *RunToolCall) Reset() {
@@ -1763,6 +1767,20 @@ func (x *RunToolCall) GetResultSize() uint32 {
 func (x *RunToolCall) GetResultMessageId() string {
 	if x != nil {
 		return x.ResultMessageId
+	}
+	return ""
+}
+
+func (x *RunToolCall) GetArgumentsSize() uint32 {
+	if x != nil {
+		return x.ArgumentsSize
+	}
+	return 0
+}
+
+func (x *RunToolCall) GetCallMessageId() string {
+	if x != nil {
+		return x.CallMessageId
 	}
 	return ""
 }
@@ -2219,13 +2237,15 @@ const file_console_v1_message_proto_rawDesc = "" +
 	"created_at\x18\x05 \x01(\x03H\x02R\tcreatedAt\x88\x01\x01B\t\n" +
 	"\amessageB\x05\n" +
 	"\x03_idB\r\n" +
-	"\v_created_at\"\xc4\x01\n" +
+	"\v_created_at\"\x93\x02\n" +
 	"\vRunToolCall\x12(\n" +
 	"\x04call\x18\x01 \x01(\v2\x14.console.v1.ToolCallR\x04call\x123\n" +
 	"\x06result\x18\x02 \x01(\v2\x16.console.v1.ToolResultH\x00R\x06result\x88\x01\x01\x12\x1f\n" +
 	"\vresult_size\x18\x03 \x01(\rR\n" +
 	"resultSize\x12*\n" +
-	"\x11result_message_id\x18\x04 \x01(\tR\x0fresultMessageIdB\t\n" +
+	"\x11result_message_id\x18\x04 \x01(\tR\x0fresultMessageId\x12%\n" +
+	"\x0earguments_size\x18\x05 \x01(\rR\rargumentsSize\x12&\n" +
+	"\x0fcall_message_id\x18\x06 \x01(\tR\rcallMessageIdB\t\n" +
 	"\a_result\"\x97\x01\n" +
 	"\x10RunActivityEvent\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1c\n" +

@@ -22,8 +22,12 @@ type DB struct {
 
 	mu         sync.Mutex
 	sessionDBs map[string]*sql.DB
-	order      []string
-	isBusy     func(sessionID string) bool
+	// opening holds a channel per session database being opened, closed when
+	// that is over. Opening runs outside mu, so a slow one holds up only the
+	// callers that want the same chat.
+	opening map[string]chan struct{}
+	order   []string
+	isBusy  func(sessionID string) bool
 	// A cached "" is a known session with no project; a missing key is an
 	// unknown session or one whose project id has never been resolved.
 	projectIDs map[string]string
@@ -81,6 +85,7 @@ func Open(opts OpenOptions) (*DB, error) {
 		storageDir: storageDir,
 		global:     global,
 		sessionDBs: make(map[string]*sql.DB),
+		opening:    make(map[string]chan struct{}),
 		projectIDs: make(map[string]string),
 	}, nil
 }
@@ -188,27 +193,87 @@ func (d *DB) evictLocked() {
 // Session returns the cached connection for a session, opening and
 // initializing it on first use. projectID == "" means a scratch session.
 func (d *DB) Session(sessionID, projectID string) (*sql.DB, error) {
+	conn, _, err := d.session(sessionID, projectID, true)
+	return conn, err
+}
+
+// SessionOnce is Session for a read that visits many chats once: a chat that is
+// not open yet does not take the place of one in use, and release closes it.
+func (d *DB) SessionOnce(sessionID, projectID string) (conn *sql.DB, release func(), err error) {
+	// Opening would create the file, bringing back a chat deleted meanwhile.
+	if path := d.sessionPath(sessionID, projectID); path != ":memory:" {
+		if _, err := os.Stat(path); err != nil {
+			return nil, nil, err
+		}
+	}
+	conn, cached, err := d.session(sessionID, projectID, d.storageDir == ":memory:")
+	if err != nil {
+		return nil, nil, err
+	}
+	if cached {
+		return conn, func() {}, nil
+	}
+	return conn, func() { conn.Close() }, nil
+}
+
+func (d *DB) session(sessionID, projectID string, keep bool) (conn *sql.DB, cached bool, err error) {
+	d.mu.Lock()
+	d.waitOpenLocked(sessionID)
+	if conn, ok := d.sessionDBs[sessionID]; ok {
+		if keep {
+			d.touchLocked(sessionID)
+		}
+		d.mu.Unlock()
+		return conn, true, nil
+	}
+	done := make(chan struct{})
+	d.opening[sessionID] = done
+	d.mu.Unlock()
+
+	conn, err = d.openSession(sessionID, projectID)
+
 	d.mu.Lock()
 	defer d.mu.Unlock()
-
-	if conn, ok := d.sessionDBs[sessionID]; ok {
-		d.touchLocked(sessionID)
-		return conn, nil
+	delete(d.opening, sessionID)
+	close(done)
+	if err != nil || !keep {
+		return conn, false, err
 	}
+	d.evictLocked()
+	d.sessionDBs[sessionID] = conn
+	d.order = append(d.order, sessionID)
+	return conn, true, nil
+}
 
-	var path string
+// waitOpenLocked returns, with mu held, once nobody is opening the session.
+func (d *DB) waitOpenLocked(sessionID string) {
+	for {
+		done, busy := d.opening[sessionID]
+		if !busy {
+			return
+		}
+		d.mu.Unlock()
+		<-done
+		d.mu.Lock()
+	}
+}
+
+func (d *DB) sessionPath(sessionID, projectID string) string {
 	switch {
 	case d.storageDir == ":memory:":
-		path = ":memory:"
+		return ":memory:"
 	case projectID != "":
-		path = utils.SessionDBPath(d.storageDir, projectID, sessionID)
+		return utils.SessionDBPath(d.storageDir, projectID, sessionID)
 	default:
-		path = utils.ScratchSessionDBPath(d.storageDir, sessionID)
+		return utils.ScratchSessionDBPath(d.storageDir, sessionID)
 	}
+}
+
+func (d *DB) openSession(sessionID, projectID string) (*sql.DB, error) {
+	path := d.sessionPath(sessionID, projectID)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil && path != ":memory:" {
 		return nil, err
 	}
-
 	conn, err := openConnector(path)
 	if err != nil {
 		return nil, err
@@ -217,10 +282,6 @@ func (d *DB) Session(sessionID, projectID string) (*sql.DB, error) {
 		conn.Close()
 		return nil, fmt.Errorf("init session db %s: %w", sessionID, err)
 	}
-
-	d.evictLocked()
-	d.sessionDBs[sessionID] = conn
-	d.order = append(d.order, sessionID)
 	return conn, nil
 }
 
@@ -229,6 +290,9 @@ func (d *DB) Session(sessionID, projectID string) (*sql.DB, error) {
 func (d *DB) CloseSession(sessionID string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	// A connection still being opened would otherwise outlive this call and
+	// keep the file the caller is about to move or delete.
+	d.waitOpenLocked(sessionID)
 	d.removeOrderLocked(sessionID)
 	if conn, ok := d.sessionDBs[sessionID]; ok {
 		conn.Close()

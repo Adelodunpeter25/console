@@ -15,6 +15,8 @@ type StoredCompaction struct {
 	Covered   int
 	Signature string
 	Prefix    []string
+	// Resume is where the covered messages end, as JSON; "" until known.
+	Resume string
 }
 
 // SaveCompaction replaces the session's saved compaction.
@@ -34,8 +36,23 @@ func (s *Service) SaveCompaction(sessionID string, c StoredCompaction) error {
 	_, err = conn.Exec(
 		`INSERT INTO session_compaction (id, covered, signature, prefix, created_at) VALUES (1, ?, ?, ?, ?)
 		 ON CONFLICT(id) DO UPDATE SET covered = excluded.covered, signature = excluded.signature,
-		 prefix = excluded.prefix, created_at = excluded.created_at`,
+		 prefix = excluded.prefix, created_at = excluded.created_at, resume = NULL`,
 		c.Covered, c.Signature, string(raw), utils.NowMillis())
+	return err
+}
+
+// SaveCompactionResume records where the covered messages end, unless another
+// compaction has replaced the one with this signature.
+func (s *Service) SaveCompactionResume(sessionID, signature, resume string) error {
+	projectID, ok, err := s.projectIDBySession(sessionID)
+	if err != nil || !ok {
+		return err
+	}
+	conn, err := s.manager.Session(sessionID, projectID)
+	if err != nil {
+		return err
+	}
+	_, err = conn.Exec(`UPDATE session_compaction SET resume = ? WHERE id = 1 AND signature = ?`, resume, signature)
 	return err
 }
 
@@ -51,7 +68,7 @@ func (s *Service) LoadCompaction(sessionID string) (*StoredCompaction, error) {
 	}
 	var c StoredCompaction
 	var raw string
-	if err := conn.QueryRow(`SELECT covered, signature, prefix FROM session_compaction WHERE id = 1`).Scan(&c.Covered, &c.Signature, &raw); err != nil {
+	if err := conn.QueryRow(`SELECT covered, signature, prefix, COALESCE(resume, '') FROM session_compaction WHERE id = 1`).Scan(&c.Covered, &c.Signature, &raw, &c.Resume); err != nil {
 		if err == sql.ErrNoRows {
 			return nil, nil
 		}
@@ -61,18 +78,4 @@ func (s *Service) LoadCompaction(sessionID string) (*StoredCompaction, error) {
 		return nil, nil
 	}
 	return &c, nil
-}
-
-// ClearCompaction drops the saved compaction.
-func (s *Service) ClearCompaction(sessionID string) error {
-	projectID, ok, err := s.projectIDBySession(sessionID)
-	if err != nil || !ok {
-		return err
-	}
-	conn, err := s.manager.Session(sessionID, projectID)
-	if err != nil {
-		return err
-	}
-	_, err = conn.Exec(`DELETE FROM session_compaction`)
-	return err
 }

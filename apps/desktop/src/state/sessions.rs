@@ -786,6 +786,7 @@ impl ConsoleDesktopApp {
         if let Some(env_id) = self.env_id_for_session(&id) {
             self.forget_session_caches(&env_id, &id);
         }
+        let closed = self.closed_chat(&id);
         self.edit_all_sessions(|v| v.retain(|s| s.id != id));
         self.refresh_dock_badge();
         // The chat is gone, so its remembered position is too.
@@ -798,7 +799,7 @@ impl ConsoleDesktopApp {
         }
         // Deleting a chat removes its own desk with it (worktree desks too,
         // once their last chat goes).
-        self.sweep_dead_workspaces(cx);
+        self.sweep_dead_workspaces(Some(closed), cx);
         // Drop all run-derived state for the deleted session.
         self.running_sessions.remove(&id);
         self.pending_questions.remove(&id);
@@ -944,7 +945,8 @@ impl ConsoleDesktopApp {
                                     // Settling closes the whole workspace, not
                                     // just the chat tab: splits, terminals and
                                     // browsers go with it.
-                                    this.sweep_dead_workspaces(cx);
+                                    let closed = this.closed_chat(&sid);
+                                    this.sweep_dead_workspaces(Some(closed), cx);
                                     // Only when closing left the pane without a
                                     // chat (a sibling tab may already have taken
                                     // it) does the captured neighbour open, so
@@ -2248,6 +2250,7 @@ impl ConsoleDesktopApp {
                                     crate::state::pagination::SessionPaginationState {
                                         has_more: detail.has_more,
                                         next_cursor: detail.next_cursor,
+                                        changes_partial: bootstrap.changes_partial,
                                     },
                                     cx,
                                 );

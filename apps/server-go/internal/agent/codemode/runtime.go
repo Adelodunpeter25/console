@@ -187,6 +187,17 @@ func (r *Runtime) SetCaller(caller Caller) {
 	r.caller = caller
 }
 
+// ReleaseCaller lets go of a finished run, whose tools, hub and replay frames
+// the runtime would otherwise keep alive until the session's next run. The
+// runtime and its variables stay, and a newer run's caller is left alone.
+func (r *Runtime) ReleaseCaller(caller Caller) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.caller == caller {
+		r.caller = nil
+	}
+}
+
 // WarnIfNew tells the model on its next call that earlier variables are gone.
 // The caller uses it when the conversation holds earlier scripts: their REPL
 // was then dropped by a server restart or to make room for other sessions.

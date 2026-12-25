@@ -119,13 +119,17 @@ impl ConsoleDesktopApp {
         if self.servers_still_unanswered() {
             return;
         }
-        let live: std::collections::HashSet<String> = self
-            .sessions_iter()
-            .map(|session| session.id.clone())
-            .collect();
         let before = self.transcript_scroll_positions.len();
-        self.transcript_scroll_positions
-            .retain(|session_id, _| live.contains(session_id));
+        // A chat missing from an incomplete list may still exist; the cap below
+        // is enough then.
+        if self.partial_session_lists.is_empty() {
+            let live: std::collections::HashSet<String> = self
+                .sessions_iter()
+                .map(|session| session.id.clone())
+                .collect();
+            self.transcript_scroll_positions
+                .retain(|session_id, _| live.contains(session_id));
+        }
         if self.transcript_scroll_positions.len() > MAX_TRANSCRIPT_SCROLL_POSITIONS {
             let mut by_recency: Vec<(i64, String)> = self
                 .transcript_scroll_positions

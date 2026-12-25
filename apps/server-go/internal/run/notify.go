@@ -201,6 +201,7 @@ func (s *Service) NotifySessionDeleted(sessionID string) {
 	if work := s.BackgroundWorkManager(); work != nil {
 		work.CancelOwnedBy(sessionID)
 	}
+	s.forgetChat(sessionID)
 	if bus := s.notifier(); bus != nil {
 		bus.Push(SessionDeletedNotification(sessionID))
 	}

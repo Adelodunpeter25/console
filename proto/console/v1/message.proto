@@ -257,6 +257,10 @@ message RunToolCall {
   uint32 result_size = 3;
   // Row id of the tool-result message holding the full content.
   string result_message_id = 4;
+  // Set when the script in `call` was left out (requests with `lazy=scripts`
+  // only): its size, and the message to fetch it from.
+  uint32 arguments_size = 5;
+  string call_message_id = 6;
 }
 
 message RunActivityEvent {

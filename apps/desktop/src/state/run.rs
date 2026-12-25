@@ -1012,11 +1012,15 @@ impl ConsoleDesktopApp {
             t.set_pagination(detail.has_more, detail.next_cursor);
             t.resume_streaming(started_at, cx);
         });
+        let changes_partial = self
+            .pagination_for_session(&run.session_id)
+            .is_some_and(|page| page.changes_partial);
         self.set_pagination_for_session(
             &run.session_id,
             super::pagination::SessionPaginationState {
                 has_more: detail.has_more,
                 next_cursor: detail.next_cursor,
+                changes_partial,
             },
             cx,
         );
@@ -1095,6 +1099,7 @@ impl ConsoleDesktopApp {
                 page = Some(super::pagination::SessionPaginationState {
                     has_more: detail.has_more,
                     next_cursor: detail.next_cursor,
+                    changes_partial: false,
                 });
             } else {
                 t.adopt_user_message_ids(&detail.turns, cx);
@@ -1158,6 +1163,7 @@ impl ConsoleDesktopApp {
                                         kind_flags: preview.kind_flags,
                                         icon: preview.icon.clone(),
                                         summary: None,
+                                        arguments_message_id: None,
                                     },
                                     cx,
                                 );

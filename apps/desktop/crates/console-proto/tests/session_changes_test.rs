@@ -40,6 +40,13 @@ fn decodes_golden_bootstrap_delta_fixture() {
     assert_eq!(msg.turns.len(), 1);
     assert_eq!(msg.turn_hashes, ["00112233aabbccdd", "ffeeddcc99887766"]);
     assert_eq!(msg.changes_hash, "0123456789abcdef");
+    assert!(msg.changes_partial);
+    let event = &msg.turns[0].run.as_ref().expect("run").events[0];
+    let Some(console_proto::run_activity_event::Event::ToolCall(call)) = &event.event else {
+        panic!("expected a tool call");
+    };
+    assert_eq!(call.arguments_size, 5000);
+    assert_eq!(call.call_message_id, "msg_2");
 }
 
 #[test]

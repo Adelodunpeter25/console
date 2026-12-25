@@ -6,6 +6,12 @@ use gpui::{Context, Focusable as _, Window};
 
 use crate::state::app::ConsoleDesktopApp;
 
+/// A chat that was just deleted or settled, and the desk it had.
+pub(crate) struct ClosedChat {
+    session_id: String,
+    desk: Option<String>,
+}
+
 impl ConsoleDesktopApp {
     /// Close a tab and synchronize the pane's selected session, composer, and
     /// transcript. All close entry points use this so the tab-bar button and
@@ -340,6 +346,64 @@ impl ConsoleDesktopApp {
         }
     }
 
+    /// Name a chat that is being deleted or settled for
+    /// [`Self::sweep_dead_workspaces`]. Read before the chat leaves the lists.
+    pub(crate) fn closed_chat(&self, session_id: &str) -> ClosedChat {
+        let desk = self
+            .find_session(session_id)
+            .and_then(|session| self.workspace_key_for_header(session))
+            .or_else(|| {
+                self.project_workspace_roots
+                    .keys()
+                    .filter_map(|key| key.as_deref())
+                    .chain(self.selected_project_id.as_deref())
+                    .find(|key| console_core::session_id_of_workspace_key(key) == Some(session_id))
+                    .map(str::to_owned)
+            });
+        ClosedChat {
+            session_id: session_id.to_owned(),
+            desk,
+        }
+    }
+
+    /// Whether a desk that no listed chat maps to is really done with. When its
+    /// server listed every chat, it is. Otherwise its chat may just be missing
+    /// from the list, so the chat has to be known deleted or settled, with no
+    /// other chat open on the desk.
+    fn desk_is_dead(&self, key: &str, closed: Option<&ClosedChat>) -> bool {
+        let listed_whole = match console_core::server_id_of_workspace_key(key) {
+            Some(server) => !self.partial_session_lists.contains(server),
+            None => self.partial_session_lists.is_empty(),
+        };
+        if listed_whole {
+            return true;
+        }
+        let settled = |session_id: &str| {
+            self.find_session(session_id)
+                .is_some_and(|session| session.settled_at.is_some())
+        };
+        let chat_closed = closed.is_some_and(|chat| chat.desk.as_deref() == Some(key))
+            || self.sessions_iter().any(|session| {
+                session.settled_at.is_some()
+                    && self.workspace_key_for_header(session).as_deref() == Some(key)
+            });
+        let root = if self.selected_project_id.as_deref() == Some(key) {
+            Some(&self.workspace_root)
+        } else {
+            self.project_workspace_roots.get(&Some(key.to_owned()))
+        };
+        let other_chat_open = root.is_some_and(|root| {
+            root.leaves().iter().any(|leaf| {
+                leaf.tabs.iter().any(|tab| {
+                    matches!(tab, WorkspaceTabConfig::Chat { session_id, .. }
+                        if closed.is_none_or(|chat| chat.session_id != *session_id)
+                            && !settled(session_id))
+                })
+            })
+        });
+        chat_closed && !other_chat_open
+    }
+
     /// Drop every workspace that no live chat maps to — a worktree whose
     /// checkout (or all its chats) was deleted, or a chat desk whose chat is
     /// gone — and with it that workspace's tabs, terminals, split layout and
@@ -348,7 +412,12 @@ impl ConsoleDesktopApp {
     /// Skipped until projects have loaded: a chat started inside an existing
     /// worktree is only recognised as a worktree chat once its project's
     /// folder is known, and sweeping earlier would discard live workspaces.
-    pub(crate) fn sweep_dead_workspaces(&mut self, cx: &mut Context<Self>) {
+    /// `closed` is the chat whose delete or settle led here, if one did.
+    pub(crate) fn sweep_dead_workspaces(
+        &mut self,
+        closed: Option<ClosedChat>,
+        cx: &mut Context<Self>,
+    ) {
         if self.projects_iter().next().is_none() {
             return;
         }
@@ -384,6 +453,7 @@ impl ConsoleDesktopApp {
                 .filter(|key| console_core::is_session_workspace_key(key) && !live.contains(*key))
                 .map(str::to_owned),
         );
+        dead.retain(|key| self.desk_is_dead(key, closed.as_ref()));
         dead.sort();
         dead.dedup();
         let migrated = self.has_stale_project_chat_tabs();

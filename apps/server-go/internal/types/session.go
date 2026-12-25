@@ -95,33 +95,6 @@ type LoadedSession struct {
 	NextCursor *int64            `json:"nextCursor"`
 }
 
-// SubagentActivityItem is one row of subagent activity JSON.
-type SubagentActivityItem struct {
-	TurnIndex  int             `json:"turnIndex"`
-	ToolCallID string          `json:"toolCallId"`
-	ToolName   string          `json:"toolName"`
-	Summary    *string         `json:"summary,omitempty"`
-	Args       json.RawMessage `json:"args,omitempty"`
-	Status     string          `json:"status"`
-	Error      *string         `json:"error,omitempty"`
-}
-
-// SubagentInfo describes one subagent of a session.
-type SubagentInfo struct {
-	SubagentID       string                 `json:"subagentId"`
-	ParentToolCallID string                 `json:"parentToolCallId"`
-	Name             string                 `json:"name"`
-	Role             string                 `json:"role"`
-	Prompt           string                 `json:"prompt"`
-	CurrentTurn      int                    `json:"currentTurn"`
-	Status           string                 `json:"status"`
-	Summary          *string                `json:"summary,omitempty"`
-	Error            *string                `json:"error,omitempty"`
-	Activities       []SubagentActivityItem `json:"activities"`
-	CreatedAt        int64                  `json:"createdAt"`
-	UpdatedAt        int64                  `json:"updatedAt"`
-}
-
 type SessionFileChange struct {
 	Path      string `json:"path"`
 	TurnIndex int    `json:"turnIndex"`

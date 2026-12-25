@@ -116,6 +116,9 @@ type Service struct {
 	// prefix is reused across turns and runs instead of recomputed.
 	compactions compactionStore
 	groups      toolGroups
+	// recentChats orders the chats with prompts and compactions in memory,
+	// least recently used first (guarded by mu).
+	recentChats []string
 	// cuaManager owns the computer-use driver runtime (nil-safe when the
 	// library is absent: runs simply never activate computer use).
 	cuaManager *cua.Manager
@@ -358,7 +361,6 @@ func (s *Service) CodemodeManager() *codemode.Manager {
 	return s.codemodeManager
 }
 
-// IsActive reports whether the session has an in-flight run.
 // SessionExists reports whether the session is live (present and not
 // soft-deleted). Used by routes that only need existence, not content.
 func (s *Service) SessionExists(sessionID string) bool {
@@ -385,6 +387,7 @@ func (s *Service) SessionRecordExists(sessionID string) bool {
 	return header != nil
 }
 
+// IsActive reports whether the session has an in-flight run.
 func (s *Service) IsActive(sessionID string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()

@@ -193,7 +193,7 @@ func (s *Service) compactionHooks(sessionID string, model types.Model, systemPro
 			if reused {
 				trustFrom = checkpoint.PrefixLen()
 			} else {
-				working = history
+				working = compaction.Expand(history)
 			}
 			if !reused && checkpoint.WasDropped() {
 				slog.Info("compaction checkpoint dropped: history no longer matches", "session", sessionID)
@@ -232,7 +232,7 @@ func (s *Service) emergencyCompact(sessionID string, history []any, options comp
 	checkpoint := s.checkpoint(sessionID)
 	working, reused := checkpoint.Apply(history)
 	if !reused {
-		working = history
+		working = compaction.Expand(history)
 	}
 	shaken := compaction.ShakeConversation(working, compaction.EmergencyChars, len(working), true)
 	options.KeepRecentTokens /= 2
@@ -307,7 +307,7 @@ func (s *Service) compactHistory(ctx context.Context, sessionID string, model ty
 			Text:                 label,
 			OriginalMessageCount: result.OriginalCount,
 		})
-		s.broadcastContextUsage(ctx, sessionID, hub)
+		s.broadcastContextUsage(ctx, sessionID, hub, history)
 	}
 	slog.Info("compaction applied", "session", sessionID, "reused", reused,
 		"tokensBefore", before, "tokensAfter", after, "countSource", countSource, "messageTokensBefore", result.TokensBefore, "messageTokensAfter", result.TokensAfter,

@@ -297,6 +297,7 @@ impl TranscriptView {
         self.bump_last_content_revision();
         self.remeasure_turn(index);
         self.refresh_list();
+        self.refetch_expanded_bodies(index, cx);
         cx.notify();
         true
     }

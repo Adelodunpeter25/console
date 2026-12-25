@@ -44,7 +44,6 @@ import console.v1.SessionFileChange
 import console.v1.SessionHeader
 import console.v1.SessionSettleResponse
 import console.v1.SessionSnoozeResponse
-import console.v1.SubagentInfo
 import console.v1.UsageReport
 import console.v1.UsageStats
 import kotlinx.serialization.json.JsonElement
@@ -113,6 +112,13 @@ interface ConsoleApi {
         messageId: String,
         callId: String,
     ): com.console.mobile.data.model.ToolResult
+
+    /** GET /api/sessions/:id/messages/:messageId/calls/:callId — a tool call with the script history pages leave out. */
+    suspend fun getToolCall(
+        sessionId: String,
+        messageId: String,
+        callId: String,
+    ): com.console.mobile.data.model.ToolCall
 
     /**
      * Header, first message page and every side panel in one request. With the
@@ -234,8 +240,6 @@ interface ConsoleApi {
 
     /** GET /api/sessions/:id/suggestions — follow-up prompts kept until the next run starts. */
     suspend fun getSuggestions(id: String): List<String>
-
-    suspend fun getSubagents(id: String): List<SubagentInfo>
 
     suspend fun getBackgroundWork(id: String): List<BackgroundWork>
 

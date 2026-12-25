@@ -4,6 +4,7 @@ use futures_util::{Stream, StreamExt};
 use reqwest::Response;
 use serde::de::DeserializeOwned;
 
+use super::step_text::StepText;
 use crate::types::events::AgentSessionEvent;
 
 /// Asks the server how often to ping a live stream; its reply says what it
@@ -73,6 +74,7 @@ impl SseStreamReader {
     pub fn parse_run_stream(
         response: Response,
     ) -> impl Stream<Item = Result<(Option<u64>, AgentSessionEvent)>> {
+        let mut step = StepText::default();
         live_bytes(response)
             .eventsource()
             .filter_map(|item| async move {
@@ -86,6 +88,12 @@ impl SseStreamReader {
                 decode_frame::<AgentSessionEvent>(&event.data)
                     .await
                     .map(|event| Ok((seq, event)))
+            })
+            .map(move |item| {
+                item.map(|(seq, mut event)| {
+                    step.restore(&mut event);
+                    (seq, event)
+                })
             })
     }
 
