@@ -737,6 +737,9 @@ pub struct ConsoleDesktopApp {
     /// workspace sweep and the scroll-position prune read every server's list,
     /// so they must wait until every saved server has had its say.
     pub(crate) answered_servers: std::collections::HashSet<String>,
+    /// Servers holding more chats than their list shows. A chat missing from
+    /// one of these lists is not gone.
+    pub(crate) partial_session_lists: std::collections::HashSet<String>,
     /// Chats whose pane is waiting for an owner: a restored or linked chat whose
     /// server has not listed it yet. Keyed by (pane id, chat id) so the load
     /// resumes into the pane that asked for it.

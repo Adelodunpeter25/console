@@ -84,6 +84,18 @@ pub struct SessionService {
     pub(super) transport: HttpTransport,
 }
 
+/// The most chats a server that does not say `hasMore` puts in one list.
+const OLD_SERVER_LIST_LIMIT: usize = 100;
+
+/// One server's chat list, with the bus cursor it was read at.
+pub struct SessionList {
+    pub sessions: Vec<SessionListItem>,
+    pub seq: Option<i64>,
+    /// The server has more chats than it sent, so one that is missing here may
+    /// still exist.
+    pub has_more: bool,
+}
+
 impl SessionService {
     pub fn new(transport: HttpTransport) -> Self {
         Self { transport }
@@ -107,7 +119,10 @@ impl SessionService {
         project_id: Option<&str>,
         query: Option<&str>,
     ) -> Result<Vec<SessionListItem>> {
-        Ok(self.list_with_cursor(cwd, project_id, query).await?.0)
+        Ok(self
+            .list_with_cursor(cwd, project_id, query)
+            .await?
+            .sessions)
     }
 
     /// List sessions and the bus cursor the server read before building the
@@ -118,7 +133,7 @@ impl SessionService {
         cwd: Option<&str>,
         project_id: Option<&str>,
         query: Option<&str>,
-    ) -> Result<(Vec<SessionListItem>, Option<i64>)> {
+    ) -> Result<SessionList> {
         let mut url = self.transport.url("/api/sessions").await;
         let mut params = Vec::new();
         if let Some(c) = cwd {
@@ -150,7 +165,14 @@ impl SessionService {
             .await
             .context("Failed to parse sessions response")?;
         if body.success {
-            Ok((body.data.unwrap_or_default(), body.seq))
+            let sessions = body.data.unwrap_or_default();
+            Ok(SessionList {
+                has_more: body
+                    .has_more
+                    .unwrap_or(sessions.len() >= OLD_SERVER_LIST_LIMIT),
+                seq: body.seq,
+                sessions,
+            })
         } else {
             Err(anyhow!(
                 body.error

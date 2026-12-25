@@ -664,6 +664,11 @@ pub fn is_session_workspace_key(key: &str) -> bool {
     key.contains(SESSION_KEY_SEP)
 }
 
+/// The chat a session-scoped workspace key belongs to.
+pub fn session_id_of_workspace_key(key: &str) -> Option<&str> {
+    key.split_once(SESSION_KEY_SEP).map(|(_, session)| session)
+}
+
 /// Split a workspace key into its real project id and, for a worktree
 /// workspace, the worktree path. Session-scoped keys sit in the project
 /// folder, so they split to no path.

@@ -872,6 +872,7 @@ impl ConsoleDesktopApp {
             bus_versions: std::collections::HashMap::new(),
             session_env_hint: std::collections::HashMap::new(),
             answered_servers: std::collections::HashSet::new(),
+            partial_session_lists: std::collections::HashSet::new(),
             pending_chat_loads: std::collections::HashSet::new(),
             chat_load_retried: std::collections::HashSet::new(),
             session_reload_inflight: std::collections::HashSet::new(),

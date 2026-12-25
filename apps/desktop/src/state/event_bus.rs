@@ -934,10 +934,11 @@ impl ConsoleDesktopApp {
         session_id: &str,
         cx: &mut Context<Self>,
     ) {
+        let closed = self.closed_chat(session_id);
         self.edit_server_sessions(env_id, |list| list.retain(|s| s.id != session_id));
         self.forget_session_caches(env_id, session_id);
         self.schedule_list_save(env_id, cx);
-        self.sweep_dead_workspaces(cx);
+        self.sweep_dead_workspaces(Some(closed), cx);
         self.refresh_dock_badge();
         cx.notify();
     }

@@ -410,6 +410,7 @@ impl ConsoleDesktopApp {
         self.session_layouts_cache
             .retain(|(env, _), _| env != &env_id);
         self.answered_servers.remove(&env_id);
+        self.partial_session_lists.remove(&env_id);
         // The chat->server map and the per-chat media clients named a server
         // that is gone; the next chat shown re-binds them.
         self.session_env_hint.retain(|_, hinted| hinted != &env_id);
@@ -573,8 +574,14 @@ impl ConsoleDesktopApp {
                             this.schedule_list_save(&env_id, cx);
                             changed = true;
                         }
-                        if let Ok((sessions, seq)) = sessions_res {
-                            if let Some(seq) = seq {
+                        if let Ok(list) = sessions_res {
+                            let sessions = list.sessions;
+                            if list.has_more {
+                                this.partial_session_lists.insert(env_id.clone());
+                            } else {
+                                this.partial_session_lists.remove(&env_id);
+                            }
+                            if let Some(seq) = list.seq {
                                 this.advance_bus_cursor(&env_id, seq);
                             }
                             this.sync_bus_streams(cx);
@@ -610,7 +617,7 @@ impl ConsoleDesktopApp {
                                     // predate a chat just created (it would look
                                     // dead).
                                     if !created_meanwhile {
-                                        this.sweep_dead_workspaces(cx);
+                                        this.sweep_dead_workspaces(None, cx);
                                     }
                                 }
                             }
