@@ -158,7 +158,7 @@ impl ConsoleDesktopApp {
         device: Option<DeviceInfo>,
         cx: &mut Context<Self>,
     ) {
-        let _ = crate::persistence::save_server_auth(
+        if let Err(error) = crate::persistence::save_server_auth(
             &server_url,
             crate::persistence::StoredServerAuth {
                 token: data.token.clone(),
@@ -166,7 +166,9 @@ impl ConsoleDesktopApp {
                 device_name: device.as_ref().map(|d| d.name.clone()).unwrap_or_default(),
                 expires_at: data.expires_at,
             },
-        );
+        ) {
+            log::warn!("Could not save the paired server's token: {error}");
+        }
         let client = self.client_for_selected_server();
         let token = data.token.clone();
         cx.spawn(async move |_entity, _cx| {

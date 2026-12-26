@@ -100,7 +100,9 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 	} else if effectiveThinking == "" {
 		effectiveThinking = model.DefaultThinking
 		if effectiveThinking != "" && (header.ThinkingLevel == nil || *header.ThinkingLevel != effectiveThinking) {
-			_ = s.sessions.UpdateThinkingLevel(sessionID, effectiveThinking)
+			if err := s.sessions.UpdateThinkingLevel(sessionID, effectiveThinking); err != nil {
+				slog.Warn("save thinking level failed", "session", sessionID, "error", err)
+			}
 		}
 	}
 	var wakeLabel string
@@ -158,7 +160,9 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 	if err := roles.ValidateLevel(model, effectiveThinking); err != nil {
 		// Persist the user message even though validation fails, so the
 		// failed turn is visible in history.
-		_ = s.sessions.AppendMessage(sessionID, userMessageRecord(user))
+		if appendErr := s.sessions.AppendMessage(sessionID, userMessageRecord(user)); appendErr != nil {
+			slog.Warn("save rejected prompt failed", "session", sessionID, "error", appendErr)
+		}
 		hub.Broadcast(loop.Event{Kind: loop.EventError, Text: err.Error()})
 		return err
 	}

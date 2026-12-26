@@ -299,7 +299,9 @@ func (s *Service) compactHistory(ctx context.Context, sessionID string, model ty
 	label := compactionLabelText
 	if s.sessions != nil {
 		msg := userMessageRecord(loop.UserMessage{Role: loop.RoleUser, Synthetic: true, Source: "compaction", WakeLabel: label})
-		_ = s.sessions.AppendMessage(sessionID, msg)
+		if err := s.sessions.AppendMessage(sessionID, msg); err != nil {
+			slog.Warn("save compaction marker failed", "session", sessionID, "error", err)
+		}
 	}
 	if hub != nil {
 		hub.Broadcast(loop.Event{
