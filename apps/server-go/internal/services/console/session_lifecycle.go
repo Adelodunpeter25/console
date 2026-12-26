@@ -113,6 +113,32 @@ func (r *Runtime) sessionsCreate(ctx context.Context, args map[string]any) (*jsk
 			thinking = *callingHeader.ThinkingLevel
 		}
 	}
+	if model != "" && provider == "" && callingHeader != nil {
+		provider = callingHeader.Provider
+		if !r.modelExists(ctx, provider, model) {
+			return nil, fmt.Errorf("unknown model %q for provider %q; pass provider, or call console.models() for valid ids", model, provider)
+		}
+	}
+	// With no folder named, the new session works where this one does.
+	var sharedWorktree *types.SessionWorktree
+	if cwd == "" && projectID == "" && callingHeader != nil {
+		cwd = callingHeader.Cwd
+		if callingHeader.ProjectID != nil {
+			projectID = *callingHeader.ProjectID
+		}
+		_, wantsWorktree := args["worktree"].(map[string]any)
+		wantsBox, _ := args["box"].(bool)
+		switch isolated := wantsWorktree || wantsBox; {
+		// A new isolated copy comes from the original folder: this session's
+		// own copy is removed along with its chat.
+		case isolated && callingHeader.Worktree != nil:
+			cwd = callingHeader.Worktree.Repo
+		case isolated && callingHeader.Box != nil:
+			cwd = callingHeader.Box.Source
+		default:
+			sharedWorktree = callingHeader.Worktree
+		}
+	}
 	if cwd == "" && projectID != "" && r.projects != nil {
 		project, err := r.projects.Get(projectID)
 		if err != nil {
@@ -167,7 +193,7 @@ func (r *Runtime) sessionsCreate(ctx context.Context, args map[string]any) (*jsk
 			return nil, fmt.Errorf("box provisioning is unavailable")
 		}
 	}
-	header, err := r.sessions.Create(types.CreateSessionOptions{Title: "", Cwd: cwd, ProjectID: projectPtr, ModelID: model, Provider: provider, ApprovalMode: approval, ThinkingLevel: thinkingPtr, Worktree: worktree})
+	header, err := r.sessions.Create(types.CreateSessionOptions{Title: "", Cwd: cwd, ProjectID: projectPtr, ModelID: model, Provider: provider, ApprovalMode: approval, ThinkingLevel: thinkingPtr, Worktree: worktree, ResolvedWorktree: sharedWorktree})
 	if err != nil {
 		return nil, err
 	}
@@ -179,6 +205,9 @@ func (r *Runtime) sessionsCreate(ctx context.Context, args map[string]any) (*jsk
 			Text: prompt, ModelID: model, Provider: provider, ApprovalMode: approval, Thinking: thinking,
 		})
 		started := prompt != ""
+		if started && r.sessionID != "" {
+			_, _ = r.startBackgroundWait(sessionWait{r: r, ids: []string{header.ID}, mode: "all"}, waitBackgroundMax)
+		}
 		return marshalResult(map[string]any{
 			"session": header, "prompt": prompt, "approval_mode": approval,
 			"started": started, "provisioning": true,
