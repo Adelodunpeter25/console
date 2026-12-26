@@ -7,6 +7,7 @@ import (
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/compaction"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/loop"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/permissions"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/systemprompt"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/tools"
 )
@@ -21,6 +22,17 @@ func countUserMessages(history []any) int {
 		}
 	}
 	return n
+}
+
+// cappedBySender reports whether the latest prompt came from another session
+// that only held plan mode.
+func cappedBySender(history []any) bool {
+	for i := len(history) - 1; i >= 0; i-- {
+		if user, ok := history[i].(loop.UserMessage); ok && !user.Synthetic {
+			return user.Source != "" && user.ApprovalMode == string(permissions.PlanMode)
+		}
+	}
+	return false
 }
 
 // writePaths returns the files a tool call is about to modify. Each gets a

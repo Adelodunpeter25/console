@@ -324,13 +324,17 @@ func (r *Runtime) sessionsClearQueue(_ context.Context, args map[string]any) (*j
 // callerIdentity tags a prompt with the calling session's title and provider
 // so the receiving chat shows who sent it. The model never supplies this —
 // it is a fact about the caller, not a claim the caller makes.
+//
+// The source is never empty: the run service reads an empty one as a prompt
+// typed by the user and would let it use the target's full access.
 func (r *Runtime) callerIdentity() (string, string) {
+	const unknown = "Message from another session"
 	if r.sessionID == "" {
-		return "", ""
+		return unknown, ""
 	}
 	caller, err := r.sessions.Header(r.sessionID)
 	if err != nil || caller == nil {
-		return "", ""
+		return unknown, ""
 	}
 	title := caller.Title
 	if title == "" {
