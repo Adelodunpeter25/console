@@ -418,7 +418,6 @@ impl Render for NewProjectDialog {
                             .bg(theme.surface)
                             .child(mode_option(
                                 "Blank project",
-                                IconName::FolderNew,
                                 mode == NewProjectMode::Blank,
                                 busy,
                                 blank_pick,
@@ -426,7 +425,6 @@ impl Render for NewProjectDialog {
                             ))
                             .child(mode_option(
                                 "Clone from GitHub",
-                                IconName::GitBranch,
                                 mode == NewProjectMode::Clone,
                                 busy,
                                 clone_pick,
@@ -488,7 +486,6 @@ impl Render for NewProjectDialog {
 
 fn mode_option(
     title: &'static str,
-    icon: IconName,
     selected: bool,
     busy: bool,
     on_pick: Rc<dyn Fn(&mut Window, &mut App) + 'static>,
@@ -505,13 +502,11 @@ fn mode_option(
         .flex()
         .items_center()
         .justify_center()
-        .gap(px(8.0))
         .h(px(30.0))
         .rounded(px(7.0))
         .text_size(px(12.5))
         .text_color(color)
         .opacity(if busy { 0.6 } else { 1.0 })
-        .child(app_icon(icon, 14.0, color))
         .child(title)
         .on_mouse_down(MouseButton::Left, move |_e, window, cx| {
             if !busy {

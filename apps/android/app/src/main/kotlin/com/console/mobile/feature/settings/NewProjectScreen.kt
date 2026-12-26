@@ -33,7 +33,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -56,8 +55,6 @@ import com.console.mobile.ui.theme.NewTheme
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.ChevronRight
 import io.github.lyxnx.compose.ui.tablericons.outline.Folder
-import io.github.lyxnx.compose.ui.tablericons.outline.FolderPlus
-import io.github.lyxnx.compose.ui.tablericons.outline.GitBranch
 import io.github.lyxnx.compose.ui.tablericons.outline.Plus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
@@ -277,15 +274,14 @@ private fun ModeSwitch(
                 .padding(8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        ModeOption("Blank", TablerIcons.Outline.FolderPlus, !cloneMode, Modifier.weight(1f)) { onSelect(false) }
-        ModeOption("Clone from GitHub", TablerIcons.Outline.GitBranch, cloneMode, Modifier.weight(1.4f)) { onSelect(true) }
+        ModeOption("Blank", !cloneMode, Modifier.weight(1f)) { onSelect(false) }
+        ModeOption("Clone from GitHub", cloneMode, Modifier.weight(1.4f)) { onSelect(true) }
     }
 }
 
 @Composable
 private fun ModeOption(
     text: String,
-    icon: ImageVector,
     selected: Boolean,
     modifier: Modifier,
     onClick: () -> Unit,
@@ -301,14 +297,12 @@ private fun ModeOption(
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
         Text(
             text,
             color = tint,
             fontSize = 14.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
             maxLines = 1,
-            modifier = Modifier.padding(start = 8.dp),
         )
     }
 }
