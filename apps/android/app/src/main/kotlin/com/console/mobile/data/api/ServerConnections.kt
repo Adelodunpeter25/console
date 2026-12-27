@@ -8,6 +8,9 @@ import okhttp3.OkHttpClient
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 
+/** Failures in a row after which an iroh tunnel is rebuilt rather than redialled. */
+private const val TUNNEL_REBUILD_FAILURES = 5
+
 /** What the app last learned about a server. */
 enum class ServerStatus { Unknown, Online, Offline, Unauthorized }
 
@@ -49,6 +52,7 @@ class ServerConnections(
 ) {
     private val connections = ConcurrentHashMap<String, ServerConnection>()
     private val statuses = ConcurrentHashMap<String, ServerStatus>()
+    private val networkFailures = ConcurrentHashMap<String, Int>()
 
     /**
      * Make the registry match the saved servers. A server whose address is
@@ -77,6 +81,7 @@ class ServerConnections(
     fun remove(id: String) {
         connections.remove(id)
         statuses.remove(id)
+        networkFailures.remove(id)
     }
 
     /** The network under this server's connections may be gone; open new ones. */
@@ -95,9 +100,15 @@ class ServerConnections(
     ) {
         if (!connections.containsKey(id)) return
         statuses[id] = classify(failure)
-        // A network failure against an iroh server most often means its
-        // cached tunnel port is dead. Reset it so the next request rebinds.
-        if (failure is IOException) {
+        if (failure !is IOException) {
+            networkFailures.remove(id)
+            return
+        }
+        // The tunnel redials by itself and keeps the route it knows, so a new
+        // one, which has to find the server from scratch, is the last resort.
+        val failures = (networkFailures[id] ?: 0) + 1
+        networkFailures[id] = failures % TUNNEL_REBUILD_FAILURES
+        if (failures == TUNNEL_REBUILD_FAILURES) {
             connections[id]?.url?.let(::irohNodeId)?.let(SharedNative::resetIrohTunnel)
         }
     }

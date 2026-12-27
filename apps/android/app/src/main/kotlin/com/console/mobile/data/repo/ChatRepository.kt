@@ -1416,6 +1416,13 @@ class ChatRepository(
         for (controller in controllers.values.toList()) controller.reopen()
     }
 
+    /** This server answers again: runs waiting to reconnect to it try at once. */
+    fun retryRunsOn(serverId: String) {
+        for ((sessionId, controller) in controllers.toMap()) {
+            if (router.serverIdFor(sessionId) == serverId) controller.retryNow()
+        }
+    }
+
     /**
      * Attach to a server-side active run (re-attach). Called when entering a
      * session whose server status is working but no local stream exists.

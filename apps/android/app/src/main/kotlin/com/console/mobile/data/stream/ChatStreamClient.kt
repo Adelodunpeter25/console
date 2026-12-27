@@ -188,6 +188,7 @@ class ChatStreamClient(
                     .addHeader("Accept", "text/event-stream")
                     .addHeader("Cache-Control", "no-cache")
                     .addHeader(StepText.HEADER, "1")
+                    .askForPings()
             if (authToken != null) builder.addHeader("Authorization", "Bearer $authToken")
             when (method) {
                 is Method.Post -> builder.post(method.bodyJson.toRequestBody("application/json; charset=utf-8".toMediaType()))
@@ -242,6 +243,7 @@ class ChatStreamClient(
                                     return
                                 }
                                 try {
+                                    response.limitSilence()
                                     val reader = BufferedReader(InputStreamReader(responseBody.byteStream(), Charsets.UTF_8))
                                     var line: String?
                                     var aborted = false

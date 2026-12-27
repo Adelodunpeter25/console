@@ -55,7 +55,7 @@ class RunStreamController(
         val RECONNECT_BACKOFF_MS = longArrayOf(1_000, 2_000, 4_000, 8_000, 15_000, 30_000)
 
         /** Following a run again after a drop: most are over at once, so start almost immediately. */
-        private val REATTACH_BACKOFF_MS = longArrayOf(250, 1_000, 2_000, 4_000, 8_000, 15_000, 30_000)
+        private val REATTACH_BACKOFF_MS = longArrayOf(250, 500, 1_000, 2_000, 4_000, 8_000, 10_000)
 
         /** Sent by the server when the run settled between its check and our subscribe. */
         private const val ALREADY_SETTLED = "Run already settled."
@@ -108,7 +108,13 @@ class RunStreamController(
         if (!isActive || !runStarted) return
         reconnectJob?.cancel()
         reconnectJob = null
+        attempts = 0
         attach(lastSeq ?: 0, client)
+    }
+
+    /** The server is reachable again: skip what is left of the wait before the next try. */
+    fun retryNow() {
+        if (reconnectJob?.isActive == true) reopen()
     }
 
     /** User-initiated stop. */

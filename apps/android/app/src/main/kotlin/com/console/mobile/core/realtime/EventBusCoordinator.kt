@@ -26,6 +26,8 @@ import console.v1.BusEvent
 import console.v1.BusReset
 import console.v1.NotificationEvent
 import console.v1.SessionHeader
+import com.console.mobile.data.stream.askForPings
+import com.console.mobile.data.stream.limitSilence
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -56,6 +58,7 @@ import java.util.concurrent.TimeUnit
 
 /** The phone retries sooner than the desktop; the growth is shared policy. */
 private const val RECONNECT_BASE_MS = 250L
+private const val RECONNECT_MAX_MS = 10_000L
 
 /**
  * A stream that ends sooner than this does not reset the delay, or a server
@@ -254,6 +257,7 @@ class EventBusCoordinator(
                             reconnectFailures.remove(serverId)
                             connections.report(serverId, null)
                             sessionRepository.markServerOnline(serverId)
+                            chatRepository.retryRunsOn(serverId)
                             onConnected(serverId, resumed = replayCutoff != null)
                         }
 
@@ -315,7 +319,7 @@ class EventBusCoordinator(
             }
             if (openedAt > 0 && SystemClock.elapsedRealtime() - openedAt >= STABLE_STREAM_MS) backoffMs = RECONNECT_BASE_MS
             NetworkMonitor.waitForRetry(backoffMs)
-            backoffMs = SharedNative.nextRetryDelayMs(backoffMs)
+            backoffMs = SharedNative.nextRetryDelayMs(backoffMs).coerceAtMost(RECONNECT_MAX_MS)
         }
     }
 
@@ -556,6 +560,7 @@ class EventBusCoordinator(
                     .url("$baseUrl$path")
                     .addHeader("Accept", "text/event-stream")
                     .addHeader("Cache-Control", "no-cache")
+                    .askForPings()
             token?.let { builder.addHeader("Authorization", "Bearer $it") }
             val call = busClient.newCall(builder.build())
 
@@ -588,6 +593,7 @@ class EventBusCoordinator(
                                 }
                                 trySend(BusFrame.Connected)
                                 try {
+                                    response.limitSilence()
                                     val reader = BufferedReader(InputStreamReader(body.byteStream(), Charsets.UTF_8))
                                     var eventName = ""
                                     val data = StringBuilder()
