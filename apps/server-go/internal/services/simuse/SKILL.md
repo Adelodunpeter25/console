@@ -30,7 +30,14 @@ retrying. `print()` narrates; the final value is returned to you.
    Do not poll `sim.devices()` in a loop. On success boot returns the live
    `id` (serial, e.g. emulator-5554), `name`, `platform` and `slim`.
    Boot is slim by default (disables ~45 bloat packages incl. Chrome/Play
-   Store); pass `slim: false` to boot with everything enabled. After any
+   Store); pass `slim: false` to boot with everything enabled. Android boot
+   env overrides go in `env` (strings only), e.g.
+   `env: {SIM_GO_ANDROID_GPU: "host"}` to force the host GPU, or
+   `SIM_GO_ANDROID_COLD: "1"` for a cold boot. Allowed keys:
+   SIM_GO_ANDROID_GPU, SIM_GO_ANDROID_RAM_MB, SIM_GO_ANDROID_COLD,
+   SIM_GO_ANDROID_BOOT_TIMEOUT, ANDROID_HOME. If the device is already
+   booted, `env` is ignored (shutdown first to re-boot with new settings).
+   After any
    verb, `id` also accepts the device name; an exact ID wins.
 2. `sim.snapshot()` returns the accessibility tree as text, one element per
    line: `@e3 [button] "Login"`. Interactive elements come first.

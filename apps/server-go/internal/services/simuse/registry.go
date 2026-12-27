@@ -51,6 +51,7 @@ func simCatalog() []methodDef {
 			"platform": str(true, "ios or android"),
 			"id":       str(true, "device id or name from sim.devices()"),
 			"slim":     boolean(false, "default true; disables ~45 bloat packages incl. Chrome/Play Store (Android) — sim.restore() re-enables them"),
+			"env":      {"object", false, "per-boot env overrides for this boot only (Android): SIM_GO_ANDROID_GPU (host, lavapipe, swiftshader_indirect; default host on macOS, lavapipe on Linux when supported), SIM_GO_ANDROID_RAM_MB, SIM_GO_ANDROID_COLD (set to force cold boot), SIM_GO_ANDROID_BOOT_TIMEOUT (Go duration), ANDROID_HOME. Values are strings."},
 		}, handler: (*Runtime).Boot},
 		{name: "restore", description: "Re-enable the packages a slim boot disabled. Call this when launch or open_url fails on a disabled package.", args: withDevice(nil), handler: (*Runtime).Restore},
 		{name: "shutdown", description: "Power a device off.", args: withDevice(nil), handler: (*Runtime).Shutdown},

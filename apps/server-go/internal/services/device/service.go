@@ -181,18 +181,19 @@ func (s *Service) Boot(platform, id string) error {
 		defer crashreport.Recover()
 		ctx, cancel := context.WithTimeout(context.Background(), deviceBootTimeout)
 		defer cancel()
-		if err := s.BootAndWait(ctx, platform, id, true); err != nil {
+		if err := s.BootAndWait(ctx, platform, id, true, nil); err != nil {
 			slog.Warn("device boot failed", "platform", platform, "id", id, "error", err)
 		}
 	}()
 	return nil
 }
 
-// BootAndWait boots a device and waits until it is ready.
-func (s *Service) BootAndWait(ctx context.Context, platform, id string, slim bool) error {
+// BootAndWait boots a device and waits until it is ready. env carries
+// per-boot overrides (already allowlisted by the caller); nil is a plain boot.
+func (s *Service) BootAndWait(ctx context.Context, platform, id string, slim bool, env map[string]string) error {
 	defer s.ForgetDevices()
 	running, _ := s.client.IsBooted(ctx, platform, id)
-	err := s.client.BootWith(ctx, platform, id, sdk.BootOptions{Slim: slim})
+	err := s.client.BootWith(ctx, platform, id, sdk.BootOptions{Slim: slim, Env: env})
 	s.mu.Lock()
 	after := s.shutdownAfter
 	s.mu.Unlock()
