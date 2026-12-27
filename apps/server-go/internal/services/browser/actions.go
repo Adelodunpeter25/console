@@ -77,6 +77,7 @@ func (m *Manager) handle(ctx context.Context, sessionID string, req tools.Browse
 			m.refreshTabMeta(entry)
 		}
 	}
+	res.Notes = append(res.Notes, m.takeUserNote(sessionID)...)
 	res.Notes = append(res.Notes, m.takeNotes(sessionID)...)
 	return res, err
 }

@@ -25,6 +25,8 @@ var ErrNotInControl = errors.New("take control before sending input")
 type control struct {
 	// holder is the id of the viewer in control; empty means the agent has it.
 	holder string
+	// used records input the agent has not been told about yet.
+	used bool
 	// open counts each viewer's live connections.
 	open map[string]int
 	// changed is closed and replaced whenever holder changes.
@@ -129,6 +131,20 @@ func (m *Manager) waitForAgentControl(ctx context.Context, sessionID string) err
 	}
 }
 
+const userUsedNote = "The user took control of the browser and used it, so the page may have changed. Look at it again before acting on anything seen earlier."
+
+// takeUserNote reports, once, that the user used the browser.
+func (m *Manager) takeUserNote(sessionID string) []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	c := m.controls[sessionID]
+	if c == nil || !c.used {
+		return nil
+	}
+	c.used = false
+	return []string{userUsedNote}
+}
+
 // Input is one mouse, wheel, key or text event from the viewer in control.
 // X and Y are fractions of the picture, so viewers of any size agree.
 type Input struct {
@@ -159,6 +175,9 @@ func (m *Manager) SendInput(sessionID, tabID, viewer string, in Input) error {
 	}
 	width, height := entry.viewSize()
 	x, y := clamp(in.X)*width, clamp(in.Y)*height
+	// The idle time restarts from the last input, not from the agent's last
+	// action.
+	m.markUsed(sessionID)
 	ctx, cancel := context.WithTimeout(entry.ctx, inputTimeout)
 	defer cancel()
 	err = chromedp.Do(ctx, chromedp.Func(func(c context.Context, t *chromedp.Target) error {
@@ -178,6 +197,12 @@ func (m *Manager) SendInput(sessionID, tabID, viewer string, in Input) error {
 		}
 		return errors.New("unknown input type")
 	}))
+	// Moving the pointer changes nothing the agent needs to hear about.
+	if err == nil && !(in.Type == "mouse" && in.Kind == "move") {
+		m.mu.Lock()
+		m.controlLocked(sessionID).used = true
+		m.mu.Unlock()
+	}
 	// A click or Enter can open a tab or move to another page.
 	if err == nil && ((in.Type == "mouse" && in.Kind == "up") || (in.Type == "key" && in.Key == "Enter" && in.Kind == "up")) {
 		go func() {
