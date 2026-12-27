@@ -42,7 +42,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.console.mobile.AppContainer
 import com.console.mobile.data.api.ApiException
 import com.console.mobile.data.repo.ProjectRepository
-import com.console.mobile.ui.components.common.new.ExpressiveSegmentedControl
 import com.console.mobile.ui.components.common.new.ActionButton
 import com.console.mobile.ui.components.common.new.ActionButtonKind
 import com.console.mobile.ui.components.common.new.Banner
@@ -265,13 +264,47 @@ private fun ModeSwitch(
     cloneMode: Boolean,
     onSelect: (Boolean) -> Unit,
 ) {
-    ExpressiveSegmentedControl(
-        options = listOf(false, true),
-        selected = cloneMode,
-        onSelect = onSelect,
-        modifier = Modifier.padding(top = 8.dp),
-        label = { if (it) "Clone from GitHub" else "Blank" },
-    )
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp)
+                .clip(RoundedCornerShape(22.dp))
+                .background(NewTheme.Card)
+                .padding(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        ModeOption("Blank", !cloneMode, Modifier.weight(1f)) { onSelect(false) }
+        ModeOption("Clone from GitHub", cloneMode, Modifier.weight(1.4f)) { onSelect(true) }
+    }
+}
+
+@Composable
+private fun ModeOption(
+    text: String,
+    selected: Boolean,
+    modifier: Modifier,
+    onClick: () -> Unit,
+) {
+    val tint = if (selected) NewTheme.Accent else NewTheme.TextSecondary
+    Row(
+        modifier =
+            modifier
+                .clip(RoundedCornerShape(14.dp))
+                .background(if (selected) NewTheme.Accent.copy(alpha = 0.18f) else Color.Transparent)
+                .clickable(onClick = onClick)
+                .padding(vertical = 12.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text,
+            color = tint,
+            fontSize = 14.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            maxLines = 1,
+        )
+    }
 }
 
 @Composable

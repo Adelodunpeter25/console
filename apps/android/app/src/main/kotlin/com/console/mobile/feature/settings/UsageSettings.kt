@@ -15,9 +15,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.PrimaryTabRow
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
@@ -29,7 +26,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -156,22 +152,12 @@ fun UsageSettings(onBack: (() -> Unit)? = null) {
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     Column(modifier = Modifier.fillMaxSize().padding(top = PageHeaderHeight)) {
-                        PrimaryTabRow(
-                            selectedTabIndex = pagerState.currentPage,
-                            containerColor = Color.Transparent,
-                            contentColor = NewTheme.Accent,
-                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                        ) {
-                            listOf("Limits", "Usage").forEachIndexed { i, title ->
-                                Tab(
-                                    selected = pagerState.currentPage == i,
-                                    onClick = { pagerScope.launch { pagerState.animateScrollToPage(i) } },
-                                    text = { Text(title, style = MaterialTheme.typography.titleSmall) },
-                                    selectedContentColor = NewTheme.Accent,
-                                    unselectedContentColor = NewTheme.TextSecondary,
-                                )
-                            }
-                        }
+                        UsageSegmented(
+                            options = listOf("Limits", "Usage"),
+                            selected = pagerState.currentPage,
+                            onSelect = { pagerScope.launch { pagerState.animateScrollToPage(it) } },
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 28.dp).padding(top = 8.dp),
+                        )
                         HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
                             Column(
                                 modifier =

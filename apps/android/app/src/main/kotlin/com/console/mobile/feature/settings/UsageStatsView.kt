@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -29,7 +28,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.console.mobile.ui.components.common.new.ExpressiveSegmentedControl
 import com.console.mobile.ui.components.common.new.MeterBar
 import com.console.mobile.ui.components.common.new.Note
 import com.console.mobile.ui.components.common.new.Section
@@ -53,6 +51,40 @@ internal fun formatTokens(v: Long): String =
         else -> v.toString()
     }
 
+/** Segmented pill control shared by the Limits | Usage switch and the day-range picker. */
+@Composable
+internal fun UsageSegmented(
+    options: List<String>,
+    selected: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier.clip(RoundedCornerShape(10.dp)).background(Color.White.copy(alpha = 0.08f)).padding(3.dp),
+    ) {
+        options.forEachIndexed { i, label ->
+            val active = i == selected
+            Box(
+                modifier =
+                    Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (active) Color.White.copy(alpha = 0.16f) else Color.Transparent)
+                        .clickable { onSelect(i) }
+                        .padding(vertical = 7.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    label,
+                    color = if (active) NewTheme.TextPrimary else NewTheme.TextSecondary,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+            }
+        }
+    }
+}
+
 @Composable
 internal fun UsageStatsContent(
     stats: UsageStats?,
@@ -62,12 +94,11 @@ internal fun UsageStatsContent(
     onDays: (Int) -> Unit,
 ) {
     val ranges = listOf(7, 30, 90)
-    ExpressiveSegmentedControl(
-        options = ranges,
-        selected = days,
-        onSelect = onDays,
+    UsageSegmented(
+        options = ranges.map { "$it days" },
+        selected = ranges.indexOf(days).coerceAtLeast(0),
+        onSelect = { onDays(ranges[it]) },
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-        label = { "$it days" },
     )
     val totals = stats?.totals
     when {
@@ -201,11 +232,11 @@ private fun DailyChart(daily: List<UsageBucket>) {
                             .weight(1f)
                             .fillMaxHeight()
                             .clip(RoundedCornerShape(topStart = 2.dp, topEnd = 2.dp))
-                            .background(if (selected == i) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent)
+                            .background(if (selected == i) Color.White.copy(alpha = 0.1f) else Color.Transparent)
                             .clickable { selected = if (selected == i) null else i },
                     verticalArrangement = Arrangement.Bottom,
                 ) {
-                    if (t.runs == 0) Box(modifier = Modifier.fillMaxWidth().height(2.dp).background(MaterialTheme.colorScheme.outline))
+                    if (t.runs == 0) Box(modifier = Modifier.fillMaxWidth().height(2.dp).background(Color.White.copy(alpha = 0.18f)))
                     listOf(t.output to OutputColor, t.input to InputColor, t.cache_write to CacheWrite, t.cache_read to CacheRead).forEach { (v, c) ->
                         if (v > 0) Box(modifier = Modifier.fillMaxWidth().height(ChartHeight * (v.toFloat() / max)).background(c))
                     }
