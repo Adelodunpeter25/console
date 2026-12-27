@@ -54,7 +54,10 @@ Pixel actions (`click`, `double_click`, `right_click`, `drag`, `move_cursor`, an
 - Prefer background delivery. Never retry a foreground action automatically.
 - An interrupted action may have completed: inspect fresh state, never replay blindly.
 - Launching or killing apps has side effects; do only what the user asked.
-- For Chromium page content, use the `get_browser_state` → `browser_*` workflow, not pixel guessing.
+- For Chromium page content, use the `get_browser_state` → `browser_cdp` workflow, not pixel guessing. If `get_browser_state` refuses with `browser_requires_setup` or `browser_consent_required`, follow `refusal.detail.next_call` to `browser_prepare`, then read again. Attaching to the user's own browser needs them to have turned on remote debugging (chrome://inspect/#remote-debugging) and allowed the connection; never change that for them. To use a separate throwaway browser instead, call `browser_prepare` with `allow_launch: true` and `profile: {mode: "isolated_new"}`; it never touches the user's profile and ends with the session.
+- Batch a known sequence of actions with `run_steps` (up to 64, stops at the first failure) instead of one call per action, and end it with `observe: {}` to get the window diff.
+- A full-size `get_desktop_state` screenshot is costly. Pass `max_image_dimension` to cap its long edge, or `metadata_only: "display"` or `"pointer"` when you only need the screen size or pointer position. Check `cua.describe({name: "get_desktop_state"})` for the JPEG options.
 - Keep one controller for a shared desktop.
 - Do not change driver configuration, permissions, or browser profiles as hidden setup.
+- On Linux the driver drives X11 and, on verified compositors (sway, Hyprland, KWin), native Wayland. If a window's accessibility tree comes back empty, fall back to `get_desktop_state` and pixel actions with `capture_id`. The driver refuses input to polkit and password prompts; tell the user to handle those themselves.
 - If no display is reachable, say what is missing (a desktop session or the Xvfb package). Do not start X servers or edit `~/.console/env`.

@@ -499,6 +499,7 @@ func Open(opts Options) (*Driver, error) {
 		return nil, err
 	}
 	EnsureHostEnv()
+	EnsureTelemetryOff()
 	payload := map[string]any{}
 	if opts.ClaudeCodeCompatibility {
 		payload["claude_code_compatibility"] = true
