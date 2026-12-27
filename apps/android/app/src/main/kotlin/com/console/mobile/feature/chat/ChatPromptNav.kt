@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -58,12 +59,12 @@ internal fun ChatScrollPill(
                 .height(36.dp)
                 .clip(shape)
                 .background(NewTheme.Raised)
-                .border(1.dp, Color.White.copy(alpha = 0.1f), shape),
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         PillSection(TablerIcons.Outline.ListIcon, "Jump to prompt", onOpenPrompts)
         if (showScrollToBottom) {
-            Box(modifier = Modifier.width(1.dp).height(15.dp).background(Color.White.copy(alpha = 0.1f)))
+            Box(modifier = Modifier.width(1.dp).height(15.dp).background(MaterialTheme.colorScheme.outlineVariant))
             PillSection(TablerIcons.Outline.ArrowNarrowDown, "Scroll to bottom", onScrollToBottom)
         }
     }

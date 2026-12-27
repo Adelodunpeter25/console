@@ -116,29 +116,13 @@ fun <T> ChoiceGroup(
     onSelect: (T) -> Unit,
 ) {
     Section(label) {
-        Row(modifier = Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            options.forEach { (value, text) ->
-                val on = value == selected
-                Box(
-                    modifier =
-                        Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(NewTheme.ChipRadius))
-                            .background(if (on) NewTheme.Accent.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.05f))
-                            .clickable { onSelect(value) }
-                            .padding(vertical = 12.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text,
-                        color = if (on) NewTheme.Accent else NewTheme.TextSecondary,
-                        fontSize = 14.sp,
-                        fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
-                        maxLines = 1,
-                    )
-                }
-            }
-        }
+        ExpressiveSegmentedControl(
+            options = options.map { it.first },
+            selected = selected,
+            onSelect = onSelect,
+            modifier = Modifier.padding(10.dp),
+            label = { v -> options.first { it.first == v }.second },
+        )
     }
 }
 
