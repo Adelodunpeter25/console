@@ -209,6 +209,16 @@ func (r *Runtime) WarnIfNew() {
 	}
 }
 
+// Fresh reports whether no script has run in this REPL yet, so the caller can
+// warn the model in the request tail, before it writes a script that assumes
+// state from an earlier REPL. The caller uses it when the conversation holds
+// earlier scripts.
+func (r *Runtime) Fresh() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.evals == 0
+}
+
 // Reset clears session-scoped store variables and rebuilds the kernel.
 func (r *Runtime) Reset() error {
 	kernel, err := r.newKernel()

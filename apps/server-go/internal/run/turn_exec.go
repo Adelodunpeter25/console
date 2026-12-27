@@ -435,10 +435,16 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 		cmManager = codemode.NewManager(s.mcpManager, executor.Mode)
 	}
 	rt, err := cmManager.Get(sessionID, executor)
+	// Tail-only, so the cached prefix is unaffected. Declared before the
+	// closure below, which reads it on every provider request.
+	var codeRuntime *codemode.Runtime
+	warnFreshRuntime := false
 	if err == nil {
 		defer rt.ReleaseCaller(executor)
+		codeRuntime = rt
 		if ranCode(history) {
 			rt.WarnIfNew()
+			warnFreshRuntime = true
 		}
 		registry.Add(codemode.NewCodeTool(rt), codemode.NewCodeResetTool(rt))
 	} else {
@@ -465,6 +471,9 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 		}
 		if work := s.backgroundContext(sessionID); work != "" {
 			parts = append(parts, "<background-work>\n"+work+"\n</background-work>")
+		}
+		if warnFreshRuntime && codeRuntime != nil && codeRuntime.Fresh() {
+			parts = append(parts, "[The REPL was restarted since your earlier code calls: variables, helper functions, and store() values from those calls are gone. Define anything you need in the same script before using it. Files you edited earlier are unaffected \u2014 only in-memory state was lost.]")
 		}
 		return strings.Join(nonEmpty(parts), "\n\n")
 	}
