@@ -1,6 +1,18 @@
 package com.console.mobile.feature.browser
 
 import android.annotation.SuppressLint
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import io.github.lyxnx.compose.ui.tablericons.outline.ArrowLeft
+import io.github.lyxnx.compose.ui.tablericons.outline.ArrowRight
+import io.github.lyxnx.compose.ui.tablericons.outline.Refresh
 import android.util.Log
 import android.webkit.ConsoleMessage
 import android.webkit.JavascriptInterface
@@ -66,7 +78,15 @@ class BrowserControlState {
 
     fun take() = run("take()")
 
-    fun release() = run("release()")
+    fun handBack() = run("handBack()")
+
+    fun back() = run("back()")
+
+    fun forward() = run("forward()")
+
+    fun reload() = run("reload()")
+
+    fun go(address: String) = run("go(" + Json.encodeToString(kotlinx.serialization.serializer<String>(), address) + ")")
 
     fun keyboard(show: Boolean) = run("keyboard($show)")
 
@@ -227,7 +247,9 @@ fun AgentBrowserContent(
     val controller = remember(sessionId, tabId) { BrowserControlState() }
 
     Column(modifier = modifier.fillMaxSize().background(NewTheme.Background)) {
-        if (tabId != null) ControlBar(controller, streaming = streamStatus == "streaming")
+        if (tabId != null) {
+            ControlBar(controller, streaming = streamStatus == "streaming", address = shownBrowserTab(tabs)?.url.orEmpty())
+        }
         Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
             AgentBrowserPicture(sessionId, tabId, controller, streamStatus, hasPicture, onStatus = {
                 streamStatus = it
@@ -241,6 +263,7 @@ fun AgentBrowserContent(
 private fun ControlBar(
     controller: BrowserControlState,
     streaming: Boolean,
+    address: String,
 ) {
     val control = controller.control
     val line =
@@ -249,6 +272,10 @@ private fun ControlBar(
             BrowserControl.Other -> "Another device is in control."
             BrowserControl.Agent -> "Sign in or solve a check yourself."
         }
+    if (control == BrowserControl.You) {
+        DrivingBar(controller, address)
+        return
+    }
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -258,18 +285,63 @@ private fun ControlBar(
             Text(line, color = if (control == BrowserControl.You) NewTheme.TextPrimary else NewTheme.TextSecondary, fontSize = 13.sp)
             controller.error?.let { Text(it, color = NewTheme.Danger, fontSize = 12.sp) }
         }
-        if (control == BrowserControl.You) {
-            ActionButton("Keyboard", { controller.keyboard(true) }, compact = true)
-            ActionButton("Done", { controller.release() }, kind = ActionButtonKind.Primary, compact = true)
-        } else {
-            ActionButton(
-                "Take control",
-                { controller.take() },
-                kind = ActionButtonKind.Primary,
-                compact = true,
-                enabled = control == BrowserControl.Agent && streaming,
+        ActionButton(
+            "Take control",
+            { controller.take() },
+            kind = ActionButtonKind.Primary,
+            compact = true,
+            enabled = control == BrowserControl.Agent && streaming,
+        )
+    }
+}
+
+/** What the user has while driving: back, forward, reload, an address, and Hand back. */
+@Composable
+private fun DrivingBar(
+    controller: BrowserControlState,
+    address: String,
+) {
+    // The field follows the page until the user starts typing in it.
+    var typed by remember(address) { mutableStateOf(address) }
+    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            NavIcon(TablerIcons.Outline.ArrowLeft, "Back") { controller.back() }
+            NavIcon(TablerIcons.Outline.ArrowRight, "Forward") { controller.forward() }
+            NavIcon(TablerIcons.Outline.Refresh, "Reload") { controller.reload() }
+            BasicTextField(
+                value = typed,
+                onValueChange = { typed = it },
+                singleLine = true,
+                textStyle = TextStyle(color = NewTheme.TextPrimary, fontSize = 14.sp),
+                cursorBrush = SolidColor(NewTheme.Accent),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
+                keyboardActions = KeyboardActions(onGo = { controller.go(typed) }),
+                modifier =
+                    Modifier
+                        .weight(1f)
+                        .background(NewTheme.Raised, RoundedCornerShape(NewTheme.InputRadius))
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
             )
         }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("You are in control. The agent waits until you hand back.", color = NewTheme.TextPrimary, fontSize = 13.sp)
+                controller.error?.let { Text(it, color = NewTheme.Danger, fontSize = 12.sp) }
+            }
+            ActionButton("Keyboard", { controller.keyboard(true) }, compact = true)
+            ActionButton("Hand back", { controller.handBack() }, kind = ActionButtonKind.Primary, compact = true)
+        }
+    }
+}
+
+@Composable
+private fun NavIcon(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    description: String,
+    onClick: () -> Unit,
+) {
+    IconButton(onClick = onClick, modifier = Modifier.size(36.dp)) {
+        Icon(icon, contentDescription = description, tint = NewTheme.TextSecondary, modifier = Modifier.size(20.dp))
     }
 }
 

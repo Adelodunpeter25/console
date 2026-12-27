@@ -328,6 +328,11 @@
     // The app's buttons.
     take: function () { send({ type: 'take' }); },
     release: function () { send({ type: 'release' }); typer.blur(); },
+    handBack: function () { send({ type: 'handback' }); typer.blur(); },
+    back: function () { send({ type: 'nav', kind: 'back' }); },
+    forward: function () { send({ type: 'nav', kind: 'forward' }); },
+    reload: function () { send({ type: 'nav', kind: 'reload' }); },
+    go: function (address) { send({ type: 'nav', kind: 'go', text: address }); },
     keyboard: function (show) { if (control === 'you') { if (show) typer.focus({ preventScroll: true }); else typer.blur(); } }
   };
 })();
