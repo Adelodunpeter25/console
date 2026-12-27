@@ -126,7 +126,7 @@ func githubCatalog() []methodDef {
 		{name: "ci.cancel", description: "Cancel a queued or running workflow run.", requiresFullAccess: true, args: prTarget(false, map[string]ArgSpec{
 			"run_id": integer(true, "workflow run id from ci.runs"),
 		}), handler: (*Runtime).CiCancel},
-		{name: "ci.watch", description: "Watch a commit's GitHub Actions runs in the background. The session wakes once, when every run has finished, with the pass/fail result. Pass branch (its current head) or sha. If CI already finished, the result comes back immediately.", args: prTarget(false, map[string]ArgSpec{
+		{name: "ci.watch", description: "Watch a commit's GitHub Actions runs in the background. The session wakes once, when every run has finished, with the pass/fail result. Pass branch (its current head) or sha. If CI already finished, or the repository has no active Actions workflow at all, the result comes back immediately (status finished; the summary says there is no CI to wait for).", args: prTarget(false, map[string]ArgSpec{
 			"branch": str(false, "branch whose current head commit to watch"),
 			"sha":    str(false, "commit SHA to watch; takes precedence over branch"),
 		}), handler: (*Runtime).CiWatch},

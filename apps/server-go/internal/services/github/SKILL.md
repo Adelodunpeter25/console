@@ -77,8 +77,12 @@ Read methods: `pr.list`, `pr.read`, `pr.comments`, `pr.threads`,
   a run. Never shell out to `gh run` for any of this.
 - `ci.watch({branch})` (or `{sha}`) waits for CI in the background: after
   pushing, call it and stop. The session wakes once when every run of that
-  commit has finished, with a pass or fail summary; if CI already finished it
-  answers immediately. A wake is tagged `[GitHub CI]`; a failing run names the job, step and GitHub's
+  commit has finished, with a pass or fail summary; if CI already finished, or
+  the repository has no active Actions workflow at all, it answers immediately
+  with `status: "finished"` and a summary saying there is no CI to wait for —
+  tell the user rather than leaving a watch hanging. If workflows exist but
+  none triggered for this commit, the wake after a few minutes says so. A wake
+  is tagged `[GitHub CI]`; a failing run names the job, step and GitHub's
   message, and a cancelled run (timeout, manual cancel, or a newer push) is
   reported as cancelled rather than failed — check the reason before fixing code. Do not poll `ci.runs`
   in a loop. `ci.watches` lists pending watches and `ci.unwatch({id})`

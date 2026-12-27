@@ -27,6 +27,20 @@ type WorkflowRun struct {
 	RunAttempt int    `json:"run_attempt"`
 }
 
+// Workflow is one GitHub Actions workflow definition.
+type Workflow struct {
+	ID    int64  `json:"id"`
+	Name  string `json:"name"`
+	Path  string `json:"path"`
+	State string `json:"state"`
+}
+
+// WorkflowsPage is one page of workflow definitions.
+type WorkflowsPage struct {
+	Workflows  []Workflow `json:"workflows"`
+	TotalCount int        `json:"total_count"`
+}
+
 // WorkflowRunsPage is one page of workflow runs; TotalCount lets callers
 // decide whether another page is worth fetching.
 type WorkflowRunsPage struct {
@@ -54,6 +68,39 @@ func ListWorkflowRuns(ctx context.Context, token, owner, repo, branch, workflow,
 		return nil, err
 	}
 	return &out, nil
+}
+
+const workflowListPageSize = 100
+
+// ListWorkflows reads one page of a repository's Actions workflows. Each
+// workflow carries its id, name, path and state (active, disabled_*).
+func ListWorkflows(ctx context.Context, token, owner, repo string, page int) (*WorkflowsPage, error) {
+	q := url.Values{"per_page": {strconv.Itoa(workflowListPageSize)}, "page": {strconv.Itoa(page)}}
+	var out WorkflowsPage
+	if err := restGet(ctx, token, fmt.Sprintf("/repos/%s/%s/actions/workflows", owner, repo), q, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// HasActiveWorkflow reports whether a repository has at least one active
+// Actions workflow. It pages until it finds one, so a repo whose first page
+// is all disabled workflows still gets the right answer.
+func HasActiveWorkflow(ctx context.Context, token, owner, repo string) (bool, error) {
+	for page := 1; ; page++ {
+		out, err := ListWorkflows(ctx, token, owner, repo, page)
+		if err != nil {
+			return false, err
+		}
+		for _, w := range out.Workflows {
+			if w.State == "active" {
+				return true, nil
+			}
+		}
+		if len(out.Workflows) < workflowListPageSize {
+			return false, nil
+		}
+	}
 }
 
 // ListWorkflowRunsForSHA reads every Actions run attached to one commit.
