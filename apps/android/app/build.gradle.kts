@@ -7,6 +7,7 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
     id("com.squareup.wire")
     id("io.sentry.android.gradle")
+    id("com.google.gms.google-services")
 }
 
 val localEnvFile = rootProject.file("../../.env.local")
@@ -246,6 +247,7 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("androidx.security:security-crypto:1.1.0")
+    implementation("com.google.firebase:firebase-messaging:25.0.1")
 
     // Wire protobuf runtime + Moshi JSON layer for wire types (see wire{} above).
     // kotlinx.serialization stays for persisted and non-wire types.

@@ -143,6 +143,9 @@ interface ConsoleApi {
     /** This server's build state; [apply] asks it to update. */
     suspend fun serverUpdate(apply: Boolean): ServerUpdate
 
+    /** Asks this server to seal notifications for this phone with [publicKey]. */
+    suspend fun registerPush(deviceId: String, publicKey: String)
+
     suspend fun egressStatus(): EgressStatus
 
     /** Replaces only the settings given. */

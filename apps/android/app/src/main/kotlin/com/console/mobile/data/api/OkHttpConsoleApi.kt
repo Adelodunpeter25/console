@@ -332,6 +332,10 @@ class OkHttpConsoleApi(
         return ServerUpdate(state = field("state"), latest = field("latest"))
     }
 
+    override suspend fun registerPush(deviceId: String, publicKey: String) {
+        http.post("/api/push/register", buildJsonObject { put("device_id", deviceId); put("public_key", publicKey) }.toString())
+    }
+
     override suspend fun egressStatus(): EgressStatus = parseEgress(http.get("/api/egress"))
 
     override suspend fun updateEgress(

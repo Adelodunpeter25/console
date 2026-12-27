@@ -10,13 +10,19 @@ import (
 	consolev1 "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1"
 )
 
-type Service struct{}
+type Service struct {
+	// OnPush also receives every event, for delivery outside the bus.
+	OnPush func(*consolev1.NotificationEvent)
+}
 
 func NewService() *Service { return &Service{} }
 
 func (s *Service) Push(event *consolev1.NotificationEvent) {
 	if event == nil {
 		return
+	}
+	if s.OnPush != nil {
+		s.OnPush(event)
 	}
 	raw, err := protojson.Marshal(event)
 	if err != nil {

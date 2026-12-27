@@ -101,7 +101,13 @@ object AppContainer {
         private set
     val accountSync by lazy {
         com.console.mobile.data.repo
-            .AccountSync(accountRepository, environmentsRepository, environmentsStateHolder)
+            .AccountSync(accountRepository, environmentsRepository, environmentsStateHolder, onSynced = { pushRegistration.register() })
+    }
+
+    private lateinit var accountStore: com.console.mobile.data.local.AccountStore
+    val pushRegistration by lazy {
+        com.console.mobile.data.repo
+            .PushRegistration(accountRepository, accountStore, settingsServers, environmentsStateHolder)
     }
 
     /** Saved lists, chats and unsynced drafts, shown before the network answers. */
@@ -398,14 +404,13 @@ object AppContainer {
 
         preferencesStore = PreferencesStore(app)
         tokenStore = TokenStore(app)
+        accountStore = com.console.mobile.data.local.AccountStore(app)
         accountRepository =
             com.console.mobile.data.repo.AccountRepository(
                 api =
                     com.console.mobile.data.account
                         .AccountApi(httpCallClient),
-                store =
-                    com.console.mobile.data.local
-                        .AccountStore(app),
+                store = accountStore,
                 probeClient = httpCallClient,
                 tokenStore = tokenStore,
                 onSignedOut = {

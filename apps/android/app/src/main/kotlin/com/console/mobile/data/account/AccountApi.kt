@@ -101,6 +101,10 @@ class AccountApi(
         call<Unit>("POST", "/v1/app/devices/$id/rename", null, token, buildJsonObject { put("name", name) }.toString())
     }
 
+    fun setPushToken(token: String, pushToken: String) {
+        call<Unit>("POST", "/v1/app/push-token", null, token, buildJsonObject { put("token", pushToken) }.toString())
+    }
+
     fun revokeOtherDevices(token: String) {
         call<Unit>("POST", "/v1/app/devices/revoke-others", null, token)
     }

@@ -17,6 +17,7 @@ class AccountSync(
     private val accounts: AccountRepository,
     private val environments: EnvironmentsRepository,
     private val state: EnvironmentsStateHolder,
+    private val onSynced: () -> Unit = {},
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -37,6 +38,7 @@ class AccountSync(
         }
         // Checked after the list is saved so a slow server never holds up sign-in.
         for (s in servers) scope.launch { useReachableAddress(s) }
+        onSynced()
         return servers.size
     }
 

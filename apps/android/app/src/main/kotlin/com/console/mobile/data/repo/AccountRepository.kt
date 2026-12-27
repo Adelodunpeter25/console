@@ -216,6 +216,9 @@ class AccountRepository(
         name: String,
     ) = withContext(Dispatchers.IO) { withToken { api.renameDevice(it, id, name) } }
 
+    suspend fun setPushToken(pushToken: String) =
+        withContext(Dispatchers.IO) { withToken { api.setPushToken(it, pushToken) } }
+
     suspend fun revokeOtherDevices() = withContext(Dispatchers.IO) { withToken { api.revokeOtherDevices(it) } }
 
     /** The name this install signs in as, e.g. "Pixel 8". */

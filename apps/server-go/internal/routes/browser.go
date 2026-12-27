@@ -36,11 +36,7 @@ const browserPingInterval = 2 * time.Second
 const maxInputBytes = 1 << 20
 
 // handleViewerMessage applies a take, release or input message.
-func handleViewerMessage(mgr *browser.Manager, sessionID, tabID, viewer string, raw []byte) error {
-	var in browser.Input
-	if err := json.Unmarshal(raw, &in); err != nil {
-		return errors.New("that message is not valid JSON")
-	}
+func handleViewerMessage(mgr *browser.Manager, sessionID, tabID, viewer string, in browser.Input) error {
 	switch in.Type {
 	case "take":
 		if !mgr.TakeControl(sessionID, viewer) {
@@ -55,6 +51,30 @@ func handleViewerMessage(mgr *browser.Manager, sessionID, tabID, viewer string, 
 		return nil
 	}
 	return mgr.SendInput(sessionID, tabID, viewer, in)
+}
+
+func parseViewerMessage(raw []byte) (browser.Input, error) {
+	var in browser.Input
+	if err := json.Unmarshal(raw, &in); err != nil {
+		return in, errors.New("that message is not valid JSON")
+	}
+	return in, nil
+}
+
+// mergeable reports whether next can replace or join in: a newer pointer
+// position makes an older one pointless, and scrolls add up. Every input waits
+// for the page, so on a slow link these would otherwise queue up and make the
+// page lag behind the pointer.
+func mergeable(in, next browser.Input) bool {
+	return in.Type == next.Type && ((in.Type == "mouse" && in.Kind == "move" && next.Kind == "move" && in.Button == next.Button) || in.Type == "wheel")
+}
+
+func mergeInput(in, next browser.Input) browser.Input {
+	if in.Type == "wheel" {
+		next.DX += in.DX
+		next.DY += in.DY
+	}
+	return next
 }
 
 // RegisterBrowserRoutes registers the agent-browser live preview endpoints:
@@ -121,8 +141,9 @@ func RegisterBrowserRoutes(app *fiber.App, mgr *browser.Manager) {
 				_ = conn.SetReadDeadline(time.Now())
 				<-readerDone
 			}()
+			inbox := make(chan []byte, 256)
 			go func() {
-				defer close(readerDone)
+				defer close(inbox)
 				defer crashreport.Recover()
 				for {
 					_, raw, err := conn.ReadMessage()
@@ -130,12 +151,51 @@ func RegisterBrowserRoutes(app *fiber.App, mgr *browser.Manager) {
 						cancel()
 						return
 					}
-					if err := handleViewerMessage(mgr, sessionID, tabID, viewer, raw); err != nil {
-						msg, _ := json.Marshal(map[string]any{"type": "error", "message": err.Error()})
-						if !writeText(string(msg)) {
-							cancel()
-							return
+					inbox <- raw
+				}
+			}()
+			go func() {
+				defer close(readerDone)
+				defer crashreport.Recover()
+				apply := func(in browser.Input, err error) bool {
+					if err == nil {
+						err = handleViewerMessage(mgr, sessionID, tabID, viewer, in)
+					}
+					if err == nil {
+						return true
+					}
+					msg, _ := json.Marshal(map[string]any{"type": "error", "message": err.Error()})
+					if !writeText(string(msg)) {
+						cancel()
+						return false
+					}
+					return true
+				}
+				for raw := range inbox {
+					in, err := parseViewerMessage(raw)
+					for err == nil {
+						select {
+						case more, ok := <-inbox:
+							if !ok {
+								apply(in, nil)
+								return
+							}
+							next, nerr := parseViewerMessage(more)
+							if nerr == nil && mergeable(in, next) {
+								in = mergeInput(in, next)
+								continue
+							}
+							if !apply(in, nil) {
+								return
+							}
+							in, err = next, nerr
+							continue
+						default:
 						}
+						break
+					}
+					if !apply(in, err) {
+						return
 					}
 				}
 			}()

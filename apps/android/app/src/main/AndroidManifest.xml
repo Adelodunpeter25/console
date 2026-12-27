@@ -36,6 +36,14 @@
                 android:resource="@xml/update_paths" />
         </provider>
 
+        <service
+            android:name=".core.notification.PushService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+
         <activity
             android:name=".MainActivity"
             android:exported="true"

@@ -4,6 +4,7 @@ import { publicKeys } from "../token.ts";
 import { login, logout, me, signup } from "./auth.ts";
 import { deviceRoute, listDevices, revokeOtherDevices } from "./devices.ts";
 import { createCode, enrollRedeem, enrollRequest, enrollStatus } from "./enroll.ts";
+import { sendPush, setPushToken } from "./push.ts";
 import { enrollments, heartbeat, listServerAddresses, listServers, serverAccessToken, serverRoute } from "./servers.ts";
 
 const PUBLIC: Record<string, (request: Request) => Promise<Response>> = {
@@ -16,6 +17,7 @@ const PUBLIC: Record<string, (request: Request) => Promise<Response>> = {
 	"GET /v1/enroll/status": enrollStatus,
 	"POST /v1/enroll/code": enrollRedeem,
 	"POST /v1/servers/heartbeat": heartbeat,
+	"POST /v1/servers/push": sendPush,
 	"POST /v1/app/token": serverAccessToken,
 };
 
@@ -27,6 +29,8 @@ async function appRoute(request: Request, path: string): Promise<Response> {
 	const { accountId, sessionId } = a;
 
 	switch (`${request.method} ${path}`) {
+		case "POST /v1/app/push-token":
+			return setPushToken(request, accountId, sessionId);
 		case "GET /v1/app/devices":
 			return listDevices(accountId, sessionId);
 		case "POST /v1/app/devices/revoke-others":

@@ -134,6 +134,24 @@ export class SessionStore extends DurableObject {
 		return this.sql.exec("UPDATE devices SET name = ? WHERE id = ?", name, deviceId).rowsWritten > 0;
 	}
 
+	setPushToken(sessionId: string, token: string): void {
+		// A token belongs to the one install that holds it now.
+		this.sql.exec("UPDATE devices SET push_token = '' WHERE push_token = ?", token);
+		this.sql.exec("UPDATE devices SET push_token = ? WHERE id = (SELECT device_id FROM auth_sessions WHERE id = ?)", token, sessionId);
+	}
+
+	/** The push token of a device that is still signed in. */
+	pushToken(deviceId: string): string | undefined {
+		return this.sql.exec<{ push_token: string }>(
+			`SELECT d.push_token FROM devices d JOIN auth_sessions s ON s.device_id = d.id
+			 WHERE d.id = ? AND d.push_token != '' AND s.revoked_at IS NULL AND s.expires_at > ?`, deviceId, Date.now(),
+		).toArray()[0]?.push_token;
+	}
+
+	clearPushToken(token: string): void {
+		this.sql.exec("UPDATE devices SET push_token = '' WHERE push_token = ?", token);
+	}
+
 	/** Signs out every device except the caller's own session. */
 	revokeOtherDevices(currentSessionId: string): number {
 		return this.sql.exec(

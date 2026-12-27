@@ -684,6 +684,42 @@ impl ConsoleDesktopApp {
         .detach();
     }
 
+    /// While this window is focused, keep account servers from buzzing the
+    /// phone. Stops a few minutes after the last mouse or focus change, so a
+    /// window left focused on an empty desk does not mute it.
+    pub(crate) fn start_presence_loop(&mut self, cx: &mut Context<Self>) {
+        cx.spawn(async move |entity, cx| {
+            let mut last_mouse = gpui::Point::default();
+            let mut moved_at = std::time::Instant::now();
+            loop {
+                let clients = cx.update(|cx| {
+                    let app = entity.upgrade()?;
+                    let handle = cx.active_window()?;
+                    let mouse = handle.update(cx, |_, window, _| window.mouse_position()).ok()?;
+                    if mouse != last_mouse {
+                        last_mouse = mouse;
+                        moved_at = std::time::Instant::now();
+                    }
+                    let this = app.read(cx);
+                    (this.is_window_active && moved_at.elapsed().as_secs() < 180).then(|| {
+                        this.environments
+                            .iter()
+                            .filter(|e| e.id.starts_with("acct-"))
+                            .filter_map(|e| console_core::connections::shared().get(&e.id))
+                            .collect::<Vec<_>>()
+                    })
+                });
+                for client in clients.into_iter().flatten() {
+                    console_core::services::report_presence(client.transport()).await;
+                }
+                cx.background_executor()
+                    .timer(std::time::Duration::from_secs(30))
+                    .await;
+            }
+        })
+        .detach();
+    }
+
     /// Keep every account server's token current. Tokens end after 15 minutes,
     /// and the client is rebuilt only when a token changes.
     pub(crate) fn start_account_token_loop(&mut self, cx: &mut Context<Self>) {

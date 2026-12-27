@@ -6,6 +6,7 @@ package serve
 import (
 	"context"
 	notification "github.com/Adelodunpeter25/console/apps/server-go/internal/services/notification"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/push"
 	"log/slog"
 	"net"
 	"net/http"
@@ -288,6 +289,8 @@ func Run() error {
 	}
 	account.Start()
 	defer account.Close()
+	pushes := push.NewService(utils.ConsoleStorageDir(), account)
+	notifications.OnPush = pushes.Handle
 	app, runs, shutdownAll := routes.New(routes.Config{
 		DB: manager, Watch: watch, Ports: ports, Notifications: notifications,
 		TokenIssuer: tokenIssuer, Identity: identity,
@@ -304,6 +307,7 @@ func Run() error {
 		Announce: func(commit string) { notifications.Push(run.ServerUpdatingNotification(commit)) },
 	})
 	routes.RegisterUpdateRoutes(app, updater.Status, updater.Update)
+	routes.RegisterPushRoutes(app, pushes)
 	sessionSvc := services.NewSessionService(manager)
 
 	// Chats settled for 7 days are soft-deleted; deleted chats stay

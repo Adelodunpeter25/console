@@ -946,6 +946,7 @@ impl ConsoleDesktopApp {
         app.start_browser_route(cx);
         app.start_account_token_loop(cx);
         app.start_account_status_loop(cx);
+        app.start_presence_loop(cx);
 
         app.init_notifications(cx);
 
