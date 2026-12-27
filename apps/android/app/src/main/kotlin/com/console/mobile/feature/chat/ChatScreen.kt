@@ -688,7 +688,7 @@ fun ChatScreen(
                                 sessionAutomations.any { it.status == "active" } || sessionWebhooks.any { it.status == "active" },
                             changes = changeTotals,
                             pullRequests = linkedPullRequests,
-                            hasAgentBrowser = agentBrowserTabs.isNotEmpty(),
+                            hasAgentBrowser = agentBrowserTabs.isNotEmpty() && !agentBrowserSheet,
                             // The pill brings a hidden card back, and opens the full view
                             // once the card is already there.
                             onWatchLive = {
