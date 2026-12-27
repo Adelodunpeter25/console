@@ -74,11 +74,20 @@ class BrowserControlState {
         internal set
     var error by mutableStateOf<String?>(null)
         internal set
+    /** A take or hand back is sent and the server has not answered yet. */
+    var pending by mutableStateOf(false)
+        internal set
     internal var webView: WebView? = null
 
-    fun take() = run("take()")
+    fun take() {
+        pending = true
+        run("take()")
+    }
 
-    fun handBack() = run("handBack()")
+    fun handBack() {
+        pending = true
+        run("handBack()")
+    }
 
     fun back() = run("back()")
 
@@ -152,9 +161,22 @@ fun AgentBrowserPlayer(
         controller?.let {
             it.control = c
             it.error = null
+            it.pending = false
         }
     }
-    val onError by rememberUpdatedState { message: String -> controller?.error = message }
+    val onError by rememberUpdatedState { message: String ->
+        controller?.let {
+            it.error = message
+            it.pending = false
+        }
+    }
+    // The server may never answer; do not leave the button waiting.
+    LaunchedEffect(controller?.pending) {
+        if (controller?.pending == true) {
+            kotlinx.coroutines.delay(5000)
+            controller.pending = false
+        }
+    }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var pageReady by remember { mutableStateOf(false) }
     var streamUrl by remember(serverId, sessionId, tabId) { mutableStateOf("") }
@@ -290,7 +312,8 @@ private fun ControlBar(
             { controller.take() },
             kind = ActionButtonKind.Primary,
             compact = true,
-            enabled = control == BrowserControl.Agent && streaming,
+            enabled = control == BrowserControl.Agent && streaming && !controller.pending,
+            loading = controller.pending,
         )
     }
 }
@@ -329,7 +352,14 @@ private fun DrivingBar(
                 controller.error?.let { Text(it, color = NewTheme.Danger, fontSize = 12.sp) }
             }
             ActionButton("Keyboard", { controller.keyboard(true) }, compact = true)
-            ActionButton("Hand back", { controller.handBack() }, kind = ActionButtonKind.Primary, compact = true)
+            ActionButton(
+                "Hand back",
+                { controller.handBack() },
+                kind = ActionButtonKind.Primary,
+                compact = true,
+                enabled = !controller.pending,
+                loading = controller.pending,
+            )
         }
     }
 }

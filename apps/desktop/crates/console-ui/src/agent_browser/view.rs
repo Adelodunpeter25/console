@@ -135,6 +135,7 @@ impl AgentBrowserViewer {
         control: BrowserControl,
         error: Option<String>,
         streaming: bool,
+        pending: bool,
         theme: Theme,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -153,6 +154,7 @@ impl AgentBrowserViewer {
             ),
         };
         let driving = control == BrowserControl::You;
+        let enabled = enabled && !pending;
         let navigation = driving.then(|| {
             let input = self.address_input(window, cx);
             self.follow_page(&input, window, cx);
@@ -215,7 +217,12 @@ impl AgentBrowserViewer {
                     }
                 });
             })
-            .child(if driving { "Hand back" } else { "Take control" });
+            .child(match (pending, driving) {
+                (true, true) => "Handing back…",
+                (true, false) => "Taking control…",
+                (false, true) => "Hand back",
+                (false, false) => "Take control",
+            });
         div()
             .flex_none()
             .flex()
@@ -280,16 +287,17 @@ impl Render for AgentBrowserViewer {
         } else {
             self.stream.clone().into_any_element()
         };
-        let (control, error, streaming) = {
+        let (control, error, streaming, pending) = {
             let stream = self.stream.read(cx);
             (
                 stream.control(),
                 stream.error().map(str::to_owned),
                 stream.status() == BrowserStreamStatus::Streaming,
+                stream.pending(),
             )
         };
         let bar = (!self.tabs.is_empty())
-            .then(|| self.control_bar(control, error, streaming, theme, window, cx));
+            .then(|| self.control_bar(control, error, streaming, pending, theme, window, cx));
         div()
             .size_full()
             .flex()

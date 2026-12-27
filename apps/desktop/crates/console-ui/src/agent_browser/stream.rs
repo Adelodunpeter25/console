@@ -45,6 +45,8 @@ pub struct BrowserStreamView {
     picture_size: Option<(f32, f32)>,
     focus: FocusHandle,
     held: Option<MouseButton>,
+    /// A take or hand back is sent and the server has not answered yet.
+    pending: bool,
 }
 
 impl BrowserStreamView {
@@ -81,6 +83,7 @@ impl BrowserStreamView {
             picture_size: None,
             focus: cx.focus_handle(),
             held: None,
+            pending: false,
         }
     }
 
@@ -92,16 +95,36 @@ impl BrowserStreamView {
         self.error.as_deref()
     }
 
+    pub fn pending(&self) -> bool {
+        self.pending
+    }
+
+    /// Shows the wait until the server answers, and gives up showing it if it never does.
+    fn wait_for_answer(&mut self, cx: &mut Context<Self>) {
+        self.pending = true;
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_secs(5)).await;
+            let _ = this.update(cx, |this, cx| {
+                if this.pending {
+                    this.pending = false;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
     pub fn take_control(&mut self, cx: &mut Context<Self>) {
         self.send(serde_json::json!({"type": "take"}));
-        cx.notify();
+        self.wait_for_answer(cx);
     }
 
     /// Gives the browser back and wakes the agent if it is waiting for the user.
     pub fn hand_back(&mut self, cx: &mut Context<Self>) {
         self.send(serde_json::json!({"type": "handback"}));
         self.held = None;
-        cx.notify();
+        self.wait_for_answer(cx);
     }
 
     /// Back, forward, reload, or go to an address.
@@ -326,6 +349,10 @@ impl BrowserStreamView {
         error: Option<String>,
         cx: &mut Context<Self>,
     ) {
+        if self.pending && (self.control != control || error.is_some()) {
+            self.pending = false;
+            cx.notify();
+        }
         if self.control != control || self.error != error {
             self.control = control;
             self.error = error;
