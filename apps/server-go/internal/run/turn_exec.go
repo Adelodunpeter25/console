@@ -70,21 +70,8 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 	// Stale-mode guard: if the session has already been upgraded to full-access,
 	// do not let a prompt payload carrying a stale plan-mode demote it.
 	// Intentional mode changes update the session header directly via PATCH /sessions/:id.
-	// A prompt with a source was sent by the server, not typed in an app: its
-	// mode is the cap of the session that sent it, never a stale payload.
-	if dto.Source == "" && headerMode == permissions.FullAccess && mode == permissions.PlanMode {
+	if headerMode == permissions.FullAccess && mode == permissions.PlanMode {
 		mode = permissions.FullAccess
-	}
-	// A wake continues the turn that started the work, so it keeps that turn's cap.
-	if dto.Synthetic && mode == permissions.FullAccess {
-		history, err := s.LoadHistory(sessionID, withoutImages)
-		if err != nil {
-			hub.Broadcast(loop.Event{Kind: loop.EventError, Text: err.Error()})
-			return err
-		}
-		if cappedBySender(history) {
-			mode = permissions.PlanMode
-		}
 	}
 
 	if providerID != *currentID {
