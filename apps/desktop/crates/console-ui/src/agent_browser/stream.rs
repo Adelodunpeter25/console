@@ -97,10 +97,16 @@ impl BrowserStreamView {
         cx.notify();
     }
 
-    pub fn give_back(&mut self, cx: &mut Context<Self>) {
-        self.send(serde_json::json!({"type": "release"}));
+    /// Gives the browser back and wakes the agent if it is waiting for the user.
+    pub fn hand_back(&mut self, cx: &mut Context<Self>) {
+        self.send(serde_json::json!({"type": "handback"}));
         self.held = None;
         cx.notify();
+    }
+
+    /// Back, forward, reload, or go to an address.
+    pub fn navigate(&self, kind: &str, address: &str) {
+        self.send(serde_json::json!({"type": "nav", "kind": kind, "text": address}));
     }
 
     fn release_quietly(&mut self) {
