@@ -154,7 +154,12 @@ class DeviceRepository(
             "$wsBase/api/computer/ws?saver=$saver$token"
         }
 
-    private val viewerId = "android-" + java.util.UUID.randomUUID().toString().take(8)
+    private val viewerId =
+        "android-" +
+            java.util.UUID
+                .randomUUID()
+                .toString()
+                .take(8)
 
     /** WebSocket URL for a chat's agent browser stream; the token rides the query like [getComputerStreamUrl]. */
     suspend fun getAgentBrowserStreamUrl(

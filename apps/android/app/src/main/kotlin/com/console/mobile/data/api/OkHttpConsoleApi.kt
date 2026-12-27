@@ -332,8 +332,17 @@ class OkHttpConsoleApi(
         return ServerUpdate(state = field("state"), latest = field("latest"))
     }
 
-    override suspend fun registerPush(deviceId: String, publicKey: String) {
-        http.post("/api/push/register", buildJsonObject { put("device_id", deviceId); put("public_key", publicKey) }.toString())
+    override suspend fun registerPush(
+        deviceId: String,
+        publicKey: String,
+    ) {
+        http.post(
+            "/api/push/register",
+            buildJsonObject {
+                put("device_id", deviceId)
+                put("public_key", publicKey)
+            }.toString(),
+        )
     }
 
     override suspend fun egressStatus(): EgressStatus = parseEgress(http.get("/api/egress"))
@@ -389,7 +398,12 @@ class OkHttpConsoleApi(
             base?.let { mapOf("have" to it.turn_hashes.joinToString(","), "haveChanges" to it.changes_hash) }.orEmpty()
         var (contentType, bytes) = http.getRaw(path, proto, lazy + known)
         if (base != null && contentType.startsWith(proto)) {
-            val merged = mergeBootstrap(base, console.v1.SessionBootstrapResponse.ADAPTER.decode(bytes.toByteString()))
+            val merged =
+                mergeBootstrap(
+                    base,
+                    console.v1.SessionBootstrapResponse.ADAPTER
+                        .decode(bytes.toByteString()),
+                )
             if (merged != null) {
                 bytes = merged.encode()
             } else {
@@ -406,8 +420,10 @@ class OkHttpConsoleApi(
     /** The saved copy, when it can be built on: an older server's reply carries no fingerprints. */
     private fun bootstrapBase(saved: SavedReply): console.v1.SessionBootstrapResponse? {
         if (!saved.contentType.startsWith("application/x-protobuf")) return null
-        return runCatching { console.v1.SessionBootstrapResponse.ADAPTER.decode(saved.bytes.toByteString()) }
-            .getOrNull()
+        return runCatching {
+            console.v1.SessionBootstrapResponse.ADAPTER
+                .decode(saved.bytes.toByteString())
+        }.getOrNull()
             ?.takeIf { it.turns.isNotEmpty() && it.turns.size == it.turn_hashes.size }
     }
 

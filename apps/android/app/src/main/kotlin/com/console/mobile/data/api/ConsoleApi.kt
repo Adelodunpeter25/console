@@ -144,7 +144,10 @@ interface ConsoleApi {
     suspend fun serverUpdate(apply: Boolean): ServerUpdate
 
     /** Asks this server to seal notifications for this phone with [publicKey]. */
-    suspend fun registerPush(deviceId: String, publicKey: String)
+    suspend fun registerPush(
+        deviceId: String,
+        publicKey: String,
+    )
 
     suspend fun egressStatus(): EgressStatus
 

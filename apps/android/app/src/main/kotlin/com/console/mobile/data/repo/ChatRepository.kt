@@ -789,7 +789,9 @@ class ChatRepository(
                 val serverTail = turns.lastOrNull()
                 val stillSending = localTail?.userMessage != null && localTail.userMessage.id == current.sendingMessageId
                 val sameTurn =
-                    localTail != null && serverTail != null && !stillSending &&
+                    localTail != null &&
+                        serverTail != null &&
+                        !stillSending &&
                         if (localTail.userMessage != null) {
                             serverTail.userMessage?.content == localTail.userMessage.content
                         } else {
@@ -842,7 +844,9 @@ class ChatRepository(
                     ?: return@map turn
             val images = had.userMessage?.attachments.orEmpty()
             val keepImages =
-                message != null && images.isNotEmpty() && images.size == message.attachments.size &&
+                message != null &&
+                    images.isNotEmpty() &&
+                    images.size == message.attachments.size &&
                     images.none { ChatImageLoader.refOf(it.data) != null }
             val bodies =
                 had.run
@@ -1609,6 +1613,5 @@ class ChatRepository(
         const val STALE_RUN_GRACE_MS = 10_000L
         const val IMAGE_UPLOAD_TRIES = 3
         const val STOP_RETRIES = 4
-
     }
 }

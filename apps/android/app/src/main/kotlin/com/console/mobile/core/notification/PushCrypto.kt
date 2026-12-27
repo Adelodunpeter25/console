@@ -29,7 +29,11 @@ object PushCrypto {
         val pair = KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }.generateKeyPair()
         val base64 = Base64.getEncoder()
         return base64.encodeToString(pair.private.encoded) to
-            base64.encodeToString(pair.public.encoded.takeLast(POINT_BYTES).toByteArray())
+            base64.encodeToString(
+                pair.public.encoded
+                    .takeLast(POINT_BYTES)
+                    .toByteArray(),
+            )
     }
 
     fun open(

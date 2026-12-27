@@ -2,9 +2,9 @@ syntax = "proto3";
 
 package console.v1;
 
-option go_package = "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1;consolev1";
-
 import "console/v1/fs.proto";
+
+option go_package = "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1;consolev1";
 
 // Composer assist support (/api/assist/*): slash-command autocomplete
 // (builtins + discovered skills) and @-mention file search scoped to the

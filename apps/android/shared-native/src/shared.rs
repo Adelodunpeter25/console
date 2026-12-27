@@ -30,8 +30,8 @@ use console_shared::git_badges::{self, ChangedFile, GitBadge, GitBadgeRole};
 use console_shared::throughput;
 use console_shared::usage::UsageTone;
 use console_shared::{
-    cursors, format, host, markdown, page_title, pairing, path, realtime, session_groups,
-    time, tool, update, usage,
+    cursors, format, host, markdown, page_title, pairing, path, realtime, session_groups, time,
+    tool, update, usage,
 };
 use jni::objects::{JBooleanArray, JClass, JIntArray, JLongArray, JObjectArray, JString};
 use jni::sys::{jboolean, jbyteArray, jdouble, jint, jlong, jstring};
@@ -44,7 +44,6 @@ const VERSION: u16 = 1;
 /// Bumped whenever a symbol is added, removed, or changes shape. Kotlin's
 /// `SharedNative.EXPECTED_ABI` must match.
 const ABI_VERSION: jint = 15;
-
 
 struct Frame(Vec<u8>);
 
@@ -82,7 +81,6 @@ impl Frame {
     }
 }
 
-
 fn read(env: &mut JNIEnv, value: &JString) -> Option<String> {
     crate::arg(env, value)
 }
@@ -100,7 +98,6 @@ fn text(env: &mut JNIEnv, value: Option<String>) -> jstring {
 fn frame(env: &mut JNIEnv, frame: Frame) -> jbyteArray {
     crate::byte_array(env, &frame.0)
 }
-
 
 /// `SharedNative.abiVersion()`.
 #[no_mangle]
@@ -140,8 +137,6 @@ pub extern "system" fn Java_com_console_mobile_SharedNative_closeHanging(
     })
 }
 
-
-
 /// `SharedNative.formatContextWindow(tokens)`.
 #[no_mangle]
 pub extern "system" fn Java_com_console_mobile_SharedNative_formatContextWindow(
@@ -151,7 +146,10 @@ pub extern "system" fn Java_com_console_mobile_SharedNative_formatContextWindow(
 ) -> jstring {
     crate::init_logging();
     crate::guard(std::ptr::null_mut(), || {
-        text(&mut env, Some(format::format_context_window(tokens.max(0) as u32)))
+        text(
+            &mut env,
+            Some(format::format_context_window(tokens.max(0) as u32)),
+        )
     })
 }
 
@@ -201,11 +199,15 @@ pub extern "system" fn Java_com_console_mobile_SharedNative_formatSelectorLabel(
 /// `SharedNative.parseReadFileOutput(raw)` — framed `[str lineNumbers][str body]`.
 #[no_mangle]
 pub extern "system" fn Java_com_console_mobile_SharedNative_nativeParseReadFileOutput(
-    mut env: JNIEnv, _class: JClass, raw: JString,
+    mut env: JNIEnv,
+    _class: JClass,
+    raw: JString,
 ) -> jbyteArray {
     crate::init_logging();
     crate::guard(std::ptr::null_mut(), || {
-        let Some(raw) = read(&mut env, &raw) else { return std::ptr::null_mut(); };
+        let Some(raw) = read(&mut env, &raw) else {
+            return std::ptr::null_mut();
+        };
         let (numbers, body) = tool::parse_read_file_output(&raw);
         let mut out = Frame::new();
         out.str(&numbers).str(&body);
@@ -216,7 +218,6 @@ pub extern "system" fn Java_com_console_mobile_SharedNative_nativeParseReadFileO
 // Note: `SharedNative.mentionRanges(text)` is deliberately absent: the two clients
 // model mentions differently (desktop reconciles chip ranges, Android scans
 // raw text), so there is nothing to share yet. See the plan, §3.0.
-
 
 fn runtime() -> &'static tokio::runtime::Runtime {
     static RT: std::sync::OnceLock<tokio::runtime::Runtime> = std::sync::OnceLock::new();
@@ -230,8 +231,9 @@ fn runtime() -> &'static tokio::runtime::Runtime {
 }
 
 fn tunnels() -> &'static std::sync::Mutex<std::collections::HashMap<String, console_iroh::Tunnel>> {
-    static T: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, console_iroh::Tunnel>>> =
-        std::sync::OnceLock::new();
+    static T: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<String, console_iroh::Tunnel>>,
+    > = std::sync::OnceLock::new();
     T.get_or_init(Default::default)
 }
 
@@ -281,7 +283,9 @@ pub extern "system" fn Java_com_console_mobile_SharedNative_nativeReconnectIrohT
 ) {
     crate::init_logging();
     crate::guard((), || {
-        let Some(id) = read(&mut env, &node_id) else { return };
+        let Some(id) = read(&mut env, &node_id) else {
+            return;
+        };
         let Ok(map) = tunnels().lock() else { return };
         let _guard = runtime().enter();
         if let Some(tunnel) = map.get(&id) {
@@ -469,7 +473,6 @@ fn present(value: jdouble) -> Option<f64> {
     (!value.is_nan()).then_some(value)
 }
 
-
 /// `SharedNative.irohNodeId(url)`.
 #[no_mangle]
 pub extern "system" fn Java_com_console_mobile_SharedNative_nativeIrohNodeId(
@@ -484,7 +487,6 @@ pub extern "system" fn Java_com_console_mobile_SharedNative_nativeIrohNodeId(
         text(&mut env, node)
     })
 }
-
 
 /// `SharedNative.isFileLink(link)`.
 #[no_mangle]
@@ -608,7 +610,6 @@ pub extern "system" fn Java_com_console_mobile_SharedNative_nativeClosestMatch(
     })
 }
 
-
 /// `SharedNative.chatRefs(text)` — framed ranges in Unicode scalars.
 #[no_mangle]
 pub extern "system" fn Java_com_console_mobile_SharedNative_nativeParseChatRefs(
@@ -689,10 +690,7 @@ pub extern "system" fn Java_com_console_mobile_SharedNative_nativeDetectComposer
             ComposerTriggerKind::Chat => 2,
             ComposerTriggerKind::Model => 3,
         };
-        out.u8(kind)
-        .u32(start)
-        .u32(end)
-        .str(&trigger.query);
+        out.u8(kind).u32(start).u32(end).str(&trigger.query);
         frame(&mut env, out)
     })
 }
@@ -710,7 +708,6 @@ pub extern "system" fn Java_com_console_mobile_SharedNative_nativeSlugifyTitle(
         text(&mut env, slug)
     })
 }
-
 
 /// `SharedNative.toolArgumentPath(argumentsJson)`.
 #[no_mangle]
@@ -740,7 +737,6 @@ pub extern "system" fn Java_com_console_mobile_SharedNative_nativeToolResultText
         text(&mut env, Some(tool::result_text(&content)))
     })
 }
-
 
 /// `SharedNative.compactCount(n)`.
 #[no_mangle]
@@ -923,7 +919,6 @@ pub extern "system" fn Java_com_console_mobile_SharedNative_nativeCursorReset(
     crate::guard(0, || cursors::reset(seq))
 }
 
-
 /// `SharedNative.confirmedOffline(failures, windowMs)`.
 #[no_mangle]
 pub extern "system" fn Java_com_console_mobile_SharedNative_nativeConfirmedOffline(
@@ -1001,7 +996,6 @@ pub extern "system" fn Java_com_console_mobile_SharedNative_nativeBusIdleTimeout
     crate::guard(45, || (realtime::BUS_IDLE_TIMEOUT_MS / 1_000) as jlong)
 }
 
-
 /// `SharedNative.faviconHost(url)`.
 #[no_mangle]
 pub extern "system" fn Java_com_console_mobile_SharedNative_nativeFaviconHost(
@@ -1057,7 +1051,6 @@ pub extern "system" fn Java_com_console_mobile_SharedNative_nativeFolderDisplayN
         text(&mut env, result)
     })
 }
-
 
 /// `SharedNative.partitionSettled(flags, timestamps)` — framed active then settled indices.
 #[no_mangle]

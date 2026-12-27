@@ -162,7 +162,14 @@ fun NewProjectScreen(
     val showClone = cloneMode || cloning != null
 
     Box(modifier = Modifier.fillMaxSize().background(NewTheme.Background)) {
-        Column(modifier = Modifier.fillMaxSize().padding(top = PageHeaderHeight).navigationBarsPadding().imePadding()) {
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .padding(top = PageHeaderHeight)
+                    .navigationBarsPadding()
+                    .imePadding(),
+        ) {
             Column(
                 modifier =
                     Modifier

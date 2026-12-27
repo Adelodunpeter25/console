@@ -189,31 +189,32 @@ private fun GithubPickerSection(
 
     fun load() {
         loadJob?.cancel()
-        loadJob = scope.launch {
-            loading = true
-            error = null
-            try {
-                val target = serverId ?: error("No server is saved")
-                var all = emptyList<GithubRepo>()
-                var page = 1
-                do {
-                    val batch = AppContainer.projectRepository.listGithubRepos(target, page++)
-                    val before = all.size
-                    all = (all + batch).distinctBy { it.fullName }
-                    repos = all
+        loadJob =
+            scope.launch {
+                loading = true
+                error = null
+                try {
+                    val target = serverId ?: error("No server is saved")
+                    var all = emptyList<GithubRepo>()
+                    var page = 1
+                    do {
+                        val batch = AppContainer.projectRepository.listGithubRepos(target, page++)
+                        val before = all.size
+                        all = (all + batch).distinctBy { it.fullName }
+                        repos = all
+                        loading = false
+                        // A server that predates paging repeats the same list.
+                    } while (batch.size == GITHUB_PAGE_SIZE && all.size > before)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: ApiException) {
+                    if (e.code != "409") error = e.message ?: "Couldn't load repositories"
+                } catch (_: Exception) {
+                    error = "Couldn't load repositories"
+                } finally {
                     loading = false
-                    // A server that predates paging repeats the same list.
-                } while (batch.size == GITHUB_PAGE_SIZE && all.size > before)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: ApiException) {
-                if (e.code != "409") error = e.message ?: "Couldn't load repositories"
-            } catch (_: Exception) {
-                error = "Couldn't load repositories"
-            } finally {
-                loading = false
+                }
             }
-        }
     }
     LaunchedEffect(Unit) { load() }
 

@@ -248,7 +248,15 @@ fun PullRequestDetailScreen(
                 OptionRow(
                     title = c.name,
                     subtitle = c.conclusion.ifBlank { c.status }.replace('_', ' '),
-                    leading = { Box(Modifier.padding(end = 12.dp).size(9.dp).clip(CircleShape).background(checkTint(c))) },
+                    leading = {
+                        Box(
+                            Modifier
+                                .padding(end = 12.dp)
+                                .size(9.dp)
+                                .clip(CircleShape)
+                                .background(checkTint(c)),
+                        )
+                    },
                     onClick = {},
                 )
             }
@@ -490,7 +498,13 @@ private fun OverviewRow(
 
 @Composable
 private fun RowDivider() {
-    Box(Modifier.fillMaxWidth().padding(start = 46.dp).height(1.dp).background(NewTheme.Divider))
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = 46.dp)
+            .height(1.dp)
+            .background(NewTheme.Divider),
+    )
 }
 
 private fun checkTint(c: console.v1.PullRequestCheck): Color =

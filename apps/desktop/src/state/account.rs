@@ -695,7 +695,9 @@ impl ConsoleDesktopApp {
                 let clients = cx.update(|cx| {
                     let app = entity.upgrade()?;
                     let handle = cx.active_window()?;
-                    let mouse = handle.update(cx, |_, window, _| window.mouse_position()).ok()?;
+                    let mouse = handle
+                        .update(cx, |_, window, _| window.mouse_position())
+                        .ok()?;
                     if mouse != last_mouse {
                         last_mouse = mouse;
                         moved_at = std::time::Instant::now();

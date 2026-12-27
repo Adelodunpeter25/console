@@ -19,7 +19,10 @@ function cookieTarget(request: Request): { name: string; tag: string } | undefin
 function withCookie(res: Response, name: string, tag: string): Response {
 	if (res.status === 101) return res;
 	const out = new Response(res.body, res);
-	out.headers.append("set-cookie", `${COOKIE}=${name}/${tag}; Path=/; Max-Age=86400; Secure; HttpOnly; SameSite=Lax`);
+	out.headers.append(
+		"set-cookie",
+		`${COOKIE}=${name}/${tag}; Path=/; Max-Age=86400; Secure; HttpOnly; SameSite=Lax`,
+	);
 	return out;
 }
 
@@ -31,7 +34,8 @@ export async function handleRelay(request: Request): Promise<Response> {
 	const url = new URL(request.url);
 	const [, first = "", second = ""] = url.pathname.split("/");
 
-	if (url.pathname === "/register" && request.method === "POST") return register(request, url.origin);
+	if (url.pathname === "/register" && request.method === "POST")
+		return register(request, url.origin);
 
 	// GET /connect/<name>: the console server's outbound websocket.
 	if (first === "connect") return validName(second) ? tunnel(second).fetch(request) : notFound();
@@ -39,14 +43,18 @@ export async function handleRelay(request: Request): Promise<Response> {
 	const tagged = TAG_PATH.exec(url.pathname);
 	if (tagged && validName(tagged[1]!)) {
 		const [match, name, tag] = tagged as unknown as [string, string, string];
-		if (match === url.pathname && !match.endsWith("/")) return Response.redirect(`${url.origin}${url.pathname}/${url.search}`, 308);
+		if (match === url.pathname && !match.endsWith("/"))
+			return Response.redirect(`${url.origin}${url.pathname}/${url.search}`, 308);
 		return withCookie(await tunnel(name).fetch(request), name, tag);
 	}
 
 	// An absolute path from a page opened through a port URL.
 	const remembered = cookieTarget(request);
 	if (remembered) {
-		const next = new URL(`/${remembered.name}/${remembered.tag}${url.pathname}${url.search}`, url.origin);
+		const next = new URL(
+			`/${remembered.name}/${remembered.tag}${url.pathname}${url.search}`,
+			url.origin,
+		);
 		return tunnel(remembered.name).fetch(new Request(next, request));
 	}
 	return notFound();

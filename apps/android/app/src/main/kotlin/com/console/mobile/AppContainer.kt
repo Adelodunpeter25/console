@@ -4,8 +4,6 @@ import android.content.Context
 import com.console.mobile.core.notification.LocalNotificationPresenter
 import com.console.mobile.core.notification.NotificationCoordinator
 import com.console.mobile.core.util.LaunchOptions
-import com.console.mobile.data.api.HttpTransport
-import com.console.mobile.data.api.OkHttpConsoleApi
 import com.console.mobile.data.api.ServerConnections
 import com.console.mobile.data.local.PreferencesStore
 import com.console.mobile.data.local.TokenStore
@@ -404,7 +402,9 @@ object AppContainer {
 
         preferencesStore = PreferencesStore(app)
         tokenStore = TokenStore(app)
-        accountStore = com.console.mobile.data.local.AccountStore(app)
+        accountStore =
+            com.console.mobile.data.local
+                .AccountStore(app)
         accountRepository =
             com.console.mobile.data.repo.AccountRepository(
                 api =

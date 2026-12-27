@@ -4,7 +4,15 @@ import { bearer } from "../http.ts";
 import { T, encode, decode, json, parse, text, type Headers2 } from "./frame.ts";
 
 const CHUNK = 256 * 1024; // Workers cap websocket messages at 1 MiB
-const HOP = new Set(["connection", "keep-alive", "transfer-encoding", "upgrade", "proxy-connection", "te", "trailer"]);
+const HOP = new Set([
+	"connection",
+	"keep-alive",
+	"transfer-encoding",
+	"upgrade",
+	"proxy-connection",
+	"te",
+	"trailer",
+]);
 const NO_BODY = new Set([101, 204, 205, 304]);
 const RESPONSE_TIMEOUT_MS = 120_000;
 
@@ -71,7 +79,8 @@ export class Tunnel extends DurableObject {
 	// ---- tunnel side (console server) ----
 
 	private async acceptServer(request: Request): Promise<Response> {
-		if (request.headers.get("upgrade") !== "websocket") return new Response("expected websocket", { status: 426 });
+		if (request.headers.get("upgrade") !== "websocket")
+			return new Response("expected websocket", { status: 426 });
 		const hash = await sha256Hex(bearer(request));
 		if (hash !== this.tokenHash) return new Response("forbidden", { status: 403 });
 
@@ -97,7 +106,8 @@ export class Tunnel extends DurableObject {
 			else p.reject(new Error(reason));
 		}
 		this.pending.clear();
-		for (const c of this.ctx.getWebSockets()) if (this.ctx.getTags(c)[0] !== "server") c.close(1012, reason);
+		for (const c of this.ctx.getWebSockets())
+			if (this.ctx.getTags(c)[0] !== "server") c.close(1012, reason);
 	}
 
 	private onServerFrame(buf: ArrayBuffer) {
@@ -121,7 +131,13 @@ export class Tunnel extends DurableObject {
 						});
 				if (!body) this.pending.delete(f.sid);
 				// The bytes arrive already encoded; "automatic" would encode them again.
-				p.resolve(new Response(body, { status, headers: h, encodeBody: h.has("content-encoding") ? "manual" : "automatic" }));
+				p.resolve(
+					new Response(body, {
+						status,
+						headers: h,
+						encodeBody: h.has("content-encoding") ? "manual" : "automatic",
+					}),
+				);
 				return;
 			}
 			case T.DATA:
@@ -169,21 +185,33 @@ export class Tunnel extends DurableObject {
 
 	// ---- visitor side ----
 
-	private async proxyHttp(request: Request, path: string, prefix: string, tag?: string): Promise<Response> {
+	private async proxyHttp(
+		request: Request,
+		path: string,
+		prefix: string,
+		tag?: string,
+	): Promise<Response> {
 		if (!this.server()) return new Response("tunnel offline", { status: 502 });
 		const sid = this.newSid();
-		const done = new Promise<Response>((resolve, reject) => this.pending.set(sid, { resolve, reject }));
+		const done = new Promise<Response>((resolve, reject) =>
+			this.pending.set(sid, { resolve, reject }),
+		);
 		// The tunnel can drop while the body is still uploading, before anything awaits this.
 		done.catch(() => {});
 
-		this.send(T.REQ, sid, json({ method: request.method, path, tag, headers: forwardHeaders(request, prefix) }));
+		this.send(
+			T.REQ,
+			sid,
+			json({ method: request.method, path, tag, headers: forwardHeaders(request, prefix) }),
+		);
 		if (request.body) {
 			const reader = request.body.getReader();
 			try {
 				for (;;) {
 					const { value, done: end } = await reader.read();
 					if (end) break;
-					for (let i = 0; i < value.length; i += CHUNK) this.send(T.DATA, sid, value.subarray(i, i + CHUNK));
+					for (let i = 0; i < value.length; i += CHUNK)
+						this.send(T.DATA, sid, value.subarray(i, i + CHUNK));
 				}
 			} catch {
 				this.pending.delete(sid);
@@ -205,7 +233,9 @@ export class Tunnel extends DurableObject {
 		try {
 			return await done;
 		} catch (e) {
-			return new Response(`tunnel error: ${(e as Error).message}`, { status: timedOut ? 504 : 502 });
+			return new Response(`tunnel error: ${(e as Error).message}`, {
+				status: timedOut ? 504 : 502,
+			});
 		} finally {
 			clearTimeout(timer);
 		}
@@ -259,7 +289,14 @@ function forwardHeaders(request: Request, prefix: string): Headers2 {
 	const out: Headers2 = [];
 	for (const [k, v] of request.headers) {
 		const l = k.toLowerCase();
-		if (HOP.has(l) || l.startsWith("cf-") || l.startsWith("sec-websocket-") || l === "host" || l.startsWith("x-forwarded-")) continue;
+		if (
+			HOP.has(l) ||
+			l.startsWith("cf-") ||
+			l.startsWith("sec-websocket-") ||
+			l === "host" ||
+			l.startsWith("x-forwarded-")
+		)
+			continue;
 		out.push([k, v]);
 	}
 	out.push(["x-forwarded-prefix", prefix]);
@@ -269,4 +306,9 @@ function forwardHeaders(request: Request, prefix: string): Headers2 {
 }
 
 // 1005/1006 may not be sent in a close frame.
-const safeCode = (c: number) => (c === 1000 || (c >= 3000 && c < 5000) || (c >= 1001 && c <= 1014 && c !== 1004 && c !== 1005 && c !== 1006) ? c : 1000);
+const safeCode = (c: number) =>
+	c === 1000 ||
+	(c >= 3000 && c < 5000) ||
+	(c >= 1001 && c <= 1014 && c !== 1004 && c !== 1005 && c !== 1006)
+		? c
+		: 1000;

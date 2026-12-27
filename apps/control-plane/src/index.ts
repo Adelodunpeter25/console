@@ -12,12 +12,16 @@ export { Tunnel } from "./relay/tunnel.ts";
 export default {
 	async fetch(request: Request): Promise<Response> {
 		const url = new URL(request.url);
-		if (url.pathname === "/") return Response.json({ service: "console control plane", modules: ["account", "relay"] });
+		if (url.pathname === "/")
+			return Response.json({ service: "console control plane", modules: ["account", "relay"] });
 		try {
 			return (await handleAccount(request)) ?? (await handleRelay(request));
 		} catch (e) {
 			console.error("unhandled", e);
-			return Response.json({ error: { code: "internal", message: "Something went wrong." } }, { status: 500 });
+			return Response.json(
+				{ error: { code: "internal", message: "Something went wrong." } },
+				{ status: 500 },
+			);
 		}
 	},
 } satisfies ExportedHandler;

@@ -10,7 +10,12 @@ export async function revokeOtherDevices(accountId: string, sessionId: string): 
 	return ok({ ok: true, revoked: await account(accountId).revokeOtherDevices(sessionId) });
 }
 
-export async function deviceRoute(request: Request, accountId: string, deviceId: string, action: string): Promise<Response> {
+export async function deviceRoute(
+	request: Request,
+	accountId: string,
+	deviceId: string,
+	action: string,
+): Promise<Response> {
 	const acct = account(accountId);
 	if (action === "rename") {
 		const name = await readName(request);

@@ -5,7 +5,14 @@ import { login, logout, me, signup } from "./auth.ts";
 import { deviceRoute, listDevices, revokeOtherDevices } from "./devices.ts";
 import { createCode, enrollRedeem, enrollRequest, enrollStatus } from "./enroll.ts";
 import { sendPush, setPushToken } from "./push.ts";
-import { enrollments, heartbeat, listServerAddresses, listServers, serverAccessToken, serverRoute } from "./servers.ts";
+import {
+	enrollments,
+	heartbeat,
+	listServerAddresses,
+	listServers,
+	serverAccessToken,
+	serverRoute,
+} from "./servers.ts";
 
 const PUBLIC: Record<string, (request: Request) => Promise<Response>> = {
 	"POST /v1/auth/signup": signup,
@@ -44,13 +51,15 @@ async function appRoute(request: Request, path: string): Promise<Response> {
 	}
 
 	const device = /^\/v1\/app\/devices\/([^/]+)\/(rename|revoke)$/.exec(path);
-	if (device && request.method === "POST") return deviceRoute(request, accountId, decodeURIComponent(device[1]!), device[2]!);
+	if (device && request.method === "POST")
+		return deviceRoute(request, accountId, decodeURIComponent(device[1]!), device[2]!);
 
 	const server = /^\/v1\/app\/servers\/([0-9a-f]+)(?:\/(rename|revoke))?$/.exec(path);
 	if (server) return (await serverRoute(request, accountId, server[1]!, server[2])) ?? noRoute();
 
 	const enrollment = /^\/v1\/app\/enrollments(?:\/([0-9a-f]{8})\/(approve|reject))?$/.exec(path);
-	if (enrollment) return (await enrollments(request, accountId, enrollment[1], enrollment[2])) ?? noRoute();
+	if (enrollment)
+		return (await enrollments(request, accountId, enrollment[1], enrollment[2])) ?? noRoute();
 
 	return noRoute();
 }

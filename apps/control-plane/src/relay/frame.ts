@@ -18,7 +18,11 @@ export type Headers2 = [string, string][];
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 
-export function encode(type: number, sid: number, payload?: Uint8Array | string): Uint8Array<ArrayBuffer> {
+export function encode(
+	type: number,
+	sid: number,
+	payload?: Uint8Array | string,
+): Uint8Array<ArrayBuffer> {
 	const body = typeof payload === "string" ? enc.encode(payload) : (payload ?? new Uint8Array(0));
 	const out = new Uint8Array(5 + body.length);
 	out[0] = type;
@@ -27,7 +31,9 @@ export function encode(type: number, sid: number, payload?: Uint8Array | string)
 	return out;
 }
 
-export function decode(buf: ArrayBuffer): { type: number; sid: number; payload: Uint8Array } | null {
+export function decode(
+	buf: ArrayBuffer,
+): { type: number; sid: number; payload: Uint8Array } | null {
 	if (buf.byteLength < 5) return null;
 	const view = new DataView(buf);
 	return { type: view.getUint8(0), sid: view.getUint32(1), payload: new Uint8Array(buf, 5) };

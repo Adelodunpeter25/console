@@ -5,7 +5,11 @@ import { authenticateServer, serverCredentialsRequired } from "../server_auth.ts
 import { account } from "../stubs.ts";
 import { notFound } from "./shared.ts";
 
-export async function setPushToken(request: Request, accountId: string, sessionId: string): Promise<Response> {
+export async function setPushToken(
+	request: Request,
+	accountId: string,
+	sessionId: string,
+): Promise<Response> {
 	const token = str((await readJson(request)).token);
 	if (!token || token.length > 512) return fail(400, "invalid_token", "Enter a push token.");
 	await account(accountId).setPushToken(sessionId, token);

@@ -25,7 +25,10 @@ function mount(server) {
 		}
 		if (url.pathname === "/api/upload" && req.method === "POST") {
 			const body = await readBody(req);
-			return sendJson(res, { bytes: body.length, sha256: createHash("sha256").update(body).digest("hex") });
+			return sendJson(res, {
+				bytes: body.length,
+				sha256: createHash("sha256").update(body).digest("hex"),
+			});
 		}
 		if (url.pathname === "/api/events") {
 			res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });

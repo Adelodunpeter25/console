@@ -207,8 +207,12 @@ fun HtmlPreviewWebView(
                                 if (target.substringBefore('#') == basePage) return false
                                 // The server redirects the token URL to a single-use ticket
                                 // URL; cancelling that leaves the preview blank.
-                                if (request.isRedirect && request.url.path == HTML_PAGE_PATH &&
-                                    request.url.authority == android.net.Uri.parse(pageUrl).authority
+                                if (request.isRedirect &&
+                                    request.url.path == HTML_PAGE_PATH &&
+                                    request.url.authority ==
+                                    android.net.Uri
+                                        .parse(pageUrl)
+                                        .authority
                                 ) {
                                     return false
                                 }

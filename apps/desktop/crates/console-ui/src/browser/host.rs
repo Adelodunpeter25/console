@@ -159,7 +159,7 @@ mod macos_host {
     use objc2::rc::Retained;
     use objc2::runtime::{AnyObject, ProtocolObject};
     use objc2::{DefinedClass, MainThreadOnly, define_class, msg_send};
-    use objc2_app_kit::{NSView, NSWindow, NSEvent, NSEventMask};
+    use objc2_app_kit::{NSEvent, NSEventMask, NSView, NSWindow};
     use objc2_foundation::{
         MainThreadMarker, NSError, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString,
     };
@@ -895,8 +895,8 @@ mod macos_host {
             async_cx: gpui::AsyncApp,
         ) {
             let wk = self.wk.clone();
-            let block = block2::RcBlock::new(
-                move |event: std::ptr::NonNull<NSEvent>| -> *mut NSEvent {
+            let block =
+                block2::RcBlock::new(move |event: std::ptr::NonNull<NSEvent>| -> *mut NSEvent {
                     let event = unsafe { event.as_ref() };
                     let handled = (|| {
                         // Only forward when the pointer is over this webview.
@@ -908,9 +908,7 @@ mod macos_host {
                         };
                         let screen = NSEvent::mouseLocation();
                         let under = NSWindow::windowNumberAtPoint_belowWindowWithWindowNumber(
-                            screen,
-                            0,
-                            mtm,
+                            screen, 0, mtm,
                         );
                         let host_window = unsafe { wk.window() }?;
                         let host_number = unsafe { host_window.windowNumber() };
@@ -935,8 +933,7 @@ mod macos_host {
                     } else {
                         std::ptr::from_ref(event).cast_mut()
                     }
-                },
-            );
+                });
             self._wheel_monitor = unsafe {
                 NSEvent::addLocalMonitorForEventsMatchingMask_handler(
                     NSEventMask::ScrollWheel,

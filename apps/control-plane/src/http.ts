@@ -1,7 +1,8 @@
 export const fail = (status: number, code: string, message: string) =>
 	Response.json({ error: { code, message } }, { status, headers: { "cache-control": "no-store" } });
 
-export const ok = (body: unknown, status = 200) => Response.json(body, { status, headers: { "cache-control": "no-store" } });
+export const ok = (body: unknown, status = 200) =>
+	Response.json(body, { status, headers: { "cache-control": "no-store" } });
 
 export async function readJson(request: Request): Promise<Record<string, unknown>> {
 	try {
@@ -20,4 +21,5 @@ export async function readName(request: Request, field = "name"): Promise<string
 	return name && name.length <= 80 ? name : undefined;
 }
 
-export const bearer = (request: Request) => /^Bearer\s+(\S+)$/i.exec(request.headers.get("authorization") ?? "")?.[1] ?? "";
+export const bearer = (request: Request) =>
+	/^Bearer\s+(\S+)$/i.exec(request.headers.get("authorization") ?? "")?.[1] ?? "";

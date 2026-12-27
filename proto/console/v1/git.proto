@@ -2,6 +2,8 @@ syntax = "proto3";
 
 package console.v1;
 
+import "console/v1/diff.proto";
+
 option go_package = "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1;consolev1";
 
 // Git working-tree state (/api/git/*). Eighth domain; desktop + server +
@@ -19,8 +21,6 @@ message GitFileEntry {
   optional uint32 additions = 4;
   optional uint32 deletions = 5;
 }
-
-import "console/v1/diff.proto";
 
 message GitStatusSummary {
   string branch = 1;

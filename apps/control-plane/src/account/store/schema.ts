@@ -30,7 +30,8 @@ export function migrate(storage: DurableObjectStorage): void {
 		);`);
 	const addColumn = (table: string, column: string, type: string) => {
 		const columns = sql.exec<{ name: string }>(`PRAGMA table_info(${table})`).toArray();
-		if (!columns.some((c) => c.name === column)) sql.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+		if (!columns.some((c) => c.name === column))
+			sql.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
 	};
 	addColumn("auth_sessions", "device_id", "TEXT NOT NULL DEFAULT ''");
 	addColumn("auth_sessions", "last_used_at", "INTEGER NOT NULL DEFAULT 0");

@@ -10,15 +10,23 @@ const MIDDLE_EAST = ["AE", "SA", "QA", "KW", "BH", "OM", "IL", "JO", "TR", "IQ",
 // A tunnel's Durable Object is created once, wherever it is first used, and never
 // moves. Hinting the caller's region at registration puts it near the console
 // server, which is where every request has to end up.
-function hintFor(cf: IncomingRequestCfProperties | undefined): DurableObjectLocationHint | undefined {
+function hintFor(
+	cf: IncomingRequestCfProperties | undefined,
+): DurableObjectLocationHint | undefined {
 	const lon = Number(cf?.longitude ?? NaN);
 	switch (cf?.continent) {
-		case "AF": return "afr";
-		case "SA": return "sam";
-		case "OC": return "oc";
-		case "AS": return cf.country && MIDDLE_EAST.includes(cf.country) ? "me" : "apac";
-		case "EU": return lon > 20 ? "eeur" : "weur";
-		case "NA": return lon < -100 ? "wnam" : "enam";
+		case "AF":
+			return "afr";
+		case "SA":
+			return "sam";
+		case "OC":
+			return "oc";
+		case "AS":
+			return cf.country && MIDDLE_EAST.includes(cf.country) ? "me" : "apac";
+		case "EU":
+			return lon > 20 ? "eeur" : "weur";
+		case "NA":
+			return lon < -100 ? "wnam" : "enam";
 	}
 	return undefined;
 }
@@ -31,7 +39,8 @@ export async function register(request: Request, origin: string): Promise<Respon
 
 	const { name: asked } = await readJson(request);
 	const want = typeof asked === "string" ? asked.trim().toLowerCase() : undefined;
-	if (want !== undefined && !validName(want)) return fail(400, "invalid_name", "Use 3-32 lowercase letters, digits or dashes.");
+	if (want !== undefined && !validName(want))
+		return fail(400, "invalid_name", "Use 3-32 lowercase letters, digits or dashes.");
 
 	const hint = hintFor((request as Request & { cf?: IncomingRequestCfProperties }).cf);
 	const token = base64Url(crypto.getRandomValues(new Uint8Array(32)));

@@ -6,7 +6,9 @@ const expect = (ok, message) => {
 };
 
 const hex = async (bytes) =>
-	Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), (b) => b.toString(16).padStart(2, "0")).join("");
+	Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), (b) =>
+		b.toString(16).padStart(2, "0"),
+	).join("");
 
 async function get() {
 	const res = await fetch(at("api/info?q=hello%20world"));
@@ -59,7 +61,8 @@ function socket() {
 			if (e.data === "ping") return ws.send(new Uint8Array([1, 2, 3]));
 			const bytes = new Uint8Array(e.data);
 			ws.close();
-			if (bytes.join() === "1,2,3") resolve(`text and binary echoed in ${Math.round(performance.now() - started)} ms`);
+			if (bytes.join() === "1,2,3")
+				resolve(`text and binary echoed in ${Math.round(performance.now() - started)} ms`);
 			else reject(new Error("binary message was changed"));
 		};
 		ws.onerror = () => reject(new Error("websocket failed"));

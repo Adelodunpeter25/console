@@ -57,7 +57,11 @@ class SessionChangesFixtureTest {
         assertEquals(listOf("00112233aabbccdd", "ffeeddcc99887766"), msg.turn_hashes)
         assertEquals("0123456789abcdef", msg.changes_hash)
         assertTrue(msg.changes_partial)
-        val event = msg.turns[0].run!!.events[0].event as RunActivityEvent.Event.ToolCall
+        val event =
+            msg.turns[0]
+                .run!!
+                .events[0]
+                .event as RunActivityEvent.Event.ToolCall
         val call = event.value
         assertEquals(5000, call.arguments_size)
         assertEquals("msg_2", call.call_message_id)

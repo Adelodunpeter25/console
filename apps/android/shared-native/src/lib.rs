@@ -50,7 +50,7 @@ fn init_logging() {
     });
 }
 
-use jni::objects::{JString};
+use jni::objects::JString;
 use jni::sys::jbyteArray;
 use jni::JNIEnv;
 

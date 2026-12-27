@@ -38,4 +38,4 @@ export RUST_LOG="${RUST_LOG:-warn,console_ui=debug,console_core=debug,console_ap
 LOG_FILE="$DESKTOP_DIR/dist/.dev_console.log"
 "$APP_EXEC" >>"$LOG_FILE" 2>&1 &
 APP_PID=$!
-echo $APP_PID > "$PID_FILE"
+echo $APP_PID >"$PID_FILE"

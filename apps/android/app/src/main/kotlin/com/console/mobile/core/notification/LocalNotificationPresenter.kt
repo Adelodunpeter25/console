@@ -102,7 +102,11 @@ object LocalNotificationPresenter {
         }
         val notif = builder.build()
         // The event stream and a push can both report one event; alert once.
-        val showing = nm.activeNotifications.firstOrNull { it.id == notificationId(sessionId) }?.notification?.extras
+        val showing =
+            nm.activeNotifications
+                .firstOrNull { it.id == notificationId(sessionId) }
+                ?.notification
+                ?.extras
         if (showing?.getCharSequence(NotificationCompat.EXTRA_TITLE)?.toString() == title &&
             showing.getCharSequence(NotificationCompat.EXTRA_TEXT)?.toString() == body
         ) {

@@ -1,6 +1,5 @@
 package com.console.mobile.ui.navigation
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -13,7 +12,6 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -28,7 +26,6 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -430,8 +427,8 @@ fun AppNavGraph() {
                                     navController.open(RouteHome)
                                 },
                                 onAddProject = { serverId, fromScratch ->
-                                        navController.navigate(if (fromScratch) RouteNewProject(serverId) else RouteAddProject(serverId))
-                                    },
+                                    navController.navigate(if (fromScratch) RouteNewProject(serverId) else RouteAddProject(serverId))
+                                },
                             )
                         }
                         composable<RoutePullRequests> {
@@ -479,8 +476,8 @@ fun AppNavGraph() {
                             SettingsScreen(
                                 onBackToHome = { navController.popBackStack() },
                                 onAddProject = { serverId, fromScratch ->
-                                        navController.navigate(if (fromScratch) RouteNewProject(serverId) else RouteAddProject(serverId))
-                                    },
+                                    navController.navigate(if (fromScratch) RouteNewProject(serverId) else RouteAddProject(serverId))
+                                },
                                 startSection = com.console.mobile.feature.settings.SettingsSection.Providers,
                             )
                         }

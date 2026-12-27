@@ -20,14 +20,14 @@ import com.console.mobile.data.repo.PullRequestRepository
 import com.console.mobile.data.repo.SessionRepository
 import com.console.mobile.data.store.AppStateHolder
 import com.console.mobile.data.store.EnvironmentsStateHolder
+import com.console.mobile.data.stream.askForPings
+import com.console.mobile.data.stream.limitSilence
 import com.squareup.moshi.Moshi
 import com.squareup.wire.WireJsonAdapterFactory
 import console.v1.BusEvent
 import console.v1.BusReset
 import console.v1.NotificationEvent
 import console.v1.SessionHeader
-import com.console.mobile.data.stream.askForPings
-import com.console.mobile.data.stream.limitSilence
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred

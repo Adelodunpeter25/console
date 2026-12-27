@@ -73,7 +73,13 @@ class AccountStore(
         val private = prefs.getString(KEY_PUSH_PRIVATE, null)
         val public = prefs.getString(KEY_PUSH_PUBLIC, null)
         if (private != null && public != null) return private to public
-        return create().also { prefs.edit().putString(KEY_PUSH_PRIVATE, it.first).putString(KEY_PUSH_PUBLIC, it.second).apply() }
+        return create().also {
+            prefs
+                .edit()
+                .putString(KEY_PUSH_PRIVATE, it.first)
+                .putString(KEY_PUSH_PUBLIC, it.second)
+                .apply()
+        }
     }
 
     @Synchronized
