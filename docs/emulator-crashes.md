@@ -40,6 +40,17 @@ Sign-in then hit "Too many sign-in attempts" because of the wrong-password round
 
 Also seen, not investigated: text entry by automation sometimes garbles the password (`ahrness-...`), and `sim.fill` appended to a revealed password instead of replacing it.
 
+## Captured backtrace (gdb pid 3606061, 2026-12-27 20:18:39 host clock)
+Seen while the app was signed in on the emulator and being driven by automation.
+
+- `SIGSEGV` in a host thread named `RenderThread`, i.e. the emulator's graphics side, not the guest app.
+- Faulting instruction `0x5a5ea71b145f`, a SIMD load (`movdqu 0x18550(%rax,%rcx,1),%xmm2`). gdb could not name the function or library, and the stack above it is unreadable.
+- Loaded at the time: `libgfxstream_backend.so`, the SwiftShader GLES libraries and `libvk_swiftshader.so`.
+
+This points at software graphics rendering, but does not identify the faulty library. Full log: `.tools/crash/gdb-3606061.log` (local, not committed).
+
+Status: parked. Android changes are tested on a real phone with the dev APK.
+
 ## Next steps
 1. Wait for a crash and read the backtrace.
 2. Change one variable accordingly: `-feature -Vulkan`, another emulator version, fewer vCPUs.
