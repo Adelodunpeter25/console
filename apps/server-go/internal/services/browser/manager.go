@@ -23,6 +23,8 @@ type Manager struct {
 	// tab changes. The run service wires it to a silent browser_tabs
 	// notification so clients refresh once instead of polling.
 	OnTabsChanged func(sessionID string)
+	// OnHandBack fires when the viewer in control hands the browser back.
+	OnHandBack func(sessionID string)
 	// Proxy, when set, returns the proxy Chromium starts with; empty is direct.
 	Proxy func() string
 

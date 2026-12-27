@@ -20,6 +20,7 @@ const (
 	KindSubagent Kind = "subagent"
 	KindSession  Kind = "session"
 	KindSim      Kind = "sim"
+	KindBrowser  Kind = "browser"
 )
 
 // SummaryLimit caps the compact completion summary carried to a parent

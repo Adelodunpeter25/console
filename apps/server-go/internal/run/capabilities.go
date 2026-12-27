@@ -122,15 +122,8 @@ var Capabilities = []Capability{
 		GatedTools:     []string{"browser"},
 		Methods:        browseruse.MethodSignatures,
 		Load: func(s *Service, c *loadContext, registry *tools.Registry) error {
-			if _, err := browseruse.NewLoader(s.browseruseManager, c.sessionID, c.browserHandler).Load(registry); err != nil {
-				return err
-			}
-			if s.browserManager != nil && c.ask != nil {
-				registry.Add(tools.NewBrowserHandoffTool(c.ask,
-					func() bool { return len(s.browserManager.TabsSnapshot(c.sessionID)) > 0 },
-					func() { s.browserManager.ReleaseControl(c.sessionID, "") }))
-			}
-			return nil
+			_, err := browseruse.NewLoader(s.browseruseManager, c.sessionID, c.browserHandler).Load(registry)
+			return err
 		},
 	},
 	{

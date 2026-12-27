@@ -179,6 +179,7 @@ func NewService(sessions *services.SessionService) *Service {
 	}
 	if s.browserManager != nil {
 		s.browserManager.OnTabsChanged = s.NotifyBrowserTabs
+		s.browserManager.OnHandBack = s.browserHandedBack
 	}
 	return s
 }

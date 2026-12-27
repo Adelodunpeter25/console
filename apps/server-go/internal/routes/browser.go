@@ -50,6 +50,9 @@ func handleViewerMessage(mgr *browser.Manager, sessionID, tabID, viewer string, 
 	case "release":
 		mgr.ReleaseControl(sessionID, viewer)
 		return nil
+	case "handback":
+		mgr.HandBack(sessionID, viewer)
+		return nil
 	}
 	return mgr.SendInput(sessionID, tabID, viewer, in)
 }

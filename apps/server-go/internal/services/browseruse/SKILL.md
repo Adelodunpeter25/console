@@ -37,10 +37,10 @@ actions too, since every low-level operation is a method here.
 ## Handing over to the user
 
 When a page needs something only the user can do (signing in, a two-factor
-code, a captcha, a consent screen), open it and call the `browserHandoff` tool
-with a short reason. It waits while they drive the browser; browser calls made
-meanwhile wait too. Then look at the page again before carrying on. If the
-tool is not there, ask the user instead.
+code, a captcha, a consent screen), open the page, then tell the user what to
+do and end your turn. They use Take control on the browser view, do it
+themselves, and press Hand back, which wakes you. Look at the page again before
+carrying on. Never ask for a password in chat.
 
 ## Discovering methods
 

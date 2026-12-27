@@ -9,6 +9,7 @@ import (
 
 	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/input"
+	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/chromedp"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
@@ -61,6 +62,21 @@ func (m *Manager) TakeControl(sessionID, viewer string) bool {
 		c.set(viewer)
 	}
 	return c.holder == viewer
+}
+
+// HandBack gives the browser back to the agent and tells it the user is done.
+func (m *Manager) HandBack(sessionID, viewer string) {
+	m.mu.Lock()
+	c := m.controls[sessionID]
+	held := c != nil && c.holder == viewer
+	if held {
+		c.set("")
+	}
+	handBack := m.OnHandBack
+	m.mu.Unlock()
+	if held && handBack != nil {
+		handBack(sessionID)
+	}
 }
 
 // ReleaseControl hands the browser back if viewer holds it; an empty viewer
@@ -126,7 +142,7 @@ func (m *Manager) waitForAgentControl(ctx context.Context, sessionID string) err
 		select {
 		case <-changed:
 		case <-ctx.Done():
-			return errors.New("the user is in control of the browser; call browserHandoff to wait for them to finish")
+			return errors.New("the user is in control of the browser and has not handed it back yet")
 		}
 	}
 }
@@ -191,6 +207,8 @@ func (m *Manager) SendInput(sessionID, tabID, viewer string, in Input) error {
 			return err
 		case "key":
 			return keyInput(c, t, in)
+		case "nav":
+			return navigate(c, t, in)
 		case "text":
 			_, err := cdp.Call(c, t, input.InsertText, input.InsertTextParams{Text: in.Text})
 			return err
@@ -203,8 +221,8 @@ func (m *Manager) SendInput(sessionID, tabID, viewer string, in Input) error {
 		m.controlLocked(sessionID).used = true
 		m.mu.Unlock()
 	}
-	// A click or Enter can open a tab or move to another page.
-	if err == nil && ((in.Type == "mouse" && in.Kind == "up") || (in.Type == "key" && in.Key == "Enter" && in.Kind == "up")) {
+	// A click, Enter or a navigation can open a tab or move to another page.
+	if err == nil && (in.Type == "nav" || (in.Type == "mouse" && in.Kind == "up") || (in.Type == "key" && in.Key == "Enter" && in.Kind == "up")) {
 		go func() {
 			defer crashreport.Recover()
 			syncCtx, done := context.WithTimeout(context.Background(), inputTimeout)
@@ -215,6 +233,41 @@ func (m *Manager) SendInput(sessionID, tabID, viewer string, in Input) error {
 		}()
 	}
 	return err
+}
+
+// navigate is the viewer's back, forward, reload and address bar. Kind says
+// which; Text is the address for "go".
+func navigate(c context.Context, t *chromedp.Target, in Input) error {
+	switch in.Kind {
+	case "reload":
+		_, err := cdp.Call(c, t, page.Reload, page.ReloadParams{})
+		return err
+	case "back", "forward":
+		history, err := cdp.Call(c, t, page.GetNavigationHistory, cdp.Empty{})
+		if err != nil {
+			return err
+		}
+		next := int(history.CurrentIndex) + 1
+		if in.Kind == "back" {
+			next = int(history.CurrentIndex) - 1
+		}
+		if next < 0 || next >= len(history.Entries) {
+			return errors.New("there is no page to go to")
+		}
+		_, err = cdp.Call(c, t, page.NavigateToHistoryEntry, page.NavigateToHistoryEntryParams{EntryID: history.Entries[next].ID})
+		return err
+	case "go":
+		address, err := navigableURL(in.Text)
+		if err != nil {
+			return err
+		}
+		res, err := cdp.Call(c, t, page.Navigate, page.NavigateParams{URL: address})
+		if err == nil && res.ErrorText != "" {
+			err = errors.New(res.ErrorText)
+		}
+		return err
+	}
+	return errors.New("unknown navigation")
 }
 
 func clamp(v float64) float64 { return min(max(v, 0), 1) }
