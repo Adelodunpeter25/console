@@ -29,6 +29,7 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/github"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/mcp"
 	projectssvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/projects"
+	promptsvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/prompt"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/simuse"
 	terminalsvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/terminal"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/webhooks"
@@ -107,11 +108,13 @@ type Service struct {
 	usageStats  *usagestats.Service
 	// webhooks backs the console.webhooks.* tools and public webhook ingress.
 	webhooks *webhooks.Service
-	pulls    *pullrequest.Service
-	ports    *terminalsvc.PortRegistry
-	scripts  *projectssvc.ProjectScriptsService
-	mcp      *mcp.Manager
-	prompts  promptCache
+	// savedPrompts backs the console.savedPrompt.* tools.
+	savedPrompts *promptsvc.Service
+	pulls        *pullrequest.Service
+	ports        *terminalsvc.PortRegistry
+	scripts      *projectssvc.ProjectScriptsService
+	mcp          *mcp.Manager
+	prompts      promptCache
 	// compactions holds each session's compaction checkpoint so a compacted
 	// prefix is reused across turns and runs instead of recomputed.
 	compactions compactionStore

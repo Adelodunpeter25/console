@@ -182,6 +182,28 @@ func consoleCatalog() []methodDef {
 		{name: "webhook.unsubscribe", description: "Delete a webhook subscription on this session.", args: map[string]ArgSpec{
 			"id": str(true, "subscription id"),
 		}, handler: (*Runtime).webhooksUnsubscribe},
+
+		{name: "savedPrompt.list", description: "List saved prompts (reusable snippets shown as chips) with their full content. Defaults to this session's project plus global prompts; pass an empty project_id for every prompt. These are the user's saved prompts, not prompts you send to a session (that is session.prompt).", args: map[string]ArgSpec{
+			"project_id": str(false, "project id; defaults to this session's project, empty string lists every prompt"),
+		}, handler: (*Runtime).savedPromptsList},
+		{name: "savedPrompt.get", description: "Read one saved prompt by id.", args: map[string]ArgSpec{
+			"id": str(true, "saved prompt id from savedPrompt.list"),
+		}, handler: (*Runtime).savedPromptsGet},
+		{name: "savedPrompt.create", description: "Save a reusable prompt snippet the user can insert as a chip. Defaults to this session's project; pass an empty project_id to make it global. Names are unique.", args: map[string]ArgSpec{
+			"name":       str(true, "short unique name shown on the chip"),
+			"content":    str(true, "the reusable prompt text"),
+			"project_id": str(false, "project id; defaults to this session's project, empty string saves globally"),
+		}, handler: (*Runtime).savedPromptsCreate},
+		{name: "savedPrompt.update", description: "Update a saved prompt's name, content, enabled state, or project scope. Only fields given change; an empty project_id makes it global.", args: map[string]ArgSpec{
+			"id":         str(true, "saved prompt id"),
+			"name":       str(false, "new name"),
+			"content":    str(false, "new prompt text"),
+			"enabled":    boolean(false, "enable or disable the prompt"),
+			"project_id": str(false, "project id, or empty string to make it global"),
+		}, handler: (*Runtime).savedPromptsUpdate},
+		{name: "savedPrompt.delete", description: "Delete a saved prompt by id.", args: map[string]ArgSpec{
+			"id": str(true, "saved prompt id"),
+		}, handler: (*Runtime).savedPromptsDelete},
 	}
 	return withPluralAliases(primaries)
 }

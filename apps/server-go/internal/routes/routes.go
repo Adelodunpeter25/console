@@ -144,7 +144,8 @@ func New(cfg Config) (*fiber.App, *run.Service, func()) {
 	RegisterEgressRoutes(app, cfg.Egress, cfg.Account)
 
 	RegisterFavoriteRoutes(app, favorite.NewService(cfg.DB))
-	RegisterPromptRoutes(app, prompt.NewService(cfg.DB))
+	promptStore := prompt.NewService(cfg.DB)
+	RegisterPromptRoutes(app, promptStore)
 	draftService := draft.NewService(cfg.DB)
 	RegisterDraftRoutes(app, draftService)
 	RegisterLayoutRoutes(app, layout.NewService(cfg.DB))
@@ -202,6 +203,7 @@ func New(cfg Config) (*fiber.App, *run.Service, func()) {
 	autoStore := automations.New(cfg.DB.Global())
 	webhookStore := webhooks.New(cfg.DB.Global())
 	runSvc.SetAutomations(autoStore)
+	runSvc.SetSavedPrompts(promptStore)
 	runSvc.SetWebhooks(webhookStore)
 	runSvc.SetWebhookBaseURL(defaultWebhookBaseURL)
 	runSvc.SetConsoleServices(projects)
