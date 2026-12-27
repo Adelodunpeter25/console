@@ -132,7 +132,7 @@ var Capabilities = []Capability{
 			if s != nil && s.sessions != nil {
 				storageDir = s.sessions.StorageDir()
 			}
-			artifactsDir := utils.SessionArtifactsDir(storageDir, c.projectID, c.sessionID)
+			artifactsDir := utils.ProjectArtifactsDir(storageDir, c.projectID)
 			previewBrowser := tools.BrowserHandler(nil)
 			if s != nil && s.previewBrowserManager != nil {
 				previewBrowser = s.previewBrowserManager.HandlerFor(c.sessionID)

@@ -189,13 +189,15 @@ func SessionImagesDir(storageDir, projectID, sessionID string) string {
 	return filepath.Join(storageDir, "projects", "scratch", "sessions", sessionID+".images")
 }
 
-// SessionArtifactsDir is the folder holding one session's artifacts: named,
-// revisable HTML pages and their JSON metadata sidecars.
-func SessionArtifactsDir(storageDir, projectID, sessionID string) string {
-	if projectID != "" {
-		return filepath.Join(ProjectSessionsDir(storageDir, projectID), sessionID+".artifacts")
+// ProjectArtifactsDir is the folder holding a project's artifacts: named,
+// revisable HTML pages and markdown documents plus their JSON sidecars.
+// Artifacts belong to the project, not the session, so they outlive the
+// session that made them and deleting a session keeps them.
+func ProjectArtifactsDir(storageDir, projectID string) string {
+	if projectID == "" {
+		projectID = "scratch"
 	}
-	return filepath.Join(storageDir, "projects", "scratch", "sessions", sessionID+".artifacts")
+	return filepath.Join(ProjectStorageDir(storageDir, projectID), "artifacts")
 }
 
 // SweepLegacySessionRenders deletes pre-artifacts ".renders" folders left by
