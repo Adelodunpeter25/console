@@ -37,28 +37,35 @@ type readInput struct {
 	Slug string `json:"slug" jsonschema:"required,description=Artifact slug."`
 }
 
-// NewCreateArtifactTool creates a named artifact in the session artifacts dir.
+// planSafeArtifact marks the artifact write tools as writes plan mode allows
+// without an approval prompt. Like writePlan's confinement to docs/plan, they
+// write only into the project artifacts store and never touch the workspace.
+type planSafeArtifact struct{ tools.Tool }
+
+func (planSafeArtifact) PlanSafe() bool { return true }
+
+// NewCreateArtifactTool creates a named artifact in the project artifacts dir.
 func NewCreateArtifactTool(root string) tools.Tool {
-	return tools.NewTool(
+	return planSafeArtifact{tools.NewTool(
 		"createArtifact",
 		"Create a persistent artifact: a named, revisable page the user can open full-page and that you can update in place later. kind html (default) takes html (a prototype, dashboard, or interactive page); kind markdown takes markdown (a plan, report, or document).",
 		tools.TierWrite,
 		func(_ context.Context, in createInput) (any, error) {
 			return executeCreate(root, in)
 		},
-	)
+	)}
 }
 
 // NewUpdateArtifactTool patches or rewrites an existing artifact.
 func NewUpdateArtifactTool(root string) tools.Tool {
-	return tools.NewTool(
+	return planSafeArtifact{tools.NewTool(
 		"updateArtifact",
 		"Update an existing artifact: pass edits (exact old/new text replacements) for small changes, or html/markdown (matching the artifact's kind) for a full rewrite. The artifact keeps its name and history.",
 		tools.TierWrite,
 		func(_ context.Context, in updateInput) (any, error) {
 			return executeUpdate(root, in)
 		},
-	)
+	)}
 }
 
 // NewReadArtifactTool returns an artifact's current document and history.

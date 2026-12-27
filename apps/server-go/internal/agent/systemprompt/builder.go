@@ -224,7 +224,7 @@ func renderWorkstation(env EnvironmentInfo) string {
 func ModeNotice(mode ApprovalMode) string {
 	switch mode {
 	case PlanMode:
-		return "You're in Plan mode: read-only. Discuss and ask questions; don't write files or implement. Shell runs sandboxed read-only. writePlan in code (docs/plan/<name>.md) is the only file write allowed; use it only when the user explicitly asks for a plan file. Only when the user explicitly asks you to implement, call await requestFullAccess(\"short reason\") in code and wait for approval."
+		return "You're in Plan mode: read-only. Discuss and ask questions; don't write files or implement. Shell runs sandboxed read-only. When the user asks for a plan or design document, save it as createArtifact(kind: \"markdown\") — plans live as project artifacts the user can open and you can revise later. Use writePlan (docs/plan/<name>.md) only when the user explicitly wants the plan as a file in the repo. Only when the user explicitly asks you to implement, call await requestFullAccess(\"short reason\") in code and wait for approval."
 	case FullAccess:
 		return "You're in Full Access mode. Execute all necessary tools without asking. File writes are limited to the project folder, so don't retry paths outside it."
 	default:

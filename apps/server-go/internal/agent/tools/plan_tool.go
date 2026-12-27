@@ -1,5 +1,7 @@
-// writePlan: the one file write plan mode allows. Plan mode denies every other
-// write and exec tool, so this is how a read-only run leaves its plan behind.
+// writePlan: a file write plan mode allows. Plan mode denies every other
+// workspace write and exec tool, so this is how a read-only run leaves its
+// plan in the repo. (The artifact tools are the other plan-safe writes; they
+// are confined to the project artifacts store, outside the workspace.)
 //
 // It is deliberately narrow, because it writes without an approval prompt:
 //   - it writes only into <cwd>/docs/plan/, never to a path the model picks;

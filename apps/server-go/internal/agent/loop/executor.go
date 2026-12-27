@@ -72,8 +72,9 @@ func (e *Executor) Execute(ctx context.Context, call tools.ToolCall) (tools.Tool
 
 	mode := e.Mode()
 	decision := permissions.Resolve(mode, tool.Tier())
-	// A plan-safe tool (writePlan) is the one write plan mode permits: it is
-	// confined to the plan folder, so it needs no approval and is not denied.
+	// A plan-safe tool (writePlan, createArtifact, updateArtifact) is the kind
+	// of write plan mode permits: each is confined to its own store and needs
+	// no approval, so it is not denied.
 	if mode == permissions.PlanMode {
 		if safe, ok := tool.(tools.PlanSafe); ok && safe.PlanSafe() {
 			decision = permissions.Allow

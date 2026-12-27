@@ -36,7 +36,8 @@ const (
 // PlanMode is read-only and enforced here, not just asked of the model: write
 // and exec tools are denied outright rather than prompted. The only writes a
 // plan-mode run can make are tools that declare themselves tools.PlanSafe
-// (writePlan), which the executor lets through before consulting this table.
+// (writePlan, createArtifact, updateArtifact), which the executor lets through
+// before consulting this table.
 func Resolve(mode Mode, tier tools.ToolTier) Policy {
 	if mode == FullAccess {
 		return Allow
