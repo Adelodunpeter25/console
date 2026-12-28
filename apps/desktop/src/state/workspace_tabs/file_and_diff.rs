@@ -186,6 +186,7 @@ impl ConsoleDesktopApp {
                     &path,
                     session_id.as_deref(),
                     is_dark,
+                    false,
                 )
                 .await,
             );
@@ -228,6 +229,7 @@ impl ConsoleDesktopApp {
                     &path,
                     session_id.as_deref(),
                     is_dark,
+                    false,
                 )
                 .await,
             );

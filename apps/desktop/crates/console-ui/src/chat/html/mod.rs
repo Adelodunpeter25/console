@@ -58,22 +58,29 @@ pub(crate) fn client_for_session(session_id: Option<&str>) -> Option<ConsoleClie
 
 /// Build the authenticated `/api/fs/file/html` URL for `path` if a client is wired.
 /// `session_id` selects the chat's own server; `None` uses the shared client.
+/// `card_viewport` serves the page as a scaled fixed 1280×800 viewport for the
+/// chat card; the full-page tab omits it and lets the page use the whole webview.
 pub async fn resolve_html_url_for_session(
     path: &str,
     session_id: Option<&str>,
     is_dark: bool,
+    card_viewport: bool,
 ) -> Option<String> {
     let client = session_id
         .and_then(|id| SESSION_CLIENTS.lock().ok()?.get(id).cloned())
         .or_else(|| CLIENT.lock().ok()?.clone())?;
     let token = client.transport().auth_token().await;
     let theme = if is_dark { "dark" } else { "light" };
-    Some(client.fs.html_url(path, theme, token.as_deref()).await)
+    let mut url = client.fs.html_url(path, theme, token.as_deref()).await;
+    if card_viewport {
+        url.push_str("&viewport=card");
+    }
+    Some(url)
 }
 
 /// Build the URL with the shared client (used by workspace tabs with no chat).
 pub async fn resolve_html_url(path: &str, is_dark: bool) -> Option<String> {
-    resolve_html_url_for_session(path, None, is_dark).await
+    resolve_html_url_for_session(path, None, is_dark, false).await
 }
 
 /// Authenticated `/api/fs/file/media` URL for an inline chat player, bound to
@@ -159,7 +166,7 @@ fn ensure_url(
     let (tx, rx) = tokio::sync::oneshot::channel();
     tokio::spawn(async move {
         let _ = tx.send(
-            resolve_html_url_for_session(&path_owned, session_owned.as_deref(), is_dark).await,
+            resolve_html_url_for_session(&path_owned, session_owned.as_deref(), is_dark, true).await,
         );
     });
     cx.spawn(async move |cx| {
@@ -543,7 +550,7 @@ impl RenderOnce for HtmlCard {
                                 .cursor_pointer()
                                 .text_size(px(11.5))
                                 .text_color(theme.text_secondary)
-                                .child("Open in browser")
+                                .child("Open full page")
                                 .on_mouse_down(MouseButton::Left, {
                                     let path = self.artifact.path.clone();
                                     let sid = self.session_id.clone();
