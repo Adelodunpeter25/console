@@ -831,6 +831,7 @@ impl ConsoleDesktopApp {
             floating_restoring: false,
             terminals: std::collections::HashMap::new(),
             browser_views: std::collections::HashMap::new(),
+            artifact_urls: std::collections::HashMap::new(),
             auth: cx.new(|_| super::auth::ProviderAuthSettings::default()),
             github: cx.new(|_| super::GithubSettings::default()),
             github_repos: None,

@@ -401,6 +401,16 @@ impl RenderOnce for WorkspaceTabBar {
                                         .into_any_element()
                                     }
                                 }
+                                console_core::WorkspaceTabConfig::Artifact { .. } => app_icon(
+                                    IconName::Globe,
+                                    11.0,
+                                    if is_active {
+                                        theme.text
+                                    } else {
+                                        theme.text_tertiary
+                                    },
+                                )
+                                .into_any_element(),
                                 console_core::WorkspaceTabConfig::Device { .. } => app_icon(
                                     IconName::Smartphone,
                                     11.0,

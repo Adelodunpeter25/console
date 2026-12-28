@@ -27,8 +27,15 @@ impl ConsoleDesktopApp {
             return view.clone();
         }
 
+        // Decide chromeless before creating the view: reading the app entity
+        // inside `cx.new` double-leases it (the app is mid-render here) and
+        // panics.
+        let is_artifact = self.browser_tab_is_artifact(browser_id);
         let view = cx.new(|cx| {
             let mut view = BrowserView::new(window, cx);
+            if is_artifact {
+                view.set_chromeless(true);
+            }
             if let Some(url) = initial_url.clone()
                 && !url.is_empty()
             {
@@ -85,36 +92,56 @@ impl ConsoleDesktopApp {
             let mut changed = false;
             for leaf in this.workspace_root.leaves_mut() {
                 for tab in &mut leaf.tabs {
-                    if let WorkspaceTabConfig::Browser {
-                        browser_id: id,
-                        title,
-                        url,
-                        ..
-                    } = tab
-                        && id == &bid
-                        && (*title != new_title || *url != new_url)
-                    {
-                        *title = new_title.clone();
-                        *url = new_url.clone();
-                        changed = true;
+                    let tab_key = tab.id();
+                    match tab {
+                        WorkspaceTabConfig::Browser {
+                            browser_id: id,
+                            title,
+                            url,
+                            ..
+                        } if id == &bid => {
+                            if *title != new_title || *url != new_url {
+                                *title = new_title.clone();
+                                *url = new_url.clone();
+                                changed = true;
+                            }
+                        }
+                        // Artifact tabs have no url field: the page title
+                        // (the artifact's name) is the only thing to sync.
+                        WorkspaceTabConfig::Artifact { title, .. } if tab_key == bid => {
+                            if *title != new_title {
+                                *title = new_title.clone();
+                                changed = true;
+                            }
+                        }
+                        _ => {}
                     }
                 }
             }
             for root in this.project_workspace_roots.values_mut() {
                 for leaf in root.leaves_mut() {
                     for tab in &mut leaf.tabs {
-                        if let WorkspaceTabConfig::Browser {
-                            browser_id: id,
-                            title,
-                            url,
-                            ..
-                        } = tab
-                            && id == &bid
-                            && (*title != new_title || *url != new_url)
-                        {
-                            *title = new_title.clone();
-                            *url = new_url.clone();
-                            changed = true;
+                        let tab_key = tab.id();
+                        match tab {
+                            WorkspaceTabConfig::Browser {
+                                browser_id: id,
+                                title,
+                                url,
+                                ..
+                            } if id == &bid => {
+                                if *title != new_title || *url != new_url {
+                                    *title = new_title.clone();
+                                    *url = new_url.clone();
+                                    changed = true;
+                                }
+                            }
+                            WorkspaceTabConfig::Artifact { title, .. } if tab_key == bid => {
+                                if *title != new_title {
+                                    *title = new_title.clone();
+                                    changed = true;
+                                }
+                            }
+                            _ => {}
                         }
                     }
                 }
@@ -131,6 +158,27 @@ impl ConsoleDesktopApp {
         view
     }
 
+    /// True when the browser view keyed `key` belongs to an Artifact tab
+    /// (opened full page from an artifact card), which renders without the
+    /// address-bar toolbar.
+    fn browser_tab_is_artifact(&self, key: &str) -> bool {
+        let matches_id = |tab: &WorkspaceTabConfig| tab.id() == key;
+        let artifact = |tab: &WorkspaceTabConfig| {
+            matches_id(tab) && matches!(tab, WorkspaceTabConfig::Artifact { .. })
+        };
+        self.workspace_root
+            .leaves()
+            .iter()
+            .flat_map(|leaf| leaf.tabs.iter())
+            .any(artifact)
+            || self
+                .project_workspace_roots
+                .values()
+                .flat_map(|root| root.leaves())
+                .flat_map(|leaf| leaf.tabs.iter())
+                .any(artifact)
+    }
+
     /// Synchronize the visibility and occlusion state of all workspace browser webviews.
     /// Only browser tabs active in currently visible panes stay visible; inactive ones are hidden.
     pub fn sync_workspace_webviews(&self, cx: &mut Context<Self>) {
@@ -143,6 +191,8 @@ impl ConsoleDesktopApp {
             })
             .filter_map(|tab| match tab {
                 WorkspaceTabConfig::Browser { browser_id, .. } => Some(browser_id.clone()),
+                // Artifact tabs key their view by the tab's stable id.
+                WorkspaceTabConfig::Artifact { .. } => Some(tab.id()),
                 _ => None,
             })
             .collect();
@@ -185,13 +235,19 @@ impl ConsoleDesktopApp {
         self.sync_computer_webview(cx);
     }
 
-    /// A click into a page focuses the pane that holds its tab.
+    /// A click into a page focuses the pane that holds its tab. Artifact
+    /// views are keyed by their tab id directly; browser views by a
+    /// `browser:<id>` tab id.
     fn focus_pane_of_browser(&mut self, browser_id: &str, cx: &mut Context<Self>) {
-        let tab_id = format!("browser:{browser_id}");
+        let candidates = [browser_id.to_string(), format!("browser:{browser_id}")];
         let pane_id = self
             .visible_leaves()
             .into_iter()
-            .find(|leaf| leaf.active_tab_id.as_deref() == Some(tab_id.as_str()))
+            .find(|leaf| {
+                leaf.active_tab_id
+                    .as_deref()
+                    .is_some_and(|id| candidates.iter().any(|c| c == id))
+            })
             .map(|leaf| leaf.id.clone());
         if let Some(pane_id) = pane_id
             && self.active_pane_id.as_deref() != Some(pane_id.as_str())

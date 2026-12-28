@@ -282,7 +282,7 @@ fn wire_open_url(transcript: &mut TranscriptView, entity: WeakEntity<ConsoleDesk
         if let Some(app) = app_html_browser.upgrade() {
             app.update(cx, |this, cx| {
                 let target_pane = this.target_subtab_pane_id();
-                this.open_html_in_browser_tab_for_session(&target_pane, path, session_id, cx);
+                this.open_artifact_tab_for_session(&target_pane, path, session_id, cx);
             });
         }
     });

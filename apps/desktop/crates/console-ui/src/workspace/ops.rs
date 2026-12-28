@@ -403,6 +403,8 @@ pub fn browser_ids(root: &WorkspaceNode) -> Vec<String> {
             console_core::WorkspaceTabConfig::Browser { browser_id, .. } => {
                 Some(browser_id.clone())
             }
+            // Artifact tabs own a browser view keyed by their stable id.
+            console_core::WorkspaceTabConfig::Artifact { .. } => Some(tab.id()),
             _ => None,
         })
         .collect()
@@ -421,6 +423,7 @@ pub fn open_file_paths(root: &WorkspaceNode) -> Vec<String> {
                 WorkspaceTabConfig::Chat { .. }
                 | WorkspaceTabConfig::Terminal { .. }
                 | WorkspaceTabConfig::Browser { .. }
+                | WorkspaceTabConfig::Artifact { .. }
                 | WorkspaceTabConfig::ChangesReview { .. }
                 | WorkspaceTabConfig::FileTree { .. }
                 | WorkspaceTabConfig::Device { .. }

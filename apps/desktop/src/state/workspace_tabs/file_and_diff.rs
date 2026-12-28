@@ -168,9 +168,10 @@ impl ConsoleDesktopApp {
         self.open_file_tab_in_pane_force_editor(pane_id, path, cx);
     }
 
-    /// Open an HTML page in the embedded browser, resolving its URL against
-    /// the server that owns the chat session (the active pane may show another chat).
-    pub fn open_html_in_browser_tab_for_session(
+    /// Open an artifact full page in a dedicated Artifact tab: no address
+    /// bar, titled with the artifact's name. Only reachable from an artifact
+    /// card's "Open full page" action.
+    pub fn open_artifact_tab_for_session(
         &mut self,
         pane_id: &str,
         path: String,
@@ -179,6 +180,22 @@ impl ConsoleDesktopApp {
     ) {
         let is_dark = console_ui::theme::Theme::current(cx).is_dark;
         let pane_id = pane_id.to_string();
+        let title = std::path::Path::new(&path)
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("Artifact")
+            .to_string();
+        let tab = WorkspaceTabConfig::Artifact {
+            session_id: session_id.clone(),
+            path: path.clone(),
+            title,
+            project_id: self.pane_workspace_key(&pane_id),
+            last_active_at_ms: Some(chrono::Utc::now().timestamp_millis()),
+        };
+        let tab_id = tab.id();
+        workspace_ops::open_tab(&mut self.workspace_root, &pane_id, tab);
+        self.active_pane_id = Some(pane_id);
+        self.persist_workspaces();
         let (tx, rx) = tokio::sync::oneshot::channel();
         tokio::spawn(async move {
             let _ = tx.send(
@@ -198,13 +215,10 @@ impl ConsoleDesktopApp {
             let _ = cx.update(|cx| {
                 if let Some(app) = entity.upgrade() {
                     app.update(cx, |this, cx| {
-                        let (browser_id, tab) =
-                            this.new_browser_tab(Some(url), None, None, &pane_id);
-                        workspace_ops::open_tab(&mut this.workspace_root, &pane_id, tab);
-                        this.active_pane_id = Some(pane_id);
+                        // The view is created lazily by the pane render arm,
+                        // which is where a live Window is available.
+                        this.artifact_urls.insert(tab_id.clone(), url);
                         this.sync_workspace_webviews(cx);
-                        this.persist_workspaces();
-                        let _ = browser_id;
                         cx.notify();
                     });
                 }

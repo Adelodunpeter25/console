@@ -79,6 +79,7 @@ impl ConsoleDesktopApp {
             | Some(console_core::WorkspaceTabConfig::Diff { project_id, .. })
             | Some(console_core::WorkspaceTabConfig::Terminal { project_id, .. })
             | Some(console_core::WorkspaceTabConfig::Browser { project_id, .. })
+            | Some(console_core::WorkspaceTabConfig::Artifact { project_id, .. })
             | Some(console_core::WorkspaceTabConfig::FileTree { project_id, .. })
             | Some(console_core::WorkspaceTabConfig::Device { project_id, .. })
             | Some(console_core::WorkspaceTabConfig::Computer { project_id, .. })

@@ -587,6 +587,20 @@ impl ConsoleDesktopApp {
                     view.update(cx, |browser, cx| browser.close(cx));
                 }
             }
+            WorkspaceTabConfig::Artifact { .. } => {
+                // Keyed by the tab's stable id in `browser_views` like a
+                // browser tab, so the native webview tears down with it.
+                let tab_id = tab.id();
+                let still_referenced = self
+                    .workspace_root
+                    .leaves()
+                    .iter()
+                    .flat_map(|leaf| leaf.tabs.iter())
+                    .any(|open_tab| open_tab.id() == tab_id);
+                if !still_referenced && let Some(view) = self.browser_views.remove(&tab_id) {
+                    view.update(cx, |browser, cx| browser.close(cx));
+                }
+            }
             WorkspaceTabConfig::Chat { .. } => {}
             WorkspaceTabConfig::PullRequest { .. } => {
                 let tab_id = tab.id();

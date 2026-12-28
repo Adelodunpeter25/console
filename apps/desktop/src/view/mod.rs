@@ -256,6 +256,9 @@ impl Render for ConsoleDesktopApp {
                 | Some(console_core::WorkspaceTabConfig::Browser {
                     title, project_id, ..
                 })
+                | Some(console_core::WorkspaceTabConfig::Artifact {
+                    title, project_id, ..
+                })
                 | Some(console_core::WorkspaceTabConfig::ChangesReview {
                     title, project_id, ..
                 })

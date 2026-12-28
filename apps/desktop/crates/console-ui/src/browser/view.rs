@@ -150,6 +150,8 @@ pub struct BrowserView {
     forward_attempted: Option<u16>,
     /// Results posted back by agent-run scripts, keyed by request id.
     script_results: HashMap<String, ScriptOutcome>,
+    /// Artifact tabs render without the toolbar: the whole pane is the page.
+    chromeless: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -162,6 +164,11 @@ pub fn should_show_native(surface_visible: bool, has_page: bool, has_error: bool
 }
 
 impl BrowserView {
+    /// Artifact tabs render without the toolbar; set once at creation.
+    pub fn set_chromeless(&mut self, chromeless: bool) {
+        self.chromeless = chromeless;
+    }
+
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let address = cx.new(|cx| {
             ComposerInput::new(window, cx)
@@ -289,6 +296,7 @@ impl BrowserView {
             on_local_refused: None,
             forward_attempted: None,
             script_results: HashMap::new(),
+            chromeless: false,
             _subscriptions: vec![
                 submit_subscription,
                 annotation_subscription,
@@ -1873,7 +1881,7 @@ impl Render for BrowserView {
             .min_h_0()
             .flex()
             .flex_col()
-            .child(self.render_toolbar(cx))
+            .when(!self.chromeless, |el| el.child(self.render_toolbar(cx)))
             .child(body)
     }
 }
