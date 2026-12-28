@@ -65,13 +65,6 @@ data class AccountSkill(
 )
 
 @Serializable
-data class DeletedSkill(
-    val key: String,
-    val name: String = "",
-    @SerialName("deleted_at") val deletedAt: Long = 0,
-)
-
-@Serializable
 data class SkillConflict(
     val name: String,
     val from: String = "",
@@ -87,7 +80,6 @@ data class SkillImport(
 @Serializable
 data class AccountSkills(
     val skills: List<AccountSkill> = emptyList(),
-    val deleted: List<DeletedSkill> = emptyList(),
     @SerialName("servers_total") val serversTotal: Int = 0,
     val import: SkillImport? = null,
 )

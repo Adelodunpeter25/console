@@ -146,15 +146,6 @@ pub struct AccountSkill {
     pub servers_synced: usize,
 }
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
-pub struct DeletedSkill {
-    pub key: String,
-    #[serde(default)]
-    pub name: String,
-    #[serde(default)]
-    pub deleted_at: i64,
-}
-
 /// What a server found on its own disk when it first joined the account.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct SkillImport {
@@ -175,8 +166,6 @@ pub struct SkillConflict {
 pub struct AccountSkills {
     #[serde(default)]
     pub skills: Vec<AccountSkill>,
-    #[serde(default)]
-    pub deleted: Vec<DeletedSkill>,
     #[serde(default)]
     pub servers_total: usize,
     #[serde(default, rename = "import")]
@@ -407,12 +396,11 @@ impl AccountApi {
             .await
     }
 
-    /// `action` is `delete` or `restore`.
-    pub async fn skill_action(&self, token: &str, key: &str, action: &str) -> Result<()> {
+    pub async fn delete_skill(&self, token: &str, key: &str) -> Result<()> {
         let _: Value = self
             .call(
                 reqwest::Method::POST,
-                &format!("/v1/app/skills/{key}/{action}"),
+                &format!("/v1/app/skills/{key}/delete"),
                 Some(token),
                 Some(json!({})),
             )

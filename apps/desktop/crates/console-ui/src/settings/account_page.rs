@@ -129,7 +129,6 @@ pub struct SkillRow {
 #[derive(Clone, Debug, Default)]
 pub struct SkillsPage {
     pub skills: Vec<SkillRow>,
-    pub deleted: Vec<(String, String)>,
     pub selected: Option<String>,
     /// The first-sync pop-up: lines to show, or none.
     pub import: Option<Vec<String>>,
@@ -174,7 +173,6 @@ pub struct AccountPage {
     pub on_skill_select: OnId,
     pub on_skill_close: OnClick,
     pub on_skill_delete: OnId,
-    pub on_skill_restore: OnId,
     pub on_skill_import_done: OnClick,
     pub on_open: OnId,
     pub on_back: OnClick,
@@ -737,36 +735,13 @@ fn skills_page(theme: &Theme, s: &SkillsPage, page: &AccountPage) -> gpui::Div {
                 .child("No skills yet. Add one to ~/.agents/skills on any server."),
         );
     }
-    let mut left = div()
+    let left = div()
         .flex()
         .flex_col()
         .gap(px(14.0))
         .flex_1()
         .min_w_0()
         .child(list);
-    if !s.deleted.is_empty() {
-        let mut gone = card(theme);
-        for (i, (key, name)) in s.deleted.iter().enumerate() {
-            let restore = page.on_skill_restore.clone();
-            let key = key.clone();
-            gone = gone.child(
-                row(theme, i)
-                    .child(row_text(
-                        theme,
-                        name.clone(),
-                        "Deleted. Restorable for 30 days",
-                        theme.text_secondary,
-                    ))
-                    .child(quiet_button(
-                        theme,
-                        ElementId::from(format!("restore-skill-{key}")),
-                        "Restore",
-                        move |w, cx| restore(key.clone(), w, cx),
-                    )),
-            );
-        }
-        left = left.child(section(theme, "Recently deleted", None::<gpui::Div>, gone));
-    }
     let fact = |label: &'static str, value: String| {
         div()
             .flex()

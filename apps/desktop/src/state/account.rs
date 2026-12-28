@@ -1041,13 +1041,13 @@ impl ConsoleDesktopApp {
     }
 
     /// `action` is `delete` or `restore`.
-    pub fn skill_action(&mut self, key: String, action: &'static str, cx: &mut Context<Self>) {
+    pub fn delete_skill(&mut self, key: String, cx: &mut Context<Self>) {
         let Some(session) = self.account.read(cx).session.clone() else {
             return;
         };
         cx.spawn(async move |entity, cx| {
             let result = AccountApi::default()
-                .skill_action(&session.token, &key, action)
+                .delete_skill(&session.token, &key)
                 .await;
             let _ = cx.update(|cx| {
                 if let Some(app) = entity.upgrade() {

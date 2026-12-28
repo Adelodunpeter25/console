@@ -62,12 +62,9 @@ fun SkillsPage(
     var error by remember { mutableStateOf<String?>(null) }
     val open = skills.skills.firstOrNull { it.key == openKey }
 
-    fun act(
-        key: String,
-        action: String,
-    ) {
+    fun delete(key: String) {
         AppContainer.actionScope.launch {
-            runCatching { AppContainer.accountRepository.skillAction(key, action) }.onFailure { error = it.message }
+            runCatching { AppContainer.accountRepository.deleteSkill(key) }.onFailure { error = it.message }
             openKey = null
             onChanged()
         }
@@ -127,28 +124,6 @@ fun SkillsPage(
                             }
                         }
                     }
-                    if (skills.deleted.isNotEmpty()) {
-                        Column(Modifier.padding(top = 20.dp)) {
-                            Section("Recently deleted") {
-                                skills.deleted.forEachIndexed { i, d ->
-                                    if (i > 0) SectionDivider()
-                                    Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        Column(Modifier.weight(1f)) {
-                                            Text(d.name, color = NewTheme.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Medium)
-                                            Text("Restorable for 30 days", color = NewTheme.TextSecondary, fontSize = 13.sp, modifier = Modifier.padding(top = 2.dp))
-                                        }
-                                        Text(
-                                            "Restore",
-                                            color = NewTheme.Accent,
-                                            fontSize = 14.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            modifier = Modifier.clickable { act(d.key, "restore") }.padding(8.dp),
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
                 }
             }
             PageHeader(title = "Skills", blurred = true, onBack = onBack, modifier = Modifier.align(Alignment.TopCenter))
@@ -163,10 +138,10 @@ fun SkillsPage(
             onDelete = {
                 confirmAlert(
                     "Delete ${skill.name}?",
-                    "It is removed from your account and from the copies on your servers. You can restore it for 30 days.",
+                    "It is removed from your account and from the copies on your servers. This can't be undone.",
                     listOf(
                         ConfirmButton("Cancel", cancel = true),
-                        ConfirmButton("Delete", destructive = true) { act(skill.key, "delete") },
+                        ConfirmButton("Delete", destructive = true) { delete(skill.key) },
                     ),
                 )
             },

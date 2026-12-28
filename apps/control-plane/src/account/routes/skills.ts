@@ -21,10 +21,8 @@ export async function listSkills(accountId: string): Promise<Response> {
 	return ok(await account(accountId).listSkills());
 }
 
-export async function skillRoute(accountId: string, key: string, action: string): Promise<Response> {
-	const acct = account(accountId);
-	const done = action === "delete" ? await acct.deleteSkill(key) : await acct.restoreSkill(key);
-	return done ? ok({ ok: true }) : notFound("skill");
+export async function skillRoute(accountId: string, key: string): Promise<Response> {
+	return (await account(accountId).deleteSkill(key)) ? ok({ ok: true }) : notFound("skill");
 }
 
 export async function dismissSkillImport(accountId: string): Promise<Response> {

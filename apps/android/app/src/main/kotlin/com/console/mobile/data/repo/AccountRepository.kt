@@ -219,10 +219,7 @@ class AccountRepository(
 
     suspend fun skills() = withContext(Dispatchers.IO) { withToken { api.skills(it) } }
 
-    suspend fun skillAction(
-        key: String,
-        action: String,
-    ) = withContext(Dispatchers.IO) { withToken { api.skillAction(it, key, action) } }
+    suspend fun deleteSkill(key: String) = withContext(Dispatchers.IO) { withToken { api.deleteSkill(it, key) } }
 
     suspend fun dismissSkillImport() = withContext(Dispatchers.IO) { withToken { api.dismissSkillImport(it) } }
 

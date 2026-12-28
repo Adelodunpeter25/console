@@ -61,8 +61,8 @@ async function appRoute(request: Request, path: string): Promise<Response> {
 	if (device && request.method === "POST")
 		return deviceRoute(request, accountId, decodeURIComponent(device[1]!), device[2]!);
 
-	const skill = /^\/v1\/app\/skills\/([a-z0-9-]+)\/(delete|restore)$/.exec(path);
-	if (skill && request.method === "POST") return skillRoute(accountId, skill[1]!, skill[2]!);
+	const skill = /^\/v1\/app\/skills\/([a-z0-9-]+)\/delete$/.exec(path);
+	if (skill && request.method === "POST") return skillRoute(accountId, skill[1]!);
 
 	const server = /^\/v1\/app\/servers\/([0-9a-f]+)(?:\/(rename|revoke))?$/.exec(path);
 	if (server) return (await serverRoute(request, accountId, server[1]!, server[2])) ?? noRoute();

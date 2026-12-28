@@ -104,13 +104,11 @@ class AccountApi(
     fun skills(token: String): com.console.mobile.data.account.AccountSkills =
         call("GET", "/v1/app/skills", com.console.mobile.data.account.AccountSkills.serializer(), token)!!
 
-    /** [action] is delete or restore. */
-    fun skillAction(
+    fun deleteSkill(
         token: String,
         key: String,
-        action: String,
     ) {
-        call<Unit>("POST", "/v1/app/skills/" + key + "/" + action, null, token)
+        call<Unit>("POST", "/v1/app/skills/" + key + "/delete", null, token)
     }
 
     fun dismissSkillImport(token: String) {

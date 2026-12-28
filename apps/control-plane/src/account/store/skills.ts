@@ -2,7 +2,6 @@ import { ServerStore } from "./servers.ts";
 
 const MAX_BYTES = 64 * 1024;
 const MAX_SKILLS = 300;
-const UNDO_MS = 30 * 24 * 3600 * 1000;
 
 export const skillKey = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 64);
 
@@ -35,7 +34,6 @@ export class SkillStore extends ServerStore {
 
 	syncSkills(serverId: string, firstSync: boolean, local: LocalSkill[], applied: Record<string, number>) {
 		const now = Date.now();
-		this.sql.exec("DELETE FROM skills WHERE deleted_at IS NOT NULL AND deleted_at < ?", now - UNDO_MS);
 		const summary = this.ctx.storage.kv.get<ImportSummary>("skills_import") ?? { added: [], conflicts: [] };
 		const from = this.serverName(serverId);
 		let changed = false;
@@ -100,7 +98,6 @@ export class SkillStore extends ServerStore {
 		});
 		return {
 			skills: rows.filter((r) => !r.deleted_at).map(view),
-			deleted: rows.filter((r) => r.deleted_at).map((r) => ({ key: r.name_key, name: r.name, deleted_at: r.deleted_at })),
 			servers_total: servers.length,
 			import: this.ctx.storage.kv.get<ImportSummary>("skills_import") ?? null,
 		};
@@ -108,13 +105,6 @@ export class SkillStore extends ServerStore {
 
 	deleteSkill(key: string): boolean {
 		const r = this.sql.exec("UPDATE skills SET deleted_at = ? WHERE name_key = ? AND deleted_at IS NULL", Date.now(), key);
-		if (r.rowsWritten === 0) return false;
-		this.bump();
-		return true;
-	}
-
-	restoreSkill(key: string): boolean {
-		const r = this.sql.exec("UPDATE skills SET deleted_at = NULL, version = version + 1, updated_at = ? WHERE name_key = ? AND deleted_at IS NOT NULL", Date.now(), key);
 		if (r.rowsWritten === 0) return false;
 		this.bump();
 		return true;

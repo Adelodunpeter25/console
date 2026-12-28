@@ -1108,12 +1108,6 @@ impl Render for SettingsWindow {
                                 }
                             })
                             .collect(),
-                        deleted: account
-                            .skills
-                            .deleted
-                            .iter()
-                            .map(|d| (d.key.clone(), d.name.clone()))
-                            .collect(),
                         selected: account.skill_selected.clone(),
                         import: account.skills.import.as_ref().map(|i| {
                             let mut lines = vec![format!(
@@ -1319,14 +1313,6 @@ impl Render for SettingsWindow {
                             }
                         })
                     },
-                    on_skill_restore: {
-                        let app_handle = self.app.clone();
-                        Rc::new(move |key, _w, cx| {
-                            if let Some(app) = app_handle.upgrade() {
-                                app.update(cx, |this, cx| this.skill_action(key, "restore", cx));
-                            }
-                        })
-                    },
                     on_skill_delete: {
                         let app_handle = self.app.clone();
                         Rc::new(move |key: String, window, cx| {
@@ -1346,13 +1332,13 @@ impl Render for SettingsWindow {
                             let reply = window.prompt(
                                 gpui::PromptLevel::Warning,
                                 &format!("Delete {name}?"),
-                                Some("It is removed from your account and from the copies on your servers. You can restore it for 30 days."),
+                                Some("It is removed from your account and from the copies on your servers. This can't be undone."),
                                 &["Delete", "Cancel"],
                                 cx,
                             );
                             cx.spawn(async move |cx| {
                                 if reply.await.ok() == Some(0) {
-                                    app.update(cx, |this, cx| this.skill_action(key, "delete", cx));
+                                    app.update(cx, |this, cx| this.delete_skill(key, cx));
                                 }
                             })
                             .detach();
