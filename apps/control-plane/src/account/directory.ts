@@ -33,6 +33,13 @@ export class Directory extends DurableObject {
 		this.sql.exec("DELETE FROM emails WHERE email = ? AND account_id = ?", email, accountId);
 	}
 
+	/** Drops every index entry of a deleted account. */
+	forget(accountId: string): void {
+		this.sql.exec("DELETE FROM emails WHERE account_id = ?", accountId);
+		this.sql.exec("DELETE FROM servers WHERE account_id = ?", accountId);
+		this.sql.exec("DELETE FROM codes WHERE account_id = ?", accountId);
+	}
+
 	lookupEmail(email: string): string | null {
 		return (
 			this.sql

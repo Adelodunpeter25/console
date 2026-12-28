@@ -20,6 +20,7 @@ const PUBLIC: Record<string, (request: Request) => Promise<Response>> = {
 	"POST /v1/auth/logout": logout,
 	"GET /v1/me": me,
 	"PATCH /v1/me": me,
+	"DELETE /v1/me": me,
 	"POST /v1/enroll/request": enrollRequest,
 	"GET /v1/enroll/status": enrollStatus,
 	"POST /v1/enroll/code": enrollRedeem,
