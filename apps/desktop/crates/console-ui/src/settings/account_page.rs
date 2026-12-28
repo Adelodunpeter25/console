@@ -130,7 +130,6 @@ pub struct SkillsPage {
     pub skills: Vec<SkillRow>,
     pub deleted: Vec<(String, String)>,
     pub selected: Option<String>,
-    pub summary: String,
     /// The first-sync pop-up: lines to show, or none.
     pub import: Option<Vec<String>>,
 }
@@ -721,7 +720,6 @@ fn skills_page(theme: &Theme, s: &SkillsPage, page: &AccountPage) -> gpui::Div {
         .gap(px(14.0))
         .w(px(360.0))
         .flex_none()
-        .child(note(theme, s.summary.clone()))
         .child(list);
     if !s.deleted.is_empty() {
         let mut gone = card(theme);
@@ -777,17 +775,8 @@ fn skills_page(theme: &Theme, s: &SkillsPage, page: &AccountPage) -> gpui::Div {
                             delete(key.clone(), w, cx)
                         })),
                 )
+                .child(note(theme, skill.description.clone()))
                 .child(note(theme, skill.meta.clone()))
-                .child(
-                    card(theme).child(
-                        div()
-                            .p(px(16.0))
-                            .font_family(MONO_FAMILY)
-                            .text_size(px(12.5))
-                            .text_color(theme.text)
-                            .child(skill.content.clone()),
-                    ),
-                )
                 .child(note(
                     theme,
                     "To change a skill, edit its file on any server. It reaches your other servers within a few minutes.",

@@ -1079,7 +1079,9 @@ impl Render for SettingsWindow {
                 let skills_summary = {
                     let n = account.skills.skills.len();
                     let word = if n == 1 { "skill" } else { "skills" };
-                    format!("{n} {word} · on {} servers", account.skills.servers_total)
+                    let total = account.skills.servers_total;
+                    let servers = if total == 1 { "server" } else { "servers" };
+                    format!("{n} {word} · on {total} {servers}")
                 };
                 let skills_page = account.skills_open.then(|| {
                     let total = account.skills.servers_total;
@@ -1115,11 +1117,14 @@ impl Render for SettingsWindow {
                             .map(|d| (d.key.clone(), d.name.clone()))
                             .collect(),
                         selected: account.skill_selected.clone(),
-                        summary: "Personal skills, kept on your account and copied to every server. Project skills stay with the project.".to_string(),
                         import: account.skills.import.as_ref().map(|i| {
                             let mut lines = vec![format!(
                                 "{} skills were already on your servers. They are now on your account and copied to every server.",
-                                i.added.len() + i.conflicts.len()
+                                i.added
+                                    .iter()
+                                    .chain(i.conflicts.iter().map(|c| &c.name))
+                                    .collect::<std::collections::HashSet<_>>()
+                                    .len()
                             )];
                             for c in &i.conflicts {
                                 lines.push(format!("{} was different on two servers. Kept the newest, from {}.", c.name, c.from));

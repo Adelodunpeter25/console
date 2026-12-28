@@ -80,26 +80,6 @@ fun SkillsPage(
         }
     }
 
-    if (open != null) {
-        BackHandler { openKey = null }
-        SkillDetails(
-            skill = open,
-            total = skills.serversTotal,
-            onBack = { openKey = null },
-            onDelete = {
-                confirmAlert(
-                    "Delete ${open.name}?",
-                    "It is removed from your account and from the copies on your servers. You can restore it for 30 days.",
-                    listOf(
-                        ConfirmButton("Cancel", cancel = true),
-                        ConfirmButton("Delete", destructive = true) { act(open.key, "delete") },
-                    ),
-                )
-            },
-        )
-        return
-    }
-
     ProvideHazeState { hazeState ->
         Box(Modifier.fillMaxSize().background(NewTheme.Background)) {
             PullToRefreshBox(isRefreshing = refreshing, onRefresh = onRefresh, modifier = Modifier.fillMaxSize()) {
@@ -118,7 +98,7 @@ fun SkillsPage(
                         modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
                     )
                     error?.let { Text(it, color = NewTheme.Danger, fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp)) }
-                    Section("Skills") {
+                    SectionCard {
                         if (skills.skills.isEmpty()) {
                             Text(
                                 "No skills yet. Add one to ~/.agents/skills on any server.",
@@ -175,10 +155,28 @@ fun SkillsPage(
         }
     }
 
+    open?.let { skill ->
+        SkillSheet(
+            skill = skill,
+            total = skills.serversTotal,
+            onDismiss = { openKey = null },
+            onDelete = {
+                confirmAlert(
+                    "Delete ${skill.name}?",
+                    "It is removed from your account and from the copies on your servers. You can restore it for 30 days.",
+                    listOf(
+                        ConfirmButton("Cancel", cancel = true),
+                        ConfirmButton("Delete", destructive = true) { act(skill.key, "delete") },
+                    ),
+                )
+            },
+        )
+    }
+
     skills.import?.let { import ->
         BaseSheet(onDismiss = ::dismissImport, title = "Found skills on your servers") {
             Text(
-                "${import.added.size + import.conflicts.size} skills were already on your servers. They are now on your account and copied to every server.",
+                "${(import.added + import.conflicts.map { it.name }).toSet().size} skills were already on your servers. They are now on your account and copied to every server.",
                 color = NewTheme.TextSecondary,
                 fontSize = 14.sp,
             )
@@ -201,61 +199,36 @@ fun SkillsPage(
 }
 
 @Composable
-private fun SkillDetails(
+private fun SkillSheet(
     skill: AccountSkill,
     total: Int,
-    onBack: () -> Unit,
+    onDismiss: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    ProvideHazeState { hazeState ->
-        Box(Modifier.fillMaxSize().background(NewTheme.Background)) {
-            Column(
-                Modifier
-                    .fillMaxSize()
-                    .hazeSource(state = hazeState)
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp)
-                    .padding(top = PageHeaderHeight, bottom = PageBottomPadding),
-            ) {
-                Section("Skill") {
-                    SectionCard {
-                        Fact("Version", skill.version.toString())
-                        SectionDivider()
-                        Fact("Last changed", formatTimeAgo(skill.updatedAt) + if (skill.updatedBy.isNotBlank()) " · ${skill.updatedBy}" else "")
-                        SectionDivider()
-                        Fact("Servers", "${skill.serversSynced} of $total")
-                    }
-                }
-                Column(Modifier.padding(top = 20.dp)) {
-                    Section("Instructions") {
-                        SectionCard {
-                            Text(
-                                skill.content,
-                                color = NewTheme.TextPrimary,
-                                fontSize = 12.5.sp,
-                                fontFamily = ConsoleMonoFamily,
-                                lineHeight = 20.sp,
-                                modifier = Modifier.padding(18.dp),
-                            )
-                        }
-                    }
-                }
-                Text(
-                    "To change a skill, edit its file on any server. It reaches your other servers within a few minutes.",
-                    color = NewTheme.TextSecondary,
-                    fontSize = 13.sp,
-                    modifier = Modifier.padding(start = 4.dp, top = 12.dp),
-                )
-                ActionButton(
-                    "Delete",
-                    onDelete,
-                    kind = ActionButtonKind.Danger,
-                    surface = NewTheme.Raised,
-                    modifier = Modifier.fillMaxWidth().padding(top = 24.dp),
-                )
-            }
-            PageHeader(title = skill.name, blurred = true, onBack = onBack, modifier = Modifier.align(Alignment.TopCenter))
+    BaseSheet(onDismiss = onDismiss, title = skill.name) {
+        if (skill.description.isNotBlank()) {
+            Text(skill.description, color = NewTheme.TextSecondary, fontSize = 14.sp, modifier = Modifier.padding(bottom = 14.dp))
         }
+        SectionCard {
+            Fact("Version", skill.version.toString())
+            SectionDivider()
+            Fact("Last changed", formatTimeAgo(skill.updatedAt) + if (skill.updatedBy.isNotBlank()) " · ${skill.updatedBy}" else "")
+            SectionDivider()
+            Fact("Servers", "${skill.serversSynced} of $total")
+        }
+        Text(
+            "To change a skill, edit its file on any server. It reaches your other servers within a few minutes.",
+            color = NewTheme.TextSecondary,
+            fontSize = 13.sp,
+            modifier = Modifier.padding(start = 4.dp, top = 12.dp),
+        )
+        ActionButton(
+            "Delete",
+            onDelete,
+            kind = ActionButtonKind.Danger,
+            surface = NewTheme.Raised,
+            modifier = Modifier.fillMaxWidth().padding(top = 20.dp),
+        )
     }
 }
 

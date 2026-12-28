@@ -290,7 +290,7 @@ fun AccountSettings(onBack: () -> Unit) {
                         ) {
                             RowText(
                                 "Account skills",
-                                "$skillCount ${if (skillCount == 1) "skill" else "skills"} · on ${overview.skills.serversTotal} servers",
+                                "$skillCount ${if (skillCount == 1) "skill" else "skills"} · on ${overview.skills.serversTotal} ${if (overview.skills.serversTotal == 1) "server" else "servers"}",
                                 modifier = Modifier.weight(1f),
                             )
                             Icon(TablerIcons.Outline.ChevronRight, contentDescription = null, tint = NewTheme.TextMuted, modifier = Modifier.size(20.dp))
