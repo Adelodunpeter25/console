@@ -320,13 +320,13 @@ func browserCatalog() []browserMethodDef {
 		{
 			name: "waitFor", description: "Wait until a CSS selector, visible text or URL substring appears (all given conditions must hold); networkIdle waits for requests to settle, response waits for a request whose URL contains the value. Returns {ok, url, title}.",
 			args: map[string]browserArgSpec{
-				"selector":  arg("string", "CSS selector to wait for"),
-				"text":      arg("string", "visible page text to wait for"),
+				"selector":    arg("string", "CSS selector to wait for"),
+				"text":        arg("string", "visible page text to wait for"),
 				"url":         arg("string", "URL substring to wait for"),
 				"networkIdle": arg("boolean", "wait until no requests are in flight for a short quiet window"),
 				"response":    arg("string", "wait for a completed request whose URL contains this (must arrive after the wait starts)"),
-				"timeoutMs": arg("integer", "wait budget, default 10000, max 60000"),
-				"tabId":     arg("string", "target tab id"),
+				"timeoutMs":   arg("integer", "wait budget, default 10000, max 60000"),
+				"tabId":       arg("string", "target tab id"),
 			},
 			handler: (*JSRuntime).waitFor,
 			sample:  `{selector: ".result", timeoutMs: 10000}`,
@@ -1078,10 +1078,10 @@ func (r *JSRuntime) network(ctx context.Context, args map[string]any) (any, erro
 	}
 	res, err := r.callAction(ctx, tools.BrowserActionRequest{
 		Action: "network", TabID: row.ID,
-		Since: argIntOr(args, "since", 0),
+		Since:       argIntOr(args, "since", 0),
 		URLContains: argStringOr(args, "urlContains", ""),
-		Status: int(argIntOr(args, "status", 0)),
-		Limit: int(argIntOr(args, "limit", 0)),
+		Status:      int(argIntOr(args, "status", 0)),
+		Limit:       int(argIntOr(args, "limit", 0)),
 	})
 	if err != nil {
 		return nil, err

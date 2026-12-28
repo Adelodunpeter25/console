@@ -29,12 +29,12 @@ type BrowserActionRequest struct {
 	AcceptDialog bool `json:"acceptDialog,omitempty"`
 	// network/console reads: only entries with Seq greater than Since are
 	// returned, so a cursor from an earlier read resumes where it left off.
-	Since int64 `json:"since,omitempty"`
-	WaitNetworkIdle bool `json:"waitNetworkIdle,omitempty"`
-	WaitResponse string `json:"waitResponse,omitempty"`
-	Status int `json:"status,omitempty"`
-	Level string `json:"level,omitempty"`
-	Limit int `json:"limit,omitempty"`
+	Since           int64  `json:"since,omitempty"`
+	WaitNetworkIdle bool   `json:"waitNetworkIdle,omitempty"`
+	WaitResponse    string `json:"waitResponse,omitempty"`
+	Status          int    `json:"status,omitempty"`
+	Level           string `json:"level,omitempty"`
+	Limit           int    `json:"limit,omitempty"`
 }
 
 // BrowserActionResult is the outcome of one low-level page action.

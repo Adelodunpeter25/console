@@ -465,4 +465,3 @@ func (d *debugLog) responseSince(since int64, urlContains string) (netEntry, boo
 	}
 	return netEntry{}, false
 }
-
