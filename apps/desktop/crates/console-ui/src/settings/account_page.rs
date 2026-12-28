@@ -118,7 +118,8 @@ pub struct SkillRow {
     pub name: String,
     pub description: String,
     pub content: String,
-    pub meta: String,
+    pub version: String,
+    pub changed: String,
     /// Whether every server has this version.
     pub synced: bool,
     pub servers: String,
@@ -171,6 +172,7 @@ pub struct AccountPage {
     pub on_skills: OnClick,
     pub on_skills_back: OnClick,
     pub on_skill_select: OnId,
+    pub on_skill_close: OnClick,
     pub on_skill_delete: OnId,
     pub on_skill_restore: OnId,
     pub on_skill_import_done: OnClick,
@@ -679,14 +681,25 @@ fn skills_page(theme: &Theme, s: &SkillsPage, page: &AccountPage) -> gpui::Div {
         false,
         move |w, cx| back(w, cx),
     );
+    let refresh = page.on_refresh.clone();
+    let refresh = quiet_button(
+        theme,
+        "skills-refresh",
+        if page.loading {
+            "Refreshing…"
+        } else {
+            "Refresh"
+        },
+        move |w, cx| refresh(w, cx),
+    );
     let mut list = card(theme);
     for (i, skill) in s.skills.iter().enumerate() {
         let select = page.on_skill_select.clone();
         let key = skill.key.clone();
-        let line = if skill.synced {
-            skill.description.clone()
+        let dot = if skill.synced {
+            theme.success
         } else {
-            format!("{} · on {}", skill.description, skill.servers)
+            theme.warning
         };
         list = list.child(
             row(theme, i)
@@ -701,9 +714,19 @@ fn skills_page(theme: &Theme, s: &SkillsPage, page: &AccountPage) -> gpui::Div {
                 .child(row_text(
                     theme,
                     skill.name.clone(),
-                    line,
+                    skill.description.clone(),
                     theme.text_secondary,
-                )),
+                ))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(6.0))
+                        .text_size(px(12.0))
+                        .text_color(theme.text_secondary)
+                        .child(div().w(px(7.0)).h(px(7.0)).rounded_full().bg(dot))
+                        .child(skill.servers.clone()),
+                ),
         );
     }
     if s.skills.is_empty() {
@@ -718,8 +741,8 @@ fn skills_page(theme: &Theme, s: &SkillsPage, page: &AccountPage) -> gpui::Div {
         .flex()
         .flex_col()
         .gap(px(14.0))
-        .w(px(360.0))
-        .flex_none()
+        .flex_1()
+        .min_w_0()
         .child(list);
     if !s.deleted.is_empty() {
         let mut gone = card(theme);
@@ -744,20 +767,34 @@ fn skills_page(theme: &Theme, s: &SkillsPage, page: &AccountPage) -> gpui::Div {
         }
         left = left.child(section(theme, "Recently deleted", None::<gpui::Div>, gone));
     }
-    let right = match s
+    let fact = |label: &'static str, value: String| {
+        div()
+            .flex()
+            .justify_between()
+            .gap(px(12.0))
+            .text_size(px(12.0))
+            .child(div().text_color(theme.text_tertiary).child(label))
+            .child(div().text_color(theme.text).child(value))
+    };
+    let panel = s
         .selected
         .as_ref()
         .and_then(|k| s.skills.iter().find(|x| &x.key == k))
-    {
-        Some(skill) => {
+        .map(|skill| {
             let delete = page.on_skill_delete.clone();
+            let close = page.on_skill_close.clone();
             let key = skill.key.clone();
             div()
                 .flex()
                 .flex_col()
                 .gap(px(14.0))
-                .flex_1()
-                .min_w_0()
+                .w(px(300.0))
+                .flex_none()
+                .p(px(18.0))
+                .rounded(px(12.0))
+                .border_1()
+                .border_color(theme.border)
+                .bg(theme.raised)
                 .child(
                     div()
                         .flex()
@@ -766,36 +803,72 @@ fn skills_page(theme: &Theme, s: &SkillsPage, page: &AccountPage) -> gpui::Div {
                         .child(
                             div()
                                 .flex_1()
+                                .min_w_0()
                                 .text_size(px(16.0))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(theme.text)
                                 .child(skill.name.clone()),
                         )
-                        .child(danger_button(theme, "skill-delete", "Delete", move |w, cx| {
-                            delete(key.clone(), w, cx)
-                        })),
+                        .child(
+                            div()
+                                .id("skill-close")
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .w(px(28.0))
+                                .h(px(28.0))
+                                .rounded(px(8.0))
+                                .cursor_pointer()
+                                .hover(|s| s.bg(theme.overlay_strong))
+                                .on_mouse_down(gpui::MouseButton::Left, move |_, w, cx| {
+                                    close(w, cx)
+                                })
+                                .child(app_icon(IconName::X, 14.0, theme.text_secondary)),
+                        ),
                 )
                 .child(note(theme, skill.description.clone()))
-                .child(note(theme, skill.meta.clone()))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(10.0))
+                        .pt(px(14.0))
+                        .border_t_1()
+                        .border_color(theme.border)
+                        .child(fact("Version", skill.version.clone()))
+                        .child(fact("Last changed", skill.changed.clone()))
+                        .child(fact("On servers", skill.servers.clone())),
+                )
                 .child(note(
                     theme,
-                    "To change a skill, edit its file on any server. It reaches your other servers within a few minutes.",
+                    "To change a skill, edit its file on any server.",
                 ))
-        }
-        None => div()
-            .flex_1()
-            .text_size(px(12.5))
-            .text_color(theme.text_secondary)
-            .child("Select a skill to read it."),
+                .child(danger_button(
+                    theme,
+                    "skill-delete",
+                    "Delete",
+                    move |w, cx| delete(key.clone(), w, cx),
+                ))
+        });
+    let summary = if page.skills_summary.is_empty() {
+        String::new()
+    } else {
+        page.skills_summary.clone()
     };
-    ui_page(
-        theme,
-        "Skills",
-        "Personal skills, kept on your account and copied to every server. Project skills stay with the project.",
-        None,
+    let actions = div()
+        .flex()
+        .items_center()
+        .gap(px(8.0))
+        .child(back)
+        .child(refresh);
+    ui_page(theme, "Skills", summary, Some(actions.into_any_element())).child(
+        div()
+            .flex()
+            .items_start()
+            .gap(px(20.0))
+            .child(left)
+            .children(panel),
     )
-    .child(back)
-    .child(div().flex().gap(px(20.0)).child(left).child(right))
 }
 
 fn skills_import_modal(theme: &Theme, lines: &[String], done: &OnClick) -> gpui::AnyElement {

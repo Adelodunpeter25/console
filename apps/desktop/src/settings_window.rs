@@ -1097,16 +1097,14 @@ impl Render for SettingsWindow {
                                     name: s.name.clone(),
                                     description: s.description.clone(),
                                     content: s.content.clone(),
-                                    meta: format!(
-                                        "Version {} · changed {}{} · on {} of {} servers",
-                                        s.version,
+                                    version: s.version.to_string(),
+                                    changed: format!(
+                                        "{}{}",
                                         console_shared::time::format_time_ago(s.updated_at, now, "a while ago"),
-                                        if s.updated_by.is_empty() { String::new() } else { format!(" on {}", s.updated_by) },
-                                        s.servers_synced,
-                                        total
+                                        if s.updated_by.is_empty() { String::new() } else { format!(" · {}", s.updated_by) },
                                     ),
                                     synced,
-                                    servers: format!("{} of {} servers", s.servers_synced, total),
+                                    servers: format!("{} of {}", s.servers_synced, total),
                                 }
                             })
                             .collect(),
@@ -1310,6 +1308,14 @@ impl Render for SettingsWindow {
                         Rc::new(move |key, _w, cx| {
                             if let Some(app) = app_handle.upgrade() {
                                 app.update(cx, |this, cx| this.select_skill(Some(key), cx));
+                            }
+                        })
+                    },
+                    on_skill_close: {
+                        let app_handle = self.app.clone();
+                        Rc::new(move |_w, cx| {
+                            if let Some(app) = app_handle.upgrade() {
+                                app.update(cx, |this, cx| this.select_skill(None, cx));
                             }
                         })
                     },
