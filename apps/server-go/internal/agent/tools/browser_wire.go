@@ -35,6 +35,7 @@ type BrowserActionRequest struct {
 	Status          int    `json:"status,omitempty"`
 	Level           string `json:"level,omitempty"`
 	Limit           int    `json:"limit,omitempty"`
+	FullPage        bool   `json:"fullPage,omitempty"`
 }
 
 // BrowserActionResult is the outcome of one low-level page action.

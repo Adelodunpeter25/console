@@ -388,8 +388,22 @@ func browserCatalog() []browserMethodDef {
 			sample:  `{level: "error"}`,
 		},
 		{
-			name: "screenshot", description: "Capture the target tab as an image; make it the final expression so the image is attached.",
-			args:    map[string]browserArgSpec{"tabId": arg("string", "target tab id")},
+			name: "performance", description: "Read navigation timing, Web Vitals (LCP/CLS/INP/long tasks, buffered from page load) and resources sorted slowest-first. Returns {timing, vitals, resources, bufferErrors}.",
+			args: map[string]browserArgSpec{
+				"urlContains": arg("string", "only resources whose URL contains this"),
+				"minStatus":   arg("integer", "only resources with status at least this (404 shows failures; 0 = any)"),
+				"limit":       arg("integer", "maximum resources, default 100, max 500"),
+				"tabId":       arg("string", "target tab id"),
+			},
+			handler: (*JSRuntime).performance,
+			sample:  `{minStatus: 404}`,
+		},
+		{
+			name: "screenshot", description: "Capture the target tab as an image; fullPage captures beyond the viewport. Make it the final expression so the image is attached.",
+			args: map[string]browserArgSpec{
+				"fullPage": arg("boolean", "capture the full page height, not just the viewport"),
+				"tabId":    arg("string", "target tab id"),
+			},
 			handler: (*JSRuntime).screenshot,
 		},
 		{
@@ -1043,7 +1057,7 @@ func (r *JSRuntime) screenshot(ctx context.Context, args map[string]any) (any, e
 	if err != nil {
 		return nil, err
 	}
-	res, err := r.callAction(ctx, tools.BrowserActionRequest{Action: "screenshot", TabID: row.ID})
+	res, err := r.callAction(ctx, tools.BrowserActionRequest{Action: "screenshot", TabID: row.ID, FullPage: argBoolOr(args, "fullPage", false)})
 	if err != nil {
 		return nil, err
 	}
@@ -1109,6 +1123,25 @@ func (r *JSRuntime) consoleLog(ctx context.Context, args map[string]any) (any, e
 
 // parseDebugJSON decodes a network/console payload. On bad JSON it returns
 // the raw text so the model still sees something useful.
+// performance reads timing/vitals/resources via the manager, which
+// filters resources itself so raw entries never cross evaluate.
+func (r *JSRuntime) performance(ctx context.Context, args map[string]any) (any, error) {
+	row, err := r.resolveTarget(ctx, argStringOr(args, "tabId", ""))
+	if err != nil {
+		return nil, err
+	}
+	res, err := r.callAction(ctx, tools.BrowserActionRequest{
+		Action: "performance", TabID: row.ID,
+		URLContains: argStringOr(args, "urlContains", ""),
+		Status:      int(argIntOr(args, "minStatus", 0)),
+		Limit:       int(argIntOr(args, "limit", 0)),
+	})
+	if err != nil {
+		return nil, err
+	}
+	return parseDebugJSON(res.Result)
+}
+
 func parseDebugJSON(raw string) (any, error) {
 	var out map[string]any
 	if err := json.Unmarshal([]byte(raw), &out); err != nil {

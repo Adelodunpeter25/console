@@ -281,20 +281,27 @@ func (m *Manager) dispatch(ctx context.Context, sessionID string, req tools.Brow
 	case "console":
 		return m.handleConsole(ctx, sessionID, req)
 
+	case "performance":
+		return m.handlePerformance(ctx, sessionID, req)
+
 	case "screenshot":
 		entry, err := m.pickTab(sessionID, req.TabID)
 		if err != nil {
 			return tools.BrowserActionResult{Error: err.Error()}, nil
 		}
 		if m.abAvailable() {
-			if shot, err := m.abScreenshot(ctx, entry); err == nil && len(shot) > 0 {
+			if shot, err := m.abScreenshot(ctx, entry, req.FullPage); err == nil && len(shot) > 0 {
 				return m.screenshotResult(entry, shot), nil
 			}
 		}
 		var buf []byte
 		err = runWithTimeout(ctx, func() error {
 			var err error
-			buf, err = chromedp.Run(entry.ctx, chromedp.CaptureScreenshot())
+			if req.FullPage {
+				buf, err = chromedp.Run(entry.ctx, chromedp.FullScreenshot(100))
+			} else {
+				buf, err = chromedp.Run(entry.ctx, chromedp.CaptureScreenshot())
+			}
 			return err
 		})
 		if err != nil {
@@ -757,3 +764,59 @@ func (m *Manager) evalOnce(ctx context.Context, entry *tabEntry, script string) 
 	}
 	return out.Value, nil
 }
+
+// handlePerformance reads navigation timing plus buffered vitals from
+// the page in one evaluate, filtering resources server-side so the
+// agent never hauls raw entries through evaluate. Resources come from
+// the performance timeline (available after load); vitals come from
+// the pre-load observer buffer in perfInitJS.
+func (m *Manager) handlePerformance(ctx context.Context, sessionID string, req tools.BrowserActionRequest) (tools.BrowserActionResult, error) {
+	entry, err := m.pickTab(sessionID, req.TabID)
+	if err != nil {
+		return tools.BrowserActionResult{Error: err.Error()}, nil
+	}
+	if entry.away != "" {
+		return tools.BrowserActionResult{Error: "tab has no live page to measure"}, nil
+	}
+	limit := req.Limit
+	if limit <= 0 {
+		limit = 100
+	}
+	if limit > 500 {
+		limit = 500
+	}
+	script := fmt.Sprintf(perfReadJS, strings.TrimSpace(req.URLContains), req.Status, limit)
+	val, _, evalErr := m.runEval(ctx, entry, script)
+	if evalErr != nil {
+		return tools.BrowserActionResult{Error: cleanPageError(evalErr.Error())}, nil
+	}
+	return tools.BrowserActionResult{Result: val}, nil
+}
+
+// perfReadJS is an expression (no return needed) so both backends run it
+// as written. %q = urlContains, %d = min status (0 = any), %d = resource limit.
+const perfReadJS = `(() => {
+  const nav = (performance.getEntriesByType("navigation") || [])[0] || {};
+  const timing = {
+    domContentLoadedMs: Math.round(nav.domContentLoadedEventEnd || 0),
+    loadMs: Math.round(nav.loadEventEnd || 0),
+    responseStartMs: Math.round(nav.responseStart || 0),
+    transferSize: nav.transferSize || 0,
+    decodedBodySize: nav.decodedBodySize || 0,
+  };
+  const urlContains = %q;
+  const minStatus = %d;
+  let resources = performance.getEntriesByType("resource") || [];
+  if (urlContains) resources = resources.filter((r) => r.name && r.name.includes(urlContains));
+  if (minStatus > 0) resources = resources.filter((r) => (r.responseStatus || 0) >= minStatus);
+  resources = resources.slice().sort((a, b) => (b.duration || 0) - (a.duration || 0)).slice(0, %d);
+  const items = resources.map((r) => ({
+    url: r.name, initiatorType: r.initiatorType || "",
+    durationMs: Math.round(r.duration || 0),
+    transferSize: r.transferSize || 0,
+    status: r.responseStatus || 0,
+  }));
+  const buf = window.__consolePerf || { lcp: null, cls: [], inp: [], longtasks: [], errors: ["buffer missing (page predates capture)"] };
+  const clsTotal = buf.cls.reduce((s, e) => s + (e.value || 0), 0);
+  return JSON.stringify({ timing, vitals: { lcp: buf.lcp, cls: { total: +clsTotal.toFixed(4), shifts: buf.cls }, inp: buf.inp, longtasks: buf.longtasks }, resources: items, bufferErrors: buf.errors });
+})()`

@@ -351,7 +351,7 @@ func (m *Manager) abScroll(ctx context.Context, e *tabEntry, specText string) (s
 	return capResult(val), nil
 }
 
-func (m *Manager) abScreenshot(ctx context.Context, e *tabEntry) ([]byte, error) {
+func (m *Manager) abScreenshot(ctx context.Context, e *tabEntry, fullPage bool) ([]byte, error) {
 	if err := m.abEnsureBound(ctx, e); err != nil {
 		return nil, err
 	}
@@ -362,7 +362,12 @@ func (m *Manager) abScreenshot(ctx context.Context, e *tabEntry) ([]byte, error)
 	path := f.Name()
 	_ = f.Close()
 	defer os.Remove(path)
-	if _, err := m.abRun(ctx, e, "screenshot", path); err != nil {
+	args := []string{"screenshot"}
+	if fullPage {
+		args = append(args, "--full")
+	}
+	args = append(args, path)
+	if _, err := m.abRun(ctx, e, args...); err != nil {
 		return nil, err
 	}
 	return os.ReadFile(path)
