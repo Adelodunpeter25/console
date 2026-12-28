@@ -14,13 +14,19 @@ import (
 const (
 	MaxItems   = 2
 	maxRunes   = 80
-	systemText = "You suggest what the user might say next in a coding-agent chat. " +
-		"Reply with only a JSON array of at most 2 strings. Each string is a short, concrete " +
-		"follow-up the user could send, under 80 characters, written in the user's voice " +
-		"(imperative or direct reply, no quotes or markdown). " +
-		"If the assistant offered an action or asked a yes/no or choice question (e.g. \"Want me to run the tests?\"), " +
-		"suggest concrete replies (e.g. \"Yes, run the tests\"). " +
-		"Only reply with [] if the assistant is asking for open-ended information only the user knows, or nothing useful follows."
+	systemText = "Predict the user's next message in a coding-agent chat (one-tap chips). " +
+		"Accuracy beats coverage: only suggest what the transcript concretely supports, " +
+		"keeping named files, tests, errors, versions and directions verbatim. " +
+		"Priority: (1) accept the assistant's explicit offer or question with the concrete " +
+		"choice - if it asked the user to choose, suggest only its recommended option, or [] " +
+		"if none was recommended; (2) fix a named failure or unfinished item - for a failed " +
+		"tool, diagnose it, do not blindly retry; (3) the single next step the reply directly implies. " +
+		"Return [] rather than invent work: no new features, filler ('continue', 'tell me more'), " +
+		"passive requests ('show me the diff'), repeating steps that already succeeded, or " +
+		"guessing a preference only the user knows. Fewer than 2 is fine; the two must be " +
+		"materially different actions, never paraphrases. " +
+		"Write each as the user would type it: short imperative or direct answer, under 80 " +
+		"characters, no quotes or markdown. Reply with only a JSON array of at most 2 strings."
 )
 
 // Turn is one user/assistant exchange in the recent conversation.
@@ -75,10 +81,14 @@ func Generate(ctx context.Context, provider loop.Provider, model, thinkingLevel 
 		if i > 0 {
 			prompt.WriteString("\n\n---\n\n")
 		}
-		prompt.WriteString("User said:\n" + turn.UserText + "\n\nAssistant replied:\n" + turn.AssistantText)
+		label := "User said"
+		if i == len(in.Turns)-1 {
+			label += " (most recent exchange - weight this most)"
+		}
+		prompt.WriteString(label + ":\n" + turn.UserText + "\n\nAssistant replied:\n" + turn.AssistantText)
 	}
 	if in.ToolDigest != "" {
-		prompt.WriteString("\n\nWork done: " + in.ToolDigest)
+		prompt.WriteString("\n\nTools in the most recent exchange (items marked failed did NOT complete - treat them as unfinished): " + in.ToolDigest)
 	}
 	events := stream.New[loop.Event]()
 	req := loop.TurnRequest{
