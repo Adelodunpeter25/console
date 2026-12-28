@@ -490,7 +490,6 @@ fun RunVisuals(
     live: Boolean = false,
     expandedHtml: MutableMap<String, Boolean> = remember { mutableStateMapOf() },
     onOpenHtmlPreview: (com.console.mobile.data.model.HtmlArtifact) -> Unit = {},
-    onOpenHtmlEditor: (String) -> Unit = {},
 ) {
     activity.events.forEach { e ->
         if (e is ActivityEvent.ToolCallEvent) {
@@ -505,7 +504,6 @@ fun RunVisuals(
                     live = live,
                     expandedHtml = expandedHtml,
                     onOpenPreview = onOpenHtmlPreview,
-                    onOpenEditor = onOpenHtmlEditor,
                 )
             }
             e.result?.mcpApp?.let {

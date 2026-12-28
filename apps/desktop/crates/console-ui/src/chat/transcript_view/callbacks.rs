@@ -73,13 +73,13 @@ impl TranscriptView {
         self.rebuild_link_handler();
     }
 
-    pub fn set_on_open_html_editor(
+    /// Wire file-path links in markdown to the app's editor. (The HTML card's
+    /// Editor button is gone; this only serves linkified paths in messages.)
+    pub fn set_html_link_editor_opener(
         &mut self,
         handler: impl Fn(String, &mut Window, &mut App) + 'static,
     ) {
-        let handler: Rc<dyn Fn(String, &mut Window, &mut App) + 'static> = Rc::new(handler);
-        crate::markdown::render::set_html_link_editor(handler.clone());
-        self.on_open_html_editor = Some(handler);
+        crate::markdown::render::set_html_link_editor(Rc::new(handler));
     }
 
     /// Wire "Download" on a transcript file link to the app's local download.

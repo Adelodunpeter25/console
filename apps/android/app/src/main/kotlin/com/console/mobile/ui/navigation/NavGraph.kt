@@ -315,10 +315,6 @@ fun AppNavGraph() {
                                 path = route.path,
                                 title = route.title,
                                 onBack = { navController.popBackStack() },
-                                onOpenEditor = { path ->
-                                    AppContainer.appStateHolder.openFile(path, forceEditor = true)
-                                    navController.navigate(RouteFiles) { launchSingleTop = true }
-                                },
                                 onOpenExternalUrl = { openInBrowser(context, it) },
                             )
                         }

@@ -390,10 +390,13 @@ fn render_run_block(
     let visual_selection = view_ref.selection.clone();
     let visual_session_id = view_ref.session_id.clone();
     let on_open_browser = view_ref.on_open_html_browser.clone();
-    let on_open_editor = view_ref.on_open_html_editor.clone();
     let wheel_list = view_ref.list_state.clone();
     let on_wheel: crate::chat::html::WheelHandler =
         std::rc::Rc::new(move |dy| wheel_list.scroll_by(px(dy)));
+    let remeasure_list = view_ref.list_state.clone();
+    let on_remeasure: std::rc::Rc<dyn Fn()> = std::rc::Rc::new(move || {
+        remeasure_list.remeasure_items(0..remeasure_list.item_count());
+    });
     let run_id = block.run_id.clone();
     let mut segment = div().w_full().flex().flex_col().gap(px(6.0));
     if let Some(label) = block.divider_label {
@@ -439,7 +442,7 @@ fn render_run_block(
                 html,
             )
             .on_open_browser(on_open_browser.clone())
-            .on_open_editor(on_open_editor.clone())
+            .on_remeasure(Some(on_remeasure.clone()))
             .on_wheel(Some(on_wheel.clone()))
             .live(live)
         }))

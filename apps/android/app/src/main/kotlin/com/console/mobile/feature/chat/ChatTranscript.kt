@@ -60,7 +60,6 @@ internal fun ChatTranscript(
     onFork: (String) -> Unit,
     onReply: ((String) -> Unit)? = null,
     onOpenHtmlPreview: (com.console.mobile.data.model.HtmlArtifact) -> Unit = {},
-    onOpenHtmlEditor: (String) -> Unit = {},
     onExpandToolCall: (messageId: String, callId: String) -> Unit = { _, _ -> },
     // Space the composer and its pills occupy over the bottom of the list.
     bottomClearance: Dp = 120.dp,
@@ -190,7 +189,6 @@ internal fun ChatTranscript(
                                     live = isLastTurn && running,
                                     expandedHtml = expandedHtml,
                                     onOpenHtmlPreview = onOpenHtmlPreview,
-                                    onOpenHtmlEditor = onOpenHtmlEditor,
                                 )
                             }
                         }

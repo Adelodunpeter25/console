@@ -589,10 +589,6 @@ fun ChatScreen(
                                     },
                                     onReply = onReply,
                                     onOpenHtmlPreview = onOpenHtmlPreview,
-                                    onOpenHtmlEditor = { path ->
-                                        AppContainer.appStateHolder.openFile(path, forceEditor = true)
-                                        onOpenTab(MobileTab.Files)
-                                    },
                                     // The measured chrome already includes the keyboard inset it
                                     // lifts itself by, and the transcript is padded by that same
                                     // inset, so only the chrome's own height is added back.
