@@ -101,6 +101,22 @@ class AccountApi(
         call<Unit>("POST", "/v1/app/devices/$id/rename", null, token, buildJsonObject { put("name", name) }.toString())
     }
 
+    fun skills(token: String): com.console.mobile.data.account.AccountSkills =
+        call("GET", "/v1/app/skills", com.console.mobile.data.account.AccountSkills.serializer(), token)!!
+
+    /** [action] is delete or restore. */
+    fun skillAction(
+        token: String,
+        key: String,
+        action: String,
+    ) {
+        call<Unit>("POST", "/v1/app/skills/" + key + "/" + action, null, token)
+    }
+
+    fun dismissSkillImport(token: String) {
+        call<Unit>("POST", "/v1/app/skills/import/dismiss", null, token)
+    }
+
     fun setPushToken(
         token: String,
         pushToken: String,

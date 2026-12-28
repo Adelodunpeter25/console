@@ -81,6 +81,7 @@ type heartbeatReply struct {
 	TokenVersion int    `json:"token_version"`
 	AccountID    string `json:"account_id"`
 	Peers        []Peer `json:"peers"`
+	SkillsRev    int64  `json:"skills_revision"`
 }
 
 // Peer is another server on the same account.

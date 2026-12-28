@@ -97,6 +97,10 @@ func DiscoverSkills(roots Roots) []Skill {
 			byName[skill.Name] = skill
 		}
 	}
+	// Account skills beat this machine's own user skills of the same name.
+	for _, skill := range loadSkillsFromDir(filepath.Join(roots.Home, ".console", "sync"), LevelUser) {
+		byName[skill.Name] = skill
+	}
 	projectDirs := ProjectConfigDirs(roots.Cwd, roots.StopAt)
 	ordered := append([]AncestorDir{}, projectDirs...)
 	sort.Slice(ordered, func(i, j int) bool { return ordered[i].Depth > ordered[j].Depth })

@@ -36,6 +36,7 @@ private const val TOKEN_MIN_REUSE_MS = 60_000L
 /** What the Account page last learned, kept here so reopening it shows it at once. */
 data class AccountOverview(
     val devices: List<AccountDevice> = emptyList(),
+    val skills: com.console.mobile.data.account.AccountSkills = com.console.mobile.data.account.AccountSkills(),
     val pending: List<PendingEnrollment> = emptyList(),
     /** Server id to reachability; null while the first check runs. */
     val online: Map<String, Boolean?> = emptyMap(),
@@ -215,6 +216,15 @@ class AccountRepository(
         id: String,
         name: String,
     ) = withContext(Dispatchers.IO) { withToken { api.renameDevice(it, id, name) } }
+
+    suspend fun skills() = withContext(Dispatchers.IO) { withToken { api.skills(it) } }
+
+    suspend fun skillAction(
+        key: String,
+        action: String,
+    ) = withContext(Dispatchers.IO) { withToken { api.skillAction(it, key, action) } }
+
+    suspend fun dismissSkillImport() = withContext(Dispatchers.IO) { withToken { api.dismissSkillImport(it) } }
 
     suspend fun setPushToken(pushToken: String) = withContext(Dispatchers.IO) { withToken { api.setPushToken(it, pushToken) } }
 

@@ -50,6 +50,48 @@ data class AccountDevice(
     val current: Boolean = false,
 )
 
+/** One personal skill on the account. */
+@Serializable
+data class AccountSkill(
+    val key: String,
+    val name: String = "",
+    val description: String = "",
+    val content: String = "",
+    val version: Long = 0,
+    @SerialName("updated_at") val updatedAt: Long = 0,
+    @SerialName("updated_by") val updatedBy: String = "",
+    /** How many of the account's servers have this version. */
+    @SerialName("servers_synced") val serversSynced: Int = 0,
+)
+
+@Serializable
+data class DeletedSkill(
+    val key: String,
+    val name: String = "",
+    @SerialName("deleted_at") val deletedAt: Long = 0,
+)
+
+@Serializable
+data class SkillConflict(
+    val name: String,
+    val from: String = "",
+)
+
+/** What a server found on its own disk when it first joined the account. */
+@Serializable
+data class SkillImport(
+    val added: List<String> = emptyList(),
+    val conflicts: List<SkillConflict> = emptyList(),
+)
+
+@Serializable
+data class AccountSkills(
+    val skills: List<AccountSkill> = emptyList(),
+    val deleted: List<DeletedSkill> = emptyList(),
+    @SerialName("servers_total") val serversTotal: Int = 0,
+    val import: SkillImport? = null,
+)
+
 /** A machine waiting for this account to approve it. */
 @Serializable
 data class PendingEnrollment(

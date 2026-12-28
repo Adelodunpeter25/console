@@ -1076,6 +1076,58 @@ impl Render for SettingsWindow {
                         internet: account.internet.get(&s.id).cloned().unwrap_or_default(),
                         update: account.updates.get(&s.id).cloned().unwrap_or_default(),
                     });
+                let skills_summary = {
+                    let n = account.skills.skills.len();
+                    let word = if n == 1 { "skill" } else { "skills" };
+                    format!("{n} {word} · on {} servers", account.skills.servers_total)
+                };
+                let skills_page = account.skills_open.then(|| {
+                    let total = account.skills.servers_total;
+                    console_ui::settings::SkillsPage {
+                        skills: account
+                            .skills
+                            .skills
+                            .iter()
+                            .map(|s| {
+                                let synced = s.servers_synced >= total;
+                                console_ui::settings::SkillRow {
+                                    key: s.key.clone(),
+                                    name: s.name.clone(),
+                                    description: s.description.clone(),
+                                    content: s.content.clone(),
+                                    meta: format!(
+                                        "Version {} · changed {}{} · on {} of {} servers",
+                                        s.version,
+                                        console_shared::time::format_time_ago(s.updated_at, now, "a while ago"),
+                                        if s.updated_by.is_empty() { String::new() } else { format!(" on {}", s.updated_by) },
+                                        s.servers_synced,
+                                        total
+                                    ),
+                                    synced,
+                                    servers: format!("{} of {} servers", s.servers_synced, total),
+                                }
+                            })
+                            .collect(),
+                        deleted: account
+                            .skills
+                            .deleted
+                            .iter()
+                            .map(|d| (d.key.clone(), d.name.clone()))
+                            .collect(),
+                        selected: account.skill_selected.clone(),
+                        summary: "Personal skills, kept on your account and copied to every server. Project skills stay with the project.".to_string(),
+                        import: account.skills.import.as_ref().map(|i| {
+                            let mut lines = vec![format!(
+                                "{} skills were already on your servers. They are now on your account and copied to every server.",
+                                i.added.len() + i.conflicts.len()
+                            )];
+                            for c in &i.conflicts {
+                                lines.push(format!("{} was different on two servers. Kept the newest, from {}.", c.name, c.from));
+                            }
+                            lines
+                        }),
+                    }
+                });
                 let on_open: Rc<dyn Fn(String, &mut Window, &mut App) + 'static> = {
                     let app_handle = self.app.clone();
                     Rc::new(move |id, _w, cx| {
@@ -1230,6 +1282,79 @@ impl Render for SettingsWindow {
                     pending: pending_rows(&account.pending),
                     servers,
                     detail,
+                    skills_page,
+                    skills_summary,
+                    on_skills: {
+                        let app_handle = self.app.clone();
+                        Rc::new(move |_w, cx| {
+                            if let Some(app) = app_handle.upgrade() {
+                                app.update(cx, |this, cx| this.show_skills_page(true, cx));
+                            }
+                        })
+                    },
+                    on_skills_back: {
+                        let app_handle = self.app.clone();
+                        Rc::new(move |_w, cx| {
+                            if let Some(app) = app_handle.upgrade() {
+                                app.update(cx, |this, cx| this.show_skills_page(false, cx));
+                            }
+                        })
+                    },
+                    on_skill_select: {
+                        let app_handle = self.app.clone();
+                        Rc::new(move |key, _w, cx| {
+                            if let Some(app) = app_handle.upgrade() {
+                                app.update(cx, |this, cx| this.select_skill(Some(key), cx));
+                            }
+                        })
+                    },
+                    on_skill_restore: {
+                        let app_handle = self.app.clone();
+                        Rc::new(move |key, _w, cx| {
+                            if let Some(app) = app_handle.upgrade() {
+                                app.update(cx, |this, cx| this.skill_action(key, "restore", cx));
+                            }
+                        })
+                    },
+                    on_skill_delete: {
+                        let app_handle = self.app.clone();
+                        Rc::new(move |key: String, window, cx| {
+                            let Some(app) = app_handle.upgrade() else {
+                                return;
+                            };
+                            let name = app
+                                .read(cx)
+                                .account
+                                .read(cx)
+                                .skills
+                                .skills
+                                .iter()
+                                .find(|s| s.key == key)
+                                .map(|s| s.name.clone())
+                                .unwrap_or_else(|| "this skill".to_string());
+                            let reply = window.prompt(
+                                gpui::PromptLevel::Warning,
+                                &format!("Delete {name}?"),
+                                Some("It is removed from your account and from the copies on your servers. You can restore it for 30 days."),
+                                &["Delete", "Cancel"],
+                                cx,
+                            );
+                            cx.spawn(async move |cx| {
+                                if reply.await.ok() == Some(0) {
+                                    app.update(cx, |this, cx| this.skill_action(key, "delete", cx));
+                                }
+                            })
+                            .detach();
+                        })
+                    },
+                    on_skill_import_done: {
+                        let app_handle = self.app.clone();
+                        Rc::new(move |_w, cx| {
+                            if let Some(app) = app_handle.upgrade() {
+                                app.update(cx, |this, cx| this.dismiss_skill_import(cx));
+                            }
+                        })
+                    },
                     on_open,
                     on_back,
                     on_update,

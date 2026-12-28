@@ -7,6 +7,7 @@ import (
 	"context"
 	notification "github.com/Adelodunpeter25/console/apps/server-go/internal/services/notification"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/push"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/skillsync"
 	"log/slog"
 	"net"
 	"net/http"
@@ -287,6 +288,11 @@ func Run() error {
 			slog.Warn("could not save the peer list", "error", err)
 		}
 	}
+	home, _ := os.UserHomeDir()
+	skillSync := &skillsync.Service{Account: account, Home: home, StateDir: utils.ConsoleStorageDir()}
+	account.OnSkills = skillSync.Notify
+	skillSync.Start()
+	defer skillSync.Close()
 	account.Start()
 	defer account.Close()
 	pushes := push.NewService(utils.ConsoleStorageDir(), account)

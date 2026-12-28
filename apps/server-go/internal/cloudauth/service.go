@@ -37,6 +37,8 @@ type Service struct {
 	Log  *slog.Logger
 	// OnPeers receives the account's other servers after each check-in.
 	OnPeers func([]Peer)
+	// OnSkills receives the account's skills revision after each check-in.
+	OnSkills func(int64)
 
 	mu      sync.Mutex
 	failed  bool
@@ -198,6 +200,9 @@ func (s *Service) beat(ctx context.Context, cred *Credential) {
 	s.mu.Unlock()
 	if s.OnPeers != nil {
 		s.OnPeers(reply.Peers)
+	}
+	if s.OnSkills != nil {
+		s.OnSkills(reply.SkillsRev)
 	}
 	if ver != nil {
 		ver.setMinVersion(reply.TokenVersion)
