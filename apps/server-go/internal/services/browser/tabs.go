@@ -11,6 +11,7 @@ import (
 	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/cdproto/page"
+	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/cdproto/target"
 	"github.com/chromedp/chromedp"
 )
@@ -60,6 +61,9 @@ type tabEntry struct {
 
 	streamMu sync.Mutex
 	stream   *tabStream
+
+	// debug holds this tab's network/console history; nil until attach.
+	debug *debugLog
 }
 
 // TabRow is the wire shape of one open agent browser tab.
@@ -126,7 +130,7 @@ func (m *Manager) newTab(ctx context.Context, sessionID string) (*tabEntry, erro
 // by targetID, or a fresh one when that is empty. It takes the place of
 // replace, a tab that was put away, when that is set.
 func (m *Manager) attachTab(chrome *chromium, sessionID, openerID string, targetID target.ID, replace *tabEntry) (*tabEntry, error) {
-	entry := &tabEntry{url: "about:blank", title: "New Tab", openerID: openerID}
+	entry := &tabEntry{url: "about:blank", title: "New Tab", openerID: openerID, debug: newDebugLog()}
 	opts := []chromedp.ContextOption{chromedp.WithListener(entry.onEvent)}
 	if targetID != "" {
 		opts = append(opts, chromedp.WithTargetID(targetID))
@@ -201,21 +205,55 @@ func (e *tabEntry) viewSize() (float64, float64) {
 }
 
 // onEvent runs on the tab's message loop, so it must not block or send
-// commands.
+// commands. Network/console events only append to the debug buffer;
+// chromedp enables those domains at attach, so capture starts
+// before the first navigation and survives either backend.
 func (e *tabEntry) onEvent(ev any) {
+	now := time.Now()
 	switch ev := ev.(type) {
 	case *page.EventJavascriptDialogOpening:
 		e.answerDialog(ev)
+	case *network.EventRequestWillBeSent:
+		if e.debug != nil {
+			e.debug.onRequestWillBeSent(ev)
+		}
 	case *network.EventResponseReceived:
+		if e.debug != nil {
+			e.debug.onResponseReceived(ev)
+		}
 		if ev.Type != network.ResourceTypeDocument || ev.Response == nil {
 			return
 		}
 		e.navMu.Lock()
-		defer e.navMu.Unlock()
 		if e.docStatus == nil {
 			e.docStatus = map[cdp.LoaderID]int{}
 		}
 		e.docStatus[ev.LoaderID] = int(ev.Response.Status)
+		e.navMu.Unlock()
+	case *network.EventLoadingFinished:
+		if e.debug != nil {
+			e.debug.onLoadingFinished(ev, now)
+		}
+	case *network.EventLoadingFailed:
+		if e.debug != nil {
+			e.debug.onLoadingFailed(ev, now)
+		}
+	case *network.EventWebSocketCreated:
+		if e.debug != nil {
+			e.debug.onWebSocketCreated(ev, now)
+		}
+	case *network.EventWebSocketClosed:
+		if e.debug != nil {
+			e.debug.onWebSocketClosed(ev, now)
+		}
+	case *runtime.EventConsoleAPICalled:
+		if e.debug != nil {
+			e.debug.onConsoleCalled(ev, now)
+		}
+	case *runtime.EventExceptionThrown:
+		if e.debug != nil {
+			e.debug.onException(ev, now)
+		}
 	case *page.EventFrameNavigated:
 		if ev.Frame == nil || ev.Frame.ParentID != "" {
 			return

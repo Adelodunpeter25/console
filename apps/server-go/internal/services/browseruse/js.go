@@ -363,6 +363,29 @@ func browserCatalog() []browserMethodDef {
 			sample:  `{script: "document.title"}`,
 		},
 		{
+			name: "network", description: "Read completed requests captured since page load: method, url, status, headers (credentials redacted), timing. Failed entries have failed:true. Pass next from a previous read as since to poll incrementally; results are {tabId, items, next, dropped, gap?}.",
+			args: map[string]browserArgSpec{
+				"since":       arg("integer", "cursor from a previous read (its next); omit to read from the start"),
+				"urlContains": arg("string", "only requests whose URL contains this"),
+				"status":      arg("integer", "exact status (404) or hundred class (400 for 400-499)"),
+				"limit":       arg("integer", "maximum entries, default 100, max 500"),
+				"tabId":       arg("string", "target tab id"),
+			},
+			handler: (*JSRuntime).network,
+			sample:  `{status: 404}`,
+		},
+		{
+			name: "console", description: "Read console output and uncaught page errors captured since page load, oldest first. Pass next from a previous read as since to poll incrementally. Returns {tabId, items: [{seq, level, text}], next, dropped, gap?}. Failed actions also surface page errors automatically as Notes.",
+			args: map[string]browserArgSpec{
+				"since": arg("integer", "cursor from a previous read (its next); omit to read from the start"),
+				"level": arg("string", "minimum level: log, info, warning, error"),
+				"limit": arg("integer", "maximum entries, default 100, max 500"),
+				"tabId": arg("string", "target tab id"),
+			},
+			handler: (*JSRuntime).consoleLog,
+			sample:  `{level: "error"}`,
+		},
+		{
 			name: "screenshot", description: "Capture the target tab as an image; make it the final expression so the image is attached.",
 			args:    map[string]browserArgSpec{"tabId": arg("string", "target tab id")},
 			handler: (*JSRuntime).screenshot,
@@ -530,8 +553,6 @@ func browserScore(def browserMethodDef, query string) int {
 			score += 3
 		case strings.Contains(desc, word) || strings.Contains(args, word):
 			score++
-		default:
-			return 0
 		}
 	}
 	return score
@@ -1044,6 +1065,54 @@ func (r *JSRuntime) screenshot(ctx context.Context, args map[string]any) (any, e
 			"mimeType": res.ImageMime,
 		},
 	}, nil
+}
+
+// network reads completed requests from the tab buffer. Args are validated
+// here; the buffer logic lives in the browser manager.
+func (r *JSRuntime) network(ctx context.Context, args map[string]any) (any, error) {
+	row, err := r.resolveTarget(ctx, argStringOr(args, "tabId", ""))
+	if err != nil {
+		return nil, err
+	}
+	res, err := r.callAction(ctx, tools.BrowserActionRequest{
+		Action: "network", TabID: row.ID,
+		Since: argIntOr(args, "since", 0),
+		URLContains: argStringOr(args, "urlContains", ""),
+		Status: int(argIntOr(args, "status", 0)),
+		Limit: int(argIntOr(args, "limit", 0)),
+	})
+	if err != nil {
+		return nil, err
+	}
+	return parseDebugJSON(res.Result)
+}
+
+// consoleLog reads console output and uncaught page errors from the tab buffer.
+func (r *JSRuntime) consoleLog(ctx context.Context, args map[string]any) (any, error) {
+	row, err := r.resolveTarget(ctx, argStringOr(args, "tabId", ""))
+	if err != nil {
+		return nil, err
+	}
+	res, err := r.callAction(ctx, tools.BrowserActionRequest{
+		Action: "console", TabID: row.ID,
+		Since: argIntOr(args, "since", 0),
+		Level: argStringOr(args, "level", ""),
+		Limit: int(argIntOr(args, "limit", 0)),
+	})
+	if err != nil {
+		return nil, err
+	}
+	return parseDebugJSON(res.Result)
+}
+
+// parseDebugJSON decodes a network/console payload. On bad JSON it returns
+// the raw text so the model still sees something useful.
+func parseDebugJSON(raw string) (any, error) {
+	var out map[string]any
+	if err := json.Unmarshal([]byte(raw), &out); err != nil {
+		return raw, nil
+	}
+	return out, nil
 }
 
 // evaluate runs JavaScript in the target page through the low-level

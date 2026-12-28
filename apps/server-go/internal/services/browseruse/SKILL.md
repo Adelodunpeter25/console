@@ -25,6 +25,11 @@ actions too, since every low-level operation is a method here.
   the user asked for exactly what the dialog confirms; otherwise ask first.
 - `open` and `goto` return the HTTP `status`. A missing page still opens, so
   check for 404 or 500 before trusting what it says.
+- `browser.network()` and `browser.console()` read requests and console
+  output/errors captured since page load; pass a previous read's `next`
+  as `since` to poll incrementally. Failed requests and page errors during
+  an action are also surfaced automatically as `Note`s. Headers are
+  credential-redacted and bodies are not included.
 - Only `http` and `https` pages open; local files are refused.
 - Traces are off by default: successful calls are quiet. Add `trace: true` to
   any browser call to include the action trace; failed calls include it automatically.

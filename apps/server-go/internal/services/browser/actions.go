@@ -56,6 +56,14 @@ func (m *Manager) handle(ctx context.Context, sessionID string, req tools.Browse
 		acts = req.Action == "click" || req.Action == "type" || req.Action == "run_js"
 		m.focusTab(ctx, sessionID, req.TabID)
 	}
+	// Snapshot debug cursors so failures during this action can be noted
+	// after it, without the agent having to poll network/console.
+	var dbgEntry *tabEntry
+	var dbgNetSince, dbgConsoleSince int64
+	if entry, perr := m.pickTab(sessionID, req.TabID); perr == nil && entry.debug != nil {
+		dbgEntry = entry
+		dbgNetSince, dbgConsoleSince = entry.debug.seqs()
+	}
 	endAccept := func(context.Context) {}
 	if req.AcceptDialog {
 		if entry, err := m.pickTab(sessionID, req.TabID); err == nil {
@@ -63,6 +71,12 @@ func (m *Manager) handle(ctx context.Context, sessionID string, req tools.Browse
 		}
 	}
 	res, err := m.dispatch(ctx, sessionID, req)
+	if dbgEntry != nil && dbgEntry.debug != nil {
+		failNotes := append(dbgEntry.debug.netFailuresSince(dbgNetSince), dbgEntry.debug.consoleErrorsSince(dbgConsoleSince)...)
+		if len(failNotes) > 0 {
+			res.Notes = append(res.Notes, failNotes...)
+		}
+	}
 	if res.Error != "" || err != nil {
 		done, stop := context.WithCancel(ctx)
 		stop()
@@ -265,6 +279,12 @@ func (m *Manager) dispatch(ctx context.Context, sessionID string, req tools.Brow
 
 	case "wait_for":
 		return m.handleWaitFor(ctx, sessionID, req)
+
+	case "network":
+		return m.handleNetwork(ctx, sessionID, req)
+
+	case "console":
+		return m.handleConsole(ctx, sessionID, req)
 
 	case "screenshot":
 		entry, err := m.pickTab(sessionID, req.TabID)
@@ -506,3 +526,73 @@ func (m *Manager) handleWaitFor(ctx context.Context, sessionID string, req tools
 		}
 	}
 }
+// handleNetwork returns completed requests (finished/failed) after req.Since,
+// optionally filtered. The result is JSON the kernel parses; next is the
+// cursor to pass as since on the next read. Bodies are never included:
+// the listener cannot fetch them, and they would leak page data.
+func (m *Manager) handleNetwork(ctx context.Context, sessionID string, req tools.BrowserActionRequest) (tools.BrowserActionResult, error) {
+	entry, err := m.pickTab(sessionID, req.TabID)
+	if err != nil {
+		return tools.BrowserActionResult{Error: err.Error()}, nil
+	}
+	if entry.debug == nil {
+		entry.debug = newDebugLog()
+	}
+	limit := req.Limit
+	if limit <= 0 {
+		limit = 100
+	}
+	if limit > 500 {
+		limit = 500
+	}
+	items, next, dropped, gap := entry.debug.netSince(req.Since, strings.TrimSpace(req.URLContains), req.Status, limit)
+	if items == nil {
+		items = []netEntry{}
+	}
+	payload := map[string]any{
+		"tabId": entry.id, "items": items, "next": next, "dropped": dropped,
+	}
+	if gap {
+		payload["gap"] = true
+		payload["note"] = "earlier entries were dropped; since fell behind the retained window"
+	}
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		return tools.BrowserActionResult{Error: err.Error()}, nil
+	}
+	return tools.BrowserActionResult{Result: string(raw)}, nil
+}
+
+func (m *Manager) handleConsole(ctx context.Context, sessionID string, req tools.BrowserActionRequest) (tools.BrowserActionResult, error) {
+	entry, err := m.pickTab(sessionID, req.TabID)
+	if err != nil {
+		return tools.BrowserActionResult{Error: err.Error()}, nil
+	}
+	if entry.debug == nil {
+		entry.debug = newDebugLog()
+	}
+	limit := req.Limit
+	if limit <= 0 {
+		limit = 100
+	}
+	if limit > 500 {
+		limit = 500
+	}
+	items, next, dropped, gap := entry.debug.consoleSince(req.Since, strings.TrimSpace(req.Level), limit)
+	if items == nil {
+		items = []consoleEntry{}
+	}
+	payload := map[string]any{
+		"tabId": entry.id, "items": items, "next": next, "dropped": dropped,
+	}
+	if gap {
+		payload["gap"] = true
+		payload["note"] = "earlier entries were dropped; since fell behind the retained window"
+	}
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		return tools.BrowserActionResult{Error: err.Error()}, nil
+	}
+	return tools.BrowserActionResult{Result: string(raw)}, nil
+}
+

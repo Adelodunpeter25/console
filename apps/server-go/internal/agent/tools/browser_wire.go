@@ -27,6 +27,12 @@ type BrowserActionRequest struct {
 	// AcceptDialog answers OK to the one confirm or prompt this click/type
 	// opens. Without it they are dismissed.
 	AcceptDialog bool `json:"acceptDialog,omitempty"`
+	// network/console reads: only entries with Seq greater than Since are
+	// returned, so a cursor from an earlier read resumes where it left off.
+	Since int64 `json:"since,omitempty"`
+	Status int `json:"status,omitempty"`
+	Level string `json:"level,omitempty"`
+	Limit int `json:"limit,omitempty"`
 }
 
 // BrowserActionResult is the outcome of one low-level page action.
