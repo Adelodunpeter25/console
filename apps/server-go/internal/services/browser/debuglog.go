@@ -35,20 +35,22 @@ var sensitiveHeaders = map[string]bool{
 }
 
 type netEntry struct {
-	Seq        int64             `json:"seq"`
-	Kind       string            `json:"kind"`
-	Method     string            `json:"method,omitempty"`
-	URL        string            `json:"url,omitempty"`
-	Status     int               `json:"status,omitempty"`
-	StatusText string            `json:"statusText,omitempty"`
-	Type       string            `json:"type,omitempty"`
-	DurationMs int64             `json:"durationMs,omitempty"`
-	Headers    map[string]string `json:"headers,omitempty"`
-	Failed     bool              `json:"failed,omitempty"`
-	Error      string            `json:"error,omitempty"`
-	RequestID  string            `json:"requestId,omitempty"`
-	At         string            `json:"at,omitempty"`
-	monoStart  float64
+	Seq             int64             `json:"seq"`
+	Kind            string            `json:"kind"`
+	Method          string            `json:"method,omitempty"`
+	URL             string            `json:"url,omitempty"`
+	Status          int               `json:"status,omitempty"`
+	StatusText      string            `json:"statusText,omitempty"`
+	Type            string            `json:"type,omitempty"`
+	DurationMs      int64             `json:"durationMs,omitempty"`
+	Headers         map[string]string `json:"headers,omitempty"`
+	RequestHeaders  map[string]string `json:"requestHeaders,omitempty"`
+	ResponseHeaders map[string]string `json:"responseHeaders,omitempty"`
+	Failed          bool              `json:"failed,omitempty"`
+	Error           string            `json:"error,omitempty"`
+	RequestID       string            `json:"requestId,omitempty"`
+	At              string            `json:"at,omitempty"`
+	monoStart       float64
 }
 
 type consoleEntry struct {
@@ -90,6 +92,10 @@ func clipURL(s string) string {
 }
 
 // safeHeaders copies headers minus credentials. Values are clipped.
+// anyHeaders adapts CDP header maps (network.Headers is map[string]any)
+// for safeHeaders. Kept tiny so call sites stay readable.
+func anyHeaders(h map[string]any) map[string]any { return h }
+
 func safeHeaders(h map[string]any) map[string]string {
 	if len(h) == 0 {
 		return nil
@@ -197,12 +203,13 @@ func (d *debugLog) onRequestWillBeSent(ev *network.EventRequestWillBeSent) {
 		return
 	}
 	entry := &netEntry{
-		Kind:      "request",
-		Method:    ev.Request.Method,
-		URL:       clipURL(ev.Request.URL),
-		Type:      string(ev.Type),
-		RequestID: string(ev.RequestID),
-		monoStart: ev.Timestamp.Float64(),
+		Kind:           "request",
+		RequestHeaders: safeHeaders(anyHeaders(ev.Request.Headers)),
+		Method:         ev.Request.Method,
+		URL:            clipURL(ev.Request.URL),
+		Type:           string(ev.Type),
+		RequestID:      string(ev.RequestID),
+		monoStart:      ev.Timestamp.Float64(),
 	}
 	if ev.RedirectResponse != nil {
 		entry.Kind = "redirect"
@@ -236,10 +243,13 @@ func (d *debugLog) onResponseReceived(ev *network.EventResponseReceived) {
 	entry.StatusText = resp.StatusText
 	entry.Type = string(ev.Type)
 	entry.Headers = safeHeaders(resp.Headers)
+	entry.ResponseHeaders = entry.Headers
 	if entry.Method == "" {
 		entry.Method = "GET"
 	}
-	entry.Failed = resp.Status >= 400
+	// HTTP error statuses are completed requests, not transport failures:
+	// failed stays reserved for loadingFailed (no response at all).
+	entry.Failed = false
 	d.mu.Unlock()
 }
 
@@ -382,21 +392,22 @@ func (d *debugLog) consoleSince(since int64, level string, limit int) ([]console
 	return out, cursor, d.consoleDropped, gap
 }
 
-// netFailuresSince returns one-line notes for failed entries after since,
-// for surfacing after an action. It does not advance any cursor.
+// netFailuresSince returns one-line notes for noteworthy entries after
+// since: transport failures (failed:true) and HTTP error statuses.
+// It does not advance any cursor.
 func (d *debugLog) netFailuresSince(since int64) []string {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	var notes []string
 	for _, e := range d.net {
-		if e.Seq <= since || !e.Failed {
+		if e.Seq <= since || (!e.Failed && e.Status < 400) {
 			continue
 		}
 		line := ""
-		if e.Error != "" {
+		if e.Failed && e.Error != "" {
 			line = fmt.Sprintf("network: failed %s %s (%s)", e.Method, e.URL, e.Error)
-		} else if e.Status != 0 {
-			line = fmt.Sprintf("network: failed %s %s -> %d %s", e.Method, e.URL, e.Status, e.StatusText)
+		} else if e.Status >= 400 {
+			line = fmt.Sprintf("network: HTTP %d %s %s %s", e.Status, e.Method, e.URL, e.StatusText)
 		}
 		if line != "" {
 			notes = append(notes, clip(line, 300))

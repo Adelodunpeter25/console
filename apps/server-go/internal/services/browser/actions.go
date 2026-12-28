@@ -652,8 +652,8 @@ func (m *Manager) handleConsole(ctx context.Context, sessionID string, req tools
 
 // evalWrap forms for statements using top-level return/await, which bare
 // eval rejects on both backends. Form 1 (expression) keeps a trailing
-// expression as the result; form 2 (statements) appends a marker return
-// so the IIFE result is recognizable and statement scripts still run.
+// expression as the result; form 2 runs the script as a function body so
+// its own return statements produce the value.
 func evalWrapExpr(script string) string {
 	return "(async () => (" + script + "))()"
 }
@@ -669,6 +669,12 @@ func isEvalSyntaxReject(msg string) bool {
 	return strings.Contains(lower, "illegal return") || strings.Contains(lower, "await is only valid")
 }
 
+// isEvalParseFailure reports any page SyntaxError. A parse failure means
+// nothing executed, so retrying in another wrap form cannot re-run effects.
+func isEvalParseFailure(msg string) bool {
+	return strings.Contains(msg, "SyntaxError")
+}
+
 // cleanPageError reduces a page/driver error to the page message alone:
 // first meaningful line, host frames and wrapper prefixes stripped.
 func cleanPageError(msg string) string {
@@ -682,7 +688,7 @@ func cleanPageError(msg string) string {
 		}
 		for {
 			stripped := false
-			for _, p := range []string{"Evaluation error: ", "[tab ", "JavaScript error: "} {
+			for _, p := range []string{"Evaluation error: ", "✗ Evaluation error: ", "✗ ", "[tab ", "JavaScript error: "} {
 				if strings.HasPrefix(line, p) {
 					if p == "[tab " {
 						if idx := strings.Index(line, "] "); idx >= 0 {
@@ -728,9 +734,11 @@ func (m *Manager) runEval(ctx context.Context, entry *tabEntry, script string) (
 		if err == nil {
 			return val, "expr", nil
 		}
-		if !isEvalSyntaxReject(err.Error()) {
+		if !isEvalParseFailure(err.Error()) {
 			// Expression form failed at runtime: do not retry as statements,
-			// which would re-run effects and mask the real page error.
+			// which would re-run effects and mask the real page error. A parse
+			// failure (e.g. const in expression position) ran nothing, so it
+			// falls through to the statement form below.
 			return "", "", fmt.Errorf("%s", cleanPageError(err.Error()))
 		}
 	}

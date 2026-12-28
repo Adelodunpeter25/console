@@ -365,7 +365,7 @@ func browserCatalog() []browserMethodDef {
 			sample:  `{script: "document.title"}`,
 		},
 		{
-			name: "network", description: "Read completed requests captured since page load: method, url, status, headers (credentials redacted), timing. Failed entries have failed:true. Pass next from a previous read as since to poll incrementally; results are {tabId, items, next, dropped, gap?}.",
+			name: "network", description: "Read completed requests captured since page load: method, url, status, headers (credentials redacted), timing. failed:true means a transport failure (no response); HTTP errors have status>=400 with failed absent. Pass next from a previous read as since to poll incrementally; results are {tabId, items, next, dropped, gap?}.",
 			args: map[string]browserArgSpec{
 				"since":       arg("integer", "cursor from a previous read (its next); omit to read from the start"),
 				"urlContains": arg("string", "only requests whose URL contains this"),
@@ -1109,10 +1109,19 @@ func (r *JSRuntime) consoleLog(ctx context.Context, args map[string]any) (any, e
 	if err != nil {
 		return nil, err
 	}
+	level, err := argStringStrict(args, "level", "")
+	if err != nil {
+		return nil, jskernel.Errorf("browser.console %v", err)
+	}
+	switch strings.ToLower(strings.TrimSpace(level)) {
+	case "", "log", "debug", "trace", "info", "warning", "warn", "error", "exception":
+	default:
+		return nil, jskernel.Errorf("browser.console {level} must be one of log, info, warning, error; got %q", level)
+	}
 	res, err := r.callAction(ctx, tools.BrowserActionRequest{
 		Action: "console", TabID: row.ID,
 		Since: argIntOr(args, "since", 0),
-		Level: argStringOr(args, "level", ""),
+		Level: level,
 		Limit: int(argIntOr(args, "limit", 0)),
 	})
 	if err != nil {
@@ -1166,11 +1175,10 @@ func (r *JSRuntime) evaluate(ctx context.Context, args map[string]any) (any, err
 	res, err := r.callAction(ctx, tools.BrowserActionRequest{Action: "run_js", TabID: row.ID, Script: script})
 	if err != nil {
 		// callAction wraps as "browser.run_js failed: ..."; the page message
-		// is already cleaned manager-side, so unwrap one layer here.
-		msg := err.Error()
-		for _, p := range []string{"browser.run_js failed: "} {
-			msg = strings.TrimPrefix(msg, p)
-		}
+		// is already cleaned manager-side, so unwrap it and drop any host
+		// remnant that survived (agent-browser glyph, eval frames).
+		msg := strings.TrimPrefix(err.Error(), "browser.run_js failed: ")
+		msg = cleanEvalMessage(msg)
 		return nil, jskernel.Errorf("%s", msg)
 	}
 	return res.Result, nil
@@ -1339,8 +1347,14 @@ func (r *JSRuntime) waitFor(ctx context.Context, args map[string]any) (any, erro
 	selector := argStringOr(args, "selector", "")
 	text := argStringOr(args, "text", "")
 	url := argStringOr(args, "url", "")
-	networkIdle := argBoolOr(args, "networkIdle", false)
-	response := argStringOr(args, "response", "")
+	networkIdle, err := argBoolStrict(args, "networkIdle", false)
+	if err != nil {
+		return nil, jskernel.Errorf("browser.waitFor %v", err)
+	}
+	response, err := argStringStrict(args, "response", "")
+	if err != nil {
+		return nil, jskernel.Errorf("browser.waitFor %v", err)
+	}
 	if selector == "" && text == "" && url == "" && !networkIdle && response == "" {
 		return nil, jskernel.Errorf("browser.waitFor needs at least one of {selector}, {text}, {url}, {networkIdle} or {response}")
 	}
@@ -1886,6 +1900,71 @@ func argStringOr(args map[string]any, key, fallback string) string {
 		}
 	}
 	return fallback
+}
+
+// cleanEvalMessage reduces an evaluate failure to its first meaningful
+// line: host prefixes and stack frames stripped, page text kept.
+func cleanEvalMessage(msg string) string {
+	for _, line := range strings.Split(msg, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		if strings.HasPrefix(line, "at ") && (strings.Contains(line, "eval") || strings.Contains(line, "init") || strings.Contains(line, ".js") || strings.Contains(line, "<anonymous>")) {
+			continue
+		}
+		for {
+			stripped := false
+			for _, p := range []string{"✗ Evaluation error: ", "Evaluation error: ", "✗ ", "Error: ", "SyntaxError: ", "TypeError: ", "ReferenceError: "} {
+				if strings.HasPrefix(line, p) {
+					line = strings.TrimSpace(strings.TrimPrefix(line, p))
+					stripped = true
+				}
+			}
+			if !stripped {
+				break
+			}
+		}
+		if line != "" {
+			if len(line) > 500 {
+				line = line[:500]
+			}
+			return line
+		}
+	}
+	msg = strings.TrimSpace(msg)
+	if len(msg) > 500 {
+		msg = msg[:500]
+	}
+	return msg
+}
+
+// argBoolStrict requires a real boolean when the key is present, so a
+// mistyped value ("yes", 1) names the argument instead of silently
+// degrading to the fallback.
+func argBoolStrict(args map[string]any, key string, fallback bool) (bool, error) {
+	value, ok := args[key]
+	if !ok {
+		return fallback, nil
+	}
+	b, ok := value.(bool)
+	if !ok {
+		return false, fmt.Errorf("%q must be a boolean", key)
+	}
+	return b, nil
+}
+
+// argStringStrict requires a string when the key is present.
+func argStringStrict(args map[string]any, key string, fallback string) (string, error) {
+	value, ok := args[key]
+	if !ok {
+		return fallback, nil
+	}
+	s, ok := value.(string)
+	if !ok {
+		return "", fmt.Errorf("%q must be a string", key)
+	}
+	return s, nil
 }
 
 func argBoolOr(args map[string]any, key string, fallback bool) bool {
