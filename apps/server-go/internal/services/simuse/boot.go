@@ -40,14 +40,42 @@ type bootOp struct {
 	name     string
 }
 
-func (r *Runtime) Boot(ctx context.Context, args map[string]any) (*jskernel.Result, error) {
-	platform, err := requireStr(args, "platform")
-	if err != nil {
-		return nil, err
+// platformOf finds the platform of the one device whose id or name is id.
+func (r *Runtime) platformOf(ctx context.Context, id string) string {
+	svc := r.manager.deviceService()
+	if svc == nil {
+		return ""
 	}
-	id, err := requireStr(args, "id")
+	devs, err := svc.Devices(ctx)
 	if err != nil {
-		return nil, err
+		return ""
+	}
+	found := ""
+	for _, d := range devs {
+		if d.ID == id || d.Name == id {
+			if found != "" && found != d.Platform {
+				return ""
+			}
+			found = d.Platform
+		}
+	}
+	return found
+}
+
+func (r *Runtime) Boot(ctx context.Context, args map[string]any) (*jskernel.Result, error) {
+	id := strArg(args, "id")
+	if id == "" {
+		id = strArg(args, "name")
+	}
+	if id == "" {
+		return nil, fmt.Errorf("id is required: a device id or name from sim.devices().devices")
+	}
+	platform := strArg(args, "platform")
+	if platform == "" {
+		platform = r.platformOf(ctx, id)
+	}
+	if platform == "" {
+		return nil, fmt.Errorf("platform is required (ios or android); no device named %q was found in sim.devices()", id)
 	}
 	slim := true
 	if v, ok := args["slim"].(bool); ok {

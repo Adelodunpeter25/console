@@ -267,6 +267,9 @@ func (r *Runtime) Eval(ctx context.Context, code string, timeout time.Duration) 
 		if errors.As(evalErr, &kernelErr) {
 			msg = kernelErr.Report()
 		}
+		if strings.Contains(msg, " is not defined") && strings.Contains(msg, "ReferenceError") {
+			msg += "\n[Variables exist only if the script that declared them ran to its first error: a script that failed to parse defined nothing. Declare it again, or inline the value.]"
+		}
 		if notice != "" {
 			msg = notice + "\n\n" + msg
 		}

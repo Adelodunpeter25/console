@@ -99,8 +99,12 @@ func editNotFoundHint(original, oldContent string) string {
 		return "The text exists but the file uses CRLF line endings — match the file's line endings."
 	}
 	if idx := strings.Index(normalizeWhitespace(original), normalizeWhitespace(oldContent)); idx >= 0 {
-		return fmt.Sprintf("A whitespace-insensitive match exists near line %d — indentation, trailing whitespace or line endings differ.",
-			1+strings.Count(normalizeWhitespace(original)[:idx], "\n"))
+		line := 1 + strings.Count(normalizeWhitespace(original)[:idx], "\n")
+		n := strings.Count(strings.TrimRight(oldContent, "\n"), "\n") + 1
+		src := strings.Split(original, "\n")
+		end := min(line-1+n, len(src))
+		return fmt.Sprintf("A whitespace-insensitive match exists near line %d — indentation, trailing whitespace or line endings differ. The file actually has:\n%s",
+			line, strings.Join(src[line-1:end], "\n"))
 	}
 	if candidates := closestLines(original, oldContent, 3); len(candidates) > 0 {
 		var b strings.Builder
