@@ -149,9 +149,9 @@ func suggestionInput(history []any) (suggestions.Input, bool) {
 			end = recent[idx+1]
 		}
 		isLatest := idx == len(recent)-1
-		userLimit, assistantLimit := 300, 300
+		userLimit := 300
 		if isLatest {
-			userLimit, assistantLimit = 600, 1000
+			userLimit = 600
 		}
 		userText := truncateRunes(history[uPos].(loop.UserMessage).Content, userLimit)
 		var finalAssistant string
@@ -165,9 +165,15 @@ func suggestionInput(history []any) (suggestions.Input, bool) {
 		if isLatest && strings.TrimSpace(finalAssistant) == "" {
 			return suggestions.Input{}, false
 		}
+		assistantText := truncateRunes(finalAssistant, 300)
+		if isLatest {
+			// Head+tail: a closing offer or question (often the most suggestible
+			// line) sits at the end of long replies, where head-only truncation drops it.
+			assistantText = truncateHeadTail(finalAssistant, 400, 600)
+		}
 		turns = append(turns, suggestions.Turn{
 			UserText:      userText,
-			AssistantText: truncateRunes(finalAssistant, assistantLimit),
+			AssistantText: assistantText,
 		})
 	}
 
@@ -238,6 +244,15 @@ func toolCallTarget(raw json.RawMessage) string {
 		}
 	}
 	return ""
+}
+
+func truncateHeadTail(s string, head, tail int) string {
+	s = strings.TrimSpace(s)
+	runes := []rune(s)
+	if len(runes) <= head+tail {
+		return s
+	}
+	return strings.TrimSpace(string(runes[:head])) + " ...[middle omitted]... " + strings.TrimSpace(string(runes[len(runes)-tail:]))
 }
 
 func truncateRunes(s string, limit int) string {
