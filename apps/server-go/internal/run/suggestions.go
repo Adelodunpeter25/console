@@ -16,6 +16,7 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/loop"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/roles"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/suggestions"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/tools"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 	consolev1 "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/session"
@@ -185,24 +186,32 @@ func suggestionInput(history []any) (suggestions.Input, bool) {
 }
 
 func buildToolDigest(msgs []any) string {
-	failed := map[string]bool{}
-	for _, msg := range msgs {
-		tr, ok := msg.(loop.ToolResultMessage)
-		if !ok {
-			continue
-		}
-		for _, res := range tr.Results {
-			if res.IsError {
-				failed[res.ToolCallID] = true
-			}
-		}
+	type callInfo struct {
+		name, target string
+		failed       bool
 	}
-
-	var entries []string
-	total := 0
+	byID := map[string]int{}
+	var calls []callInfo
 	for _, msg := range msgs {
 		assistant, ok := msg.(loop.AssistantMessage)
 		if !ok {
+			for _, res := range toolResultsOf(msg) {
+				idx, seen := byID[res.ToolCallID]
+				if !seen {
+					continue
+				}
+				calls[idx].failed = res.IsError
+				if !res.IsError {
+					// A successful retry supersedes an earlier failed attempt on the
+					// same tool+target, so clear the failure it recovered from.
+					target := calls[idx].name + "\x00" + calls[idx].target
+					for i := range calls {
+						if calls[i].failed && calls[i].name+"\x00"+calls[i].target == target {
+							calls[i].failed = false
+						}
+					}
+				}
+			}
 			continue
 		}
 		for _, part := range assistant.Content {
@@ -210,26 +219,44 @@ func buildToolDigest(msgs []any) string {
 			if !ok {
 				continue
 			}
-			total++
-			if len(entries) >= maxToolDigestEntries {
-				continue
-			}
-			entry := call.Call.Name
-			if target := toolCallTarget(call.Call.Arguments); target != "" {
-				entry += "(" + target + ")"
-			}
-			if failed[call.Call.ID] {
-				entry += " (failed)"
-			}
-			entries = append(entries, entry)
+			byID[call.Call.ID] = len(calls)
+			calls = append(calls, callInfo{name: call.Call.Name, target: toolCallTarget(call.Call.Arguments)})
 		}
 	}
-	if total > maxToolDigestEntries {
-		entries = append(entries, fmt.Sprintf("+%d more", total-maxToolDigestEntries))
+
+	var entries []string
+	for i, c := range calls {
+		if i >= maxToolDigestEntries {
+			break
+		}
+		entry := c.name
+		if c.target != "" {
+			entry += "(" + c.target + ")"
+		}
+		if c.failed {
+			entry += " (failed)"
+		}
+		entries = append(entries, entry)
+	}
+	if extra := len(calls) - len(entries); extra > 0 {
+		entries = append(entries, fmt.Sprintf("+%d more", extra))
 	}
 	return strings.Join(entries, ", ")
 }
 
+func toolResultsOf(msg any) []tools.ToolResult {
+	switch tr := msg.(type) {
+	case loop.ToolResultMessage:
+		return tr.Results
+	case *loop.ToolResultMessage:
+		if tr == nil {
+			return nil
+		}
+		return tr.Results
+	default:
+		return nil
+	}
+}
 func toolCallTarget(raw json.RawMessage) string {
 	if len(raw) == 0 {
 		return ""
