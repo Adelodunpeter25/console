@@ -24,7 +24,7 @@ Artifacts are project-scoped: they live with the project, not the session, so th
 
 - Document must start with `<!doctype html>` or `<html>`, ≤ 4 MiB.
 - **Self-contained**: inline CSS and JS. Do not rely on relative asset paths; use data URIs or absolute `/api/fs/file/raw?path=...` URLs for workspace images.
-- The chat card shows the page as a **scaled preview of a 1280×800 desktop viewport**; the full-page view gives the real browser window. Either way the viewport is bounded — viewport units are safe and encouraged.
+- The chat card shows the page as a **scaled preview**: the page lays out at a 1280-wide desktop viewport, scaled to fit the card, with the frame bounding the height (so `vh` tracks the preview frame). The full-page view gives the real browser window, where viewport units are exact. Both viewports are bounded — viewport units are safe and encouraged.
 - Keep the top 800px of the page self-sufficient (title, key content, primary controls), because the card previews from the top. Put depth below the fold, not the payoff.
 - **Use Console theme CSS variables** on `:root` instead of hardcoded colors so the page follows dark/light mode:
   `--background`, `--foreground`, `--muted`, `--muted-foreground`, `--card`, `--card-foreground`, `--secondary`, `--border`, `--ring`, `--primary`, `--accent`, `--destructive`, `--warning`, `--success`, `--info`, `--code-background`, `--code-foreground`, `--chart-1`..`--chart-8`, `--radius`, `--font-sans`, `--font-mono`.
