@@ -1,6 +1,5 @@
 import { randomToken } from "../../crypto.ts";
 import { fail, ok, readJson, readName, str } from "../../http.ts";
-import { releaseName } from "../../relay/tunnels.ts";
 import { serverCredentialsRequired, serverToken } from "../server_auth.ts";
 import { sessionToken, signInRequired } from "../session.ts";
 import { account, directory } from "../stubs.ts";
@@ -10,7 +9,7 @@ import { invalidName, notFound } from "./shared.ts";
 const TOKEN_TTL_S = 15 * 60;
 const NODE_ID_RE = /^[0-9a-f]{64}$/;
 
-/** What a client connects to: iroh when the server has a node id, its relay address otherwise. */
+/** What a client connects to: iroh when the server has a node id, its public address otherwise. */
 function addresses(s: { node_id: string; public_url: string }) {
 	const iroh = NODE_ID_RE.test(s.node_id) ? `console-iroh://${s.node_id}` : "";
 	return { base_url: iroh || s.public_url, iroh_url: iroh, relay_url: s.public_url };
@@ -28,7 +27,6 @@ export async function heartbeat(request: Request): Promise<Response> {
 		share_internet: b.share_internet === true,
 	});
 	if (!r) return serverCredentialsRequired();
-	if (r.staleRelayName) await releaseName(token.accountId, token.serverId, r.staleRelayName);
 	return ok({ ...r.reply, account_id: token.accountId });
 }
 
@@ -87,9 +85,7 @@ export async function serverRoute(
 		return (await acct.renameServer(id, name)) ? ok({ ok: true }) : notFound("server");
 	}
 	if (action === "revoke" && request.method === "POST") {
-		const revoked = await acct.revokeServer(id);
-		if (!revoked) return notFound("server");
-		if (revoked.relayName) await releaseName(accountId, id, revoked.relayName);
+		if (!(await acct.revokeServer(id))) return notFound("server");
 		return ok({ ok: true });
 	}
 	return undefined;

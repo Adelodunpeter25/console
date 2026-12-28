@@ -18,7 +18,5 @@ export async function authenticateServer(request: Request) {
 	const token = await serverToken(request);
 	if (!token) return undefined;
 	const server = await account(token.accountId).verifyServer(token.serverId, token.secret);
-	return server
-		? { accountId: token.accountId, serverId: token.serverId, relayName: server.relayName }
-		: undefined;
+	return server ? { accountId: token.accountId, serverId: token.serverId } : undefined;
 }

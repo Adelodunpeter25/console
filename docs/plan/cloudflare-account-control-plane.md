@@ -801,7 +801,7 @@ Control plane (today):
 
     cd apps/control-plane && npm install
     cd apps/control-plane && npm run typecheck
-    node apps/control-plane/scripts/smoke.mjs https://control-plane-preview.<account>.workers.dev account
+    node apps/control-plane/scripts/smoke.mjs https://control-plane-preview.<account>.workers.dev
 
 Control plane (planned):
 

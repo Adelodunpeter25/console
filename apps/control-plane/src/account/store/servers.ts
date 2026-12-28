@@ -77,20 +77,16 @@ export class ServerStore extends SessionStore {
 	}
 
 	/** Marks the server revoked and bumps token_version so tokens already issued stop being accepted.
-	 * Returns the relay name the caller must release, or null if there was nothing to revoke. */
-	revokeServer(id: string): { relayName: string } | null {
+	 * Returns false if there was nothing to revoke. */
+	revokeServer(id: string): boolean {
 		const r = this.sql.exec(
 			"UPDATE servers SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL",
 			Date.now(),
 			id,
 		);
-		if (r.rowsWritten === 0) return null;
+		if (r.rowsWritten === 0) return false;
 		this.sql.exec("UPDATE accounts SET token_version = token_version + 1");
-		return {
-			relayName: this.sql
-				.exec<{ relay_name: string }>("SELECT relay_name FROM servers WHERE id = ?", id)
-				.one().relay_name,
-		};
+		return true;
 	}
 
 	private tokenVersion(): number {
@@ -111,19 +107,15 @@ export class ServerStore extends SessionStore {
 	}
 
 	/** Checks a server secret without touching heartbeat state. */
-	async verifyServer(id: string, secret: string): Promise<{ relayName: string } | null> {
+	async verifyServer(id: string, secret: string): Promise<boolean> {
 		const hash = await sha256Hex(secret);
 		const row = this.sql
-			.exec<{ secret_hash: string; revoked_at: number | null; relay_name: string }>(
-				"SELECT secret_hash, revoked_at, relay_name FROM servers WHERE id = ?",
+			.exec<{ secret_hash: string; revoked_at: number | null }>(
+				"SELECT secret_hash, revoked_at FROM servers WHERE id = ?",
 				id,
 			)
 			.toArray()[0];
-		return row && !row.revoked_at && row.secret_hash === hash ? { relayName: row.relay_name } : null;
-	}
-
-	bindRelay(serverId: string, name: string): void {
-		this.sql.exec("UPDATE servers SET relay_name = ? WHERE id = ?", name, serverId);
+		return !!row && !row.revoked_at && row.secret_hash === hash;
 	}
 
 	async heartbeat(id: string, secret: string, info: HeartbeatInfo) {
@@ -138,9 +130,8 @@ export class ServerStore extends SessionStore {
 				public_url: string;
 				version: string;
 				share_internet: number;
-				relay_name: string;
 			}>(
-				"SELECT secret_hash, revoked_at, name, last_heartbeat_at, node_id, public_url, version, share_internet, relay_name FROM servers WHERE id = ?",
+				"SELECT secret_hash, revoked_at, name, last_heartbeat_at, node_id, public_url, version, share_internet FROM servers WHERE id = ?",
 				id,
 			)
 			.toArray()[0];
@@ -166,8 +157,6 @@ export class ServerStore extends SessionStore {
 			);
 		}
 		return {
-			// A revoked server still holding a relay name means the release at revoke time did not happen.
-			staleRelayName: row.revoked_at ? row.relay_name : "",
 			reply: {
 				revoked: !!row.revoked_at,
 				name: row.name,
