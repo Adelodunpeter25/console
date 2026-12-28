@@ -116,9 +116,6 @@ func createContent(in createInput) (string, string, error) {
 		if err != nil {
 			return "", "", err
 		}
-		if err := RejectViewportUnits(doc); err != nil {
-			return "", "", tools.NewToolError("%v", err)
-		}
 		return kind, doc, nil
 	default: // markdown
 		if strings.TrimSpace(in.Markdown) == "" {
@@ -175,11 +172,6 @@ func executeUpdate(root string, in updateInput) (any, error) {
 		}
 		if err != nil {
 			return nil, err
-		}
-		if meta.Kind == KindHTML {
-			if err := RejectViewportUnits(doc); err != nil {
-				return nil, tools.NewToolError("%v", err)
-			}
 		}
 	default:
 		return nil, tools.NewToolError("pass html or edits")

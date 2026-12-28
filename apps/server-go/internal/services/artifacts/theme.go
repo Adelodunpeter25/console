@@ -84,8 +84,10 @@ func ThemeFragment(t Theme) string {
 
 // BootstrapMarkup is the head markup injected at serve time: charset/viewport
 // meta, the base theme stylesheet, and the bridge script. Generated per request
-// so the file on disk stays clean.
-func BootstrapMarkup(t Theme) string {
+// so the file on disk stays clean. cardViewport lays the page out at a fixed
+// 1280×800 desktop viewport scaled to fit the embedding card, so viewport
+// units resolve against a bounded frame instead of an auto-growing card.
+func BootstrapMarkup(t Theme, cardViewport bool) string {
 	vars := ""
 	for k, v := range t.Variables {
 		vars += k + ":" + v + ";"
@@ -94,17 +96,30 @@ func BootstrapMarkup(t Theme) string {
 		`html{box-sizing:border-box;padding:8px;background:var(--background);color:var(--foreground);font-family:var(--font-sans);font-size:14px;line-height:1.5}` +
 		`body{margin:0}code,kbd,pre,samp{font-family:var(--font-mono)}` +
 		`:where(:focus-visible){outline:2px solid var(--ring)}`
+	if cardViewport {
+		// The fixed frame: 1280×800 layout units, scaled to the card width by
+		// the script below. Content taller than 800 clips; the full-page view
+		// shows the rest.
+		css += `html{width:1280px!important;height:800px!important;overflow:hidden!important}`
+	}
 	return `<meta charset="utf-8">` +
 		`<meta name="viewport" content="width=device-width, initial-scale=1">` +
 		`<style id="console-theme">` + css + `</style>` +
-		`<script>` + bootstrapScript() + `</script>`
+		`<script>` + bootstrapScript(cardViewport) + `</script>`
 }
 
 // bootstrapScript installs the page→host bridge: theme updates over
 // postMessage, auto-height reporting, link forwarding, and the console error
 // hook preview reads back. Runs before page scripts via <head> injection.
-func bootstrapScript() string {
+// With cardViewport the reporter posts the scaled frame height instead of the
+// document height, because the card displays a scaled fixed viewport.
+func bootstrapScript(cardViewport bool) string {
+	card := "false"
+	if cardViewport {
+		card = "true"
+	}
 	return `(function(){
+var CARD=` + card + `,CW=1280,CH=800;
 var s=document.getElementById("console-theme"),n=0;
 window.__consoleErrors=[];
 function push(l,m){try{window.__consoleErrors.push({level:l,text:String(m).slice(0,500)});if(window.__consoleErrors.length>50)window.__consoleErrors.shift();}catch(e){}}
@@ -115,7 +130,8 @@ function a(t){if(!t||typeof t!=="object"||!t.variables||typeof t.variables!=="ob
 try{var m=/[#&]console-theme=([^&]*)/.exec(location.hash);if(m&&s){var t=JSON.parse(decodeURIComponent(m[1]));a(t);history.replaceState(history.state,"",location.pathname+location.search);}}catch(e){}
 window.addEventListener("message",function(e){var d=e.data,p=d&&d.params;if(d&&d.jsonrpc==="2.0"&&d.method==="console/theme"&&p&&p.variables)a({appearance:p.appearance,variables:p.variables});});
 document.addEventListener("click",function(e){var l=e.isTrusted?e.composedPath().find(function(t){return t&&t.matches&&t.matches("a[href]");}):null,u;if(!l)return;try{u=new URL(l.getAttribute("href"),document.baseURI);}catch(x){return;}if(!/^https?:$/.test(u.protocol)||u.href.split("#")[0]===location.href.split("#")[0])return;if(window.parent!==window){e.preventDefault();window.parent.postMessage({jsonrpc:"2.0",id:"console-link-"+(++n),method:"console/open-link",params:{url:u.href,metaKey:e.metaKey,ctrlKey:e.ctrlKey}},"*");}else{l.setAttribute("target","_blank");l.setAttribute("rel","noopener");}},true);
-var h,o,z=function(){var r=document.documentElement,v=Math.ceil(r.scrollHeight>r.clientHeight?r.scrollHeight:r.getBoundingClientRect().height);if(v===h)return;h=v;var m={jsonrpc:"2.0",method:"console/size-changed",params:{height:v}};if(window.parent!==window)window.parent.postMessage(m,"*");try{if(window.ipc&&window.ipc.postMessage)window.ipc.postMessage(JSON.stringify(m));}catch(e){}try{if(window.ConsoleHost&&window.ConsoleHost.postMessage)window.ConsoleHost.postMessage(JSON.stringify(m));}catch(e){}};
+var h,o,z=function(){var r=document.documentElement,v;if(CARD){var zz=window.innerWidth/CW;if(!(zz>0)||!isFinite(zz))zz=1;r.style.zoom=zz;v=Math.round(CH*zz);}else{v=Math.ceil(r.scrollHeight>r.clientHeight?r.scrollHeight:r.getBoundingClientRect().height);}if(v===h)return;h=v;var m={jsonrpc:"2.0",method:"console/size-changed",params:{height:v}};if(window.parent!==window)window.parent.postMessage(m,"*");try{if(window.ipc&&window.ipc.postMessage)window.ipc.postMessage(JSON.stringify(m));}catch(e){}try{if(window.ConsoleHost&&window.ConsoleHost.postMessage)window.ConsoleHost.postMessage(JSON.stringify(m));}catch(e){}};
+if(CARD)window.addEventListener("resize",z);
 if(window.ResizeObserver){o=new ResizeObserver(z);o.observe(document.documentElement);}document.addEventListener("DOMContentLoaded",function(){if(o&&document.body)o.observe(document.body);z();});window.addEventListener("load",z);
 })();`
 }

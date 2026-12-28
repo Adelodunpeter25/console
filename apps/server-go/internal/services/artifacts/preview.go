@@ -52,11 +52,8 @@ func executePreview(ctx context.Context, opts Options, browser tools.BrowserHand
 	if err != nil {
 		return nil, err
 	}
-	if err := RejectViewportUnits(rawHTML); err != nil {
-		return nil, tools.NewToolError("%v", err)
-	}
 	theme := ThemeFor(in.Appearance)
-	prepared := InjectBootstrap(rawHTML, BootstrapMarkup(theme))
+	prepared := InjectBootstrap(rawHTML, BootstrapMarkup(theme, false))
 	dataURL := "data:text/html;charset=utf-8;base64," + base64.StdEncoding.EncodeToString([]byte(prepared))
 
 	navRes, err := browser(ctx, tools.BrowserActionRequest{

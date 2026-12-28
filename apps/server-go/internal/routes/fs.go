@@ -447,10 +447,7 @@ func RegisterFsRoutes(app *fiber.App, fs *fssvc.FsService, watch *fssvc.FsWatchS
 		if info.Size() > artifacts.MaxFileBytes {
 			return fail(c, fiber.StatusRequestEntityTooLarge, fmt.Errorf("HTML file exceeds %d bytes.", artifacts.MaxFileBytes))
 		}
-		etag := fssvc.BuildFileETag(info.Size(), info.ModTime().UnixMilli()) + "-" + c.Query("theme", "dark")
-		if c.Get("If-None-Match") == etag {
-			return c.Status(fiber.StatusNotModified).Send(nil)
-		}
+		etagBase := fssvc.BuildFileETag(info.Size(), info.ModTime().UnixMilli()) + "-" + c.Query("theme", "dark")
 		data, err := os.ReadFile(filePath)
 		if err != nil {
 			return fail(c, fiber.StatusBadRequest, err)
@@ -460,7 +457,15 @@ func RegisterFsRoutes(app *fiber.App, fs *fssvc.FsService, watch *fssvc.FsWatchS
 			return fail(c, fiber.StatusForbidden, fmt.Errorf("%q does not look like an HTML document.", filePath))
 		}
 		theme := artifacts.ThemeFor(c.Query("theme", "dark"))
-		body := artifacts.InjectBootstrap(raw, artifacts.BootstrapMarkup(theme))
+		// Card mode: the chat embeds the page as a scaled fixed viewport, so
+		// the frame, not the document, bounds the height. The ETag includes it
+		// because the served markup differs.
+		cardViewport := c.Query("viewport") == "card"
+		etag := etagBase + "-card-" + strconv.FormatBool(cardViewport)
+		if c.Get("If-None-Match") == etag {
+			return c.Status(fiber.StatusNotModified).Send(nil)
+		}
+		body := artifacts.InjectBootstrap(raw, artifacts.BootstrapMarkup(theme, cardViewport))
 		c.Set("Content-Type", "text/html; charset=utf-8")
 		c.Set("Content-Security-Policy", "sandbox allow-scripts allow-forms allow-popups allow-downloads")
 		c.Set("X-Content-Type-Options", "nosniff")
