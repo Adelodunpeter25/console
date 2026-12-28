@@ -19,6 +19,9 @@ const (
 	defaultWaitTimeoutMs = 10000
 	maxWaitTimeoutMs     = 60000
 	waitPollInterval     = 150 * time.Millisecond
+	// networkIdleQuiet is how long no request may be in flight before
+	// networkIdle counts as settled. Two poll intervals absorbs event lag.
+	networkIdleQuiet = 300 * time.Millisecond
 )
 
 // handle runs one action under its own time budget, so a stuck page fails that
@@ -260,22 +263,14 @@ func (m *Manager) dispatch(ctx context.Context, sessionID string, req tools.Brow
 		if err != nil {
 			return tools.BrowserActionResult{Error: err.Error()}, nil
 		}
-		if m.abAvailable() {
-			if val, err := m.abEval(ctx, entry, req.Script); err == nil {
-				return tools.BrowserActionResult{Result: capResult(val)}, nil
-			}
+		val, form, evalErr := m.runEval(ctx, entry, req.Script)
+		if evalErr != nil {
+			return tools.BrowserActionResult{Error: cleanPageError(evalErr.Error())}, nil
 		}
-		out, err := m.callDriver(ctx, entry, map[string]any{
-			"op":     "eval",
-			"script": req.Script,
-		})
-		if err != nil {
-			return tools.BrowserActionResult{Error: fmt.Sprintf("[tab %s] %v", entry.id, err)}, nil
+		if form == "stmts" && val == "__console_eval_marker__" {
+			val = ""
 		}
-		if !out.OK {
-			return tools.BrowserActionResult{Error: fmt.Sprintf("[tab %s] %s", entry.id, out.Error)}, nil
-		}
-		return tools.BrowserActionResult{Result: out.Value}, nil
+		return tools.BrowserActionResult{Result: val}, nil
 
 	case "wait_for":
 		return m.handleWaitFor(ctx, sessionID, req)
@@ -462,12 +457,16 @@ func (m *Manager) handleInteraction(ctx context.Context, sessionID string, req t
 }
 
 func (m *Manager) handleWaitFor(ctx context.Context, sessionID string, req tools.BrowserActionRequest) (tools.BrowserActionResult, error) {
-	if strings.TrimSpace(req.Selector) == "" && req.URLContains == "" && req.Text == "" {
-		return tools.BrowserActionResult{Error: "wait_for needs at least one of selector, urlContains, or text"}, nil
+	hasDOM := strings.TrimSpace(req.Selector) != "" || req.URLContains != "" || req.Text != ""
+	if !hasDOM && !req.WaitNetworkIdle && strings.TrimSpace(req.WaitResponse) == "" {
+		return tools.BrowserActionResult{Error: "wait_for needs at least one of selector, urlContains, text, networkIdle, or response"}, nil
 	}
 	entry, err := m.pickTab(sessionID, req.TabID)
 	if err != nil {
 		return tools.BrowserActionResult{Error: err.Error()}, nil
+	}
+	if entry.debug == nil {
+		entry.debug = newDebugLog()
 	}
 	timeoutMs := req.TimeoutMs
 	if timeoutMs <= 0 {
@@ -479,45 +478,75 @@ func (m *Manager) handleWaitFor(ctx context.Context, sessionID string, req tools
 	deadline := time.Now().Add(time.Duration(timeoutMs) * time.Millisecond)
 	started := time.Now()
 	hidden := false
+	// Response matching starts from the cursor at wait entry, so a
+	// request that completed before this wait began does not satisfy it.
+	netSince, _ := entry.debug.seqs()
+	var matched netEntry
+	matchedFound := false
+	quietSince := started
 	for {
 		value := ""
 		var title, url string
-		if out, err := m.callDriver(ctx, entry, map[string]any{
-			"op":          "wait",
-			"selector":    strings.TrimSpace(req.Selector),
-			"urlContains": req.URLContains,
-			"text":        req.Text,
-		}); err == nil && out.OK {
-			value = out.Value
-			title = out.Title
-			url = out.URL
+		if hasDOM {
+			if out, err := m.callDriver(ctx, entry, map[string]any{
+				"op":          "wait",
+				"selector":    strings.TrimSpace(req.Selector),
+				"urlContains": req.URLContains,
+				"text":        req.Text,
+			}); err == nil && out.OK {
+				value = out.Value
+				title = out.Title
+				url = out.URL
+			}
 		}
+		domOK := !hasDOM
 		if value != "" {
 			switch {
 			case strings.Contains(value, "WF_OK"):
-				return tools.BrowserActionResult{
-					Result: fmt.Sprintf("Condition met after %dms\n%s", time.Since(started).Milliseconds(), formatTabHeader(entry.id, title, url)),
-				}, nil
+				domOK = true
 			case strings.Contains(value, "WF_ERR"):
-				return tools.BrowserActionResult{
-					Error: fmt.Sprintf("%s\n%s", value, formatTabHeader(entry.id, title, url)),
-				}, nil
+				return tools.BrowserActionResult{Error: fmt.Sprintf("%s\n%s", value, formatTabHeader(entry.id, title, url))}, nil
 			case strings.Contains(value, "WF_HIDDEN"):
 				hidden = true
 			case strings.Contains(value, "WF_NO"):
 				hidden = false
 			}
 		}
+		// Network conditions (all must hold alongside any DOM one).
+		pending := entry.debug.inflightSnapshot("")
+		if req.WaitNetworkIdle {
+			if len(pending) > 0 {
+				quietSince = time.Now()
+			}
+		}
+		idleOK := !req.WaitNetworkIdle || (len(pending) == 0 && time.Since(quietSince) >= networkIdleQuiet)
+		if strings.TrimSpace(req.WaitResponse) != "" && !matchedFound {
+			if e, ok := entry.debug.responseSince(netSince, strings.TrimSpace(req.WaitResponse)); ok {
+				matched = e
+				matchedFound = true
+			}
+		}
+		respOK := strings.TrimSpace(req.WaitResponse) == "" || matchedFound
+		if domOK && idleOK && respOK {
+			result := fmt.Sprintf("Condition met after %dms\n%s", time.Since(started).Milliseconds(), formatTabHeader(entry.id, title, url))
+			if strings.TrimSpace(req.WaitResponse) != "" {
+				result += fmt.Sprintf("\nResponse: %s %s -> %d %s", matched.Method, matched.URL, matched.Status, matched.StatusText)
+			}
+			return tools.BrowserActionResult{Result: result}, nil
+		}
 		if time.Now().After(deadline) {
 			u, t := m.refreshTabMeta(entry)
-			if hidden {
-				return tools.BrowserActionResult{
-					Error: fmt.Sprintf("Timed out after %dms: the selector matched an element that is not visible\n%s", timeoutMs, formatTabHeader(entry.id, t, u)),
-				}, nil
+			if hidden && hasDOM {
+				return tools.BrowserActionResult{Error: fmt.Sprintf("Timed out after %dms: the selector matched an element that is not visible\n%s", timeoutMs, formatTabHeader(entry.id, t, u))}, nil
 			}
-			return tools.BrowserActionResult{
-				Error: fmt.Sprintf("Timed out after %dms waiting for the condition\n%s", timeoutMs, formatTabHeader(entry.id, t, u)),
-			}, nil
+			msg := fmt.Sprintf("Timed out after %dms waiting for the condition\n%s", timeoutMs, formatTabHeader(entry.id, t, u))
+			if req.WaitNetworkIdle && len(pending) > 0 {
+				msg += "\nStill loading: " + pendingSummary(pending)
+			}
+			if strings.TrimSpace(req.WaitResponse) != "" && !matchedFound {
+				msg += fmt.Sprintf("\nNo response matching %q arrived", strings.TrimSpace(req.WaitResponse))
+			}
+			return tools.BrowserActionResult{Error: msg}, nil
 		}
 		select {
 		case <-ctx.Done():
@@ -526,6 +555,24 @@ func (m *Manager) handleWaitFor(ctx context.Context, sessionID string, req tools
 		}
 	}
 }
+
+// pendingSummary names up to a few in-flight requests for a timeout message.
+func pendingSummary(pending []netEntry) string {
+	n := len(pending)
+	if n > 3 {
+		n = 3
+	}
+	parts := make([]string, 0, n)
+	for _, e := range pending[:n] {
+		parts = append(parts, fmt.Sprintf("%s %s", e.Method, e.URL))
+	}
+	s := strings.Join(parts, ", ")
+	if len(pending) > 3 {
+		s += fmt.Sprintf(" (+%d more)", len(pending)-3)
+	}
+	return s
+}
+
 // handleNetwork returns completed requests (finished/failed) after req.Since,
 // optionally filtered. The result is JSON the kernel parses; next is the
 // cursor to pass as since on the next read. Bodies are never included:
@@ -596,3 +643,117 @@ func (m *Manager) handleConsole(ctx context.Context, sessionID string, req tools
 	return tools.BrowserActionResult{Result: string(raw)}, nil
 }
 
+// evalWrap forms for statements using top-level return/await, which bare
+// eval rejects on both backends. Form 1 (expression) keeps a trailing
+// expression as the result; form 2 (statements) appends a marker return
+// so the IIFE result is recognizable and statement scripts still run.
+func evalWrapExpr(script string) string {
+	return "(async () => (" + script + "))()"
+}
+
+func evalWrapStmts(script string) string {
+	return "(async () => {\n" + script + "\n})()"
+}
+
+// isEvalSyntaxReject reports the page syntax errors that mean "wrap me":
+// illegal return, or await outside an async function.
+func isEvalSyntaxReject(msg string) bool {
+	lower := strings.ToLower(msg)
+	return strings.Contains(lower, "illegal return") || strings.Contains(lower, "await is only valid")
+}
+
+// cleanPageError reduces a page/driver error to the page message alone:
+// first meaningful line, host frames and wrapper prefixes stripped.
+func cleanPageError(msg string) string {
+	for _, line := range strings.Split(msg, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		if strings.HasPrefix(line, "at ") && (strings.Contains(line, "eval") || strings.Contains(line, "init") || strings.Contains(line, ".js") || strings.Contains(line, "<anonymous>")) {
+			continue
+		}
+		for {
+			stripped := false
+			for _, p := range []string{"Evaluation error: ", "[tab ", "JavaScript error: "} {
+				if strings.HasPrefix(line, p) {
+					if p == "[tab " {
+						if idx := strings.Index(line, "] "); idx >= 0 {
+							line = strings.TrimSpace(line[idx+2:])
+							stripped = true
+						}
+					} else {
+						line = strings.TrimSpace(strings.TrimPrefix(line, p))
+						stripped = true
+					}
+				}
+			}
+			if !stripped {
+				break
+			}
+		}
+		if line != "" {
+			return clip(line, 500)
+		}
+	}
+	return clip(strings.TrimSpace(msg), 500)
+}
+
+// runEval executes a script with driver-identical semantics on whichever
+// backend serves it, retrying once wrapped if bare eval rejects top-level
+// return/await syntax. The second result reports whether a wrap was used
+// and what it meant: "expr" (value returned), "stmts" (marker, no value),
+// or "" (ran as written). Errors come back cleaned to the page message.
+func (m *Manager) runEval(ctx context.Context, entry *tabEntry, script string) (string, string, error) {
+	val, err := m.evalOnce(ctx, entry, script)
+	if err == nil {
+		return val, "", nil
+	}
+	if !isEvalSyntaxReject(err.Error()) {
+		return "", "", fmt.Errorf("%s", cleanPageError(err.Error()))
+	}
+	// Scripts with their own top-level return can never parse as an
+	// expression, so go straight to the statement form for them. A
+	// genuine syntax error in the original surfaces unchanged there too.
+	if !strings.HasPrefix(strings.TrimSpace(script), "return ") && !strings.Contains(script, "\nreturn ") && !strings.HasPrefix(strings.TrimSpace(script), "return\t") && !strings.Contains(script, "; return ") && !strings.Contains(script, ";return ") {
+
+		val, err = m.evalOnce(ctx, entry, evalWrapExpr(script))
+		if err == nil {
+			return val, "expr", nil
+		}
+		if !isEvalSyntaxReject(err.Error()) {
+			// Expression form failed at runtime: do not retry as statements,
+			// which would re-run effects and mask the real page error.
+			return "", "", fmt.Errorf("%s", cleanPageError(err.Error()))
+		}
+	}
+	val, err = m.evalOnce(ctx, entry, evalWrapStmts(script))
+	if err != nil {
+		return "", "", fmt.Errorf("%s", cleanPageError(err.Error()))
+	}
+	if val == "__console_eval_marker__" {
+		val = ""
+	}
+	return val, "stmts", nil
+}
+
+// evalOnce runs one script text on the available backend. Unlike the old
+// run_js case it does not silently fall back from agent-browser to the
+// driver on error: a page error must surface once, not run twice.
+func (m *Manager) evalOnce(ctx context.Context, entry *tabEntry, script string) (string, error) {
+	if m.abAvailable() {
+		val, err := m.abEval(ctx, entry, script)
+		if err == nil {
+			return capResult(val), nil
+		}
+		return "", err
+	}
+	out, err := m.callDriver(ctx, entry, map[string]any{"op": "eval", "script": script})
+	if err != nil {
+		return "", err
+	}
+	if !out.OK {
+		return "", fmt.Errorf("%s", out.Error)
+	}
+	return out.Value, nil
+}

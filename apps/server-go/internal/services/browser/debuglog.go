@@ -431,3 +431,38 @@ func (d *debugLog) seqs() (net, console int64) {
 	defer d.mu.Unlock()
 	return d.netSeq, d.consoleSeq
 }
+
+// inflightSnapshot lists requests still in flight (started, not
+// finished/failed) whose URL contains urlContains when set. WebSocket
+// handshakes complete as ordinary requests, so open sockets never
+// appear here: idle means no pending HTTP, not no open sockets.
+func (d *debugLog) inflightSnapshot(urlContains string) []netEntry {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	var out []netEntry
+	for _, e := range d.inflight {
+		if urlContains != "" && !strings.Contains(e.URL, urlContains) {
+			continue
+		}
+		out = append(out, *e)
+	}
+	return out
+}
+
+// responseSince returns the first completed entry after since whose URL
+// contains urlContains, if that request is still in the retained window.
+func (d *debugLog) responseSince(since int64, urlContains string) (netEntry, bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for _, e := range d.net {
+		if e.Seq <= since {
+			continue
+		}
+		if urlContains != "" && !strings.Contains(e.URL, urlContains) {
+			continue
+		}
+		return e, true
+	}
+	return netEntry{}, false
+}
+

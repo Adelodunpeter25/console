@@ -17,8 +17,13 @@ actions too, since every low-level operation is a method here.
   typo fails loudly. A failure throws; catch it only when a fallback makes
   sense.
 - `browser.evaluate({script})` runs JavaScript in the page and returns
-  its stringified result (capped at 30k chars). Use it to read page state
-  no method above can express; prefer the methods above when they can.
+  its stringified result (capped at 30k chars). Scripts may use top-level
+  `return` and `await`; they are wrapped automatically. Use it to read page
+  state no method above can express; prefer the methods above when they can.
+- `browser.waitFor({networkIdle: true})` waits for in-flight requests to
+  settle; `{response: "/api/"}` waits for a matching request to complete.
+  Both combine with the selector/text/url conditions (all must hold), and
+  timeouts name what was still pending.
 - Page dialogs are answered for you and reported as a `Note`: alerts are
   accepted, `confirm` and `prompt` are dismissed. Pass
   `acceptDialog: true` to the click that opens one to answer OK, and only when

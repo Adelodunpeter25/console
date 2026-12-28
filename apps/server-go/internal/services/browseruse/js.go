@@ -318,11 +318,13 @@ func browserCatalog() []browserMethodDef {
 			sample:  `{role: "textbox", name: "Search", text: "pixel", submit: true}`,
 		},
 		{
-			name: "waitFor", description: "Wait until a CSS selector, visible text or URL substring appears; returns {ok, url, title}.",
+			name: "waitFor", description: "Wait until a CSS selector, visible text or URL substring appears (all given conditions must hold); networkIdle waits for requests to settle, response waits for a request whose URL contains the value. Returns {ok, url, title}.",
 			args: map[string]browserArgSpec{
 				"selector":  arg("string", "CSS selector to wait for"),
 				"text":      arg("string", "visible page text to wait for"),
-				"url":       arg("string", "URL substring to wait for"),
+				"url":         arg("string", "URL substring to wait for"),
+				"networkIdle": arg("boolean", "wait until no requests are in flight for a short quiet window"),
+				"response":    arg("string", "wait for a completed request whose URL contains this (must arrive after the wait starts)"),
 				"timeoutMs": arg("integer", "wait budget, default 10000, max 60000"),
 				"tabId":     arg("string", "target tab id"),
 			},
@@ -1130,7 +1132,13 @@ func (r *JSRuntime) evaluate(ctx context.Context, args map[string]any) (any, err
 	}
 	res, err := r.callAction(ctx, tools.BrowserActionRequest{Action: "run_js", TabID: row.ID, Script: script})
 	if err != nil {
-		return nil, err
+		// callAction wraps as "browser.run_js failed: ..."; the page message
+		// is already cleaned manager-side, so unwrap one layer here.
+		msg := err.Error()
+		for _, p := range []string{"browser.run_js failed: "} {
+			msg = strings.TrimPrefix(msg, p)
+		}
+		return nil, jskernel.Errorf("%s", msg)
 	}
 	return res.Result, nil
 }
@@ -1298,8 +1306,10 @@ func (r *JSRuntime) waitFor(ctx context.Context, args map[string]any) (any, erro
 	selector := argStringOr(args, "selector", "")
 	text := argStringOr(args, "text", "")
 	url := argStringOr(args, "url", "")
-	if selector == "" && text == "" && url == "" {
-		return nil, jskernel.Errorf("browser.waitFor needs at least one of {selector}, {text} or {url}")
+	networkIdle := argBoolOr(args, "networkIdle", false)
+	response := argStringOr(args, "response", "")
+	if selector == "" && text == "" && url == "" && !networkIdle && response == "" {
+		return nil, jskernel.Errorf("browser.waitFor needs at least one of {selector}, {text}, {url}, {networkIdle} or {response}")
 	}
 	timeoutMs := int(argIntOr(args, "timeoutMs", defaultWaitTimeoutMs))
 	if timeoutMs <= 0 {
@@ -1310,7 +1320,7 @@ func (r *JSRuntime) waitFor(ctx context.Context, args map[string]any) (any, erro
 	}
 	if _, err := r.callAction(ctx, tools.BrowserActionRequest{
 		Action: "wait_for", TabID: row.ID, Selector: selector, Text: text,
-		URLContains: url, TimeoutMs: timeoutMs,
+		URLContains: url, TimeoutMs: timeoutMs, WaitNetworkIdle: networkIdle, WaitResponse: response,
 	}); err != nil {
 		return nil, err
 	}
