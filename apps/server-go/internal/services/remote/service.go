@@ -46,8 +46,12 @@ type Service struct {
 	tasks  map[string]*task
 	guests map[string]*guest
 	probes map[string]*probe
-	links  map[string]*link
-	awake  awake
+	heard  map[string]time.Time
+	// jobs are the background commands of chats here, by chat and job id, with
+	// the server each runs on.
+	jobs  map[string]cloudauth.Peer
+	links map[string]*link
+	awake awake
 	// tunnels are both ends of the connections to ports here, with the guest that
 	// uses each. forwards are the ports of other servers open here.
 	tunnels  map[net.Conn]string
@@ -69,6 +73,7 @@ func (s *Service) Start() {
 	s.mu.Lock()
 	s.tasks, s.guests = map[string]*task{}, map[string]*guest{}
 	s.probes, s.links = map[string]*probe{}, map[string]*link{}
+	s.heard, s.jobs = map[string]time.Time{}, map[string]cloudauth.Peer{}
 	s.mu.Unlock()
 	go func() {
 		defer crashreport.Recover()

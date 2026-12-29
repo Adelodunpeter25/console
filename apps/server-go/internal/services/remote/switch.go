@@ -6,7 +6,10 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/cloudauth"
 )
 
 // Choice is the server an agent has switched to. The zero value is its own.
@@ -93,4 +96,33 @@ func (s *Service) Reminder(c Choice) string {
 	}
 	s.mu.Unlock()
 	return fmt.Sprintf("You are working on %q now: console.server.use(%q) is on, so commands, files, browser, screen and the other server tools run there, not on this chat's own server.%s Go back with await console.server.use(\"local\") when the work there is done.", c.Name, c.Name, state)
+}
+
+// AddJob remembers which server a chat's background command runs on.
+func (s *Service) AddJob(chat, jobID string, peer cloudauth.Peer) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.jobs[chat+"/"+jobID] = peer
+}
+
+// JobServer is the id of the server a chat's background command runs on, or ""
+// when it is not on another one.
+func (s *Service) JobServer(chat, jobID string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.jobs[chat+"/"+jobID].ID
+}
+
+// JobsElsewhere lists the chat's background commands on other servers.
+func (s *Service) JobsElsewhere(chat string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var lines []string
+	for key, peer := range s.jobs {
+		if id, ok := strings.CutPrefix(key, chat+"/"); ok {
+			lines = append(lines, fmt.Sprintf("%s on %s", id, cleanName(peer.Name)))
+		}
+	}
+	slices.Sort(lines)
+	return strings.Join(lines, ", ")
 }

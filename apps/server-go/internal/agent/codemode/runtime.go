@@ -498,6 +498,10 @@ func (r *Runtime) runCall(ctx context.Context, args map[string]any) (result *jsk
 	}
 	asked, _ := args["server"].(string)
 	method, _ := args["method"].(string)
+	if toolName == "bashJob" && asked == "" && servers != nil {
+		id, _ := input["jobId"].(string)
+		asked = servers.JobServer(id)
+	}
 	on, err := placeCall(servers, asked, toolName, method)
 	if err != nil {
 		return nil, nil, err
@@ -505,7 +509,10 @@ func (r *Runtime) runCall(ctx context.Context, args map[string]any) (result *jsk
 	execute := caller.Execute
 	if on.server != "" {
 		if toolName == "console" {
-			toolName, input = "serverPort", portInput(method, args["args"])
+			if input, err = portInput(method, args["args"]); err != nil {
+				return nil, nil, err
+			}
+			toolName = "serverPort"
 		}
 		execute = func(ctx context.Context, call tools.ToolCall) (tools.ToolResult, error) {
 			return servers.Run(ctx, on.server, call), nil
@@ -556,6 +563,12 @@ func (r *Runtime) runCall(ctx context.Context, args map[string]any) (result *jsk
 			IsError:  true,
 			ErrMsg:   execErr.Error(),
 		}, execErr
+	}
+
+	if toolName == "bashJob" && input["action"] == "list" && on.server == "" && servers != nil {
+		if elsewhere := servers.JobsElsewhere(); elsewhere != "" {
+			res.Content = formatContentString(res.Content) + "\n\nStarted on other servers: " + elsewhere + ". bashJob(\"output\", id) shows one."
+		}
 	}
 
 	r.mu.Lock()

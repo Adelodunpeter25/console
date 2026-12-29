@@ -694,7 +694,7 @@ const bootstrapScript = `
                     if (data.backgrounded) {
                         // Not a failure and not a result, so .nothrow() must not
                         // hide it: a caller would read ok:false as a failed command.
-                        const pending = new Error("Still running after " + data.waitedMs + "ms, so there is no result yet: " + this.cmd +
+                        const pending = new Error("Still running after " + data.waitedMs + "ms" + (data.server ? " on " + data.server : "") + ", so there is no result yet: " + this.cmd +
                             "\nIt continues in the background as job " + data.jobId + " and you will be notified when it finishes; do not run it again. To wait longer in the script, pass $({timeoutMs: ...}); for servers and long builds use $({background: true}).");
                         pending.backgrounded = true;
                         pending.jobId = data.jobId;

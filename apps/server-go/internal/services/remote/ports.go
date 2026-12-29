@@ -146,6 +146,9 @@ func (s *Service) ForwardPort(ctx context.Context, server, chat string, port int
 	if err := s.remember(chat, peer); err != nil {
 		return nil, err
 	}
+	if err := s.reach(ctx, peer); err != nil {
+		return nil, err
+	}
 	name := cleanName(peer.Name)
 	if err := s.exchange(ctx, peer, "port", portRef{Chat: chat, Port: port, Check: true}, nil, nil, 0, nil); err != nil {
 		if isRefused(err) {

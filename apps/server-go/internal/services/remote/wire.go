@@ -26,6 +26,8 @@ const (
 	rpcTimeout = 45 * time.Second
 	// longPoll is how long the target holds a request that waits for work.
 	longPoll = 20 * time.Second
+	// dialTimeout bounds connecting, so an offline server is noticed soon.
+	dialTimeout = 10 * time.Second
 )
 
 type request struct {
@@ -151,7 +153,9 @@ func exchange(ctx context.Context, open opener, nodeID, op string, in, out any, 
 	defer cancel(nil)
 	stalled := time.AfterFunc(rpcTimeout, func() { cancel(context.DeadlineExceeded) })
 	defer stalled.Stop()
-	conn, err := dial(ctx, open, nodeID)
+	dialing, connected := context.WithTimeout(ctx, dialTimeout)
+	conn, err := dial(dialing, open, nodeID)
+	connected()
 	if err != nil {
 		return err
 	}

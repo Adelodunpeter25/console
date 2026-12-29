@@ -219,6 +219,12 @@ func (c *chatServers) Current() (id, name string) {
 	return now.ID, now.Name
 }
 
+func (c *chatServers) JobServer(jobID string) string {
+	return c.s.remote.JobServer(c.lc.sessionID, jobID)
+}
+
+func (c *chatServers) JobsElsewhere() string { return c.s.remote.JobsElsewhere(c.lc.sessionID) }
+
 func (c *chatServers) Name(server string) string { return c.s.remote.NameOf(server) }
 
 func (c *chatServers) Use(ctx context.Context, server string) (string, error) {
@@ -328,8 +334,9 @@ func (s *Service) callServer(ctx context.Context, lc *loadContext, turn turnRef,
 	res.IsError = out.IsError
 	content := decodeContent(out.Content)
 	if out.JobID != "" {
+		s.remote.AddJob(lc.sessionID, out.JobID, peer)
 		s.watchRemoteJob(peer, lc.sessionID, runID, call, out.JobID)
-		content = appendText(content, fmt.Sprintf("It runs on %s: use server(%q).bashJob to look at it or stop it. If it serves a page, server(%q).console.port.forward({port}) opens that page for the user.", peer.Name, peer.Name, peer.Name))
+		content = appendText(content, fmt.Sprintf("It runs on %s: bashJob with its id looks at it or stops it. If it serves a page, server(%q).console.port.forward({port}) opens that page for the user.", peer.Name, peer.Name))
 	}
 	res.Content = content
 	if out.Value {

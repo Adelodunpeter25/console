@@ -23,7 +23,7 @@ const (
 	probeFresh   = time.Minute
 	// startTries is how long a server that never answered is tried, and
 	// lostAfter how long one that did answer is waited for.
-	startTries = 40 * time.Second
+	startTries = 15 * time.Second
 	lostAfter  = 5 * time.Minute
 	retryEvery = 2 * time.Second
 )
@@ -119,6 +119,8 @@ type ServerInfo struct {
 	ProjectDir    string `json:"project_dir,omitempty"`
 	ScreenControl *bool  `json:"screen_control,omitempty"`
 	PlanCommands  *bool  `json:"plan_mode_commands,omitempty"`
+	// Note says why the rest is missing.
+	Note string `json:"note,omitempty"`
 }
 
 func systemName(os string) string {
@@ -153,6 +155,12 @@ func (s *Service) Servers(ctx context.Context, cwd string) []ServerInfo {
 			var facts hello
 			err := s.exchange(ctx, peer, "hello", ref, &facts, nil, 0, nil)
 			info.Online = err == nil || isRefused(err)
+			switch {
+			case isRefused(err):
+				info.Note = "it answered, but: " + err.Error()
+			case err != nil:
+				info.Note = "it did not answer just now, so whether it has the project and what works there is not known"
+			}
 			if err == nil {
 				info.System, info.Version = systemName(facts.OS)+" "+facts.Arch, facts.Version
 				info.ProjectDir = facts.ProjectDir
@@ -249,7 +257,7 @@ server("local") is this server, also while a switch is on.
 - Commands, files, viewMedia, bashJob, browser, cua, sim, fetch, webSearch, github, mcp, showMedia, render, console.port and spawnContext follow the chosen server. ask, plans, skills, sessions and the rest of console.* stay with this chat.
 - Commands and files there use this chat's own copy of the project. Before each call Console sends what changed here since last time, uncommitted work and .env files included; never push or clone for this. Use relative paths: absolute paths from this machine do not exist there.
 - Files you change there stay there until you bring them back: await server("name").changes() shows the diff, await server("name").pull() applies it to this chat's folder. node_modules and build output are not sent, so the first build there starts cold.
-- Commands still running at their timeout, or started with {background: true}, become background jobs there. You are notified when they finish, as with local ones.
+- Commands still running at their timeout, or started with {background: true}, become background jobs there. You are notified when they finish, as with local ones, and bashJob("output" or "kill", jobId) finds them by their id.
 - Plan mode allows the same there as here: read, search, fetch, read GitHub, use the browser and simulators, and run read-only commands where that server can sandbox them. No writes and no screen control (cua). Nothing is sent in plan mode, so read that server's own copy of the project by the full path in project_dir from console.server.list().
 describe("server") and readSkill("console") say more.`
 
@@ -296,12 +304,53 @@ func (s *Service) find(ctx context.Context, name string) (cloudauth.Peer, error)
 	return found[0], nil
 }
 
+// quietFor is how long after its last answer a server is taken to be there.
+const quietFor = 10 * time.Second
+
+func (s *Service) heardFrom(peer cloudauth.Peer) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.heard[peer.ID] = time.Now()
+}
+
+// reach makes sure that peer answers before work is sent. A connection that
+// went dead would otherwise hold the first request for most of a minute.
+func (s *Service) reach(ctx context.Context, peer cloudauth.Peer) error {
+	s.mu.Lock()
+	last := s.heard[peer.ID]
+	s.mu.Unlock()
+	if time.Since(last) < quietFor {
+		return nil
+	}
+	for begun := time.Now(); ; {
+		try, cancel := context.WithTimeout(ctx, 2*probeTimeout)
+		err := s.exchange(try, peer, "hello", projectRef{}, nil, nil, 0, nil)
+		cancel()
+		switch {
+		case err == nil || isRefused(err):
+			// Why it refuses comes with the answer to the work itself.
+			s.heardFrom(peer)
+			return nil
+		case ctx.Err() != nil:
+			return context.Cause(ctx)
+		case time.Since(begun)+retryEvery > startTries:
+			return refusedf("%s did not answer, so it is probably asleep or offline (%v)", cleanName(peer.Name), err)
+		}
+		if err := sleep(ctx, retryEvery); err != nil {
+			return err
+		}
+	}
+}
+
 // do runs one task on peer and waits for it. The task has an id, so a request
 // repeated after a dropped connection never runs it twice.
 func (s *Service) do(ctx context.Context, peer cloudauth.Peer, chat, kind string, in, out any) error {
 	name := cleanName(peer.Name)
 	payload, err := json.Marshal(in)
 	if err != nil {
+		return err
+	}
+	if err := s.reach(ctx, peer); err != nil {
 		return err
 	}
 	id := randomID()
@@ -320,6 +369,7 @@ func (s *Service) do(ctx context.Context, peer cloudauth.Peer, chat, kind string
 		switch {
 		case err == nil:
 			started, contact = true, time.Now()
+			s.heardFrom(peer)
 			if !rep.Done {
 				continue
 			}

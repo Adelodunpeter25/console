@@ -13,6 +13,10 @@ type ServerCalls interface {
 	// Use makes server the current one, or this one again for "local". It says
 	// what that means and changes nothing when it fails.
 	Use(ctx context.Context, server string) (string, error)
+	// JobServer is the server a background command runs on, or "", and
+	// JobsElsewhere names all that do not run here.
+	JobServer(jobID string) string
+	JobsElsewhere() string
 	// Name is what to call server, given by name or id.
 	Name(server string) string
 }

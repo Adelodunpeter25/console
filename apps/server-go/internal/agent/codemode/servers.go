@@ -132,11 +132,14 @@ func (r *Runtime) mcpAnywhere(m jskernel.Method) func(context.Context, map[strin
 }
 
 // portInput turns a console.port method into what serverPort takes.
-func portInput(method string, args any) map[string]any {
+func portInput(method string, args any) (map[string]any, error) {
 	_, action, _ := strings.Cut(method, ".")
 	in := map[string]any{"action": action}
-	if given, ok := args.(map[string]any); ok {
+	given, ok := args.(map[string]any)
+	if ok {
 		in["port"] = given["port"]
+	} else if args != nil || action != "list" {
+		return nil, fmt.Errorf("console.%s takes a single object argument, such as {port: 3000}", method)
 	}
-	return in
+	return in, nil
 }

@@ -553,6 +553,11 @@ func (s *Service) Forget(chat string) {
 			delete(s.links, key)
 		}
 	}
+	for key := range s.jobs {
+		if strings.HasPrefix(key, chat+"/") {
+			delete(s.jobs, key)
+		}
+	}
 	s.mu.Unlock()
 	s.closeForwards(func(f *Forward) bool { return f.chat == chat })
 	s.switches.Delete(chat)
