@@ -56,7 +56,7 @@ func (m *Manager) handle(ctx context.Context, sessionID string, req tools.Browse
 		if err := m.readyTab(ctx, sessionID, req.TabID); err != nil {
 			return tools.BrowserActionResult{Error: err.Error(), Notes: m.takeNotes(sessionID)}, nil
 		}
-		acts = req.Action == "click" || req.Action == "type" || req.Action == "run_js"
+		acts = req.Action == "click" || req.Action == "type" || req.Action == "run_js" || req.Action == "right_click" || req.Action == "drag" || req.Action == "press" || req.Action == "paste"
 		m.focusTab(ctx, sessionID, req.TabID)
 	}
 	// Snapshot debug cursors so failures during this action can be noted
@@ -155,6 +155,18 @@ func (m *Manager) dispatch(ctx context.Context, sessionID string, req tools.Brow
 
 	case "hover":
 		return m.handleHover(ctx, sessionID, req)
+
+	case "right_click":
+		return m.handleRightClick(ctx, sessionID, req)
+
+	case "drag":
+		return m.handleDrag(ctx, sessionID, req)
+
+	case "press":
+		return m.handlePress(ctx, sessionID, req)
+
+	case "paste":
+		return m.handlePaste(ctx, sessionID, req)
 
 	case "snapshot", "click", "type":
 		return m.handleInteraction(ctx, sessionID, req)
@@ -292,7 +304,7 @@ func (m *Manager) dispatch(ctx context.Context, sessionID string, req tools.Brow
 		if err != nil {
 			return tools.BrowserActionResult{Error: err.Error()}, nil
 		}
-		if m.abAvailable() {
+		if m.abAvailable() && req.Clip == nil {
 			if shot, err := m.abScreenshot(ctx, entry, req.FullPage); err == nil && len(shot) > 0 {
 				return m.screenshotResult(entry, shot), nil
 			}
@@ -300,7 +312,13 @@ func (m *Manager) dispatch(ctx context.Context, sessionID string, req tools.Brow
 		var buf []byte
 		err = runWithTimeout(ctx, func() error {
 			var err error
-			if req.FullPage {
+			if req.Clip != nil {
+				err = chromedp.Do(entry.ctx, chromedp.Func(func(c context.Context, t *chromedp.Target) error {
+					var cerr error
+					buf, cerr = clipScreenshot(c, t, req.Clip)
+					return cerr
+				}))
+			} else if req.FullPage {
 				buf, err = chromedp.Run(entry.ctx, chromedp.FullScreenshot(100))
 			} else {
 				buf, err = chromedp.Run(entry.ctx, chromedp.CaptureScreenshot())

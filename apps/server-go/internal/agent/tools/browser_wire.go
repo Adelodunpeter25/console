@@ -36,6 +36,25 @@ type BrowserActionRequest struct {
 	Level           string `json:"level,omitempty"`
 	Limit           int    `json:"limit,omitempty"`
 	FullPage        bool   `json:"fullPage,omitempty"`
+	// Pointer and keyboard input. X/Y are viewport pixels and stand in for a
+	// Ref/Selector target; the To* fields are the drag destination.
+	X          *float64 `json:"x,omitempty"`
+	Y          *float64 `json:"y,omitempty"`
+	ToX        *float64 `json:"toX,omitempty"`
+	ToY        *float64 `json:"toY,omitempty"`
+	ToRef      string   `json:"toRef,omitempty"`
+	ToSelector string   `json:"toSelector,omitempty"`
+	Key        string   `json:"key,omitempty"`
+	// Clip restricts a screenshot to a viewport region in CSS pixels.
+	Clip *BrowserClip `json:"clip,omitempty"`
+}
+
+// BrowserClip is a screenshot region.
+type BrowserClip struct {
+	X      float64 `json:"x"`
+	Y      float64 `json:"y"`
+	Width  float64 `json:"width"`
+	Height float64 `json:"height"`
 }
 
 // BrowserActionResult is the outcome of one low-level page action.

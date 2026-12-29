@@ -23,6 +23,10 @@ actions too, since every low-level operation is a method here.
 - `browser.hover({role, name})` (or ref, selector, text, handle) moves the real
   pointer over an element, so CSS `:hover` styles and hover menus show.
   Snapshot or screenshot afterwards to see what appeared.
+- Real input: `rightClick`, `drag` (text selection or drag and drop, from a
+  locator or `x`/`y` pixels to `toSelector`/`toX`/`toY`), `press({key: "Shift+Tab"})`
+  for keys and shortcuts, and `paste({text})` for a real paste event into the
+  focused element. `screenshot({clip: {x, y, width, height}})` captures a region.
 - `browser.waitFor({networkIdle: true})` waits for in-flight requests to
   settle; `{response: "/api/"}` waits for a matching request to complete.
   Both combine with the selector/text/url conditions (all must hold), and

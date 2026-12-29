@@ -316,6 +316,60 @@ func browserCatalog() []browserMethodDef {
 			sample:  `{role: "button", name: "Account"}`,
 		},
 		{
+			name: "rightClick", description: "Real right-click on an element or at x/y pixels; opens the page's context menu and fires contextmenu.",
+			args: map[string]browserArgSpec{
+				"ref":      arg("string", "ref from the latest browser.snapshot"),
+				"selector": arg("string", "CSS selector, first visible match"),
+				"text":     arg("string", "exact visible text, falling back to substring"),
+				"role":     arg("string", "ARIA role such as button, link or textbox"),
+				"name":     arg("string", "accessible name to go with role"),
+				"handle":   arg("string", "handle from browser.find"),
+				"x":        arg("integer", "viewport pixel x, instead of a locator"),
+				"y":        arg("integer", "viewport pixel y, instead of a locator"),
+				"tabId":    arg("string", "target tab id"),
+			},
+			handler: (*JSRuntime).rightClick,
+			sample:  `{selector: ".row"}`,
+		},
+		{
+			name: "drag", description: "Press at a point or element, move the real pointer to a destination and release; use it to select text or drag and drop.",
+			args: map[string]browserArgSpec{
+				"ref":      arg("string", "ref from the latest browser.snapshot"),
+				"selector": arg("string", "CSS selector, first visible match"),
+				"text":     arg("string", "exact visible text, falling back to substring"),
+				"role":     arg("string", "ARIA role such as button, link or textbox"),
+				"name":     arg("string", "accessible name to go with role"),
+				"handle":   arg("string", "handle from browser.find"),
+				"x":        arg("integer", "viewport pixel x, instead of a locator"),
+				"y":        arg("integer", "viewport pixel y, instead of a locator"),
+				"toSelector": arg("string", "CSS selector of the destination"),
+				"toRef":      arg("string", "snapshot ref of the destination"),
+				"toX":        arg("integer", "destination viewport pixel x"),
+				"toY":        arg("integer", "destination viewport pixel y"),
+				"tabId":      arg("string", "target tab id"),
+			},
+			handler: (*JSRuntime).drag,
+			sample:  `{selector: "#start", toSelector: "#end"}`,
+		},
+		{
+			name: "press", description: "Press a real key or shortcut on the focused element, such as Enter, Tab, Shift+Tab or Control+A. Modifiers are Shift, Control, Alt, Meta.",
+			args: map[string]browserArgSpec{
+				"key":   arg("string", "key or combo, e.g. Shift+Tab|required"),
+				"tabId": arg("string", "target tab id"),
+			},
+			handler: (*JSRuntime).press,
+			sample:  `{key: "Shift+Tab"}`,
+		},
+		{
+			name: "paste", description: "Paste text into the focused element through a real paste event, so page paste handlers run; the text is inserted unless the page handles it.",
+			args: map[string]browserArgSpec{
+				"text":  arg("string", "text to paste|required"),
+				"tabId": arg("string", "target tab id"),
+			},
+			handler: (*JSRuntime).paste,
+			sample:  `{text: "line one\\nline two"}`,
+		},
+		{
 			name: "type", description: "Clear and fill a text field; submit: true presses Enter.",
 			args: map[string]browserArgSpec{
 				"text":         arg("string", "text to type|required"),
@@ -416,6 +470,7 @@ func browserCatalog() []browserMethodDef {
 			name: "screenshot", description: "Capture the target tab as an image; fullPage captures beyond the viewport. Make it the final expression so the image is attached.",
 			args: map[string]browserArgSpec{
 				"fullPage": arg("boolean", "capture the full page height, not just the viewport"),
+				"clip":     arg("object", "region {x, y, width, height} in viewport pixels"),
 				"tabId":    arg("string", "target tab id"),
 			},
 			handler: (*JSRuntime).screenshot,
@@ -758,7 +813,7 @@ func traceTarget(req tools.BrowserActionRequest) string {
 	switch req.Action {
 	case "navigate":
 		return req.URL
-	case "click", "hover", "type", "snapshot", "get_content", "query", "wait_for", "locate":
+	case "click", "hover", "rightClick", "drag", "type", "snapshot", "get_content", "query", "wait_for", "locate":
 		if req.Ref != "" {
 			return req.Ref
 		}
@@ -1071,7 +1126,16 @@ func (r *JSRuntime) screenshot(ctx context.Context, args map[string]any) (any, e
 	if err != nil {
 		return nil, err
 	}
-	res, err := r.callAction(ctx, tools.BrowserActionRequest{Action: "screenshot", TabID: row.ID, FullPage: argBoolOr(args, "fullPage", false)})
+	var clip *tools.BrowserClip
+	if raw, ok := args["clip"]; ok {
+		m, _ := raw.(map[string]any)
+		x, y, w, h := argFloatPtr(m, "x"), argFloatPtr(m, "y"), argFloatPtr(m, "width"), argFloatPtr(m, "height")
+		if x == nil || y == nil || w == nil || h == nil || *w <= 0 || *h <= 0 {
+			return nil, jskernel.Errorf("browser.screenshot {clip} needs numeric x, y, width and height, with positive width and height")
+		}
+		clip = &tools.BrowserClip{X: *x, Y: *y, Width: *w, Height: *h}
+	}
+	res, err := r.callAction(ctx, tools.BrowserActionRequest{Action: "screenshot", TabID: row.ID, FullPage: argBoolOr(args, "fullPage", false), Clip: clip})
 	if err != nil {
 		return nil, err
 	}
@@ -1206,6 +1270,113 @@ func (r *JSRuntime) hover(ctx context.Context, args map[string]any) (any, error)
 	return r.act(ctx, "hover", args)
 }
 
+func argFloatPtr(args map[string]any, key string) *float64 {
+	switch n := args[key].(type) {
+	case float64:
+		return &n
+	case int64:
+		f := float64(n)
+		return &f
+	case int:
+		f := float64(n)
+		return &f
+	}
+	return nil
+}
+
+// pointerAction runs a pointer action aimed at a locator or at x/y pixels.
+func (r *JSRuntime) pointerAction(ctx context.Context, name, action string, args map[string]any, extra func(*tools.BrowserActionRequest) error) (any, error) {
+	req := tools.BrowserActionRequest{Action: action, X: argFloatPtr(args, "x"), Y: argFloatPtr(args, "y")}
+	if (req.X == nil) != (req.Y == nil) {
+		return nil, jskernel.Errorf("browser.%s needs both x and y", name)
+	}
+	tabID := argStringOr(args, "tabId", "")
+	if req.X == nil {
+		selector, ref, resolvedTab, err := r.actionTarget(ctx, name, args)
+		if err != nil {
+			return nil, err
+		}
+		req.Selector, req.Ref = selector, ref
+		if resolvedTab != "" {
+			tabID = resolvedTab
+		}
+	}
+	row, err := r.resolveTarget(ctx, tabID)
+	if err != nil {
+		return nil, err
+	}
+	req.TabID = row.ID
+	if extra != nil {
+		if err := extra(&req); err != nil {
+			return nil, err
+		}
+	}
+	r.takeNewTabs()
+	if _, err := r.callAction(ctx, req); err != nil {
+		return nil, err
+	}
+	return map[string]any{"tabId": row.ID, "ok": true}, nil
+}
+
+func (r *JSRuntime) rightClick(ctx context.Context, args map[string]any) (any, error) {
+	return r.pointerAction(ctx, "rightClick", "right_click", args, nil)
+}
+
+func (r *JSRuntime) drag(ctx context.Context, args map[string]any) (any, error) {
+	return r.pointerAction(ctx, "drag", "drag", args, func(req *tools.BrowserActionRequest) error {
+		req.ToX, req.ToY = argFloatPtr(args, "toX"), argFloatPtr(args, "toY")
+		req.ToRef, req.ToSelector = argStringOr(args, "toRef", ""), argStringOr(args, "toSelector", "")
+		if (req.ToX == nil) != (req.ToY == nil) {
+			return jskernel.Errorf("browser.drag needs both toX and toY")
+		}
+		if req.ToX == nil && strings.TrimSpace(req.ToRef) == "" && strings.TrimSpace(req.ToSelector) == "" {
+			return jskernel.Errorf("browser.drag needs a destination: {toSelector}, {toRef} or {toX, toY}")
+		}
+		return nil
+	})
+}
+
+func (r *JSRuntime) press(ctx context.Context, args map[string]any) (any, error) {
+	key, err := argString(args, "key")
+	if err != nil {
+		return nil, jskernel.Errorf("browser.press needs {key} such as \"Tab\" or \"Shift+Tab\"")
+	}
+	row, err := r.resolveTarget(ctx, argStringOr(args, "tabId", ""))
+	if err != nil {
+		return nil, err
+	}
+	if _, err := r.callAction(ctx, tools.BrowserActionRequest{Action: "press", TabID: row.ID, Key: key}); err != nil {
+		return nil, err
+	}
+	return map[string]any{"tabId": row.ID, "ok": true}, nil
+}
+
+func (r *JSRuntime) paste(ctx context.Context, args map[string]any) (any, error) {
+	text, ok := args["text"].(string)
+	if !ok {
+		return nil, jskernel.Errorf("browser.paste needs {text}")
+	}
+	row, err := r.resolveTarget(ctx, argStringOr(args, "tabId", ""))
+	if err != nil {
+		return nil, err
+	}
+	res, err := r.callAction(ctx, tools.BrowserActionRequest{Action: "paste", TabID: row.ID, Text: text})
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"tabId": row.ID, "ok": true, "note": lastLine(res.Result)}, nil
+}
+
+func lastLine(s string) string {
+	lines := strings.Split(strings.TrimSpace(s), "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		if l := strings.TrimSpace(lines[i]); l != "" && !strings.HasPrefix(l, "(Take a new") {
+			return l
+		}
+	}
+	return ""
+}
+
 func (r *JSRuntime) typeText(ctx context.Context, args map[string]any) (any, error) {
 	if _, ok := args["text"]; !ok {
 		return nil, jskernel.Errorf("browser.type needs {text} and a target: {ref}, {selector}, {role, name} or {handle}")
@@ -1226,7 +1397,7 @@ func (r *JSRuntime) actionTarget(ctx context.Context, action string, args map[st
 			given = append(given, key)
 		}
 	}
-	if action == "click" || action == "hover" {
+	if action == "click" || action == "hover" || action == "rightClick" || action == "drag" {
 		if _, ok := args["text"]; ok {
 			given = append(given, "text")
 		}
