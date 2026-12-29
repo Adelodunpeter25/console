@@ -114,7 +114,8 @@ export type RunEvent =
 	| { type: "questionResolved"; requestId: string }
 	/** Frames were lost for good: the transcript has to be loaded again. */
 	| { type: "streamReset" }
-	| { type: "compaction" }
+	/** The model's context was shortened; `summary` labels the turn that follows. */
+	| { type: "compaction"; summary: string }
 	| { type: "turnEnd" }
 	| { type: "subagentStart"; id: string; callId?: string; name: string; role: string; prompt: string }
 	| {
@@ -160,10 +161,11 @@ export function runEventFrom(data: string): RunEvent | undefined {
 			};
 		case "modelStreamStart":
 		case "streamReset":
-		case "compaction":
 		case "turnEnd":
 		case "sessionEnd":
 			return { type: frame.type };
+		case "compaction":
+			return { type: "compaction", summary: optionalString(frame.summary) ?? "" };
 		case "modelStreamPart": {
 			const { part } = decode(ModelStreamPartSchema, frame.part);
 			if (part.case === "text" || part.case === "thinking") {

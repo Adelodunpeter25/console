@@ -32,11 +32,8 @@ export class ServerTokens {
 		if (this.#held.get(serverId)?.token === token) this.#held.delete(serverId);
 	}
 
-	/** Whether the token is in its last minute, so a stream that ends now ended for that reason. */
-	isSpent(serverId: string) {
-		const held = this.#held.get(serverId);
-		return !held || held.expiresAt - Date.now() <= TOKEN_MARGIN_MS;
-	}
+	/** When the held token ends; the server closes the streams opened with it then. */
+	expiresAt = (serverId: string) => this.#held.get(serverId)?.expiresAt;
 
 	clear() {
 		this.#held.clear();

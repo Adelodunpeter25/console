@@ -60,6 +60,9 @@ test("decodes the golden subagent, context, compaction and error frames", () => 
 	expect(decode("subagent_activity.json")).toMatchObject({ type: "subagentActivity" });
 	expect(decode("subagent_end.json")).toMatchObject({ type: "subagentEnd" });
 	expect(decode("context_update.json")).toMatchObject({ type: "context" });
-	expect(decode("compaction.json")).toEqual({ type: "compaction" });
+	expect(decode("compaction.json")).toEqual({
+		type: "compaction",
+		summary: "Context compacted · 487k → 79k tokens",
+	});
 	expect(decode("error.json")).toMatchObject({ type: "error" });
 });

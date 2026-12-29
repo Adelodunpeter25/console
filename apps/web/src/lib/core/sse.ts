@@ -8,6 +8,14 @@ const DEFAULT_PING_SECONDS = 15;
 
 export type SseFrame = { event: string; id: string; data: string };
 
+/** An open stream. Whoever holds it closes it, also when it was never read. */
+export type LiveStream<T> = AsyncIterable<T> & { close(): void };
+
+export const liveStream = <T>(frames: AsyncGenerator<T>, timer: IdleTimer): LiveStream<T> => ({
+	[Symbol.asyncIterator]: () => frames,
+	close: () => timer.end(),
+});
+
 /**
  * Reads the frames of an event stream and ends when the server closes it. A
  * lost or silent connection throws a `NetworkError`. Leaving the loop early

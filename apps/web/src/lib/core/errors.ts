@@ -56,6 +56,10 @@ export const replyWasLost = (error: unknown) =>
 export const isSignedOutError = (error: unknown) =>
 	error instanceof AccountError && error.status === 401 && error.code === "unauthorized";
 
+/** The HTTP status a failed request was answered with, when it was answered. */
+export const httpStatus = (error: unknown) =>
+	error instanceof HttpError || error instanceof AccountError ? error.status : undefined;
+
 /** True when the caller's own signal stopped the request. */
 export const isAbort = (error: unknown) => error instanceof Error && error.name === "AbortError";
 

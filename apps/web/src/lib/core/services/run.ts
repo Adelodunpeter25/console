@@ -1,12 +1,11 @@
-import { HttpError } from "../errors.ts";
-import { PING_HEADERS, readSse } from "../sse.ts";
+import { QueuedPromptSchema } from "../../gen/console/v1/session_pb";
+import { type LiveStream, liveStream, PING_HEADERS, readSse } from "../sse.ts";
 import { StepText, TEXT_ONCE_HEADERS } from "../step-text.ts";
 import type { RequestOptions, Transport } from "../transport.ts";
 import type { ImageAttachment } from "../types/agent.ts";
 import { decode } from "../types/common.ts";
 import { type RunEvent, type RunPrompt, runEventFrom } from "../types/events.ts";
 import { type BackgroundWork, queuedPromptFrom } from "../types/session.ts";
-import { QueuedPromptSchema } from "../../gen/console/v1/session_pb";
 
 /** One run event with the sequence to resume after it. */
 export type RunFrame = { seq?: number; event: RunEvent };
@@ -136,19 +135,19 @@ export class RunService {
 			[]) as BackgroundWork[];
 	}
 
-	async #open(url: string, options: RequestOptions, signal: AbortSignal) {
+	async #open(url: string, options: RequestOptions, signal: AbortSignal): Promise<RunStream> {
 		const { response, timer } = await this.#http.stream(url, {
 			...options,
 			signal,
 			headers: { ...PING_HEADERS, ...TEXT_ONCE_HEADERS },
 		});
-		return readRun(response, timer, signal);
+		return liveStream(readRun(response, timer, signal), timer);
 	}
 }
 
-export type RunStream = AsyncGenerator<RunFrame>;
+export type RunStream = LiveStream<RunFrame>;
 
-async function* readRun(...stream: Parameters<typeof readSse>): RunStream {
+async function* readRun(...stream: Parameters<typeof readSse>): AsyncGenerator<RunFrame> {
 	const step = new StepText();
 	for await (const { id, data } of readSse(...stream)) {
 		let event: RunEvent | undefined;
@@ -161,6 +160,3 @@ async function* readRun(...stream: Parameters<typeof readSse>): RunStream {
 		if (event) yield { seq: id ? Number(id) : undefined, event: step.restore(event) };
 	}
 }
-
-/** True when the server says that no run is active for the chat. */
-export const isNoActiveRun = (error: unknown) => error instanceof HttpError && error.status === 409;

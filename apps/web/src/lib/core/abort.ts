@@ -64,3 +64,26 @@ export class IdleTimer {
 		this.#controller.abort(this.#outer?.reason);
 	};
 }
+
+/** A wait that ends early when something says there is no reason to go on waiting. */
+export class Pause {
+	#wake?: () => void;
+
+	async wait(ms: number, signal: AbortSignal): Promise<void> {
+		const early = new AbortController();
+		this.#wake = () => early.abort();
+		const stop = () => early.abort();
+		signal.addEventListener("abort", stop, { once: true });
+		try {
+			await sleep(ms, early.signal).catch(() => {});
+		} finally {
+			signal.removeEventListener("abort", stop);
+			this.#wake = undefined;
+		}
+		signal.throwIfAborted();
+	}
+
+	wake() {
+		this.#wake?.();
+	}
+}

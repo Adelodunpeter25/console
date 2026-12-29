@@ -1,4 +1,4 @@
-import { PING_HEADERS, readSse } from "../sse.ts";
+import { type LiveStream, liveStream, PING_HEADERS, readSse } from "../sse.ts";
 import type { Transport } from "../transport.ts";
 import { type BusFrame, busFrameFrom } from "../types/events.ts";
 
@@ -11,18 +11,24 @@ export class EventsService {
 	}
 
 	/** Resolves once the server has answered; the frames after `since` follow. */
-	async open(since: number | undefined, signal: AbortSignal): Promise<AsyncGenerator<BusFrame>> {
+	async open(since: number | undefined, signal: AbortSignal): Promise<LiveStream<BusFrame>> {
 		const { response, timer } = await this.#http.stream(
 			`/api/events${since === undefined ? "" : `?since=${since}`}`,
 			{ signal, headers: PING_HEADERS },
 		);
-		return readBus(response, timer, signal);
+		return liveStream(readBus(response, timer, signal), timer);
 	}
 }
 
 async function* readBus(...stream: Parameters<typeof readSse>): AsyncGenerator<BusFrame> {
 	for await (const { event, data } of readSse(...stream)) {
-		const frame = busFrameFrom(event, data);
+		let frame: BusFrame | undefined;
+		try {
+			frame = busFrameFrom(event, data);
+		} catch (error) {
+			// Ending the stream over it would only bring the same frame back.
+			console.warn("Skipping a server event that could not be read", error);
+		}
 		if (frame) yield frame;
 	}
 }
