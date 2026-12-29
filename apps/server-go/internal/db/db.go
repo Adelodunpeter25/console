@@ -258,6 +258,20 @@ func (d *DB) waitOpenLocked(sessionID string) {
 	}
 }
 
+// OpenSessionFile opens a session database that is not in its place yet, such as
+// one that came from another server, and brings it up to date.
+func OpenSessionFile(path string) (*sql.DB, error) {
+	conn, err := openConnector(path)
+	if err != nil {
+		return nil, err
+	}
+	if err := InitSessionDB(conn); err != nil {
+		conn.Close()
+		return nil, err
+	}
+	return conn, nil
+}
+
 func (d *DB) sessionPath(sessionID, projectID string) string {
 	switch {
 	case d.storageDir == ":memory:":

@@ -23,6 +23,9 @@ func (s *Service) QueuePrompt(sessionID string, dto Prompt) (*types.QueuedPrompt
 // stage queues dto at the back, or at the front when it must run next.
 // Steer stages at the front.
 func (s *Service) stage(sessionID string, dto Prompt, front bool) (*types.QueuedPrompt, error) {
+	if err := s.moveLock(sessionID); err != nil {
+		return nil, err
+	}
 	header, err := s.sessions.Header(sessionID)
 	if err != nil {
 		return nil, err
@@ -47,6 +50,12 @@ func (s *Service) stage(sessionID string, dto Prompt, front bool) (*types.Queued
 		err = s.sessions.SaveQueuedPromptFirst(sessionID, *qp)
 	} else {
 		err = s.sessions.SaveQueuedPrompt(sessionID, *qp)
+	}
+	if err == nil {
+		// A move that began meanwhile may have missed it.
+		if err = s.moveLock(sessionID); err != nil {
+			_, _ = s.sessions.DeleteQueuedPrompt(sessionID, qp.ID)
+		}
 	}
 	if err != nil {
 		return nil, err

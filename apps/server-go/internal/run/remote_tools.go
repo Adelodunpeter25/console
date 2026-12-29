@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -62,6 +63,16 @@ func (s *Service) remoteContext(sessionID string, stale bool) []string {
 		parts = append(parts, "Working on other servers was turned on after this REPL started, so server(...) and console.server do not exist in it yet. If you need another server, call codeReset first. That clears every variable and store() value, so keep what you still need.")
 	}
 	return parts
+}
+
+// extraSections are the prompt sections that only this chat gets.
+func (s *Service) extraSections(ctx context.Context, sessionID string) map[string]string {
+	out := map[string]string{}
+	maps.Copy(out, s.serversSection(ctx))
+	if note := s.sessions.MoveNote(sessionID); note != "" {
+		out["moved"] = note
+	}
+	return out
 }
 
 // serversSection tells the agent about the other servers, when there are any.

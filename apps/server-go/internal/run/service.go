@@ -464,6 +464,9 @@ func (s *Service) unsettleOnSend(sessionID string) {
 // background, returning the hub immediately for streaming. Staged prompts
 // drain as further turns on the same hub (see execute).
 func (s *Service) StartRun(sessionID string, dto Prompt) (*Hub, error) {
+	if err := s.moveLock(sessionID); err != nil {
+		return nil, err
+	}
 	s.mu.Lock()
 	if _, ok := s.active[sessionID]; ok {
 		s.mu.Unlock()
@@ -505,8 +508,18 @@ func (s *Service) StartRun(sessionID string, dto Prompt) (*Hub, error) {
 		cancel(errRunAborted)
 		return nil, ErrActive
 	}
+	// Listed before the lock is looked at again: a move that begins meanwhile
+	// either finds this run or is found here.
 	s.active[sessionID] = &activeRun{runID: runID, hub: hub, cancel: cancel, done: done}
 	s.mu.Unlock()
+	if err := s.moveLock(sessionID); err != nil {
+		s.mu.Lock()
+		delete(s.active, sessionID)
+		s.mu.Unlock()
+		cancel(errRunAborted)
+		close(done)
+		return nil, err
+	}
 	if stop, ok := compacting.Load(sessionID); ok {
 		stop.(context.CancelFunc)()
 	}

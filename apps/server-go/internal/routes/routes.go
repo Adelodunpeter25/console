@@ -145,6 +145,7 @@ func New(cfg Config) (*fiber.App, *run.Service, func()) {
 	RegisterAccountRoutes(app, cfg.Account, func() string { return cfg.Identity.Name }, cfg.StorageDir)
 	RegisterEgressRoutes(app, cfg.Egress, cfg.Account)
 	RegisterRemoteServerRoutes(app, cfg.Remote)
+	RegisterMoveRoutes(app, cfg.Remote)
 	RegisterFeatureRoutes(app, cfg.Remote)
 
 	RegisterFavoriteRoutes(app, favorite.NewService(cfg.DB))
@@ -214,6 +215,7 @@ func New(cfg Config) (*fiber.App, *run.Service, func()) {
 	runSvc.SetPullRequests(prSvc)
 	if cfg.Remote != nil {
 		cfg.Remote.Runner, cfg.Remote.Facts = runSvc.RemoteRunner(), runSvc.RemoteFacts
+		cfg.Remote.Chats = runSvc.MovableChats(projects)
 		runSvc.SetRemote(cfg.Remote)
 	}
 	RegisterAutomationRoutes(app, autoStore)

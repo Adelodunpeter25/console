@@ -506,7 +506,7 @@ func newRemoteService(manager *db.DB, account *cloudauth.Service) *remote.Servic
 	projects := projectssvc.NewProjectService(manager)
 	return &remote.Service{
 		Dir: utils.ConsoleStorageDir(), Workspaces: utils.RemoteWorkspacesDir(), Projects: utils.ProjectsDir(),
-		Peers: account.Peers, Refresh: account.Sync, Announce: account.Refresh,
+		Worktrees: utils.WorktreesDir(), Peers: account.Peers, Refresh: account.Sync, Announce: account.Refresh,
 		ProjectKey: func(origin, dir string) string { return projectssvc.ProjectKey(origin, utils.InstallID(), dir) },
 		ListProjects: func() ([]remote.Project, error) {
 			list, err := projects.List()

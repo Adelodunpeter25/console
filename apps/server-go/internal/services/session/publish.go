@@ -16,6 +16,9 @@ func (s *Service) publishCreated(sessionID string) {
 	s.publishSession(events.OpCreated, sessionID)
 }
 
+// PublishUpdated tells clients to look at a session again.
+func (s *Service) PublishUpdated(sessionID string) { s.publishUpdated(sessionID) }
+
 func (s *Service) publishUpdated(sessionID string) {
 	s.publishSession(events.OpUpdated, sessionID)
 }

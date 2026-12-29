@@ -191,7 +191,7 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 	s.snapshots.drop(sessionID)
 	promptOpts := systemprompt.BuildOptions{Cwd: header.Cwd, Model: modelID}
 	prompt := s.sessionPrompt(sessionID, promptOpts)
-	user.PromptUpdate = s.prompts.diffSetup(sessionID, promptOpts, s.serversSection(ctx))
+	user.PromptUpdate = s.prompts.diffSetup(sessionID, promptOpts, s.extraSections(ctx, sessionID))
 
 	// The session cwd is the only root a run may write to. NewGuard returns
 	// nil when the header carries no cwd, which leaves the turn unguarded
