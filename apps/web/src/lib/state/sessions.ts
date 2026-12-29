@@ -31,6 +31,10 @@ export type SessionRow = {
 	readAction?: ReadAction;
 	/** An unsent message waits in the chat. */
 	hasDraft: boolean;
+	/** An automation is set to run in the chat. */
+	hasAutomation: boolean;
+	/** A webhook subscription feeds the chat. */
+	hasWebhook: boolean;
 };
 
 export type SidebarSection = {
@@ -61,6 +65,8 @@ type State = {
 	loading: boolean;
 	hasMore: boolean;
 	drafts: ReadonlySet<string>;
+	automations: ReadonlySet<string>;
+	webhooks: ReadonlySet<string>;
 	local: ReadonlyMap<string, LocalActivity>;
 };
 
@@ -74,6 +80,8 @@ export class Sessions implements Readable<SidebarModel> {
 		loading: true,
 		hasMore: false,
 		drafts: new Set(),
+		automations: new Set(),
+		webhooks: new Set(),
 		local: new Map(),
 	});
 	/** Wakes when the next snooze ends, which no event announces. */
@@ -112,6 +120,10 @@ export class Sessions implements Readable<SidebarModel> {
 	setProjects = (projects: readonly Project[]) => this.#set({ projects });
 
 	setDrafts = (ids: Iterable<string>) => this.#set({ drafts: new Set(ids) });
+
+	setAutomations = (ids: Iterable<string>) => this.#set({ automations: new Set(ids) });
+
+	setWebhooks = (ids: Iterable<string>) => this.#set({ webhooks: new Set(ids) });
 
 	setLocal(id: string, activity: LocalActivity | undefined) {
 		const local = new Map(this.#state.get().local);
@@ -287,7 +299,7 @@ const projectOf = ({ cwd, projectId }: SessionListItem, projects: readonly Proje
 	projects.find(({ id, path }) => id === projectId || (path !== "" && path === cwd))?.id ??
 	projectId;
 
-function rowOf(session: SessionListItem, { local, drafts }: State): SessionRow {
+function rowOf(session: SessionListItem, { local, drafts, automations, webhooks }: State): SessionRow {
 	const known = local.get(session.id);
 	const activity = rowActivity(session, known?.runningSince, known?.waiting ?? false);
 	return {
@@ -297,5 +309,7 @@ function rowOf(session: SessionListItem, { local, drafts }: State): SessionRow {
 		titlePending: titleIsPending(session, activity),
 		readAction: readAction(session.readAction),
 		hasDraft: drafts.has(session.id),
+		hasAutomation: automations.has(session.id),
+		hasWebhook: webhooks.has(session.id),
 	};
 }

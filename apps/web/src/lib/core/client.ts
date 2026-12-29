@@ -1,5 +1,6 @@
 import { AssistService } from "./services/assist.ts";
 import { DraftService } from "./services/drafts.ts";
+import { AutomationService } from "./services/automation.ts";
 import { EventsService } from "./services/events.ts";
 import { FsService } from "./services/fs.ts";
 import { GitService } from "./services/git.ts";
@@ -23,6 +24,7 @@ export class ServerClient {
 	readonly assist: AssistService;
 	readonly drafts: DraftService;
 	readonly usage: UsageService;
+	readonly automation: AutomationService;
 	readonly stt: SttService;
 	readonly fs: FsService;
 	readonly git: GitService;
@@ -39,6 +41,7 @@ export class ServerClient {
 		this.assist = new AssistService(http);
 		this.drafts = new DraftService(http);
 		this.usage = new UsageService(http);
+		this.automation = new AutomationService(http);
 		this.stt = new SttService(http);
 		this.fs = new FsService(http);
 		this.git = new GitService(http);

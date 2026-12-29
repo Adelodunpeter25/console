@@ -161,11 +161,21 @@ export class ServerHandle {
 		return header;
 	}
 
+	readonly #loadScheduled = coalesce(async () => {
+		const [automations, webhooks] = await Promise.all([
+			this.client.automation.automationChats().catch(() => undefined),
+			this.client.automation.webhookChats().catch(() => undefined),
+		]);
+		if (automations) this.sessions.setAutomations(automations);
+		if (webhooks) this.sessions.setWebhooks(webhooks);
+	});
+
 	async #loadLists(signal?: AbortSignal): Promise<bigint | undefined> {
 		const [{ items, seq, hasMore }, projects] = await Promise.all([
 			this.client.sessions.list({}, signal),
 			this.client.projects.list({ signal }),
 		]);
+		void this.#loadScheduled();
 		this.sessions.setProjects(projects.items);
 		this.sessions.setList(items, hasMore);
 		return earliestCursor(seq, projects.seq);
@@ -215,6 +225,10 @@ export class ServerHandle {
 				break;
 			case "project":
 				this.#reload();
+				break;
+			case "automation":
+			case "webhook":
+				void this.#loadScheduled();
 				break;
 			case "draft":
 				this.#loadDrafts();

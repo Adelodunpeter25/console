@@ -1,10 +1,13 @@
 <script lang="ts">
+	import { Bell, CalendarDays, Sparkles, Zap } from "@lucide/svelte";
 	import type { UserMessage } from "$lib/index.ts";
 	import { splitMentions } from "../utils/mentions.ts";
 	import { useChat } from "../utils/chat-context.ts";
 	import { mentionKind } from "$lib/shared/composer/mentions.ts";
 	import MentionIcon from "./MentionIcon.svelte";
 	import MessageActions from "./MessageActions.svelte";
+	import ProviderIcon from "./ProviderIcon.svelte";
+	import { providerColor } from "../utils/provider-icons.ts";
 	import PlanStripes from "./PlanStripes.svelte";
 
 	let { message, onpreview }: { message: UserMessage; onpreview?: (url: string) => void } = $props();
@@ -17,6 +20,17 @@
 	const LINE_PX = 20;
 	const lineCount = (text: string) =>
 		text.split("\n").reduce((sum, line) => sum + Math.max(1, Math.ceil([...line].length / CHARS_PER_LINE)), 0);
+
+	// A message another chat or the server sent: "Message from <chat>" above the bubble, or a badge inside it.
+	const FROM = "Message from ";
+	const from = $derived(message.source?.startsWith(FROM) ? message.source.slice(FROM.length) : undefined);
+	const badge = $derived.by(() => {
+		const source = message.source;
+		if (!source || source.startsWith(FROM)) return undefined;
+		if (source === "automation") return { icon: "calendar", label: "Scheduled run" } as const;
+		if (source === "webhook") return { icon: "zap", label: "Webhook event" } as const;
+		return { icon: "bell", label: source } as const;
+	});
 
 	// Skills, chats and models show only their name; the `/`, `$` or `#` stays in the text sent.
 	const chipName = (path: string, label: string) =>
@@ -62,8 +76,19 @@
 			{/each}
 		</div>
 	{/if}
+	{#if from}
+		<div class="from">
+			<span class="from-label">Message from</span>
+			{#if message.sourceProvider}
+				<span style:color={providerColor(message.sourceProvider)}><ProviderIcon provider={message.sourceProvider} size={14} /></span>
+			{:else}
+				<Sparkles size={14} />
+			{/if}
+			<span class="from-title">{from}</span>
+		</div>
+	{/if}
 	{#if message.displayText.trim()}
-		<div class="bubble" data-selectable>{#if message.approvalMode === "plan-mode"}<PlanStripes radius={11} />{/if}<div class="body" style:max-height={folded ? `${FOLDED_LINES * LINE_PX}px` : undefined}>{#each segments as segment, index (index)}{#if segment.type === "chip"}<span class="chip"><MentionIcon path={segment.path} size={11} /><span class="label">{chipName(segment.path, segment.label)}</span></span>{:else}{segment.text}{/if}{/each}</div>
+		<div class="bubble" data-selectable>{#if message.approvalMode === "plan-mode"}<PlanStripes radius={11} />{/if}{#if badge}<div class="badge">{#if badge.icon === "calendar"}<CalendarDays size={11.5} />{:else if badge.icon === "zap"}<Zap size={11.5} />{:else}<Bell size={11.5} />{/if}<span>{badge.label}</span></div>{/if}<div class="body" style:max-height={folded ? `${FOLDED_LINES * LINE_PX}px` : undefined}>{#each segments as segment, index (index)}{#if segment.type === "chip"}<span class="chip"><MentionIcon path={segment.path} size={11} /><span class="label">{chipName(segment.path, segment.label)}</span></span>{:else}{segment.text}{/if}{/each}</div>
 			{#if foldable}
 				<button type="button" class="toggle" onclick={() => (expanded = !expanded)}>{expanded ? "Show less" : "Show more"}</button>
 			{/if}
@@ -73,6 +98,40 @@
 </div>
 
 <style>
+	.from {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		max-width: 540px;
+		color: var(--text-secondary);
+	}
+
+	.from-label {
+		flex: none;
+		font-size: 12px;
+		color: var(--text-ghost);
+	}
+
+	.from-title {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		font-size: 13px;
+		font-weight: 500;
+		color: var(--text);
+	}
+
+	.badge {
+		display: flex;
+		align-items: center;
+		gap: 5px;
+		padding-bottom: 4px;
+		font-size: 11px;
+		font-weight: 600;
+		color: var(--accent);
+	}
+
 	.row {
 		display: flex;
 		flex-direction: column;

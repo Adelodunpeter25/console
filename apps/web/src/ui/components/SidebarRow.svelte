@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Box, GitBranch, Pencil } from "@lucide/svelte";
+	import { Box, CalendarDays, GitBranch, Pencil, Zap } from "@lucide/svelte";
 	import type { RowStatus } from "$lib/shared/session-groups.ts";
 	import StatusIcon from "./StatusIcon.svelte";
 
@@ -10,6 +10,8 @@
 		settled = false,
 		pending = false,
 		draft = false,
+		automation = false,
+		webhook = false,
 		dim = false,
 		checkout,
 		renaming = false,
@@ -24,6 +26,9 @@
 		/** The server is still choosing a name. */
 		pending?: boolean;
 		draft?: boolean;
+		/** An automation, or a webhook subscription, is set up in the chat. */
+		automation?: boolean;
+		webhook?: boolean;
 		/** Settled and snoozed chats read as archived. */
 		dim?: boolean;
 		/** The worktree branch or the box the chat works in. */
@@ -65,6 +70,11 @@
 				/>
 			{:else}
 				<span class={["title", pending && "pending"]}>{pending ? "Generating title…" : title}</span>
+			{/if}
+			{#if automation || webhook}
+				<span class="scheduled" title={automation && webhook ? "Active automation & webhook" : automation ? "Scheduled automation" : "Active webhook subscription"}>
+					{#if automation}<CalendarDays size={12} />{:else}<Zap size={12} />{/if}
+				</span>
 			{/if}
 			{#if draft}
 				<span class="draft" title="Unsent draft"><Pencil size={12} /></span>
@@ -143,6 +153,16 @@
 		outline: 0;
 		background: var(--inset);
 		font-size: 13.5px;
+	}
+
+	.scheduled {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		flex: none;
+		width: 20px;
+		height: 20px;
+		color: var(--accent);
 	}
 
 	.draft {

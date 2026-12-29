@@ -124,6 +124,8 @@
 				dim={section.kind === "settled" || section.kind === "snoozed"}
 				pending={row.titlePending}
 				draft={row.hasDraft}
+				automation={row.hasAutomation}
+				webhook={row.hasWebhook}
 				active={row.session.id === activeId}
 				checkout={row.session.worktree?.branch ? { label: row.session.worktree.branch, box: false } : row.session.box?.name ? { label: row.session.box.name, box: true } : undefined}
 				renaming={renaming === row.session.id}

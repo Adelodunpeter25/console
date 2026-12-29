@@ -133,9 +133,9 @@
 
 	.wake {
 		margin: 0;
-		font-size: 12px;
+		padding: 5px 10px;
+		font-size: 11.5px;
 		color: var(--text-tertiary);
-		text-align: center;
 	}
 
 	.changes {
