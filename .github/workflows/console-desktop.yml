@@ -176,13 +176,11 @@ jobs:
   # unmatched Windows file pattern is a no-op for action-gh-release).
   publish:
     needs: [build, build-windows]
-    # Publish whichever macOS builds succeeded, but never when the build was
-    # cancelled (no artifacts to download). A failed Windows build on a manual
-    # run still blocks publishing.
+    # Publish whichever macOS builds succeeded. A failed Windows build on a
+    # manual run still blocks publishing. The manifest step below exits
+    # cleanly when an upstream build was cancelled and left no artifacts.
     if: >-
       !cancelled() &&
-      needs.build.result != 'cancelled' &&
-      needs.build.result != 'skipped' &&
       (needs.build-windows.result == 'success' || needs.build-windows.result == 'skipped')
     runs-on: ubuntu-latest
 
@@ -202,12 +200,17 @@ jobs:
       # so each has its own manifest. latest.json is what older installs read,
       # and only moves when both macOS builds are new.
       - name: Write update manifests
+        id: manifests
         run: |
           manifest='{"build":${{ github.run_number }}}'
           cd dist
           shopt -s nullglob
           zips=(Console-*.zip)
-          if (( ${#zips[@]} == 0 )); then echo "No packages to publish"; exit 1; fi
+          if (( ${#zips[@]} == 0 )); then
+            echo "No packages to publish (upstream build cancelled or failed)"
+            echo "has_packages=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           for zip in "${zips[@]}"; do
             name="${zip#Console-}"
             echo "$manifest" > "latest-${name%.zip}.json"
@@ -215,11 +218,13 @@ jobs:
           if [[ -f Console-macos-x64.zip && -f Console-macos-arm64.zip ]]; then
             echo "$manifest" > latest.json
           fi
+          echo "has_packages=true" >> "$GITHUB_OUTPUT"
 
       # Retried: the upload itself usually succeeds but the action's final
       # release API call occasionally times out (Headers Timeout Error).
       # Re-runs are safe — assets are deleted then re-uploaded.
       - name: Publish rolling release
+        if: steps.manifests.outputs.has_packages == 'true'
         uses: Wandalen/wretry.action@v3
         with:
           attempt_limit: 3
