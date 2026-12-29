@@ -2,17 +2,14 @@
 //! settings view keeps names, stored text, and their scope visible.
 
 use super::kit::{
-    card, empty, icon_action, icon_button_labelled, note, page, row, section, switch,
+    card, empty, icon_action, icon_button_labelled, note, page, row, section, toggle_switch,
 };
 use crate::primitives::icons::IconName;
 use crate::primitives::motion;
 use crate::theme::Theme;
 use console_core::{ProjectInfo, Prompt};
 use gpui::prelude::FluentBuilder;
-use gpui::{
-    App, ElementId, InteractiveElement, IntoElement, ParentElement, RenderOnce,
-    StatefulInteractiveElement, Styled, Window, div, px,
-};
+use gpui::{App, ElementId, IntoElement, ParentElement, RenderOnce, Styled, Window, div, px};
 use std::rc::Rc;
 
 type PromptHandler = Rc<dyn Fn(String, &mut Window, &mut App) + 'static>;
@@ -23,6 +20,8 @@ pub struct PromptsPage {
     pub prompts: Rc<[Prompt]>,
     pub projects: Rc<[ProjectInfo]>,
     pub loading: bool,
+    /// Id of the one prompt whose toggle is still running, if any.
+    pub pending: Option<String>,
     pub on_open_add: Rc<dyn Fn(&mut Window, &mut App) + 'static>,
     pub on_open_edit: PromptHandler,
     pub on_toggle: ToggleHandler,
@@ -113,6 +112,7 @@ impl RenderOnce for PromptsPage {
                     let edit_id = id.clone();
                     let toggle_id = id.clone();
                     let delete_id = id.clone();
+                    let is_pending = self.pending.as_deref() == Some(prompt.id.as_str());
 
                     row(&theme, index)
                         .child(
@@ -122,6 +122,7 @@ impl RenderOnce for PromptsPage {
                                 .flex()
                                 .flex_col()
                                 .gap(px(2.0))
+                                .when(is_pending, |el| el.opacity(0.6))
                                 .child(
                                     div()
                                         .text_size(px(13.5))
@@ -130,14 +131,13 @@ impl RenderOnce for PromptsPage {
                                 )
                                 .child(note(&theme, prompt.content.clone()).truncate()),
                         )
-                        .child(
-                            switch(&theme, enabled)
-                                .id(ElementId::from(format!("prompt-toggle-{id}")))
-                                .cursor_pointer()
-                                .on_click(move |_, window, cx| {
-                                    (on_toggle)(toggle_id.clone(), !enabled, window, cx)
-                                }),
-                        )
+                        .child(toggle_switch(
+                            &theme,
+                            enabled,
+                            is_pending,
+                            ElementId::from(format!("prompt-toggle-{id}")),
+                            move |window, cx| (on_toggle)(toggle_id.clone(), !enabled, window, cx),
+                        ))
                         .child(icon_action(
                             &theme,
                             ElementId::from(format!("prompt-edit-{id}")),

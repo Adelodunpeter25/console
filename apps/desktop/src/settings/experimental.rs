@@ -19,10 +19,8 @@ pub struct ExperimentalTabState {
     /// The client the list came from, so a change cannot reach another server.
     client: Option<ConsoleClient>,
     loading: bool,
-    /// Id of the one feature whose change is still running; its row spins alone.
-    pending: Option<String>,
-    /// A toggle tapped while another was running, waiting its turn.
-    queued: Option<(String, bool)>,
+    /// The one toggle change still running, and any tapped while it ran.
+    toggles: console_ui::settings::PendingToggle,
     error: Option<String>,
     /// Tells a reply that is still wanted from one that came too late.
     revision: u64,
@@ -38,7 +36,7 @@ impl ExperimentalTabState {
     }
 
     pub fn fetch(&mut self, client: ConsoleClient, cx: &mut Context<SettingsWindow>) {
-        if self.pending.is_some() {
+        if self.toggles.pending.is_some() {
             return;
         }
         self.error = None;
@@ -54,19 +52,16 @@ impl ExperimentalTabState {
         let Some(client) = self.client.clone() else {
             return;
         };
-        if self.pending.is_some() {
-            self.queued = Some((id.clone(), enabled));
-        }
+        // Flip the tapped row now; the answer below replaces the list, or a failed read reverts it.
         for feature in self.features.iter_mut().flatten() {
             if feature.id == id {
                 feature.enabled = enabled;
             }
         }
-        if self.pending.is_some() {
+        if self.toggles.begin(id.clone(), enabled).is_none() {
             cx.notify();
             return;
         }
-        self.pending = Some(id.clone());
         self.error = None;
         self.request(client, Some((id, enabled)), cx);
     }
@@ -104,7 +99,7 @@ impl ExperimentalTabState {
                     return;
                 }
                 state.loading = false;
-                state.pending = None;
+                state.toggles.pending = None;
                 state.error = error;
                 match answer {
                     Ok(features) => {
@@ -125,7 +120,7 @@ impl ExperimentalTabState {
                     }
                 }
                 cx.notify();
-                if let Some((next_id, next_enabled)) = state.queued.take() {
+                if let Some((next_id, next_enabled)) = state.toggles.finish() {
                     state.toggle(next_id, next_enabled, cx);
                 }
             });
@@ -144,7 +139,7 @@ impl ExperimentalTabState {
                 enabled: crate::persistence::cache::shows_saved_copies(),
             }],
             loading: self.loading || self.client.is_none(),
-            pending: self.pending.clone(),
+            pending: self.toggles.pending.clone(),
             error: self.error.clone(),
             on_toggle: Rc::new(
                 move |id: String, enabled: bool, _: &mut Window, cx: &mut App| {

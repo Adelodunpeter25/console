@@ -138,24 +138,50 @@ class PromptsRepository(
         id: String,
         enabled: Boolean,
     ) {
-        val api = servers.api(serverId) ?: return
-        scope.launch {
-            busy(serverId, id, true)
-            try {
-                val updated =
-                    withContext(Dispatchers.IO) {
-                        api.updatePrompt(id, PromptUpdate(enabled = enabled))
-                    }
-                applyLocalPrompt(serverId, updated)
-            } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
-                promptsState.patch(serverId) {
-                    it.copy(error = e.message ?: "Failed to update prompt")
-                }
-            } finally {
-                busy(serverId, id, false)
+        // Flip the tapped row now; the saved prompt below replaces it, or a failure reverts it.
+        val started = promptsState.stateOf(serverId).toggles.begin(id, enabled)
+        promptsState.patch(serverId) { state ->
+            state.copy(
+                prompts =
+                    state.prompts.map { prompt ->
+                        if (prompt.id == id) prompt.copy(enabled = enabled) else prompt
+                    },
+            )
+        }
+        if (!started) return
+        scope.launch { runToggle(serverId, id, enabled) }
+    }
+
+    /** Send one prompt toggle, then start the queued one, if any. */
+    private suspend fun runToggle(
+        serverId: String,
+        id: String,
+        enabled: Boolean,
+    ) {
+        val api = servers.api(serverId) ?: run {
+            promptsState.patch(serverId) { it.copy(error = "That server is no longer saved.") }
+            nextToggle(serverId)
+            return
+        }
+        try {
+            val updated = withContext(Dispatchers.IO) { api.updatePrompt(id, PromptUpdate(enabled = enabled)) }
+            applyLocalPrompt(serverId, updated)
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            promptsState.patch(serverId) { state ->
+                state.copy(
+                    error = e.message ?: "Failed to update prompt",
+                    // Undo the tap; the list from the server wins.
+                    prompts = state.prompts.map { prompt -> if (prompt.id == id) prompt.copy(enabled = !enabled) else prompt },
+                )
             }
         }
+        nextToggle(serverId)
+    }
+
+    private fun nextToggle(serverId: String) {
+        val next = promptsState.stateOf(serverId).toggles.finish() ?: return
+        scope.launch { runToggle(serverId, next.first, next.second) }
     }
 
     fun deletePrompt(

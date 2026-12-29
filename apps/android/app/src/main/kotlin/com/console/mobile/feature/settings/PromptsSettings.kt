@@ -13,8 +13,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -24,6 +22,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -47,6 +46,7 @@ import com.console.mobile.ui.components.common.new.ProvideHazeState
 import com.console.mobile.ui.components.common.new.SectionCard
 import com.console.mobile.ui.components.common.new.SectionDivider
 import com.console.mobile.ui.components.common.new.TextInput
+import com.console.mobile.ui.components.common.new.ToggleSwitch
 import com.console.mobile.ui.components.common.new.TonalIconButton
 import com.console.mobile.ui.theme.NewTheme
 import dev.chrisbanes.haze.hazeSource
@@ -124,6 +124,7 @@ fun PromptsSettings(onBack: () -> Unit) {
                                             )}"
                                         },
                                     busy = prompt.id in promptState.busyPromptIds,
+                                    pending = promptState.toggles.isPending(prompt.id),
                                     onEnabled = { enabled ->
                                         serverId?.let { AppContainer.promptsRepository.setEnabled(it, prompt.id, enabled) }
                                     },
@@ -170,6 +171,7 @@ private fun PromptRow(
     prompt: PromptEntry,
     scopeLabel: String,
     busy: Boolean,
+    pending: Boolean,
     onEnabled: (Boolean) -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
@@ -179,7 +181,7 @@ private fun PromptRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Column(modifier = Modifier.weight(1f)) {
+        Column(modifier = Modifier.weight(1f).alpha(if (busy) 0.5f else 1f)) {
             Text(prompt.name, color = NewTheme.TextPrimary, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
                 scopeLabel,
@@ -188,17 +190,7 @@ private fun PromptRow(
                 modifier = Modifier.padding(top = 2.dp),
             )
         }
-        Switch(
-            checked = prompt.enabled,
-            onCheckedChange = onEnabled,
-            enabled = !busy,
-            thumbContent =
-                if (prompt.enabled) {
-                    { Icon(TablerIcons.Outline.Check, contentDescription = null, modifier = Modifier.size(SwitchDefaults.IconSize)) }
-                } else {
-                    null
-                },
-        )
+        ToggleSwitch(checked = prompt.enabled, pending = pending, onCheckedChange = onEnabled)
         TonalIconButton(onClick = onEdit, enabled = !busy) {
             Icon(
                 TablerIcons.Outline.Pencil,

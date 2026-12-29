@@ -30,6 +30,8 @@ pub struct PromptTabState {
     pub project_id: Option<String>,
     pub project_menu: ContextMenuHandle,
     pub action_error: Option<String>,
+    /// The one prompt toggle still running, and any tapped while it ran.
+    pub toggles: console_ui::settings::PendingToggle,
     pub is_submitting: bool,
     pub is_loading: bool,
 }
@@ -62,6 +64,7 @@ impl PromptTabState {
             project_id: None,
             project_menu: ContextMenuHandle::new(cx),
             action_error: None,
+            toggles: console_ui::settings::PendingToggle::default(),
             is_submitting: false,
             is_loading: false,
         }
@@ -116,6 +119,15 @@ impl PromptTabState {
             *existing = prompt;
         } else {
             self.prompts.push(prompt);
+        }
+    }
+
+    /// Flip a prompt row now; its toggle starts once the one ahead finishes.
+    fn set_enabled(&mut self, id: &str, enabled: bool) {
+        for prompt in &mut self.prompts {
+            if prompt.id == id {
+                prompt.enabled = enabled;
+            }
         }
     }
 
@@ -180,32 +192,21 @@ impl PromptTabState {
             let app = self.app.clone();
             Rc::new(
                 move |id: String, enabled: bool, _: &mut Window, cx: &mut App| {
-                    let entity = entity.clone();
                     let Some(app_entity) = app.upgrade() else {
                         return;
                     };
-                    let server = app_entity.read(cx).settings_server_id();
-                    let client = app_entity.read(cx).client_for_selected_server();
-                    let pat = UpdatePromptRequest {
-                        name: None,
-                        content: None,
-                        enabled: Some(enabled),
-                        project_id: None,
-                    };
-                    cx.spawn(async move |cx| {
-                        if let Ok(prompt) = client.prompts.update(&id, &pat).await {
-                            let _ = cx.update(|cx| {
-                                let mut prompts = Vec::new();
-                                let _ = entity.update(cx, |window: &mut SettingsWindow, cx| {
-                                    window.prompts.apply_prompt(prompt);
-                                    prompts = window.prompts.prompts.clone();
-                                    cx.notify();
-                                });
-                                mirror_prompts_to_app(&app_entity, &server, &prompts, cx);
-                            });
-                        }
-                    })
-                    .detach();
+                    // Flip the tapped row now; the saved prompt replaces it, or a failure reverts it.
+                    // While one toggle runs, later taps are queued and start from run_prompt_toggle.
+                    let started = entity.update(cx, |window: &mut SettingsWindow, cx| {
+                        let state = &mut window.prompts;
+                        state.set_enabled(&id, enabled);
+                        let started = state.toggles.begin(id.clone(), enabled).is_some();
+                        cx.notify();
+                        started
+                    });
+                    if started {
+                        run_prompt_toggle(entity.clone(), app_entity, id, enabled, cx);
+                    }
                 },
             )
         };
@@ -241,6 +242,7 @@ impl PromptTabState {
             prompts: Rc::from(self.prompts.clone()),
             projects: Rc::from(self.projects.clone()),
             loading: self.is_loading,
+            pending: self.toggles.pending.clone(),
             on_open_add,
             on_open_edit,
             on_toggle,
@@ -537,6 +539,52 @@ impl PromptTabState {
         }
         .into_any_element()
     }
+}
+
+/// Send one prompt toggle to the server, then start the queued one, if any.
+fn run_prompt_toggle(
+    entity: Entity<SettingsWindow>,
+    app: Entity<ConsoleDesktopApp>,
+    id: String,
+    enabled: bool,
+    cx: &mut App,
+) {
+    cx.spawn(async move |cx| {
+        let (server, client) = cx.update(|cx| {
+            let app = app.read(cx);
+            (app.settings_server_id(), app.client_for_selected_server())
+        });
+        let pat = UpdatePromptRequest {
+            name: None,
+            content: None,
+            enabled: Some(enabled),
+            project_id: None,
+        };
+        let saved = client.prompts.update(&id, &pat).await;
+        let mut prompts = Vec::new();
+        let _ = cx.update(|cx| {
+            let _ = entity.update(cx, |window: &mut SettingsWindow, cx| {
+                let state = &mut window.prompts;
+                match &saved {
+                    Ok(prompt) => state.apply_prompt(prompt.clone()),
+                    // Undo the tap; the list from the server wins.
+                    Err(_) => state.set_enabled(&id, !enabled),
+                }
+                prompts = state.prompts.clone();
+                cx.notify();
+            });
+            mirror_prompts_to_app(&app, &server, &prompts, cx);
+            let next = entity.update(cx, |window: &mut SettingsWindow, cx| {
+                let next = window.prompts.toggles.finish();
+                cx.notify();
+                next
+            });
+            if let Some((next_id, next_enabled)) = next {
+                run_prompt_toggle(entity.clone(), app.clone(), next_id, next_enabled, cx);
+            }
+        });
+    })
+    .detach();
 }
 
 fn mirror_prompts_to_app(

@@ -948,9 +948,76 @@ impl ConsoleDesktopApp {
         });
     }
 
-    /// Read a server's internet settings, or change or test them.
+    /// Read a server's internet settings, apply one change, or test them.
     pub fn account_internet(
         &mut self,
+        id: String,
+        action: Option<console_ui::settings::InternetAction>,
+        cx: &mut Context<Self>,
+    ) {
+        use console_ui::settings::InternetAction;
+        if matches!(action, Some(InternetAction::Test)) {
+            if self
+                .account
+                .read(cx)
+                .internet
+                .get(&id)
+                .is_some_and(|e| e.loading)
+            {
+                return;
+            }
+            self.account.update(cx, |state, cx| {
+                let entry = state.internet.entry(id.clone()).or_default();
+                entry.revision += 1;
+                entry.loading = true;
+                entry.test = Some("Testing…".into());
+                cx.notify();
+            });
+            self.spawn_internet(id, action, cx);
+            return;
+        }
+        if action.is_none() {
+            self.account.update(cx, |state, cx| {
+                let entry = state.internet.entry(id.clone()).or_default();
+                entry.revision += 1;
+                entry.loading = true;
+                cx.notify();
+            });
+            self.spawn_internet(id, None, cx);
+            return;
+        }
+        let started = self.account.update(cx, |state, cx| {
+            let entry = state.internet.entry(id.clone()).or_default();
+            match &action {
+                Some(InternetAction::Share(on)) => {
+                    if let Some(status) = &mut entry.status {
+                        status.share = *on;
+                    }
+                    entry.toggles.begin("share".into(), *on)
+                }
+                Some(InternetAction::Fallback(on)) => {
+                    if let Some(status) = &mut entry.status {
+                        status.fallback = Some(*on);
+                    }
+                    entry.toggles.begin("fallback".into(), *on)
+                }
+                Some(InternetAction::Via(via)) => {
+                    if let Some(status) = &mut entry.status {
+                        status.via = via.clone();
+                    }
+                    entry.toggles.begin("via".into(), true)
+                }
+                _ => None,
+            }
+        });
+        if started.is_some() {
+            self.spawn_internet(id, action, cx);
+        }
+    }
+
+    /// Run the one internet request for a server, then the toggle queued behind it.
+    fn spawn_internet(
+        &self,
         id: String,
         action: Option<console_ui::settings::InternetAction>,
         cx: &mut Context<Self>,
@@ -961,15 +1028,13 @@ impl ConsoleDesktopApp {
             return;
         };
         let opening = action.is_none();
-        let revision = self.account.update(cx, |state, cx| {
-            let entry = state.internet.entry(id.clone()).or_default();
-            entry.revision += 1;
-            entry.busy = true;
-            entry.error = None;
-            entry.test = matches!(action, Some(InternetAction::Test)).then(|| "Testing…".into());
-            cx.notify();
-            entry.revision
-        });
+        let revision = self
+            .account
+            .read(cx)
+            .internet
+            .get(&id)
+            .map(|e| e.revision)
+            .unwrap_or_default();
         cx.spawn(async move |app, cx| {
             let transport = client.transport();
             let mut test = None;
@@ -995,32 +1060,52 @@ impl ConsoleDesktopApp {
                     None
                 }),
             };
-            let _ = app.update(cx, |this, cx| {
-                this.account.update(cx, |state, cx| {
+            let next = app.update(cx, |this: &mut Self, cx| {
+                let next = this.account.update(cx, |state, cx| {
                     let entry = state.internet.entry(id.clone()).or_default();
-                    entry.busy = false;
+                    entry.loading = false;
                     entry.test = test;
                     match result {
                         Ok(Some(status)) => entry.status = Some(status),
                         Ok(None) => {}
                         Err(error) => entry.error = Some(error.to_string()),
                     }
+                    let next = entry.toggles.finish();
                     cx.notify();
+                    next
                 });
                 this.refresh_browser_route(cx);
+                next
             });
+            if let Ok(Some((next_id, enabled))) = next {
+                let _ = app.update(cx, |this: &mut Self, cx| {
+                    let action = match next_id.as_str() {
+                        "share" => InternetAction::Share(enabled),
+                        "fallback" => InternetAction::Fallback(enabled),
+                        _ => InternetAction::Via(
+                            this.account
+                                .read(cx)
+                                .internet
+                                .get(&id)
+                                .and_then(|e| e.status.as_ref().map(|s| s.via.clone()))
+                                .unwrap_or_default(),
+                        ),
+                    };
+                    this.spawn_internet(id.clone(), Some(action), cx);
+                });
+            }
             if !opening {
                 return;
             }
-            // The server answers from its last check-in while it fetches a
-            // newer one.
+            // The server answers from its last check-in while it fetches a newer one.
             cx.background_executor()
                 .timer(std::time::Duration::from_secs(3))
                 .await;
             if let Ok(status) = egress_status(transport).await {
-                let _ = app.update(cx, |this, cx| {
+                let _ = app.update(cx, |this: &mut Self, cx| {
                     this.account.update(cx, |state, cx| {
                         if let Some(entry) = state.internet.get_mut(&id)
+                            && entry.toggles.pending.is_none()
                             && entry.revision == revision
                         {
                             entry.status = Some(status);
@@ -1040,23 +1125,54 @@ impl ConsoleDesktopApp {
         change: Option<bool>,
         cx: &mut Context<Self>,
     ) {
+        if let Some(allow) = change {
+            let started = self.account.update(cx, |state, cx| {
+                let entry = state.remote_access.entry(id.clone()).or_default();
+                if let Some(status) = &mut entry.status {
+                    status.allow = allow;
+                }
+                entry.error = None;
+                let started = entry.toggles.begin("allow".into(), allow).is_some();
+                cx.notify();
+                started
+            });
+            if started {
+                self.spawn_remote_access(id, Some(allow), cx);
+            }
+            return;
+        }
+        if self
+            .account
+            .read(cx)
+            .remote_access
+            .get(&id)
+            .is_some_and(|e| e.loading || e.toggles.pending.is_some())
+        {
+            return;
+        }
+        self.account.update(cx, |state, cx| {
+            let entry = state.remote_access.entry(id.clone()).or_default();
+            entry.revision += 1;
+            entry.loading = true;
+            entry.error = None;
+            cx.notify();
+        });
+        self.spawn_remote_access(id, None, cx);
+    }
+
+    /// Run the one remote-access change for a server, then the toggle queued behind it.
+    fn spawn_remote_access(&self, id: String, change: Option<bool>, cx: &mut Context<Self>) {
         use console_core::services::{remote_access, set_remote_access};
         let Some(client) = console_core::connections::shared().get(&format!("acct-{id}")) else {
             return;
         };
-        let revision = self.account.update(cx, |state, cx| {
-            let entry = state.remote_access.entry(id.clone()).or_default();
-            if entry.changing {
-                return None;
-            }
-            entry.revision += 1;
-            entry.busy = true;
-            entry.changing = change.is_some();
-            entry.error = None;
-            cx.notify();
-            Some(entry.revision)
-        });
-        let Some(revision) = revision else { return };
+        let revision = self
+            .account
+            .read(cx)
+            .remote_access
+            .get(&id)
+            .map(|e| e.revision)
+            .unwrap_or_default();
         cx.spawn(async move |app, cx| {
             let transport = client.transport();
             let mut error = None;
@@ -1071,14 +1187,13 @@ impl ConsoleDesktopApp {
                     saved => saved,
                 },
             };
-            let _ = app.update(cx, |this, cx| {
-                this.account.update(cx, |state, cx| {
-                    let entry = state.remote_access.entry(id).or_default();
+            let next = app.update(cx, |this: &mut Self, cx| {
+                let next = this.account.update(cx, |state, cx| {
+                    let entry = state.remote_access.entry(id.clone()).or_default();
                     if entry.revision != revision {
-                        return;
+                        return None;
                     }
-                    entry.busy = false;
-                    entry.changing = false;
+                    entry.loading = false;
                     entry.error = error;
                     match answer {
                         Ok(status) => {
@@ -1094,9 +1209,17 @@ impl ConsoleDesktopApp {
                             entry.error.get_or_insert(failed.to_string());
                         }
                     }
+                    let next = entry.toggles.finish();
                     cx.notify();
+                    next
                 });
+                next
             });
+            if let Ok(Some((_, allow))) = next {
+                let _ = app.update(cx, |this: &mut Self, cx| {
+                    this.spawn_remote_access(id, Some(allow), cx)
+                });
+            }
         })
         .detach();
     }

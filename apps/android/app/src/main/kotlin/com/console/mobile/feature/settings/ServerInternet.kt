@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -26,7 +25,9 @@ import com.console.mobile.data.api.EgressStatus
 import com.console.mobile.ui.components.common.new.ActionButton
 import com.console.mobile.ui.components.common.new.BaseSheet
 import com.console.mobile.ui.components.common.new.Section
+import com.console.mobile.ui.components.common.new.PendingToggle
 import com.console.mobile.ui.components.common.new.SectionCard
+import com.console.mobile.ui.components.common.new.ToggleSwitch
 import com.console.mobile.ui.components.common.new.SectionDivider
 import com.console.mobile.ui.theme.NewTheme
 import kotlinx.coroutines.CancellationException
@@ -46,15 +47,20 @@ fun ServerInternet(
     var status by remember(server.id) { mutableStateOf(lastStatus[server.id]) }
     // Counts requests, so a late quiet read cannot undo a newer change.
     var revision by remember(server.id) { mutableIntStateOf(0) }
-    var busy by remember(server.id) { mutableStateOf(false) }
     var error by remember(server.id) { mutableStateOf<String?>(null) }
     var test by remember(server.id) { mutableStateOf<String?>(null) }
     var choosing by remember(server.id) { mutableStateOf(false) }
 
+    // The one toggle change still running, and any tapped while it ran.
+    val toggles = remember(server.id) { PendingToggle() }
+    var loading by remember(server.id) { mutableStateOf(false) }
+
+
+    /** A read (or the connection test) keeps its own flag; rows stay usable. */
     fun call(block: suspend (ConsoleApi) -> Unit) {
         val api = AppContainer.accountSync.connectionId(server)?.let(AppContainer.settingsServers::api) ?: return
         revision++
-        busy = true
+        loading = true
         error = null
         scope.launch {
             try {
@@ -65,11 +71,72 @@ fun ServerInternet(
                 test = null
                 error = e.message ?: "Could not reach the server."
             } finally {
-                busy = false
+                loading = false
             }
         }
     }
 
+    /** Run one egress change, then the toggle queued behind it. */
+    fun runChange(
+        key: String,
+        value: Boolean,
+    ) {
+        val api = AppContainer.accountSync.connectionId(server)?.let(AppContainer.settingsServers::api) ?: return
+        revision++
+        error = null
+        scope.launch {
+            try {
+                status =
+                    when (key) {
+                        "share" -> api.updateEgress(share = value)
+                        "fallback" -> api.updateEgress(fallback = value)
+                        else -> api.egressStatus()
+                    }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                test = null
+                error = e.message ?: "Could not reach the server."
+                // Undo the optimistic flip; the next read below wins if one runs.
+                status = status?.let { current ->
+                    when (key) {
+                        "share" -> current.copy(share = !current.share)
+                        "fallback" -> current.copy(fallback = current.fallback?.not())
+                        else -> current
+                    }
+                }
+            } finally {
+                toggles.finish()?.let { (nextKey, nextValue) ->
+                    test = null
+                    status = status?.let { current ->
+                        when (nextKey) {
+                            "share" -> current.copy(share = nextValue)
+                            "fallback" -> current.copy(fallback = nextValue)
+                            else -> current
+                        }
+                    }
+                    runChange(nextKey, nextValue)
+                }
+            }
+        }
+    }
+
+    /** Start a toggle change, flipping its row first. */
+    fun startToggle(
+        key: String,
+        value: Boolean,
+    ) {
+        test = null
+        status = status?.let { current ->
+            when (key) {
+                "share" -> current.copy(share = value)
+                "fallback" -> current.copy(fallback = value)
+                else -> current
+            }
+        }
+        if (!toggles.begin(key, value)) return
+        runChange(key, value)
+    }
     // Asked without waiting for the online check, which takes a request of its own.
     val reachable = online != false
     LaunchedEffect(server.id, reachable) {
@@ -103,13 +170,10 @@ fun ServerInternet(
                 return@SectionCard
             }
             ServerSettingRow("Share internet", "Let your other servers browse through ${server.name}") {
-                Switch(
+                ToggleSwitch(
                     checked = current.share,
-                    onCheckedChange = { on ->
-                        test = null
-                        call { status = it.updateEgress(share = on) }
-                    },
-                    enabled = !busy,
+                    pending = toggles.isPending("share"),
+                    onCheckedChange = { on -> startToggle("share", on) },
                 )
             }
             SectionDivider()
@@ -119,7 +183,7 @@ fun ServerInternet(
                     chosen?.name ?: if (current.via.isEmpty()) "Direct" else "Removed server",
                     { choosing = true },
                     surface = NewTheme.Raised,
-                    enabled = !busy,
+                    enabled = toggles.pendingId == null,
                 )
             }
             val fallback = current.fallback
@@ -134,13 +198,10 @@ fun ServerInternet(
                         "Sites may block you while it is direct"
                     },
                 ) {
-                    Switch(
+                    ToggleSwitch(
                         checked = fallback,
-                        onCheckedChange = { on ->
-                            test = null
-                            call { status = it.updateEgress(fallback = on) }
-                        },
-                        enabled = !busy,
+                        pending = toggles.isPending("fallback"),
+                        onCheckedChange = { on -> startToggle("fallback", on) },
                     )
                 }
             }
@@ -153,7 +214,7 @@ fun ServerInternet(
                         call { test = "Websites see ${it.testEgress()}" }
                     },
                     surface = NewTheme.Raised,
-                    enabled = !busy,
+                    enabled = !loading,
                 )
             }
         }
@@ -167,7 +228,23 @@ fun ServerInternet(
                 fun choose(id: String) {
                     choosing = false
                     test = null
-                    call { status = it.updateEgress(via = id) }
+                    // Optimistic like the toggles; its spinner shows on this row.
+                    status = status?.copy(via = id)
+                    // Shares the toggle queue: it runs after any pending change.
+                    if (toggles.begin("via", true)) {
+                        revision++
+                        scope.launch {
+                            val api = AppContainer.accountSync.connectionId(server)?.let(AppContainer.settingsServers::api)
+                            if (api != null) {
+                                try {
+                                    status = api.updateEgress(via = id)
+                                } catch (e: Exception) {
+                                    if (e !is CancellationException) error = e.message
+                                }
+                            }
+                            toggles.finish()
+                        }
+                    }
                 }
                 ActionButton("Direct", { choose("") }, modifier = Modifier.fillMaxWidth())
                 current.peers.forEach { peer ->

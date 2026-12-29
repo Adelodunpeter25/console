@@ -9,13 +9,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -41,7 +37,9 @@ import com.console.mobile.ui.components.common.new.PageHeader
 import com.console.mobile.ui.components.common.new.PageHeaderHeight
 import com.console.mobile.ui.components.common.new.ProvideHazeState
 import com.console.mobile.ui.components.common.new.SectionCard
+import com.console.mobile.ui.components.common.new.PendingToggle
 import com.console.mobile.ui.components.common.new.SectionDivider
+import com.console.mobile.ui.components.common.new.ToggleSwitch
 import com.console.mobile.ui.theme.NewTheme
 import dev.chrisbanes.haze.hazeSource
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
@@ -57,11 +55,10 @@ private class ExperimentalFeatures(
     var features by mutableStateOf<List<ExperimentalFeature>?>(null)
     var outdated by mutableStateOf(false)
     var loading by mutableStateOf(false)
-    var pendingId by mutableStateOf<String?>(null)
     var error by mutableStateOf<String?>(null)
 
-    /** A toggle tapped while another was running, waiting its turn. */
-    private var queued: Pair<String, Boolean>? = null
+    /** The one toggle change still running, and any tapped while it ran. */
+    val toggles = PendingToggle()
     private var revision = 0
 
     /** Reads the features, or turns the one called [id] on or off first. */
@@ -69,25 +66,24 @@ private class ExperimentalFeatures(
         id: String? = null,
         enabled: Boolean = false,
     ) {
-        if (id != null && pendingId != null) {
-            queued = id to enabled
+        if (id != null && toggles.pendingId != null) {
+            toggles.begin(id, enabled)
             // Show the flip at once; its own request re-applies it when it starts.
             features = features?.map { if (it.id == id) it.copy(enabled = enabled) else it }
             return
         }
-        if (id == null && pendingId != null) return
+        if (id == null && toggles.pendingId != null) return
+        toggles.clear()
+        if (id != null) toggles.begin(id, enabled)
         val api = AppContainer.settingsServers.api(serverId)
         if (api == null) {
             loading = false
-            pendingId = null
             error = "That server is no longer saved."
             return
         }
         val asked = ++revision
         loading = true
-        pendingId = id
         error = null
-        queued = null
         // Flip the tapped row now; the answer below replaces the list, or a failed read reverts it.
         if (id != null) {
             features = features?.map { if (it.id == id) it.copy(enabled = enabled) else it }
@@ -114,12 +110,51 @@ private class ExperimentalFeatures(
             // Saved after all, so there is nothing to report.
             error = failed.takeUnless { features.orEmpty().any { it.id == id && it.enabled == enabled } }
             loading = false
-            pendingId = null
             // A toggle tapped while this one ran goes next.
-            queued?.let { (nextId, nextEnabled) -> request(nextId, nextEnabled) }
+            toggles.finish()?.let { (nextId, nextEnabled) -> startChange(nextId, nextEnabled) } ?: toggles.clear()
+        }
+    }
+
+    /** Start a queued toggle change; its row already shows the flipped value. */
+    private fun startChange(
+        id: String,
+        enabled: Boolean,
+    ) {
+        val api = AppContainer.settingsServers.api(serverId)
+        if (api == null) {
+            loading = false
+            toggles.clear()
+            error = "That server is no longer saved."
+            return
+        }
+        val asked = ++revision
+        loading = true
+        error = null
+        AppContainer.actionScope.launch {
+            var failed: String? = null
+
+            suspend fun attempt(send: suspend () -> List<ExperimentalFeature>?): Result<List<ExperimentalFeature>?> =
+                try {
+                    Result.success(send())
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    if (failed == null) failed = e.message ?: "Could not reach the server."
+                    Result.failure(e)
+                }
+
+            var answer = attempt { api.setExperimentalFeature(id, enabled) }
+            if (answer.isFailure) answer = attempt { api.experimentalFeatures() }
+            if (asked != revision) return@launch
+            features = answer.getOrNull()
+            outdated = answer.isSuccess && features == null
+            error = failed.takeUnless { features.orEmpty().any { it.id == id && it.enabled == enabled } }
+            loading = false
+            toggles.finish()?.let { (nextId, nextEnabled) -> startChange(nextId, nextEnabled) } ?: toggles.clear()
         }
     }
 }
+
 
 private val featuresByServer = mutableMapOf<String, ExperimentalFeatures>()
 
@@ -179,7 +214,7 @@ fun ExperimentalSettings(onBack: () -> Unit) {
                             features.forEachIndexed { index, feature ->
                                 FeatureRow(
                                     feature = feature,
-                                    pending = state.pendingId == feature.id,
+                                    pending = state.toggles.isPending(feature.id),
                                     onEnabled = { state.request(feature.id, it) },
                                 )
                                 if (index < features.lastIndex) SectionDivider()
@@ -224,27 +259,6 @@ private fun FeatureRow(
                 modifier = Modifier.padding(top = 2.dp),
             )
         }
-        // The fixed width reserves the spinner space, so the row does not jump when it appears.
-        Box(modifier = Modifier.width(78.dp), contentAlignment = Alignment.CenterEnd) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (pending) {
-                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                }
-                Switch(
-                    checked = feature.enabled,
-                    onCheckedChange = onEnabled,
-                    enabled = !pending,
-                    thumbContent =
-                        if (feature.enabled) {
-                            { Icon(TablerIcons.Outline.Check, contentDescription = null, modifier = Modifier.size(SwitchDefaults.IconSize)) }
-                        } else {
-                            null
-                        },
-                )
-            }
-        }
+        ToggleSwitch(checked = feature.enabled, pending = pending, onCheckedChange = onEnabled)
     }
 }

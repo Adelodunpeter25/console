@@ -1,15 +1,12 @@
 //! Experimental features of one server. The server supplies the rows.
 
-use super::kit::{card, empty, error_note, note, page, row, switch};
+use super::kit::{card, empty, error_note, note, page, row, toggle_switch};
 use crate::primitives::icons::IconName;
 use crate::primitives::motion;
 use crate::theme::Theme;
 use console_core::services::ExperimentalFeature;
 use gpui::prelude::FluentBuilder;
-use gpui::{
-    App, ElementId, InteractiveElement, IntoElement, ParentElement, RenderOnce,
-    StatefulInteractiveElement, Styled, Window, div, px,
-};
+use gpui::{App, ElementId, IntoElement, ParentElement, RenderOnce, Styled, Window, div, px};
 use std::rc::Rc;
 
 #[derive(IntoElement)]
@@ -111,32 +108,12 @@ fn feature_rows(
                         )
                         .child(note(&theme, feature.description).truncate()),
                 )
-                .child(
-                    // The fixed width reserves the spinner space, so the row does not jump when it appears.
-                    div()
-                        .flex_none()
-                        .w(px(54.0))
-                        .flex()
-                        .items_center()
-                        .justify_end()
-                        .gap(px(8.0))
-                        .when(is_pending, |el| {
-                            el.child(motion::spin(
-                                IconName::LoaderCircle,
-                                14.0,
-                                theme.text_secondary,
-                            ))
-                        })
-                        .child(
-                            switch(&theme, enabled)
-                                .id(toggle_id)
-                                .when(!is_pending, |el| {
-                                    el.cursor_pointer().on_click(move |_, window, cx| {
-                                        (on_toggle)(id.clone(), !enabled, window, cx)
-                                    })
-                                })
-                                .when(is_pending, |el| el.opacity(0.5)),
-                        ),
-                )
+                .child(toggle_switch(
+                    &theme,
+                    enabled,
+                    is_pending,
+                    toggle_id,
+                    move |window, cx| (on_toggle)(id.clone(), !enabled, window, cx),
+                ))
         })
 }
