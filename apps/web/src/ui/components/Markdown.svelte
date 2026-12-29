@@ -1,0 +1,175 @@
+<script lang="ts">
+	import { renderMarkdown } from "../utils/markdown.ts";
+
+	let { text, streaming = false }: { text: string; streaming?: boolean } = $props();
+
+	const html = $derived(renderMarkdown(text, streaming));
+</script>
+
+<div class="markdown">{@html html}</div>
+
+<style>
+	.markdown {
+		font-size: 14px;
+		line-height: 1.65;
+		color: #d6d6d6;
+		overflow-wrap: anywhere;
+	}
+
+	.markdown :global(> :first-child) {
+		margin-top: 0;
+	}
+
+	.markdown :global(> :last-child) {
+		margin-bottom: 0;
+	}
+
+	.markdown :global(p),
+	.markdown :global(ul),
+	.markdown :global(ol),
+	.markdown :global(pre),
+	.markdown :global(blockquote),
+	.markdown :global(table) {
+		margin: 0 0 10px;
+	}
+
+	.markdown :global(ul),
+	.markdown :global(ol) {
+		padding-left: 22px;
+	}
+
+	.markdown :global(li) {
+		margin: 0 0 4px;
+	}
+
+	.markdown :global(h1),
+	.markdown :global(h2),
+	.markdown :global(h3),
+	.markdown :global(h4) {
+		margin: 18px 0 8px;
+		line-height: 1.3;
+		color: var(--text);
+		font-weight: 650;
+	}
+
+	.markdown :global(h1) {
+		font-size: 20px;
+	}
+
+	.markdown :global(h2) {
+		font-size: 17px;
+	}
+
+	.markdown :global(h3),
+	.markdown :global(h4) {
+		font-size: 15px;
+	}
+
+	.markdown :global(a) {
+		color: var(--accent);
+		text-decoration: none;
+	}
+
+	.markdown :global(a:hover) {
+		text-decoration: underline;
+	}
+
+	.markdown :global(strong) {
+		color: var(--text);
+		font-weight: 650;
+	}
+
+	.markdown :global(blockquote) {
+		padding-left: 12px;
+		border-left: 2px solid var(--border);
+		color: var(--text-secondary);
+	}
+
+	.markdown :global(hr) {
+		margin: 16px 0;
+		border: 0;
+		border-top: 1px solid var(--border);
+	}
+
+	.markdown :global(code) {
+		padding: 1px 5px;
+		border-radius: 5px;
+		background: var(--code-wash);
+		color: var(--code);
+		font-family: var(--font-mono);
+		font-size: 12.5px;
+	}
+
+	.markdown :global(pre) {
+		overflow-x: auto;
+		padding: 12px 14px;
+		border: 1px solid var(--border);
+		border-radius: 10px;
+		background: var(--inset);
+	}
+
+	.markdown :global(pre code) {
+		padding: 0;
+		background: none;
+		color: #cfcfcf;
+		line-height: 1.6;
+	}
+
+	.markdown :global(table) {
+		border-collapse: collapse;
+		font-size: 13px;
+	}
+
+	.markdown :global(th),
+	.markdown :global(td) {
+		padding: 6px 10px;
+		border: 1px solid var(--border);
+	}
+
+	.markdown :global(th) {
+		background: var(--raised);
+		text-align: left;
+	}
+
+	.markdown :global(img) {
+		max-width: 100%;
+		border-radius: 8px;
+	}
+
+	.markdown :global(.hljs-comment),
+	.markdown :global(.hljs-quote) {
+		color: #6f7680;
+		font-style: italic;
+	}
+
+	.markdown :global(.hljs-keyword),
+	.markdown :global(.hljs-selector-tag),
+	.markdown :global(.hljs-literal),
+	.markdown :global(.hljs-built_in) {
+		color: #e2795b;
+	}
+
+	.markdown :global(.hljs-string),
+	.markdown :global(.hljs-regexp),
+	.markdown :global(.hljs-addition) {
+		color: #9ad0a0;
+	}
+
+	.markdown :global(.hljs-number),
+	.markdown :global(.hljs-symbol),
+	.markdown :global(.hljs-attr),
+	.markdown :global(.hljs-attribute) {
+		color: #e0b36a;
+	}
+
+	.markdown :global(.hljs-title),
+	.markdown :global(.hljs-function),
+	.markdown :global(.hljs-type),
+	.markdown :global(.hljs-class) {
+		color: #8fb4e8;
+	}
+
+	.markdown :global(.hljs-deletion) {
+		color: #e2726a;
+	}
+</style>
