@@ -86,6 +86,14 @@ data class RemoteAccessStatus(
     val protected: Boolean,
 )
 
+/** A feature still being tried out, as its server describes it. */
+data class ExperimentalFeature(
+    val id: String,
+    val name: String,
+    val description: String,
+    val enabled: Boolean,
+)
+
 interface ConsoleApi {
     suspend fun getSessions(
         cwd: String? = null,
@@ -172,6 +180,14 @@ interface ConsoleApi {
     suspend fun remoteAccess(): RemoteAccessStatus?
 
     suspend fun setRemoteAccess(allow: Boolean): RemoteAccessStatus?
+
+    /** Null when the server is too old to list them. */
+    suspend fun experimentalFeatures(): List<ExperimentalFeature>?
+
+    suspend fun setExperimentalFeature(
+        id: String,
+        enabled: Boolean,
+    ): List<ExperimentalFeature>?
 
     /** Bytes for a transcript image whose inline data was replaced by a ref marker. */
     suspend fun getSessionImage(

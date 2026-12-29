@@ -366,12 +366,8 @@ class OkHttpConsoleApi(
         return (root?.get("ip") as? JsonPrimitive)?.contentOrNull ?: throw ApiException("The check did not return an address.")
     }
 
-    override suspend fun remoteAccess(): RemoteAccessStatus? = remoteAccessReply { http.get("/api/remote-servers") }
-
-    override suspend fun setRemoteAccess(allow: Boolean): RemoteAccessStatus? =
-        remoteAccessReply { http.put("/api/remote-servers", buildJsonObject { put("allow", allow) }.toString()) }
-
-    private suspend fun remoteAccessReply(send: suspend () -> String): RemoteAccessStatus? {
+    /** Null when the server does not have the route. */
+    private suspend fun replyIfKnown(send: suspend () -> String): JsonObject? {
         val raw =
             try {
                 send()
@@ -379,10 +375,48 @@ class OkHttpConsoleApi(
                 if (e.code == "404") return null
                 throw e
             }
-        val root = ConsoleJson.parseToJsonElement(raw) as? JsonObject
+        return ConsoleJson.parseToJsonElement(raw) as? JsonObject ?: throw ApiException("Unexpected reply from the server.")
+    }
+
+    override suspend fun experimentalFeatures(): List<ExperimentalFeature>? = featureList { http.get("/api/features") }
+
+    override suspend fun setExperimentalFeature(
+        id: String,
+        enabled: Boolean,
+    ): List<ExperimentalFeature>? =
+        featureList {
+            http.put(
+                "/api/features",
+                buildJsonObject {
+                    put("id", id)
+                    put("enabled", enabled)
+                }.toString(),
+            )
+        }
+
+    private suspend fun featureList(send: suspend () -> String): List<ExperimentalFeature>? {
+        val rows = replyIfKnown(send)?.get("features") as? JsonArray ?: return null
+        return rows.filterIsInstance<JsonObject>().map { row ->
+            fun text(name: String) = (row[name] as? JsonPrimitive)?.contentOrNull.orEmpty()
+            ExperimentalFeature(
+                id = text("id"),
+                name = text("name"),
+                description = text("description"),
+                enabled = (row["enabled"] as? JsonPrimitive)?.booleanOrNull ?: false,
+            )
+        }
+    }
+
+    override suspend fun remoteAccess(): RemoteAccessStatus? = remoteAccessReply { http.get("/api/remote-servers") }
+
+    override suspend fun setRemoteAccess(allow: Boolean): RemoteAccessStatus? =
+        remoteAccessReply { http.put("/api/remote-servers", buildJsonObject { put("allow", allow) }.toString()) }
+
+    private suspend fun remoteAccessReply(send: suspend () -> String): RemoteAccessStatus? {
+        val root = replyIfKnown(send) ?: return null
 
         fun flag(name: String) =
-            (root?.get(name) as? JsonPrimitive)?.booleanOrNull ?: throw ApiException("Unexpected reply from the server.")
+            (root[name] as? JsonPrimitive)?.booleanOrNull ?: throw ApiException("Unexpected reply from the server.")
         return RemoteAccessStatus(allow = flag("allow"), protected = flag("protected"))
     }
 
