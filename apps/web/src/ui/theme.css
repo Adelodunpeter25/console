@@ -1,0 +1,39 @@
+:root {
+	--canvas: #1a1a1a;
+	--text: #e2e2e2;
+	--text-secondary: #a3a3a3;
+	--text-ghost: #575757;
+	--accent: #e2795b;
+	--on-accent: #f4ede5;
+	--danger: #e2726a;
+	--border-strong: rgba(225, 228, 232, 0.14);
+	--font-sans: "Inter Variable", Inter, system-ui, sans-serif;
+}
+
+*,
+*::before,
+*::after {
+	box-sizing: border-box;
+}
+
+html,
+body {
+	margin: 0;
+	min-height: 100%;
+	background: var(--canvas);
+	color: var(--text);
+	font-family: var(--font-sans);
+	-webkit-font-smoothing: antialiased;
+}
+
+#app {
+	min-height: 100vh;
+	display: flex;
+	flex-direction: column;
+}
+
+button,
+input {
+	font: inherit;
+	color: inherit;
+}
