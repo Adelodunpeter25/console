@@ -17,6 +17,9 @@ use std::collections::{HashMap, HashSet};
 /// Refresh a server's token this long before it ends.
 const TOKEN_MARGIN_MS: i64 = 60_000;
 
+/// How often a server on the web route is checked for iroh answering again.
+const ROUTE_RECHECK: std::time::Duration = std::time::Duration::from_secs(60);
+
 /// How often the open Add server dialog looks for new machines.
 const ADD_SERVER_POLL: std::time::Duration = std::time::Duration::from_secs(4);
 
@@ -561,6 +564,16 @@ impl ConsoleDesktopApp {
                                 && let Some(env) =
                                     this.environments.iter().find(|e| e.id == env_id).cloned()
                             {
+                                let why = if account::route_name(&address) == "iroh" {
+                                    "iroh answers"
+                                } else {
+                                    "iroh did not answer within 15s"
+                                };
+                                console_core::utils::sync_log::note(format!(
+                                    "route {env_id}: {} -> {}: {why}",
+                                    account::route_name(&current),
+                                    account::route_name(&address),
+                                ));
                                 this.update_environment(env_id.clone(), env.name, address, cx);
                             }
                             let back = this.account.update(cx, |state, cx| {
@@ -738,6 +751,78 @@ impl ConsoleDesktopApp {
 
     /// Keep every account server's token current. Tokens end after 15 minutes,
     /// and the client is rebuilt only when a token changes.
+    /// A server that fell back to the web route goes back to iroh once iroh
+    /// answers again; nothing else would move it.
+    pub(crate) fn start_route_recheck_loop(&mut self, cx: &mut Context<Self>) {
+        cx.spawn(async move |entity, cx| {
+            loop {
+                cx.background_executor().timer(ROUTE_RECHECK).await;
+                let wanted = cx.update(|cx| {
+                    let app = entity.upgrade()?;
+                    let this = app.read(cx);
+                    let account = this.account.read(cx);
+                    let irohs: Vec<(String, String)> = if account.servers.is_empty() {
+                        account
+                            .startup_servers
+                            .iter()
+                            .map(|s| (s.id.clone(), s.iroh_url.clone()))
+                            .collect()
+                    } else {
+                        account
+                            .servers
+                            .iter()
+                            .map(|s| (s.id.clone(), s.iroh_url.clone()))
+                            .collect()
+                    };
+                    Some(
+                        irohs
+                            .into_iter()
+                            .filter(|(_, iroh)| !iroh.is_empty())
+                            .filter_map(|(id, iroh)| {
+                                let env_id = format!("acct-{id}");
+                                let current = this.env_url(&env_id)?;
+                                (current.trim_end_matches('/') != iroh.trim_end_matches('/'))
+                                    .then_some((env_id, iroh))
+                            })
+                            .collect::<Vec<_>>(),
+                    )
+                });
+                let Some(wanted) = wanted else { continue };
+                for (env_id, iroh) in wanted {
+                    if !account::is_online(&iroh, account::IROH_PROBE).await {
+                        continue;
+                    }
+                    cx.update(|cx| {
+                        let Some(app) = entity.upgrade() else { return };
+                        app.update(cx, |this, cx| {
+                            // The switch rebuilds the server's client, which would
+                            // cut a run in progress; wait for the next round.
+                            let running = this.running_sessions.keys().any(|session| {
+                                this.env_id_for_session(session).as_deref() == Some(env_id.as_str())
+                            });
+                            let Some(env) =
+                                this.environments.iter().find(|e| e.id == env_id).cloned()
+                            else {
+                                return;
+                            };
+                            if running
+                                || env.url.trim_end_matches('/') == iroh.trim_end_matches('/')
+                            {
+                                return;
+                            }
+                            console_core::utils::sync_log::note(format!(
+                                "route {env_id}: {} -> iroh: iroh answers again",
+                                account::route_name(&env.url),
+                            ));
+                            this.update_environment(env_id.clone(), env.name, iroh.clone(), cx);
+                        });
+                    });
+                }
+            }
+        })
+        .detach();
+    }
+
     pub(crate) fn start_account_token_loop(&mut self, cx: &mut Context<Self>) {
         cx.spawn(async move |entity, cx| {
             let mut wakes = console_core::utils::wake::subscribe();

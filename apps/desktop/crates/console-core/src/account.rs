@@ -545,9 +545,14 @@ impl AccountApi {
     }
 }
 
-/// True when something answers at `address` right now. The control plane only
-/// knows the last check-in, so the app asks the server itself.
-pub async fn is_online(address: &str) -> bool {
+/// How long iroh gets to answer a check. A cold start has to find the server
+/// through the relay first, which takes well over a few seconds.
+pub const IROH_PROBE: Duration = Duration::from_secs(15);
+const WEB_PROBE: Duration = Duration::from_secs(5);
+
+/// True when something answers at `address` within `limit`. The control plane
+/// only knows the last check-in, so the app asks the server itself.
+pub async fn is_online(address: &str, limit: Duration) -> bool {
     let probe = async {
         let trimmed = address.trim_end_matches('/');
         let tunnel;
@@ -566,25 +571,40 @@ pub async fn is_online(address: &str) -> bool {
             .ok()?;
         Some(response.status().is_success())
     };
-    tokio::time::timeout(Duration::from_secs(5), probe)
+    tokio::time::timeout(limit, probe)
         .await
         .ok()
         .flatten()
         .unwrap_or(false)
 }
 
-/// The address to use: `current` while it still answers, so a working choice
-/// never flips back and forth, else the first of the server's addresses that
-/// does. None when nothing answers.
+/// Which route an address is, for logs and labels.
+pub fn route_name(address: &str) -> &'static str {
+    if console_shared::pairing::iroh_node_id(address.trim_end_matches('/')).is_some() {
+        "iroh"
+    } else {
+        "web"
+    }
+}
+
+/// The address to use: the server's own addresses in order, iroh first, and
+/// `current` last. Iroh wins whenever it answers, so a server that fell back
+/// to the web route returns to iroh as soon as iroh is back. None when nothing
+/// answers.
 pub async fn reachable_address(server: &AccountServer, current: &str) -> Option<String> {
-    let mut candidates = vec![current.to_string()];
-    candidates.extend(server.addresses());
+    let mut candidates = server.addresses();
+    candidates.push(current.to_string());
     let mut seen = std::collections::HashSet::new();
     for address in candidates {
         if address.is_empty() || !seen.insert(address.trim_end_matches('/').to_string()) {
             continue;
         }
-        if is_online(&address).await {
+        let limit = if route_name(&address) == "iroh" {
+            IROH_PROBE
+        } else {
+            WEB_PROBE
+        };
+        if is_online(&address, limit).await {
             return Some(address);
         }
     }
