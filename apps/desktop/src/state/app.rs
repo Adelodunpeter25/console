@@ -399,7 +399,7 @@ impl ConsoleDesktopApp {
                     // window returns, whatever finished while they were away.
                     // Reading it clears its own banner; the banners of chats
                     // the user has not opened stay until they are.
-                    this.report_read_for_active_chat(cx);
+                    this.report_read_for_shown_chats(cx);
                 } else {
                     this.last_inactive = Some(std::time::SystemTime::now());
                 }

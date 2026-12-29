@@ -735,12 +735,7 @@ impl ConsoleDesktopApp {
         let seen_now = header.unread
             && header.status != "working"
             && self.is_window_active
-            && self
-                .active_pane_id
-                .as_deref()
-                .and_then(|pane| self.active_session_for_pane(pane))
-                .as_deref()
-                == Some(session_id.as_str());
+            && self.pane_showing_session(&session_id).is_some();
         self.upsert_session_header(env_id, header, cx);
         if seen_now {
             self.force_session_read(&session_id, cx);

@@ -54,11 +54,23 @@ impl ConsoleDesktopApp {
             .active_pane_id
             .as_deref()
             .and_then(|pane| self.active_session_for_pane(pane));
-        let read_active = console_core::types::notification::fresh_list_needs_read(
-            &sessions,
-            active.as_deref(),
-            self.is_window_active,
-        );
+        // Every chat on screen that this fresh list calls unread, not only the
+        // active pane's: a split pane is just as visible on a return.
+        let shown: std::collections::HashSet<String> = self
+            .workspace_root
+            .leaves()
+            .into_iter()
+            .filter_map(|leaf| self.active_session_for_pane(&leaf.id))
+            .collect();
+        let read_shown: Vec<String> = if self.is_window_active {
+            sessions
+                .iter()
+                .filter(|s| s.unread && shown.contains(&s.id))
+                .map(|s| s.id.clone())
+                .collect()
+        } else {
+            Vec::new()
+        };
         let titles_changed = self.sync_session_titles_in_panes(&sessions);
         // This server has now said what it holds, so the sweeps that read every
         // server's list may trust it, and its chats are known to live here —
@@ -92,9 +104,9 @@ impl ConsoleDesktopApp {
         {
             self.refresh_open_session_transcript(active, cx);
         }
-        if read_active && let Some(active) = active.as_deref() {
+        for session_id in read_shown {
             // The refresh this triggers returns the chat read, so it ends there.
-            self.force_session_read(active, cx);
+            self.force_session_read(&session_id, cx);
         }
         // A chat whose last load failed has a banner and an empty transcript.
         // Its server having just answered is the moment to try once more: the
@@ -612,6 +624,18 @@ impl ConsoleDesktopApp {
             });
 
         self.refresh_file_tree(cx);
+
+        // A fresh header landing for a chat this pane shows, in a focused
+        // window, is the user seeing its latest state: report from the header
+        // itself, never the local list it just replaced. MarkRead does not
+        // bump updated_at, so the read header this triggers cannot loop.
+        if self.is_window_active
+            && header.unread
+            && header.status != "working"
+            && self.active_session_for_pane(pane_id).as_deref() == Some(header.id.as_str())
+        {
+            self.force_session_read(&header.id, cx);
+        }
     }
 
     pub fn select_and_open_session(&mut self, id: String, cx: &mut Context<Self>) {

@@ -5,21 +5,28 @@ use gpui::Context;
 use super::ConsoleDesktopApp;
 
 impl ConsoleDesktopApp {
-    /// The window just came to the front: the chat in the active pane is now in
-    /// front of the user, so whatever finished while they were away is seen.
+    /// The window just came to the front: every chat on screen in any pane is
+    /// in front of the user, so whatever finished while they were away is seen.
     ///
-    /// Skipped for a chat already read: the event stream keeps headers current
-    /// in the background too, and one that turns up unread later is reported
-    /// when it lands.
-    pub(crate) fn report_read_for_active_chat(&mut self, cx: &mut Context<Self>) {
-        let Some(session_id) = self
-            .active_pane_id
-            .as_deref()
-            .and_then(|pane| self.active_session_for_pane(pane))
-        else {
+    /// Forced, not gated on the local list: right after a return the local copy
+    /// is exactly what is stale (a run finished while away, the bus is still
+    /// replaying), so asking it would skip the very chats that need reporting.
+    /// The read call is idempotent. A chat that turns up unread later, in a
+    /// background window, is reported when the window next comes to the front
+    /// or its chat is opened.
+    pub(crate) fn report_read_for_shown_chats(&mut self, cx: &mut Context<Self>) {
+        if !self.is_window_active {
             return;
-        };
-        self.report_session_read(&session_id, cx);
+        }
+        let shown: Vec<String> = self
+            .workspace_root
+            .leaves()
+            .into_iter()
+            .filter_map(|leaf| self.active_session_for_pane(&leaf.id))
+            .collect();
+        for session_id in shown {
+            self.force_session_read(&session_id, cx);
+        }
     }
 
     /// Tell the server this chat was shown, which clears its unread dot (and a
@@ -51,9 +58,28 @@ impl ConsoleDesktopApp {
 
         let client = self.client_for_session(session_id);
         let session_id = session_id.to_string();
-        cx.spawn(async move |_entity, _cx| {
+        let entity = cx.entity().downgrade();
+        cx.spawn(async move |_entity, cx| {
             if let Err(error) = client.sessions.mark_read(&session_id).await {
                 log::warn!("mark read failed for {session_id}: {error}");
+                // Put the dot back: with it cleared locally, the needs-report
+                // gate would block every later retry until some other header
+                // happened to replace the row.
+                cx.update(|cx| {
+                    if let Some(app) = entity.upgrade() {
+                        app.update(cx, |this, cx| {
+                            this.update_sessions(|sessions| {
+                                if let Some(session) =
+                                    sessions.iter_mut().find(|session| session.id == session_id)
+                                {
+                                    session.unread = true;
+                                }
+                            });
+                            this.refresh_dock_badge();
+                            cx.notify();
+                        });
+                    }
+                });
             }
         })
         .detach();
@@ -72,14 +98,9 @@ impl ConsoleDesktopApp {
             cx.update(|cx| {
                 if let Some(app) = entity.upgrade() {
                     app.update(cx, |this, cx| {
-                        // Still the chat in front of the user, in a focused window.
+                        // Still on screen somewhere, in a focused window.
                         let still_viewing = this.is_window_active
-                            && this
-                                .active_pane_id
-                                .as_deref()
-                                .and_then(|pane| this.active_session_for_pane(pane))
-                                .as_deref()
-                                == Some(session_id.as_str());
+                            && this.pane_showing_session(&session_id).is_some();
                         if still_viewing {
                             // The local header is stale: the list has not been
                             // refreshed since the run ended, so force the call.
@@ -121,7 +142,25 @@ impl ConsoleDesktopApp {
                         });
                     });
                 }
-                Err(error) => log::warn!("mark read failed for {session_id}: {error}"),
+                Err(error) => {
+                    log::warn!("mark read failed for {session_id}: {error}");
+                    cx.update(|cx| {
+                        let Some(app) = entity.upgrade() else { return };
+                        app.update(cx, |this, cx| {
+                            // As in report_session_read: a locally cleared dot
+                            // would block the next trigger from retrying.
+                            this.update_sessions(|sessions| {
+                                if let Some(session) =
+                                    sessions.iter_mut().find(|session| session.id == session_id)
+                                {
+                                    session.unread = true;
+                                }
+                            });
+                            this.refresh_dock_badge();
+                            cx.notify();
+                        });
+                    });
+                }
             },
         )
         .detach();
