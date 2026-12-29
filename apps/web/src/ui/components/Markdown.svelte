@@ -145,6 +145,18 @@
 		cursor: default;
 	}
 
+	.markdown :global(a.with-favicon) {
+		display: inline-flex;
+		align-items: center;
+		gap: 5px;
+	}
+
+	.markdown :global(.favicon) {
+		width: 13px;
+		height: 13px;
+		border-radius: 2px;
+	}
+
 	.markdown :global(.file-icon) {
 		width: 13px;
 		height: 13px;

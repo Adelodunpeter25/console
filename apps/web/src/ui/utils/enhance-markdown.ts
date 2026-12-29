@@ -1,6 +1,7 @@
 import { mount, unmount } from "svelte";
 import type { Attachment } from "svelte/attachments";
-import { isFileLink, resolveFileLink, stripLineSuffix } from "$lib/shared/markdown/file-links.ts";
+import { faviconHost, faviconUrl } from "$lib/shared/markdown/favicon.ts";
+import { hasValidWebHost, isFileLink, resolveFileLink, stripLineSuffix } from "$lib/shared/markdown/file-links.ts";
 import FileLinkMenu from "../components/FileLinkMenu.svelte";
 import MediaBlock from "../components/MediaBlock.svelte";
 import { type ChatContext, chatContextMap } from "./chat-context.ts";
@@ -71,6 +72,21 @@ export const enhanceMarkdown =
 				(url) => !stale && (image.src = url),
 				() => !stale && image.replaceWith(Object.assign(document.createElement("span"), { className: "missing", textContent: image.alt || "Image unavailable" })),
 			);
+		}
+		// A site's icon stands before its link, as on the desktop; the picture shows once it has arrived.
+		for (const link of root.querySelectorAll<HTMLAnchorElement>("a[target=_blank]")) {
+			const href = link.getAttribute("href") ?? "";
+			const host = hasValidWebHost(href) ? faviconHost(href) : undefined;
+			if (!host) continue;
+			const icon = document.createElement("img");
+			icon.alt = "";
+			icon.className = "favicon";
+			icon.onload = () => (icon.style.visibility = "visible");
+			icon.onerror = () => icon.remove();
+			icon.style.visibility = "hidden";
+			icon.src = faviconUrl(host);
+			link.classList.add("with-favicon");
+			link.prepend(icon);
 		}
 		for (const link of root.querySelectorAll<HTMLElement>("a[data-file-link]")) {
 			const target = link.dataset.fileLink ?? "";
