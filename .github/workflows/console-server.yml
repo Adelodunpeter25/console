@@ -285,8 +285,15 @@ jobs:
   # stay parallel; only this job mutates the release.
   publish:
     needs: [build, build-manual, build-macos]
-    # Publish whichever platforms built.
-    if: ${{ !cancelled() }}
+    # Publish whichever platforms built, but never when a build was cancelled
+    # (no artifacts to download) or skipped (no macOS binaries exist).
+    if: >-
+      !cancelled() &&
+      needs.build.result != 'cancelled' &&
+      needs.build.result != 'skipped' &&
+      needs.build-manual.result != 'cancelled' &&
+      needs.build-macos.result != 'cancelled' &&
+      needs.build-macos.result != 'skipped'
     runs-on: ubuntu-latest
 
     # Prevent overlapping pushes from modifying the rolling release together.
@@ -326,42 +333,32 @@ jobs:
           curl -fsSL --retry 5 --retry-all-errors "$RELEASE_URL/console-server.sha256" -o ../previous.sha256
           awk '!seen[$2]++' ../built.sha256 ../previous.sha256 > console-server.sha256
 
-      # Retried: the upload itself usually succeeds but the action's final
-      # release API call occasionally times out (Headers Timeout Error).
-      # Re-runs are safe — assets are deleted then re-uploaded.
+      # Upload assets concurrently with per-asset retries: one slow API call
+      # used to time out the final release request and force re-uploading all
+      # assets (up to 10 minutes on a single run).
       - name: Publish rolling release
-        uses: Wandalen/wretry.action@v3
-        with:
-          attempt_limit: 3
-          attempt_delay: 15000
-          action: softprops/action-gh-release@v2
-          with: |
-            tag_name: console-server
-            name: console-server (latest)
-            prerelease: false
-            make_latest: true
-            files: |
-              dist/console-server*.commit
-              dist/console-server.sha256
-              dist/console-linux-x64
-              dist/libfff_c-linux-x64.so
-              dist/libcua_driver_sdk-linux-x64.so
-              dist/libvoxl-linux-x64.so
-              dist/console-linux-arm64
-              dist/libfff_c-linux-arm64.so
-              dist/libcua_driver_sdk-linux-arm64.so
-              dist/libvoxl-linux-arm64.so
-              dist/console-macos-x64
-              dist/libfff_c-macos-x64.dylib
-              dist/libcua_driver_sdk-macos-x64.dylib
-              dist/libvoxl-macos-x64.dylib
-              dist/console-macos-arm64
-              dist/libfff_c-macos-arm64.dylib
-              dist/libcua_driver_sdk-macos-arm64.dylib
-              dist/libvoxl-macos-arm64.dylib
-              dist/console-windows-x64.exe
-              dist/libfff_c-windows-x64.dll
-              dist/cua_driver_sdk-windows-x64.dll
-              dist/console-windows-arm64.exe
-              dist/libfff_c-windows-arm64.dll
-              dist/cua_driver_sdk-windows-arm64.dll
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          cd dist
+          files=(console-server*.commit console-server.sha256
+                 console-linux-* console-macos-* console-windows-*
+                 libfff_c-* libcua_driver_sdk-* cua_driver_sdk-* libvoxl-*)
+          gh release view console-server >/dev/null 2>&1 || \
+            gh release create console-server --title "console-server (latest)" --notes ""
+          upload() {
+            local f="$1" attempt
+            for attempt in 1 2 3; do
+              if gh release upload console-server "$f" --clobber >/dev/null; then
+                return 0
+              fi
+              sleep $((attempt * 5))
+            done
+            echo "Failed to upload $f" >&2
+            return 1
+          }
+          export -f upload
+          printf '%s\n' "${files[@]}" | xargs -P 6 -I{} bash -c 'upload "$@"' _ {}
+          gh release edit console-server --title "console-server (latest)" --latest >/dev/null

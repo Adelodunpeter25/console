@@ -176,10 +176,13 @@ jobs:
   # unmatched Windows file pattern is a no-op for action-gh-release).
   publish:
     needs: [build, build-windows]
-    # Publish whichever macOS builds succeeded. A failed Windows build on a
-    # manual run still blocks publishing.
+    # Publish whichever macOS builds succeeded, but never when the build was
+    # cancelled (no artifacts to download). A failed Windows build on a manual
+    # run still blocks publishing.
     if: >-
       !cancelled() &&
+      needs.build.result != 'cancelled' &&
+      needs.build.result != 'skipped' &&
       (needs.build-windows.result == 'success' || needs.build-windows.result == 'skipped')
     runs-on: ubuntu-latest
 
