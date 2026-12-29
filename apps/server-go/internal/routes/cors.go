@@ -11,9 +11,10 @@ import (
 	"github.com/gofiber/fiber/v3/middleware/cors"
 )
 
-// webOriginsEnv lists the sites allowed to call the API from a browser, comma
-// separated, e.g. "https://console.pages.dev,http://localhost:5173". Unset
-// allows none: the native apps are not bound by CORS.
+// webOriginsEnv optionally limits which sites may call the API from a browser,
+// comma separated, e.g. "https://console.pages.dev,http://localhost:5173".
+// Unset allows any site: every route needs a bearer token and none uses
+// cookies, so a page on another origin has no credential to borrow.
 const webOriginsEnv = "CONSOLE_WEB_ORIGINS"
 
 func webOrigins() []string {
@@ -36,11 +37,11 @@ func webOrigins() []string {
 }
 
 // corsMiddleware answers browser preflights and marks responses for the
-// configured origins. It is nil when none are configured.
+// allowed origins.
 func corsMiddleware() fiber.Handler {
 	origins := webOrigins()
 	if len(origins) == 0 {
-		return nil
+		origins = []string{"*"}
 	}
 	return cors.New(cors.Config{
 		AllowOrigins:  origins,
