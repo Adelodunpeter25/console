@@ -558,8 +558,12 @@ impl ToolCalls {
                         )
                     }))
                     .when(!has_diff && !inner_calls_present, |element| {
-                        let arguments = serde_json::to_string_pretty(&entry.call.arguments)
-                            .unwrap_or_else(|_| entry.call.arguments.to_string());
+                        let arguments = if entry.call.arguments_message_id.is_some() {
+                            "Loading…".to_owned()
+                        } else {
+                            serde_json::to_string_pretty(&entry.call.arguments)
+                                .unwrap_or_else(|_| entry.call.arguments.to_string())
+                        };
                         element.child(self.section(&call_id, "Arguments", arguments, theme))
                     })
                     .when_some(entry.result, |element, result| {

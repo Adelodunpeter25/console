@@ -18,6 +18,8 @@ const OLDER_PAGE_TURNS: usize = 10;
 pub(crate) struct SessionPaginationState {
     pub has_more: bool,
     pub next_cursor: Option<i64>,
+    /// The file changes loaded so far cover only the newest page.
+    pub changes_partial: bool,
 }
 
 impl ConsoleDesktopApp {
@@ -111,9 +113,13 @@ impl ConsoleDesktopApp {
                                     SessionPaginationState {
                                         has_more: detail.has_more,
                                         next_cursor: detail.next_cursor,
+                                        changes_partial: false,
                                     },
                                     cx,
                                 );
+                                if pagination.changes_partial {
+                                    this.refresh_session_file_changes(&session_id_for_task, cx);
+                                }
                                 cx.notify();
                             });
                         }
@@ -189,6 +195,7 @@ impl ConsoleDesktopApp {
         let Some(mut before) = pagination.next_cursor else {
             return;
         };
+        let mut changes_partial = pagination.changes_partial;
         self.pagination_in_flight.insert(session_id.clone());
         transcript.update(cx, |t, _| t.set_loading_older(true));
         cx.notify();
@@ -215,12 +222,16 @@ impl ConsoleDesktopApp {
                         let state = SessionPaginationState {
                             has_more: detail.has_more,
                             next_cursor: detail.next_cursor,
+                            changes_partial: false,
                         };
                         let transcript = this.transcript_for_pane(&pane_id);
                         transcript.update(cx, |t, cx| {
                             t.prepend_turns(detail.turns, state.has_more, state.next_cursor, cx);
                         });
                         this.set_pagination_for_session(&session_id, state, cx);
+                        if std::mem::take(&mut changes_partial) {
+                            this.refresh_session_file_changes(&session_id, cx);
+                        }
                         let found = transcript.update(cx, |t, cx| t.jump_to_prompt(from_end, cx));
                         // Keep paging only while the prompt is still missing.
                         (!found).then_some(state.next_cursor).flatten()

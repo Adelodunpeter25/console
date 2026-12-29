@@ -6,6 +6,7 @@ package run
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"strings"
 	"time"
@@ -105,6 +106,22 @@ func ServerUpdatingNotification(commit string) *consolev1.NotificationEvent {
 	}
 }
 
+// ServerCrashedNotification tells a client that the server went down without
+// being asked to and is back, so replies that were running are gone.
+func ServerCrashedNotification(server string, ago time.Duration) *consolev1.NotificationEvent {
+	when := ""
+	switch {
+	case ago >= 2*time.Hour:
+		when = fmt.Sprintf(" %d hours ago", int(ago.Hours()))
+	case ago >= 2*time.Minute:
+		when = fmt.Sprintf(" %d minutes ago", int(ago.Minutes()))
+	}
+	return &consolev1.NotificationEvent{
+		Type: "notification", Kind: "server_crashed", Title: "Console server restarted after a crash",
+		Body: fmt.Sprintf("The server on %s crashed%s and restarted. Replies that were in progress stopped, so send those prompts again.", server, when),
+	}
+}
+
 // SnoozedNotification is the wake banner: the snooze deadline passed while
 // the chat sat quiet, and it finished something the user has not seen. Kind
 // "done" so clients treat it exactly like a completion banner.
@@ -166,39 +183,40 @@ func SessionDeletedNotification(sessionID string) *consolev1.NotificationEvent {
 	}
 }
 
-// NotifySessionSettled closes the browser tabs a settled chat leaves open:
+// NotifySessionSettled drops a settled chat's computer-use screenshots and
+// variables, and closes the browser tabs it leaves open:
 // tabs persist between runs, so settling is the end of their lifecycle.
 // Refused while a run is active (the settle route guarantees that), so this
 // can never race a live run opening tabs. Best-effort: a failed close stays
 // owned and the tab stays open rather than leaking silently — the log names it.
 func (s *Service) NotifySessionSettled(sessionID string) {
+	s.cuaManager.Drop(sessionID)
 	if s.browseruseManager == nil || s.browserManager == nil {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
+	// A viewer still in control would hold up closing the tabs.
+	s.browserManager.ReleaseControl(sessionID, "")
 	s.browseruseManager.CloseOwnedTabs(ctx, sessionID, s.browserManager.HandlerFor(sessionID), "session settled")
 }
 
-// NotifySessionDeleted closes the session's browser tabs, drops its kernel
+// NotifySessionDeleted stops the session's run, closes its browser tabs, drops its kernel
 // state (runtime, owned-tab set), and pushes the deletion signal. Best-effort
 // by nature: the signal reaches connected clients over the notification
 // stream; tabs a client had open while offline are closed when it processes
 // the event or never, depending on whether it was connected.
 func (s *Service) NotifySessionDeleted(sessionID string) {
+	// The run, detached shells and background/promoted subagents must not
+	// outlive the session that owns them.
+	s.abortAndClear(sessionID)
 	s.browseruseManager.DropSession(sessionID)
 	s.simManager.Drop(sessionID)
+	s.cuaManager.Drop(sessionID)
 	if s.browserManager != nil {
 		s.browserManager.DropSession(sessionID)
 	}
-	// Detached shells and background/promoted subagents must not outlive the
-	// session that owns them.
-	if jobs := s.bashJobManager(); jobs != nil {
-		jobs.KillOwnedBy(sessionID)
-	}
-	if work := s.BackgroundWorkManager(); work != nil {
-		work.CancelOwnedBy(sessionID)
-	}
+	s.forgetChat(sessionID)
 	if bus := s.notifier(); bus != nil {
 		bus.Push(SessionDeletedNotification(sessionID))
 	}

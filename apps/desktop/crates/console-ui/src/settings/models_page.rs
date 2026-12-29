@@ -1,11 +1,9 @@
+use super::kit::{card, error_note, note, page, row, section};
 use crate::common::{ModelRolePicker, PickerTab};
 use crate::input::ComposerInput;
 use console_core::{Model, ProviderCatalogEntry, SelectedModel};
 use gpui::prelude::FluentBuilder;
-use gpui::{
-    App, Entity, InteractiveElement, IntoElement, ParentElement, RenderOnce,
-    StatefulInteractiveElement, Styled, Window, div, px,
-};
+use gpui::{App, Entity, IntoElement, ParentElement, RenderOnce, Window};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
@@ -24,7 +22,6 @@ pub struct ModelsPage {
     pub on_clear: Rc<dyn Fn(Entity<ComposerInput>, &mut Window, &mut App) + 'static>,
     pub on_tab: Rc<dyn Fn(usize, PickerTab, &mut Window, &mut App) + 'static>,
     pub on_favorite: Rc<dyn Fn(String, String, &mut Window, &mut App) + 'static>,
-    pub on_save: Rc<dyn Fn(&mut Window, &mut App) + 'static>,
     pub saving: bool,
     pub error: Option<String>,
 }
@@ -32,14 +29,12 @@ pub struct ModelsPage {
 impl RenderOnce for ModelsPage {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = crate::theme::Theme::current(cx);
-        let on_save = self.on_save.clone();
         let picker = |idx: usize,
                       label: &'static str,
                       description: &'static str,
                       input: Entity<ComposerInput>,
                       menu: crate::primitives::ContextMenuHandle,
-                      search: Entity<ComposerInput>,
-                      can_clear: bool| {
+                      search: Entity<ComposerInput>| {
             let value = input.read(cx).content().trim().to_string();
             let selected = value
                 .split_once('/')
@@ -73,28 +68,47 @@ impl RenderOnce for ModelsPage {
                         cx,
                     )
                 }),
-                on_clear: if can_clear {
-                    Some(Rc::new(move |window, cx| {
-                        clear_cb(input_clone.clone(), window, cx);
-                    }))
-                } else {
-                    None
-                },
+                on_clear: Some(Rc::new(move |window, cx| {
+                    clear_cb(input_clone.clone(), window, cx);
+                })),
                 on_tab: Rc::new(move |tab, window, cx| {
                     tab_cb(idx, tab, window, cx);
                 }),
                 on_favorite: self.on_favorite.clone(),
             }
         };
-        let [vision_menu, smol_menu] = self.menus;
-        let [vision_search, smol_search] = self.searches;
-        div().flex().flex_col().gap(px(16.0))
-            .child(div().flex().flex_col().gap(px(4.0)).child(div().text_size(px(16.0)).font_weight(gpui::FontWeight::SEMIBOLD).text_color(theme.text).child("Model roles")).child(div().text_size(px(12.5)).text_color(theme.text_secondary).child("Choose the model used for each harness role. Roles left not set use the chat model.")))
-            .child(div().p(px(14.0)).rounded(px(8.0)).border_1().border_color(theme.border).bg(theme.surface).flex().flex_col().gap(px(14.0))
-                .child(picker(0, "Vision", "Image and screenshot inspection model", self.vision_input, vision_menu, vision_search, true))
-                .child(picker(1, "Smol", "Fast model for titles, summaries and suggestions. Suggestions stay off until it is set.", self.smol_input, smol_menu, smol_search, true))
-                .child(div().id("save-model-roles").px(px(10.0)).py(px(6.0)).rounded(px(6.0)).bg(theme.accent).text_color(theme.on_inverse).cursor_pointer().on_click(move |_, window, cx| (on_save)(window, cx)).child("Save model roles"))
-                .when(self.saving, |el| el.child(div().text_size(px(12.0)).text_color(theme.text_secondary).child("Saving…")))
-                .when_some(self.error, |el, error| el.child(div().text_size(px(12.0)).text_color(theme.danger).child(error))))
+        let [vision_menu, smol_menu] = self.menus.clone();
+        let [vision_search, smol_search] = self.searches.clone();
+        let vision = picker(
+            0,
+            "Vision",
+            "Reads images and screenshots",
+            self.vision_input.clone(),
+            vision_menu,
+            vision_search,
+        );
+        let smol = picker(
+            1,
+            "Smol",
+            "Titles, summaries and suggestions. Suggestions stay off until set.",
+            self.smol_input.clone(),
+            smol_menu,
+            smol_search,
+        );
+        let rows = card(&theme)
+            .child(row(&theme, 0).child(vision))
+            .child(row(&theme, 1).child(smol));
+
+        page(
+            &theme,
+            "Models",
+            "Pick a model for each background role. Unset roles use the chat model. Changes save as you choose.",
+            None,
+        )
+        .child(section(&theme, "Model roles", None::<gpui::Div>, rows))
+        .when(self.saving, |el| el.child(note(&theme, "Saving…")))
+        .when_some(self.error.clone(), |el, error| {
+            el.child(error_note(&theme, error))
+        })
     }
 }

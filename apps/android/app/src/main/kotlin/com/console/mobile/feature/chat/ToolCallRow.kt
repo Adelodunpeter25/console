@@ -95,6 +95,10 @@ fun ToolCallRow(
         val messageId = result?.resultMessageId
         if (open && messageId != null && result.omittedSize > 0) onExpandToolCall(messageId, call.id)
     }
+    LaunchedEffect(open, call.id, call.argumentsMessageId) {
+        val messageId = call.argumentsMessageId
+        if (open && messageId != null) AppContainer.chatRepository.fetchToolArguments(sessionId, messageId, call.id)
+    }
     LaunchedEffect(open, matchedChanges, sessionId) {
         if (!open || matchedChanges.isEmpty() || diffs.isNotEmpty() || diffsLoading) {
             return@LaunchedEffect
@@ -198,7 +202,11 @@ fun ToolCallRow(
                         DiffView(diff = fileDiff.diff, filePath = fileDiff.path)
                     }
                 } else if (innerCalls.isEmpty()) {
-                    ToolArguments(call.arguments)
+                    if (call.argumentsMessageId != null) {
+                        LoadingState("Loading arguments…")
+                    } else {
+                        ToolArguments(call.arguments)
+                    }
                 }
                 if (innerCalls.isNotEmpty()) {
                     Text(

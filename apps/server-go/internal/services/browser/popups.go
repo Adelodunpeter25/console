@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/chromedp/cdproto/cdp"
@@ -24,9 +25,9 @@ const (
 func (m *Manager) syncTabs(ctx context.Context, sessionID string) {
 	m.mu.Lock()
 	st := m.sessions[sessionID]
-	browserCtx := m.browserCtx
+	chrome := m.chrome
 	m.mu.Unlock()
-	if st == nil || browserCtx == nil {
+	if st == nil || chrome == nil {
 		return
 	}
 	st.syncMu.Lock()
@@ -37,7 +38,9 @@ func (m *Manager) syncTabs(ctx context.Context, sessionID string) {
 	m.mu.Lock()
 	known := make(map[target.ID]*tabEntry, len(st.tabs))
 	for _, e := range st.tabs {
-		known[target.ID(e.abTargetID)] = e
+		if e.away == "" {
+			known[target.ID(e.abTargetID)] = e
+		}
 	}
 	m.mu.Unlock()
 	if len(known) == 0 {
@@ -45,7 +48,7 @@ func (m *Manager) syncTabs(ctx context.Context, sessionID string) {
 	}
 	var infos []*target.Info
 	if err := runWithTimeout(ctx, func() error {
-		listCtx, cancel := context.WithTimeout(browserCtx, adoptTimeout)
+		listCtx, cancel := context.WithTimeout(chrome.ctx, adoptTimeout)
 		defer cancel()
 		var err error
 		infos, err = chromedp.Targets(listCtx)
@@ -55,15 +58,21 @@ func (m *Manager) syncTabs(ctx context.Context, sessionID string) {
 	}
 
 	live := make(map[target.ID]bool, len(infos))
+	m.mu.Lock()
 	for _, info := range infos {
 		live[info.TargetID] = true
+		// The browser answers for every page, even one that is frozen.
+		if e := known[info.TargetID]; e != nil && info.URL != "" {
+			e.url, e.title = info.URL, targetTitle(info)
+		}
 	}
+	m.mu.Unlock()
 	for _, info := range infos {
 		opener := known[info.OpenerID]
 		if info.Type != "page" || opener == nil || known[info.TargetID] != nil {
 			continue
 		}
-		m.adoptTab(browserCtx, sessionID, st, opener, info)
+		m.adoptTab(chrome, sessionID, st, opener, info)
 	}
 	for id, e := range known {
 		if live[id] {
@@ -75,18 +84,34 @@ func (m *Manager) syncTabs(ctx context.Context, sessionID string) {
 	}
 }
 
-func (m *Manager) adoptTab(browserCtx context.Context, sessionID string, st *sessionTabs, opener *tabEntry, info *target.Info) {
+// targetTitle is the page's title. Chromium shows the address in place of a
+// missing one, which the page itself would not report.
+func targetTitle(info *target.Info) string {
+	bare := func(s string) string {
+		_, rest, ok := strings.Cut(s, "://")
+		if !ok {
+			rest = s
+		}
+		return strings.TrimSuffix(rest, "/")
+	}
+	if bare(info.Title) == bare(info.URL) {
+		return ""
+	}
+	return info.Title
+}
+
+func (m *Manager) adoptTab(chrome *chromium, sessionID string, st *sessionTabs, opener *tabEntry, info *target.Info) {
 	m.mu.Lock()
 	full := len(st.tabs) >= maxSessionTabs
 	m.mu.Unlock()
 	if full {
-		closeCtx, cancel := context.WithTimeout(browserCtx, adoptTimeout)
+		closeCtx, cancel := context.WithTimeout(chrome.ctx, adoptTimeout)
 		defer cancel()
-		_, _ = cdp.Call(closeCtx, chromedp.FromContext(browserCtx).Browser, target.CloseTarget, target.CloseTargetParams{TargetID: info.TargetID})
+		_, _ = cdp.Call(closeCtx, chromedp.FromContext(chrome.ctx).Browser, target.CloseTarget, target.CloseTargetParams{TargetID: info.TargetID})
 		m.addNote(st, fmt.Sprintf("The page tried to open %s in a new tab, but %d tabs are already open, so it was closed.", info.URL, maxSessionTabs))
 		return
 	}
-	entry, err := m.attachTab(browserCtx, sessionID, opener.id, info.TargetID)
+	entry, err := m.attachTab(chrome, sessionID, opener.id, info.TargetID, nil)
 	if err != nil {
 		slog.Warn("browser: could not adopt a tab opened by a page", "session", sessionID, "url", info.URL, "error", err)
 		m.addNote(st, fmt.Sprintf("The page opened a new tab for %s, but it could not be attached and was closed.", info.URL))

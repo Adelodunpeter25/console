@@ -115,6 +115,7 @@ func (r *Runtime) CiRuns(ctx context.Context, args map[string]any) (*jskernel.Re
 			"conclusion": run.Conclusion, "head_sha": run.HeadSHA,
 			"head_branch": run.HeadBranch, "url": run.HTMLURL,
 			"created_at": run.CreatedAt, "updated_at": run.UpdatedAt,
+			"run_attempt": run.RunAttempt,
 		})
 	}
 	out["runs"] = runs
@@ -217,8 +218,13 @@ func issueToMap(issue *prv.Issue) map[string]any {
 	if issue.User != nil {
 		author = issue.User.Login
 	}
+	assignees := make([]string, 0, len(issue.Assignees))
+	for _, a := range issue.Assignees {
+		assignees = append(assignees, a.Login)
+	}
 	return map[string]any{
-		"number": issue.Number, "title": issue.Title, "state": issue.State,
+		"assignees": assignees,
+		"number":    issue.Number, "title": issue.Title, "state": issue.State,
 		"body": issue.Body, "author": author, "labels": issue.LabelNames(),
 		"url": issue.HTMLURL, "comments": issue.Comments,
 		"created_at": issue.CreatedAt, "updated_at": issue.UpdatedAt,

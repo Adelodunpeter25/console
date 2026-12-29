@@ -18,9 +18,6 @@ type Runtime struct {
 	sessionID string
 	mu        sync.Mutex
 	sessions  map[string]*sdk.Session
-	// Test seams: nil means the real sdk client.
-	listFn    func(ctx context.Context) ([]sdk.Device, error)
-	restoreFn func(ctx context.Context, platform, id string) error
 }
 
 func NewRuntime(m *Manager, sessionID string) (*Runtime, error) {
@@ -31,6 +28,9 @@ func NewRuntime(m *Manager, sessionID string) (*Runtime, error) {
 		InterruptMessage: "sim stopped (timed out or cancelled); an action already sent to the device may have taken effect. Take a fresh sim.snapshot() before retrying.",
 	}, kernelMethods(r))
 	if err != nil {
+		return nil, err
+	}
+	if err := kernel.RunInitScript("globalThis.help = (a) => sim.help(a || {}); globalThis.describe = (a) => sim.describe(typeof a === 'string' ? {name: a} : a);"); err != nil {
 		return nil, err
 	}
 	r.kernel = kernel

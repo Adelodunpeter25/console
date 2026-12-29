@@ -61,6 +61,15 @@ class ProviderRepository(
         }
     }
 
+    /** After a login, logout or key change: the old model list belongs to the old account. */
+    fun onCredentialsChanged(
+        serverId: String,
+        providerId: String,
+    ) {
+        providerState.dropModels(serverId, providerId)
+        loadProviders(serverId)
+    }
+
     /** Provider that lists [modelId] on any server, for a bare `#model-id` in a prompt. */
     fun providerForModel(modelId: String): String? =
         providerState.slices.all.value.values.firstNotNullOfOrNull { state ->

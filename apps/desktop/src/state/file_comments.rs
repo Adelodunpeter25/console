@@ -268,8 +268,17 @@ impl ConsoleDesktopApp {
             self.save_new_comment(pane_id, comment_id, path, text, snippet, cx);
         } else if let Some(server_id) = server_id {
             let client = self.client_for_pane(pane_id);
-            cx.background_spawn(async move {
-                let _ = client.file_comments.update_text(&server_id, &text).await;
+            cx.spawn(async move |entity, cx| {
+                let result = client.file_comments.update_text(&server_id, &text).await;
+                if let Err(error) = result {
+                    cx.update(|cx| {
+                        if let Some(app) = entity.upgrade() {
+                            app.update(cx, |this, cx| {
+                                this.set_error(format!("Comment edit not saved. ({error})"), cx);
+                            });
+                        }
+                    });
+                }
             })
             .detach();
         }
@@ -338,8 +347,19 @@ impl ConsoleDesktopApp {
         let client = self.client_for_pane(pane_id);
         let pane_id = pane_id.to_string();
         cx.spawn(async move |entity, cx| {
-            let Ok(saved) = client.file_comments.create(&project_id, &request).await else {
-                return;
+            let result = client.file_comments.create(&project_id, &request).await;
+            let saved = match result {
+                Ok(saved) => saved,
+                Err(error) => {
+                    cx.update(|cx| {
+                        if let Some(app) = entity.upgrade() {
+                            app.update(cx, |this, cx| {
+                                this.set_error(format!("Comment not saved. ({error})"), cx);
+                            });
+                        }
+                    });
+                    return;
+                }
             };
             // The card may have been deleted or edited while the save was in flight.
             let followup = cx.update(|cx| {
@@ -364,9 +384,13 @@ impl ConsoleDesktopApp {
                 })
             });
             if orphaned {
-                let _ = client.file_comments.delete(&saved.id).await;
+                if let Err(error) = client.file_comments.delete(&saved.id).await {
+                    log::warn!("Could not delete a removed comment: {error:#}");
+                }
             } else if let Some((text, id)) = followup {
-                let _ = client.file_comments.update_text(&id, &text).await;
+                if let Err(error) = client.file_comments.update_text(&id, &text).await {
+                    log::warn!("Could not save a comment edit: {error:#}");
+                }
             }
         })
         .detach();
@@ -633,8 +657,17 @@ impl ConsoleDesktopApp {
         let removed = pane.file_comments.remove(index);
         if let Some(server_id) = removed.server_id {
             let client = self.client_for_pane(pane_id);
-            cx.background_spawn(async move {
-                let _ = client.file_comments.delete(&server_id).await;
+            cx.spawn(async move |entity, cx| {
+                let result = client.file_comments.delete(&server_id).await;
+                if let Err(error) = result {
+                    cx.update(|cx| {
+                        if let Some(app) = entity.upgrade() {
+                            app.update(cx, |this, cx| {
+                                this.set_error(format!("Comment not deleted. ({error})"), cx);
+                            });
+                        }
+                    });
+                }
             })
             .detach();
         }

@@ -1,13 +1,17 @@
 //! Saved copies of what the servers last sent: each server's chat and project
-//! lists, and the chats opened most recently. They fill the window at once on
+//! lists, its model catalog, and the chats opened most recently. They fill the window at once on
 //! a slow network while the fresh data is on its way, and never replace it.
 //!
 //! The newest chats are also kept in memory. Every write and delete goes
 //! through one background thread, in order, so none of it touches the disk on
 //! the UI thread and a delete can never be overtaken by an older write.
 
-use console_core::{ProjectInfo, SessionBootstrapResponse, SessionListItem, SessionService};
-use serde::Serialize;
+use console_core::{
+    Model, ProjectInfo, ProviderCatalogEntry, SessionBootstrapResponse, SessionListItem,
+    SessionService,
+};
+use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -21,6 +25,14 @@ const MAX_TOTAL_BYTES: u64 = 50 * 1024 * 1024;
 
 type Job = Box<dyn FnOnce() + Send>;
 
+/// A server's providers, live model lists and starred models.
+#[derive(Serialize, Deserialize)]
+pub struct SavedCatalog {
+    pub providers: Vec<ProviderCatalogEntry>,
+    pub models: HashMap<String, Vec<Model>>,
+    pub favorites: HashSet<String>,
+}
+
 struct SavedChat {
     server_id: String,
     session_id: String,
@@ -32,7 +44,7 @@ fn root() -> PathBuf {
 }
 
 /// Ids come from servers, so they are not trusted as file names.
-fn file_name(id: &str) -> String {
+pub(super) fn file_name(id: &str) -> String {
     id.bytes()
         .map(|byte| match byte {
             b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' => char::from(byte).to_string(),
@@ -51,7 +63,7 @@ fn chat_path(server_id: &str, session_id: &str) -> PathBuf {
         .join(format!("{}.pb", file_name(session_id)))
 }
 
-fn run_in_background(job: Job) {
+pub(super) fn run_in_background(job: Job) {
     static WORKER: OnceLock<Mutex<mpsc::Sender<Job>>> = OnceLock::new();
     let worker = WORKER.get_or_init(|| {
         let (sender, jobs) = mpsc::channel::<Job>();
@@ -64,6 +76,17 @@ fn run_in_background(job: Job) {
     });
     if let Ok(sender) = worker.lock() {
         let _ = sender.send(job);
+    }
+}
+
+/// Wait for the writes asked for so far, for at most `timeout`.
+pub fn finish_writes(timeout: std::time::Duration) {
+    let (done, finished) = mpsc::channel();
+    run_in_background(Box::new(move || {
+        let _ = done.send(());
+    }));
+    if finished.recv_timeout(timeout).is_err() {
+        log::warn!("Timed out writing saved copies");
     }
 }
 
@@ -88,7 +111,7 @@ fn create_private_directory(directory: &Path) -> std::io::Result<()> {
 
 /// Replace `path` in one step, readable by this user only: these are the
 /// user's conversations.
-fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+pub(super) fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     if let Some(directory) = path.parent() {
         create_private_directory(directory)?;
     }
@@ -106,10 +129,10 @@ fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     fs::rename(temporary, path)
 }
 
-fn save_list<T: Serialize + Send + 'static>(server_id: &str, name: &str, list: Vec<T>) {
+fn save_json<T: Serialize + Send + 'static>(server_id: &str, name: &str, value: T) {
     let path = server_directory(server_id).join(name);
     run_in_background(Box::new(move || {
-        let written = serde_json::to_vec(&list)
+        let written = serde_json::to_vec(&value)
             .map_err(std::io::Error::other)
             .and_then(|bytes| write_private(&path, &bytes));
         if let Err(error) = written {
@@ -119,11 +142,22 @@ fn save_list<T: Serialize + Send + 'static>(server_id: &str, name: &str, list: V
 }
 
 pub fn save_sessions(server_id: &str, sessions: Vec<SessionListItem>) {
-    save_list(server_id, "sessions.json", sessions);
+    save_json(server_id, "sessions.json", sessions);
 }
 
 pub fn save_projects(server_id: &str, projects: Vec<ProjectInfo>) {
-    save_list(server_id, "projects.json", projects);
+    save_json(server_id, "projects.json", projects);
+}
+
+pub fn save_catalog(server_id: &str, catalog: SavedCatalog) {
+    save_json(server_id, "catalog.json", catalog);
+}
+
+/// The model catalog a server last sent. Reads the disk: call it off the UI
+/// thread.
+pub fn load_catalog(server_id: &str) -> Option<SavedCatalog> {
+    let bytes = fs::read(server_directory(server_id).join("catalog.json")).ok()?;
+    serde_json::from_slice(&bytes).ok()
 }
 
 /// The lists a server last sent. Reads the disk: call it off the UI thread.
@@ -179,17 +213,22 @@ pub fn save_chat(server_id: &str, session_id: &str, body: Vec<u8>) {
     }));
 }
 
-/// The saved copy of a chat. Reads the disk and decodes: call it off the UI
-/// thread.
-pub fn load_chat(server_id: &str, session_id: &str) -> Option<SessionBootstrapResponse> {
+/// The body last saved for a chat. Reads the disk: call it off the UI thread.
+pub fn chat_body(server_id: &str, session_id: &str) -> Option<Arc<Vec<u8>>> {
     let in_memory = recent_chats()
         .iter()
         .find(|chat| chat.server_id == server_id && chat.session_id == session_id)
         .map(|chat| chat.body.clone());
-    let body = match in_memory {
-        Some(body) => body,
-        None => Arc::new(fs::read(chat_path(server_id, session_id)).ok()?),
-    };
+    match in_memory {
+        Some(body) => Some(body),
+        None => Some(Arc::new(fs::read(chat_path(server_id, session_id)).ok()?)),
+    }
+}
+
+/// The saved copy of a chat. Reads the disk and decodes: call it off the UI
+/// thread.
+pub fn load_chat(server_id: &str, session_id: &str) -> Option<SessionBootstrapResponse> {
+    let body = chat_body(server_id, session_id)?;
     let mut bootstrap = SessionService::decode_bootstrap(&body)
         .ok()
         .filter(|bootstrap| bootstrap.detail.header.id == session_id)?;
@@ -226,7 +265,7 @@ fn prune() {
         return;
     };
     for server in servers.flatten() {
-        for name in ["sessions.json", "projects.json"] {
+        for name in ["sessions.json", "projects.json", "catalog.json"] {
             total += fs::metadata(server.path().join(name)).map_or(0, |meta| meta.len());
         }
         let Ok(files) = fs::read_dir(server.path().join("chats")) else {

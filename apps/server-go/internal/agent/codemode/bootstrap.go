@@ -126,8 +126,14 @@ const bootstrapScript = `
         return String(v);
     }
 
+    function reqPath(v, name) {
+        const p = reqStr(v, name);
+        if (/^(undefined|null|NaN)/.test(p)) throw new TypeError(name + " starts with \"" + p.slice(0, 9) + "\": a variable in the path was never set (" + p + ")");
+        return p;
+    }
+
     globalThis.write = async function(path, content) {
-        return await callNow({ tool: "writeFile", input: { path: reqStr(path, "write path"), content: reqStr(content, "write content") } });
+        return await callNow({ tool: "writeFile", input: { path: reqPath(path, "write path"), content: reqStr(content, "write content") } });
     };
     globalThis.writeFile = globalThis.write;
 
@@ -135,7 +141,7 @@ const bootstrapScript = `
         return await callNow({
             tool: "editFile",
             input: {
-                path: reqStr(path, "edit path"),
+                path: reqPath(path, "edit path"),
                 oldContent: reqStr(oldContent, "edit oldContent"),
                 newContent: reqStr(newContent, "edit newContent")
             }

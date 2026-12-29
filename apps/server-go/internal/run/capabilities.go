@@ -8,6 +8,7 @@ import (
 	"context"
 	"fmt"
 	"github.com/MoeForge/moego/json"
+	"log/slog"
 	"strings"
 	"sync"
 
@@ -59,7 +60,10 @@ type capabilitySnapshot struct {
 }
 
 func (s *Service) capabilitySnapshot(sessionID string) *capabilitySnapshot {
-	names, _ := s.sessions.Capabilities(sessionID)
+	names, err := s.sessions.Capabilities(sessionID)
+	if err != nil {
+		slog.Warn("load capabilities failed", "session", sessionID, "error", err)
+	}
 	caps := &capabilitySnapshot{on: make(map[string]bool, len(names))}
 	for _, name := range names {
 		caps.on[name] = true
@@ -89,6 +93,8 @@ type loadContext struct {
 	// the same place as the low-level browser tool. The browser-use kernel
 	// rides it instead of keeping its own connection.
 	browserHandler tools.BrowserHandler
+	// ask puts a question to the user.
+	ask tools.AskHandler
 }
 
 // Capabilities lists every built-in capability, in popup order.
@@ -217,7 +223,9 @@ func (s *Service) activateInvoked(sessionID, text string) {
 			continue
 		}
 		if _, ok := c.Split(text); ok {
-			_ = s.sessions.AddCapability(sessionID, c.Name)
+			if err := s.sessions.AddCapability(sessionID, c.Name); err != nil {
+				slog.Warn("save capability failed", "session", sessionID, "capability", c.Name, "error", err)
+			}
 		}
 	}
 }

@@ -69,12 +69,6 @@ func (s *Service) execute(ctx context.Context, sessionID, runID string, first Pr
 			// session is busy. The status is written first, and this run's
 			// pending decisions are cleared before a new run can install its
 			// own, so neither can be clobbered by the other.
-			// Release the session before the hub closes: a run that has
-			// observably finished must leave the session free, or a client
-			// that starts the next run the moment this one ends is told the
-			// session is busy. The status is written first, and this run's
-			// pending decisions are cleared before a new run can install its
-			// own, so neither can be clobbered by the other.
 			if s.releaseSlot(sessionID, hub) {
 				s.decisions.RejectAllForSession(sessionID, "Run ended")
 			}

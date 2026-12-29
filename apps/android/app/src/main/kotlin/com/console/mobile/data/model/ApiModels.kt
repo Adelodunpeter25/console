@@ -295,6 +295,8 @@ data class SessionBootstrapResponse(
     val backgroundWork: List<BackgroundWork> = emptyList(),
     val draft: console.v1.ChatDraft? = null,
     val pendingQuestions: List<console.v1.AskQuestionRequest> = emptyList(),
+    /** [changes] covers only the turns on this page. */
+    val changesPartial: Boolean = false,
 )
 
 // FsTreeEntry moved to the shared protobuf schema (console.v1 from

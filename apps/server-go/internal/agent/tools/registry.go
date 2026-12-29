@@ -3,6 +3,7 @@ package tools
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"sync"
 )
@@ -115,21 +116,36 @@ type Definition struct {
 // Definitions renders every tool for provider tool lists: base tools in
 // name order, then lazily added tools in the order they were added.
 func (r *Registry) Definitions() []Definition {
+	return r.definitions(func(string) bool { return true })
+}
+
+// DefinitionsOf is Definitions for the named tools only, so a run that offers
+// a few does not build the schema of every loaded one on each step.
+func (r *Registry) DefinitionsOf(names ...string) []Definition {
+	return r.definitions(func(name string) bool { return slices.Contains(names, name) })
+}
+
+func (r *Registry) definitions(want func(string) bool) []Definition {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	isAdded := make(map[string]bool, len(r.added))
+	isAdded := map[string]bool{}
+	var added []string
 	for _, name := range r.added {
-		isAdded[name] = true
-	}
-	base := make([]string, 0, len(r.tools))
-	for name := range r.tools {
-		if !isAdded[name] {
-			base = append(base, name)
+		if want(name) {
+			isAdded[name] = true
+			added = append(added, name)
 		}
 	}
-	sort.Strings(base)
-	out := make([]Definition, 0, len(r.tools))
-	for _, name := range append(base, r.added...) {
+	var names []string
+	for name := range r.tools {
+		if want(name) && !isAdded[name] {
+			names = append(names, name)
+		}
+	}
+	sort.Strings(names)
+	names = append(names, added...)
+	out := make([]Definition, 0, len(names))
+	for _, name := range names {
 		t := r.tools[name]
 		schema, err := SchemaMap(t)
 		if err != nil {

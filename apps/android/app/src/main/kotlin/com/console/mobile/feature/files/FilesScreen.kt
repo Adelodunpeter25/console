@@ -15,8 +15,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -101,6 +99,7 @@ fun FilesScreen(onBack: () -> Unit) {
     val resultsListState = rememberLazyListState()
     val treeListState = rememberLazyListState()
     var revealedPath by remember { mutableStateOf<String?>(null) }
+    var highlightedPath by remember { mutableStateOf<String?>(null) }
     var searching by remember { mutableStateOf(false) }
     var entries by remember { mutableStateOf<List<FsTreeEntry>>(emptyList()) }
     var entriesLoading by remember { mutableStateOf(false) }
@@ -324,7 +323,6 @@ fun FilesScreen(onBack: () -> Unit) {
     LaunchedEffect(pendingFile, projectRoot) {
         if (pendingFile == null || projectRoot == null) return@LaunchedEffect
         val forceEditor = context.pendingFileForceEditor
-        AppContainer.appStateHolder.consumePendingFile()
         // Relative paths are the agent's, so they resolve from where it ran (a
         // worktree chat's cwd is not the project folder), like desktop.
         val cwd = context.sessionCwd
@@ -341,6 +339,7 @@ fun FilesScreen(onBack: () -> Unit) {
                     .map { it.absolute_path }
             if (target !in found) closestMatch(cwd ?: projectRoot, found)?.let { target = it }
         }
+        AppContainer.appStateHolder.consumePendingFile()
         if (filePreviewKind(target.substringAfterLast('/')) == FilePreviewKind.HTML && !forceEditor) {
             pendingHtmlChoice = target to true
         } else {
@@ -353,7 +352,9 @@ fun FilesScreen(onBack: () -> Unit) {
     val pendingReveal = appState.pendingRevealPath
     LaunchedEffect(pendingReveal, projectRoot) {
         if (pendingReveal == null || projectRoot == null) return@LaunchedEffect
-        AppContainer.appStateHolder.consumePendingReveal()
+        preview.clearSelection()
+        searchOpen = false
+        searchQuery = ""
         val cwd = context.sessionCwd
         var target = context.resolve(pendingReveal)
         if (isBareFileName(pendingReveal)) {
@@ -375,6 +376,7 @@ fun FilesScreen(onBack: () -> Unit) {
         }
         expanded = expanded + ancestors
         revealedPath = target
+        highlightedPath = target
         // Load each expanded folder so the tree can show the path.
         ancestors.forEach { dir ->
             if (!childrenByPath.containsKey(dir) && !loadingDirs.contains(dir)) {
@@ -390,6 +392,8 @@ fun FilesScreen(onBack: () -> Unit) {
                 }
             }
         }
+        // Last, because clearing it restarts this effect and cancels the lookup above.
+        AppContainer.appStateHolder.consumePendingReveal()
     }
 
     // Bring the revealed row into view once all of its ancestors have loaded.
@@ -614,12 +618,15 @@ fun FilesScreen(onBack: () -> Unit) {
                                 val e = row.entry
                                 FlatTreeRow(
                                     row = row,
-                                    selected = e?.let { selectedPath == it.path } ?: false,
+                                    selected = e?.let { (selectedPath ?: highlightedPath) == it.path } ?: false,
                                     expanded = e?.let { expanded.contains(it.path) } ?: false,
                                     badge = e?.let { gitBadges[it.path] },
                                     actions = rowActions,
                                     onPressDir = { e?.let { toggleDir(it.path) } },
-                                    onPressFile = { e?.let { selectFile(it.path, it.size, previewKind = it.preview_kind) } },
+                                    onPressFile = {
+                                        highlightedPath = null
+                                        e?.let { selectFile(it.path, it.size, previewKind = it.preview_kind) }
+                                    },
                                 )
                             }
                         }

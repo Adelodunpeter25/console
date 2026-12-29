@@ -44,6 +44,8 @@ internal fun McpEditorForm(
         mutableStateOf(server?.env?.entries?.joinToString(", ") { (k, v) -> "$k=$v" } ?: "")
     }
     var auth by remember(server?.id) { mutableStateOf(server?.auth?.type ?: "none") }
+    // Null hides the choice: the server is too old to have it.
+    var keepAlive by remember(server?.id) { mutableStateOf(if (server == null) false else server.keep_alive) }
     var token by remember(server?.id) { mutableStateOf("") }
     var saving by remember { mutableStateOf(false) }
     var formError by remember { mutableStateOf<String?>(null) }
@@ -106,7 +108,7 @@ internal fun McpEditorForm(
                     com.console.mobile.data.model
                         .McpAuthConfig(type = auth),
                 token = token.ifBlank { null }?.takeIf { isHttp && auth == "static" },
-                enabled = true,
+                keepAlive = keepAlive,
             )
         saving = true
         formError = null
@@ -160,6 +162,14 @@ internal fun McpEditorForm(
             Field("Command", command, { command = it }, "npx, uvx, docker, or path to binary")
             Field("Arguments (space-delimited)", args, { args = it }, "-y @modelcontextprotocol/server-filesystem /path/to/folder")
             Field("Environment variables (KEY=VAL, comma-separated)", env, { env = it }, "API_KEY=xyz, DEBUG=true")
+            keepAlive?.let { keep ->
+                ChoiceGroup(
+                    label = "When idle",
+                    options = listOf(false to "Stop after 15 minutes", true to "Keep running"),
+                    selected = keep,
+                    onSelect = { keepAlive = it },
+                )
+            }
         }
         formError?.let { Banner(it, modifier = Modifier.padding(top = 16.dp)) }
         Row(modifier = Modifier.fillMaxWidth().padding(top = 24.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {

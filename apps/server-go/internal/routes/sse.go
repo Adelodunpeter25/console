@@ -5,6 +5,7 @@ package routes
 
 import (
 	"bufio"
+	"compress/gzip"
 	"context"
 	"errors"
 	"fmt"
@@ -42,7 +43,10 @@ func closeStreams() {
 }
 
 type sseStream struct {
-	w     *bufio.Writer
+	w *bufio.Writer
+	// Set on a compressed stream: w feeds gz, which feeds out.
+	gz    *gzip.Writer
+	out   *bufio.Writer
 	enc   *json.Encoder
 	watch *slowpath.Watch
 }
@@ -112,6 +116,12 @@ func (s *sseStream) SendSeqJSON(event string, seq int64, v any) error {
 func (s *sseStream) Flush() error {
 	start := time.Now()
 	err := s.w.Flush()
+	// Without its own flush gzip holds frames back until it has a full block.
+	if err == nil && s.gz != nil {
+		if err = s.gz.Flush(); err == nil {
+			err = s.out.Flush()
+		}
+	}
 	if s.watch != nil {
 		s.watch.Write(time.Since(start))
 	}
@@ -125,6 +135,27 @@ func (s *sseStream) Done() <-chan struct{} { return closing }
 // Context is cancelled when the server starts shutting down, for stream
 // helpers that take a context rather than a channel.
 func (s *sseStream) Context() context.Context { return closingCtx }
+
+// pingHeader names the seconds between heartbeats: a client may ask for a
+// shorter gap than the default, and the answer says what it will get. A client
+// that hears nothing back is talking to a server without this and must allow
+// for the default.
+const pingHeader = "X-Ping-Seconds"
+
+const (
+	defaultPing = 15 * time.Second
+	minPing     = 5 * time.Second
+)
+
+func negotiatePing(c fiber.Ctx) time.Duration {
+	seconds, err := strconv.Atoi(c.Get(pingHeader))
+	if err != nil {
+		return defaultPing
+	}
+	ping := min(max(time.Duration(seconds)*time.Second, minPing), defaultPing)
+	c.Set(pingHeader, strconv.Itoa(int(ping/time.Second)))
+	return ping
+}
 
 // Ping writes an SSE comment heartbeat and flushes it. Heartbeats are not
 // data frames; counting them made idle streams look slow.
@@ -147,12 +178,39 @@ func streamSSEFrom(c fiber.Ctx, source slowpath.Source, fn func(*sseStream)) err
 	c.Set("Cache-Control", "no-cache")
 	c.Set("Connection", "keep-alive")
 	c.Set("X-Accel-Buffering", "no")
+	compressed := compressStream(c, source)
+	if compressed {
+		c.Set("Content-Encoding", "gzip")
+	}
 	c.RequestCtx().SetBodyStreamWriter(func(w *bufio.Writer) {
 		watch := slowpath.Begin()
 		defer watch.Finish(source, "outbound-stream")
-		fn(&sseStream{w: w, enc: json.NewEncoder(w), watch: watch})
+		sse := &sseStream{w: w, watch: watch}
+		if compressed {
+			sse.out = w
+			sse.gz = gzip.NewWriter(w)
+			sse.w = bufio.NewWriter(sse.gz)
+			defer func() {
+				_ = sse.w.Flush()
+				_ = sse.gz.Close()
+			}()
+		}
+		sse.enc = json.NewEncoder(sse.w)
+		fn(sse)
 	})
 	return nil
+}
+
+// compressStream limits gzip to the streams that carry real traffic: each
+// compressor holds about 0.8 MB for as long as its stream is open, which the
+// mostly silent watches would never earn back.
+func compressStream(c fiber.Ctx, source slowpath.Source) bool {
+	if source != slowpath.SourceRun && source != slowpath.SourceEventBus {
+		return false
+	}
+	c.Vary("Accept-Encoding")
+	// A missing header counts as "anything goes" to AcceptsEncodings.
+	return c.Get("Accept-Encoding") != "" && c.AcceptsEncodings("gzip") == "gzip"
 }
 
 func mustJSON(v any) string {

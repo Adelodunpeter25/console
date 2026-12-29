@@ -38,6 +38,7 @@ import com.console.mobile.ui.components.common.new.Section
 import com.console.mobile.ui.components.common.new.SectionDivider
 import com.console.mobile.ui.components.common.new.TonalIconButton
 import com.console.mobile.ui.components.confirmAlert
+import com.console.mobile.ui.components.picker.AddProjectSheet
 import com.console.mobile.ui.theme.NewTheme
 import console.v1.ProjectInfo
 import dev.chrisbanes.haze.hazeSource
@@ -57,7 +58,7 @@ import kotlinx.coroutines.withContext
 @Composable
 fun ProjectsSettings(
     onBack: () -> Unit,
-    onAddProject: (String?) -> Unit,
+    onAddProject: (serverId: String?, fromScratch: Boolean) -> Unit,
 ) {
     val projectState by AppContainer.projectStateHolder.state.collectAsStateWithLifecycle()
     val envState by AppContainer.environmentsStateHolder.state.collectAsStateWithLifecycle()
@@ -65,27 +66,46 @@ fun ProjectsSettings(
         com.console.mobile.data.store
             .settingsServerId(AppContainer.settingsSelection, envState)
     var busyId by remember { mutableStateOf<String?>(null) }
-    val allProjects = remember(projectState.projectsByServer) { projectState.allProjects }
+    val shownName = envState.environments.firstOrNull { it.id == shownServerId }?.name
+    val projects = projectState.projectsOf(shownServerId)
+    val loading = shownServerId in projectState.loadingServers
+    val error = projectState.errorsByServer[shownServerId]
+
+    var addSheet by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) { AppContainer.projectRepository.loadProjects() }
+
+    if (addSheet) {
+        AddProjectSheet(
+            onDismiss = { addSheet = false },
+            onNewProject = {
+                addSheet = false
+                onAddProject(shownServerId, true)
+            },
+            onOpenFolder = {
+                addSheet = false
+                onAddProject(shownServerId, false)
+            },
+        )
+    }
 
     ProvideHazeState { hazeState ->
         Box(modifier = Modifier.fillMaxSize().background(NewTheme.Background)) {
             Box(modifier = Modifier.fillMaxSize().hazeSource(state = hazeState)) {
-                if (projectState.loadingServers.isNotEmpty() && allProjects.isEmpty()) {
+                if (loading && projects.isEmpty()) {
                     LoadingState("Loading projects…", Modifier.fillMaxSize().padding(top = PageHeaderHeight))
-                } else if (projectState.error != null && allProjects.isEmpty()) {
+                } else if (error != null && projects.isEmpty()) {
                     EmptyView(
                         title = "Couldn't load projects",
-                        description = projectState.error ?: "Failed to load projects.",
+                        description = error,
                         icon = TablerIcons.Outline.AlertTriangle,
                         iconTint = NewTheme.Danger,
                         modifier = Modifier.fillMaxSize().padding(top = PageHeaderHeight),
                     )
-                } else if (allProjects.isEmpty()) {
+                } else if (projects.isEmpty()) {
                     EmptyView(
                         title = "No project folders",
-                        description = "Add a project folder from your host filesystem to start creating sessions.",
+                        description = "Create a new project or add a folder from your server to start chatting.",
                         icon = TablerIcons.Outline.FolderOpen,
                         iconTint = NewTheme.TextMuted,
                         modifier = Modifier.fillMaxSize().padding(top = PageHeaderHeight),
@@ -99,9 +119,9 @@ fun ProjectsSettings(
                                 .padding(horizontal = 16.dp)
                                 .padding(top = PageHeaderHeight, bottom = PageBottomPadding),
                     ) {
-                        val n = allProjects.size
+                        val n = projects.size
                         Section("$n project folder${if (n == 1) "" else "s"}") {
-                            allProjects.forEachIndexed { index, proj ->
+                            projects.forEachIndexed { index, proj ->
                                 ProjectRow(proj = proj, busy = busyId == proj.id, onDelete = {
                                     confirmAlert(
                                         "Remove Project",
@@ -125,7 +145,7 @@ fun ProjectsSettings(
                                         ),
                                     )
                                 })
-                                if (index < allProjects.lastIndex) SectionDivider(startInset = 58.dp)
+                                if (index < projects.lastIndex) SectionDivider(startInset = 58.dp)
                             }
                         }
                     }
@@ -133,9 +153,10 @@ fun ProjectsSettings(
             }
             PageHeader(
                 title = "Projects",
+                subtitle = shownName,
                 blurred = true,
                 onBack = onBack,
-                actions = { AddButton("Add folder") { onAddProject(shownServerId) } },
+                actions = { AddButton("Add project") { addSheet = true } },
                 modifier = Modifier.align(Alignment.TopCenter),
             )
         }

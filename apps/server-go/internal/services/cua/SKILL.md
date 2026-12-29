@@ -54,7 +54,10 @@ Pixel actions (`click`, `double_click`, `right_click`, `drag`, `move_cursor`, an
 - Prefer background delivery. Never retry a foreground action automatically.
 - An interrupted action may have completed: inspect fresh state, never replay blindly.
 - Launching or killing apps has side effects; do only what the user asked.
-- For Chromium page content, use the `get_browser_state` → `browser_*` workflow, not pixel guessing.
+- For web pages, use the built-in `browser` tool, not computer use: it has its own tabs, user handoff for logins and captchas, and no effect on the user's desktop. Use computer use's `get_browser_state` → `browser_cdp` workflow only for a page already open in the user's own Chromium browser. If it refuses with `browser_requires_setup` or `browser_consent_required`, follow `refusal.detail.next_call` to `browser_prepare`, then read again. That needs the user to have turned on remote debugging (chrome://inspect/#remote-debugging) and allowed the connection; never change that for them. Never launch a separate browser through `browser_prepare`; open the page with `browser` instead.
+- Batch a known sequence of actions with `run_steps` (up to 64, stops at the first failure) instead of one call per action, and end it with `observe: {}` to get the window diff.
+- A full-size `get_desktop_state` screenshot is costly. Pass `max_image_dimension` to cap its long edge, or `metadata_only: "display"` or `"pointer"` when you only need the screen size or pointer position. Check `cua.describe({name: "get_desktop_state"})` for the JPEG options.
 - Keep one controller for a shared desktop.
 - Do not change driver configuration, permissions, or browser profiles as hidden setup.
+- On Linux the driver drives X11 and, on verified compositors (sway, Hyprland, KWin), native Wayland. If a window's accessibility tree comes back empty, fall back to `get_desktop_state` and pixel actions with `capture_id`. The driver refuses input to polkit and password prompts; tell the user to handle those themselves.
 - If no display is reachable, say what is missing (a desktop session or the Xvfb package). Do not start X servers or edit `~/.console/env`.

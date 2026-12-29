@@ -326,7 +326,7 @@ pub fn session_image_state(
     // image loader above.
     tokio::spawn(async move {
         let state = match fetch_sessions.get_image(&fetch_session, &fetch_ref).await {
-            Ok(bytes) => ready_state(&bytes, &fetch_mime, TILE_THUMB_MAX),
+            Ok(bytes) => decode_off_runtime(bytes, fetch_mime).await,
             Err(_) => WorkspaceImageState::Failed,
         };
         let _ = tx.send(state);
@@ -372,7 +372,7 @@ pub fn workspace_image_state(path: &str, cx: &mut App) -> Option<WorkspaceImageS
     // it before gpui starts), so tokio::spawn works from render code.
     tokio::spawn(async move {
         let state = match fetch_fs.read_file_bytes(&fetch_path).await {
-            Ok((bytes, content_type)) => ready_state(&bytes, &content_type, TILE_THUMB_MAX),
+            Ok((bytes, content_type)) => decode_off_runtime(bytes, content_type).await,
             Err(_) => WorkspaceImageState::Failed,
         };
         let _ = tx.send(state);
@@ -411,6 +411,18 @@ fn decode_image(bytes: &[u8], content_type: &str) -> Option<Arc<gpui::Image>> {
         }
     })?;
     Some(Arc::new(gpui::Image::from_bytes(format, bytes.to_vec())))
+}
+
+/// Decoding and re-encoding a screenshot is CPU-bound. The Tokio workers also
+/// drive every request and the iroh tunnel, so it must not run on them.
+async fn decode_off_runtime(bytes: Vec<u8>, content_type: String) -> WorkspaceImageState {
+    static LIMIT: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+    let Ok(_permit) = LIMIT.acquire().await else {
+        return WorkspaceImageState::Failed;
+    };
+    tokio::task::spawn_blocking(move || ready_state(&bytes, &content_type, TILE_THUMB_MAX))
+        .await
+        .unwrap_or(WorkspaceImageState::Failed)
 }
 
 /// Decode once into a tile-sized thumbnail plus the untouched original.

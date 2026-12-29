@@ -3,6 +3,7 @@
 package fs
 
 import (
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -20,9 +21,11 @@ type FsWatchService struct {
 	watcher  *fsnotify.Watcher
 	watched  map[string]bool
 	gitMeta  map[string]string // watched git dir -> project path filter
-	debounce map[string]*time.Timer
+	debounce map[string]pendingEmit
 	subs     map[chan types.FsChangeEvent]string // chan -> project path filter
 	closed   bool
+	// rescanning is true while a rescan is waiting to run.
+	rescanning bool
 
 	// roots are the project paths callers asked to watch; watched also holds
 	// every subdirectory under them, so it must not be used to find a project.
@@ -38,6 +41,20 @@ type FsWatchService struct {
 }
 
 const defaultIdleRelease = 2 * time.Minute
+
+const (
+	emitDebounce = 300 * time.Millisecond
+	// emitMaxWait caps the debounce, so a file written all the time (a log, a
+	// build) cannot hold back every update of its project.
+	emitMaxWait = time.Second
+	// rescanDelay lets a burst that overflowed the watcher settle first.
+	rescanDelay = 500 * time.Millisecond
+)
+
+type pendingEmit struct {
+	timer    *time.Timer
+	deadline time.Time
+}
 
 // SetIdleRelease changes how long an unsubscribed project keeps its watches.
 func (s *FsWatchService) SetIdleRelease(d time.Duration) {
@@ -68,7 +85,7 @@ func NewFsWatchService() (*FsWatchService, error) {
 		watcher:  w,
 		watched:  make(map[string]bool),
 		gitMeta:  make(map[string]string),
-		debounce: make(map[string]*time.Timer),
+		debounce: make(map[string]pendingEmit),
 		subs:     make(map[chan types.FsChangeEvent]string),
 
 		roots:       make(map[string]bool),
@@ -84,41 +101,119 @@ func NewFsWatchService() (*FsWatchService, error) {
 }
 
 func (s *FsWatchService) loop() {
-	for event := range s.watcher.Events {
-		if event.Op&(fsnotify.Write|fsnotify.Create|fsnotify.Remove|fsnotify.Rename) == 0 {
-			continue
-		}
-		// Git metadata (HEAD/index/branch refs) bypasses the ignore rules:
-		// .git is ignored as a tree, but these paths record commits,
-		// checkouts, and branch switches the status views must reflect.
-		if project, ok := s.gitProjectFor(event.Name); ok {
-			s.scheduleEmit(project, event.Name)
-			continue
-		}
-		projects := s.projectsFor(event.Name)
-		if len(projects) == 0 {
-			continue
-		}
-		// New directories get their own watches for recursion.
-		if event.Op&fsnotify.Create != 0 {
-			if info, err := os.Stat(event.Name); err == nil && info.IsDir() {
-				s.addDirRecursive(event.Name)
+	for {
+		select {
+		case event, ok := <-s.watcher.Events:
+			if !ok {
+				return
 			}
-		}
-		for _, projectPath := range projects {
-			// Ignore rules apply to paths relative to the project root, so
-			// absolute paths through ignored ancestors (e.g. /tmp) don't get
-			// filtered.
-			rel := strings.TrimPrefix(event.Name, projectPath+"/")
-			if utils.IsPathIgnored(rel) {
-				continue
+			s.handleEvent(event)
+		case err, ok := <-s.watcher.Errors:
+			if !ok {
+				return
 			}
-			s.mu.Lock()
-			s.versions[projectPath]++
-			s.mu.Unlock()
-			s.scheduleEmit(projectPath, event.Name)
+			// fsnotify delivers nothing more until its error is read, and an
+			// overflow means changes were lost without a trace.
+			slog.Warn("file watcher error, rescanning", "error", err)
+			s.scheduleRescan()
 		}
 	}
+}
+
+func (s *FsWatchService) handleEvent(event fsnotify.Event) {
+	if event.Op&(fsnotify.Write|fsnotify.Create|fsnotify.Remove|fsnotify.Rename) == 0 {
+		return
+	}
+	// Git metadata (HEAD/index/branch refs) bypasses the ignore rules:
+	// .git is ignored as a tree, but these paths record commits,
+	// checkouts, and branch switches the status views must reflect.
+	if project, ok := s.gitProjectFor(event.Name); ok {
+		s.scheduleEmit(project, event.Name)
+		return
+	}
+	if event.Op&(fsnotify.Remove|fsnotify.Rename) != 0 {
+		s.forgetDir(event.Name, event.Op&fsnotify.Rename != 0)
+	}
+	// Ignore rules apply to paths relative to the project root, so
+	// absolute paths through ignored ancestors (e.g. /tmp) don't get
+	// filtered.
+	var projects []string
+	for _, projectPath := range s.projectsFor(event.Name) {
+		if !utils.IsPathIgnored(strings.TrimPrefix(event.Name, projectPath+"/")) {
+			projects = append(projects, projectPath)
+		}
+	}
+	if len(projects) == 0 {
+		return
+	}
+	// New directories get their own watches for recursion.
+	if event.Op&fsnotify.Create != 0 {
+		if info, err := os.Stat(event.Name); err == nil && info.IsDir() {
+			s.addDirRecursive(event.Name, false)
+		}
+	}
+	for _, projectPath := range projects {
+		s.mu.Lock()
+		s.versions[projectPath]++
+		s.mu.Unlock()
+		s.scheduleEmit(projectPath, event.Name)
+	}
+}
+
+// forgetDir drops a deleted or moved directory and everything under it, so a
+// directory made again at the same path gets a watch of its own.
+func (s *FsWatchService) forgetDir(path string, moved bool) {
+	s.mu.Lock()
+	if !s.watched[path] {
+		s.mu.Unlock()
+		return
+	}
+	var drop []string
+	for dir := range s.watched {
+		if dir == path || strings.HasPrefix(dir, path+"/") {
+			drop = append(drop, dir)
+			delete(s.watched, dir)
+		}
+	}
+	s.mu.Unlock()
+	// The OS ends the watch of a deleted directory; a moved one keeps it.
+	if moved {
+		for _, dir := range drop {
+			_ = s.watcher.Remove(dir)
+		}
+	}
+}
+
+// scheduleRescan walks every project again after changes were lost. It runs off
+// the event loop, which has to keep reading or the queue overflows again.
+func (s *FsWatchService) scheduleRescan() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.rescanning || s.closed {
+		return
+	}
+	s.rescanning = true
+	time.AfterFunc(rescanDelay, func() {
+		defer crashreport.Recover()
+		s.mu.Lock()
+		s.rescanning = false
+		if s.closed {
+			s.mu.Unlock()
+			return
+		}
+		roots := make([]string, 0, len(s.roots))
+		for root := range s.roots {
+			roots = append(roots, root)
+		}
+		s.mu.Unlock()
+		for _, root := range roots {
+			s.addDirRecursive(root, true)
+			s.mu.Lock()
+			s.versions[root]++
+			s.mu.Unlock()
+			s.scheduleEmit(root, root)
+		}
+	})
 }
 
 // projectsFor returns every watched project root containing eventPath. The
@@ -140,11 +235,13 @@ func (s *FsWatchService) projectsFor(eventPath string) []string {
 func (s *FsWatchService) scheduleEmit(projectPath, eventPath string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if timer, ok := s.debounce[projectPath]; ok {
-		timer.Reset(300 * time.Millisecond)
+	if pending, ok := s.debounce[projectPath]; ok {
+		if wait := min(emitDebounce, time.Until(pending.deadline)); wait > 0 {
+			pending.timer.Reset(wait)
+		}
 		return
 	}
-	s.debounce[projectPath] = time.AfterFunc(300*time.Millisecond, func() {
+	timer := time.AfterFunc(emitDebounce, func() {
 		s.mu.Lock()
 		delete(s.debounce, projectPath)
 		subs := make([]chan types.FsChangeEvent, 0)
@@ -162,9 +259,12 @@ func (s *FsWatchService) scheduleEmit(projectPath, eventPath string) {
 			}
 		}
 	})
+	s.debounce[projectPath] = pendingEmit{timer: timer, deadline: time.Now().Add(emitMaxWait)}
 }
 
-func (s *FsWatchService) addDirRecursive(root string) {
+// addDirRecursive watches root and its directories. force adds them again even
+// when they are already known, for a rescan that cannot trust its records.
+func (s *FsWatchService) addDirRecursive(root string, force bool) {
 	s.mu.Lock()
 	w := s.watcher
 	s.mu.Unlock()
@@ -178,13 +278,15 @@ func (s *FsWatchService) addDirRecursive(root string) {
 			}
 		}
 		s.mu.Lock()
-		add := !s.watched[path]
+		add := force || !s.watched[path]
 		if add {
 			s.watched[path] = true
 		}
 		s.mu.Unlock()
-		if add {
-			_ = w.Add(path)
+		if add && w.Add(path) != nil {
+			s.mu.Lock()
+			delete(s.watched, path)
+			s.mu.Unlock()
 		}
 		return nil
 	})
@@ -197,12 +299,13 @@ func (s *FsWatchService) Watch(projectPath string) {
 		return
 	}
 	s.mu.Lock()
-	already := s.roots[abs]
+	// A root whose folder was deleted and made again has lost its watch.
+	already := s.roots[abs] && s.watched[abs]
 	s.roots[abs] = true
 	s.touchLocked(abs)
 	s.mu.Unlock()
 	if !already {
-		s.addDirRecursive(abs)
+		s.addDirRecursive(abs, false)
 	}
 	s.watchGitMeta(abs)
 }

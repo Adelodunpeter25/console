@@ -25,11 +25,12 @@ func (m *Manager) SetCookies(ctx context.Context, cookies []Cookie) error {
 	if len(cookies) == 0 {
 		return nil
 	}
-	browserCtx, err := m.ensureBrowser()
+	chrome, release, err := m.useBrowser(ctx)
 	if err != nil {
 		return err
 	}
-	tabCtx, tabCancel := chromedp.NewContext(browserCtx)
+	defer release()
+	tabCtx, tabCancel := chromedp.NewContext(chrome.ctx)
 	defer tabCancel()
 
 	params := make([]*network.CookieParam, 0, len(cookies))

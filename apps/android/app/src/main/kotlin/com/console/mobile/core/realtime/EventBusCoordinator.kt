@@ -20,6 +20,8 @@ import com.console.mobile.data.repo.PullRequestRepository
 import com.console.mobile.data.repo.SessionRepository
 import com.console.mobile.data.store.AppStateHolder
 import com.console.mobile.data.store.EnvironmentsStateHolder
+import com.console.mobile.data.stream.askForPings
+import com.console.mobile.data.stream.limitSilence
 import com.squareup.moshi.Moshi
 import com.squareup.wire.WireJsonAdapterFactory
 import console.v1.BusEvent
@@ -55,7 +57,14 @@ import java.io.InputStreamReader
 import java.util.concurrent.TimeUnit
 
 /** The phone retries sooner than the desktop; the growth is shared policy. */
-private const val RECONNECT_BASE_MS = 1_000L
+private const val RECONNECT_BASE_MS = 250L
+private const val RECONNECT_MAX_MS = 10_000L
+
+/**
+ * A stream that ends sooner than this does not reset the delay, or a server
+ * that accepts and then hangs up would be asked several times a second.
+ */
+private const val STABLE_STREAM_MS = 10_000L
 
 /** Away for less than this, with a stream that spoke lately, nothing needs reopening. */
 private const val SHORT_ABSENCE_MS = 30_000L
@@ -161,6 +170,7 @@ class EventBusCoordinator(
         reconnectFailures.clear()
         for ((id, stream) in streams.toMap()) {
             stream.second.cancel()
+            connections.renew(id)
             streams[id] = stream.first to scope.launch { runStream(id, stream.first) }
         }
         chatRepository.reattachAllRuns()
@@ -243,11 +253,11 @@ class EventBusCoordinator(
                     when (frame) {
                         BusFrame.Connected -> {
                             openedAt = SystemClock.elapsedRealtime()
-                            backoffMs = RECONNECT_BASE_MS
                             reconnectStartedAt.remove(serverId)
                             reconnectFailures.remove(serverId)
                             connections.report(serverId, null)
                             sessionRepository.markServerOnline(serverId)
+                            chatRepository.retryRunsOn(serverId)
                             onConnected(serverId, resumed = replayCutoff != null)
                         }
 
@@ -283,7 +293,6 @@ class EventBusCoordinator(
                         }
                     }
                 }
-                backoffMs = RECONNECT_BASE_MS
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -308,8 +317,9 @@ class EventBusCoordinator(
                     }
                 }
             }
+            if (openedAt > 0 && SystemClock.elapsedRealtime() - openedAt >= STABLE_STREAM_MS) backoffMs = RECONNECT_BASE_MS
             NetworkMonitor.waitForRetry(backoffMs)
-            backoffMs = SharedNative.nextRetryDelayMs(backoffMs)
+            backoffMs = SharedNative.nextRetryDelayMs(backoffMs).coerceAtMost(RECONNECT_MAX_MS)
         }
     }
 
@@ -363,6 +373,7 @@ class EventBusCoordinator(
             // from the kept cursor replays what was missed, or says it cannot
             // (reset), so the lists are only fetched when they are missing.
             streams.remove(id)?.second?.cancel()
+            connections.renew(id)
         }
         if (!allLive) sessionRepository.reopenOpenRun()
         reconcile(desired)
@@ -549,6 +560,7 @@ class EventBusCoordinator(
                     .url("$baseUrl$path")
                     .addHeader("Accept", "text/event-stream")
                     .addHeader("Cache-Control", "no-cache")
+                    .askForPings()
             token?.let { builder.addHeader("Authorization", "Bearer $it") }
             val call = busClient.newCall(builder.build())
 
@@ -581,6 +593,7 @@ class EventBusCoordinator(
                                 }
                                 trySend(BusFrame.Connected)
                                 try {
+                                    response.limitSilence()
                                     val reader = BufferedReader(InputStreamReader(body.byteStream(), Charsets.UTF_8))
                                     var eventName = ""
                                     val data = StringBuilder()

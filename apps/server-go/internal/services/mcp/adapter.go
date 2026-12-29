@@ -9,12 +9,14 @@ import (
 	"github.com/MoeForge/moego/json"
 	"github.com/MoeForge/moego/regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/invopop/jsonschema"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/tools"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 )
 
 const (
@@ -91,7 +93,11 @@ func (a *adapterTool) Description() string {
 }
 func (a *adapterTool) Tier() tools.ToolTier       { return a.tier }
 func (a *adapterTool) Schema() *jsonschema.Schema { return &jsonschema.Schema{Type: "object"} }
-func (a *adapterTool) RawSchema() map[string]any  { return a.remote.InputSchema }
+func (a *adapterTool) RawSchema() map[string]any {
+	var schema map[string]any
+	_ = json.Unmarshal(a.remote.InputSchema, &schema)
+	return schema
+}
 
 func (a *adapterTool) Execute(ctx context.Context, arguments json.RawMessage) (any, error) {
 	var args map[string]any
@@ -248,30 +254,80 @@ type LoadToolsOptions struct {
 // GroupID is the loadTools group name for a server.
 func GroupID(serverID string) string { return groupPrefix + serverID }
 
-// LoadGroup connects the server behind group and appends its tools to
-// registry. It returns the server config and the adapters that were added.
-func LoadGroup(ctx context.Context, m *Manager, registry *tools.Registry, group string) (ServerConfig, []tools.Tool, error) {
-	id := strings.TrimPrefix(strings.TrimSpace(group), groupPrefix)
+// groupServer resolves a loadTools group name to its enabled server.
+func groupServer(m *Manager, group string) (ServerConfig, error) {
+	id, isGroup := strings.CutPrefix(strings.TrimSpace(group), groupPrefix)
 	cfg, ok, err := m.Config.Get(id)
 	if err != nil {
-		return ServerConfig{}, nil, err
+		return ServerConfig{}, err
 	}
-	if !ok || !cfg.Enabled || !strings.HasPrefix(strings.TrimSpace(group), groupPrefix) {
-		if ok && !cfg.Enabled && strings.HasPrefix(strings.TrimSpace(group), groupPrefix) {
-			return ServerConfig{}, nil, fmt.Errorf("tool group %q is disabled; enable it in Settings → MCP; available groups: %s", group, availableGroups(m))
-		}
-		return ServerConfig{}, nil, fmt.Errorf("unknown tool group %q; available groups: %s (the group is \"mcp:<server-id>\"; ids come from mcp.servers())", group, availableGroups(m))
+	if !ok || !isGroup {
+		return ServerConfig{}, fmt.Errorf("unknown tool group %q; available groups: %s (the group is \"mcp:<server-id>\"; ids come from mcp.servers())", group, availableGroups(m))
 	}
-	if err := m.Ensure(ctx, cfg.ID); err != nil {
-		return cfg, nil, fmt.Errorf("could not connect to %s: %w", cfg.Label, err)
+	if !cfg.Enabled {
+		return ServerConfig{}, fmt.Errorf("tool group %q is disabled; enable it in Settings → MCP; available groups: %s", group, availableGroups(m))
 	}
+	return cfg, nil
+}
+
+func groupAdapters(m *Manager, cfg ServerConfig) []tools.Tool {
 	remote := ModelTools(m.Tools(cfg.ID))
 	adapters := make([]tools.Tool, 0, len(remote))
 	for _, rt := range remote {
 		adapters = append(adapters, NewAdapter(m, cfg, rt))
 	}
+	return adapters
+}
+
+// LoadGroup connects the server behind group and appends its tools to
+// registry. It returns the server config and the adapters that were added.
+func LoadGroup(ctx context.Context, m *Manager, registry *tools.Registry, group string) (ServerConfig, []tools.Tool, error) {
+	cfg, err := groupServer(m, group)
+	if err != nil {
+		return ServerConfig{}, nil, err
+	}
+	if err := m.Ensure(ctx, cfg.ID); err != nil {
+		return cfg, nil, fmt.Errorf("could not connect to %s: %w", cfg.Label, err)
+	}
+	adapters := groupAdapters(m, cfg)
 	registry.Add(adapters...)
 	return cfg, adapters, nil
+}
+
+// RestoreGroups adds the tools of groups an earlier turn loaded, in the order
+// given. Servers connect side by side. One that needs the user to sign in is
+// skipped rather than waited for, and one stopped for idling stays stopped
+// until a tool is called. It returns the groups that failed.
+func RestoreGroups(ctx context.Context, m *Manager, registry *tools.Registry, groups []string) map[string]error {
+	loaded := make([][]tools.Tool, len(groups))
+	errs := make([]error, len(groups))
+	var wg sync.WaitGroup
+	for i, group := range groups {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			defer crashreport.Recover()
+			cfg, err := groupServer(m, group)
+			if err == nil && len(m.Tools(cfg.ID)) == 0 {
+				err = m.ensureSignedIn(ctx, cfg)
+			}
+			if err != nil {
+				errs[i] = err
+				return
+			}
+			loaded[i] = groupAdapters(m, cfg)
+		}()
+	}
+	wg.Wait()
+	failed := map[string]error{}
+	for i, group := range groups {
+		if errs[i] != nil {
+			failed[group] = errs[i]
+			continue
+		}
+		registry.Add(loaded[i]...)
+	}
+	return failed
 }
 
 // groupLine describes one group: its label, plus a preview of tool names

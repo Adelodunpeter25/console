@@ -448,6 +448,18 @@ pub struct ToolCall {
     pub icon: Option<String>,
     #[serde(default)]
     pub summary: Option<String>,
+    /// Message to load the arguments from on expand, when a history page left
+    /// them out.
+    #[serde(default)]
+    pub arguments_message_id: Option<String>,
+}
+
+/// What a history page left out of one tool call, by the message holding it.
+#[derive(Clone, Debug)]
+pub struct OmittedBodies {
+    pub call_id: String,
+    pub arguments_message_id: Option<String>,
+    pub result_message_id: Option<String>,
 }
 
 // Kind flag bits matching the server's tools.ToolKindFlags
@@ -471,6 +483,7 @@ impl ToolCall {
             kind_flags: msg.kind_flags,
             icon: msg.icon.clone(),
             summary: msg.summary.clone(),
+            arguments_message_id: None,
         }
     }
 

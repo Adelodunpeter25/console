@@ -34,10 +34,6 @@ const prCacheTTL = 30 * time.Second
 // trip on every detail read.
 var mergeMethodsTTL = 10 * time.Minute
 
-// prCacheSweepAt is the entry count past which a write to the cache drops the
-// expired entries first, so it cannot grow for the life of the process.
-var prCacheSweepAt = 256
-
 type prCacheEntry struct {
 	value     any
 	fetchedAt time.Time
@@ -184,7 +180,8 @@ func (s *Service) detailUncached(ctx context.Context, owner, repo string, number
 
 	// Mergeability is computed lazily by GitHub: UNKNOWN right after a push.
 	// Re-read once, then report checking rather than guessing.
-	if detail.Mergeable == "UNKNOWN" {
+	// A merged or closed PR stays UNKNOWN, so there is nothing to wait for.
+	if detail.Mergeable == "UNKNOWN" && detail.Summary.State == "open" {
 		select {
 		case <-ctx.Done():
 			return nil, ctx.Err()
@@ -215,7 +212,7 @@ func (s *Service) mergeMethods(ctx context.Context, token, owner, repo string) (
 // cached — the next read should get the verdict instead.
 func prIsChecking(value any) bool {
 	detail, ok := value.(*consolev1.PullRequestDetail)
-	return ok && detail.MergeState == "checking"
+	return ok && detail.MergeState == "checking" && detail.GetSummary().GetState() == "open"
 }
 
 // Files lists one page of a PR's changed files without patches (paths, status,
@@ -412,23 +409,20 @@ func (s *Service) cachedAnyTTL(key string, ttl time.Duration, fetch func() (any,
 	// A "checking" detail is deliberately not cached: the next read should
 	// get GitHub's verdict instead of the interim answer.
 	if call.err == nil && !prIsChecking(call.value) {
-		if len(s.cache) >= prCacheSweepAt {
-			s.sweepLocked()
-		}
-		s.cache[key] = prCacheEntry{value: call.value, fetchedAt: time.Now(), ttl: ttl}
+		at := time.Now()
+		s.cache[key] = prCacheEntry{value: call.value, fetchedAt: at, ttl: ttl}
+		// One page of changed files can hold megabytes of patches, so an entry
+		// leaves when it expires instead of waiting for a sweep.
+		time.AfterFunc(ttl, func() {
+			s.mu.Lock()
+			if s.cache[key].fetchedAt.Equal(at) {
+				delete(s.cache, key)
+			}
+			s.mu.Unlock()
+		})
 	}
 	s.mu.Unlock()
 	return call.value, call.err
-}
-
-// sweepLocked drops expired entries. Reads only ever replaced a key, so a
-// long-running server accumulated one entry per PR it had ever shown.
-func (s *Service) sweepLocked() {
-	for key, entry := range s.cache {
-		if time.Since(entry.fetchedAt) >= entry.ttl {
-			delete(s.cache, key)
-		}
-	}
 }
 
 // prToken loads the stored credential for this one call. The token never

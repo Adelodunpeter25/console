@@ -66,15 +66,12 @@ impl ConsoleDesktopApp {
         }
 
         // Terminal tab: render the live terminal surface for its id.
-        // No cwd fallback: rehydrated tabs without a selected project must
+        // No cwd fallback: rehydrated tabs without a known folder must
         // not respawn with the process cwd or "." (it may not exist on the
         // current server). Surface a placeholder instead.
         if let Some(console_core::WorkspaceTabConfig::Terminal { terminal_id, .. }) = active_tab {
             if !self.terminals.contains_key(terminal_id) {
-                let Some(cwd) = self
-                    .selected_project_for_pane(pane_id)
-                    .map(|project| project.path)
-                else {
+                let Some(cwd) = self.pane_folder(pane_id) else {
                     let theme = Theme::current(cx);
                     return div()
                         .size_full()
@@ -1601,7 +1598,14 @@ impl ConsoleDesktopApp {
                 }
             })
             .collect();
+        // Built first: it can open the card that makes the pill redundant.
+        let browser_preview = pane_session_id
+            .as_deref()
+            .and_then(|session_id| self.agent_browser_preview(session_id, cx));
         let watch_live_pill = pane_session_id.as_ref().and_then(|session_id| {
+            if self.agent_browser_on_screen(session_id, cx) {
+                return None;
+            }
             let tabs = self.agent_browser_tabs.get(session_id)?;
             if tabs.is_empty() {
                 return None;
@@ -1617,9 +1621,6 @@ impl ConsoleDesktopApp {
             })
                 as Rc<dyn Fn(&mut Window, &mut App) + 'static>)
         });
-        let browser_preview = pane_session_id
-            .as_deref()
-            .and_then(|session_id| self.agent_browser_preview(session_id, cx));
         let pills_key = format!("composer-pills-{pane_id}");
         let composer_pills_row = composer_pills(
             &pills_key,
@@ -2078,9 +2079,11 @@ impl ConsoleDesktopApp {
 
         let entity = cx.entity().downgrade();
         let client = self.client_for_pane(pane_id);
-        let providers = self.providers.clone();
-        let favorites = self.favorites.clone();
-        let models_by_provider = self.models_by_provider.clone();
+        let catalog_server = self.catalog_server_for_pane(pane_id);
+        let catalog = self.catalog(catalog_server.as_deref());
+        let providers = catalog.offered.clone();
+        let favorites = catalog.favorites.clone();
+        let models_by_provider = catalog.models.clone();
 
         let model_dropdown = ModelDropdownMenu::new(
             providers,
@@ -2131,8 +2134,10 @@ impl ConsoleDesktopApp {
                 move |tab: PickerTab, _window, cx| {
                     if let Some(app) = entity.upgrade() {
                         app.update(cx, |this, cx| {
-                            if let PickerTab::Provider(ref name) = tab {
-                                this.load_models_for_provider(name, cx);
+                            if let PickerTab::Provider(ref name) = tab
+                                && let Some(server_id) = this.catalog_server_for_pane(&pane_id)
+                            {
+                                this.load_models_for_provider(&server_id, name, cx);
                             }
                             this.set_pane_picker_tab(&pane_id, tab);
                             search.update(cx, |input, cx| input.clear(cx));
@@ -2143,10 +2148,12 @@ impl ConsoleDesktopApp {
             },
             {
                 let entity = entity.clone();
+                let pane_id = pane_id.to_string();
                 move |prov: String, mid: String, _window, cx| {
                     if let Some(app) = entity.upgrade() {
                         app.update(cx, |this, cx| {
-                            this.toggle_model_favorite(prov, mid, cx);
+                            let server_id = this.catalog_server_for_pane(&pane_id);
+                            this.toggle_model_favorite(server_id, prov, mid, cx);
                         });
                     }
                 }

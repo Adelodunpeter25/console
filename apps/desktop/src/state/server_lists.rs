@@ -183,7 +183,11 @@ impl ConsoleDesktopApp {
         }
         match self.pane_real_project_id(pane_id) {
             Some(project_id) => self.client_for_project(&project_id),
-            None => self.fallback_client(),
+            // A split beside a chat with no project belongs to that chat's server.
+            None => match self.workspace_chat() {
+                Some((_, session_id)) => self.client_for_session(session_id),
+                None => self.fallback_client(),
+            },
         }
     }
 
@@ -315,6 +319,13 @@ impl ConsoleDesktopApp {
             .and_then(|id| self.env_id_for_session(&id))
             .and_then(|server| self.projects_by_env.get(&server).cloned())
             .unwrap_or_else(|| self.all_projects())
+    }
+
+    /// The projects of the server the settings pages show.
+    pub(crate) fn projects_of_settings_server(&self) -> Rc<[ProjectInfo]> {
+        self.settings_server_id()
+            .and_then(|server| self.projects_by_env.get(&server).cloned())
+            .unwrap_or_else(|| Rc::from([]))
     }
 
     /// Every server's projects, for a picker that spans servers: choosing a

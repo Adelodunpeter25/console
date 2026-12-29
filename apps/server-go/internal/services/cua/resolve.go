@@ -56,13 +56,6 @@ type SnapshotRow struct {
 	Label string
 }
 
-// ParseSnapshotRowsForTest exposes row parsing so adversarial shapes are
-// pinned without a driver: descriptions mentioning ids, rows without index,
-// rows without id block.
-func ParseSnapshotRowsForTest(markdown string) []SnapshotRow {
-	return parseSnapshotRows(markdown)
-}
-
 // parseSnapshotRows reads the driver's tree as blocks, not lines. A value may
 // contain embedded newlines, putting the trailing id= block on a later line.
 // Only the driver's own trailing metadata counts, so a description that merely
@@ -171,7 +164,7 @@ type resolvedElement struct {
 func (r *JSRuntime) resolveElementID(ctx context.Context, pid, windowID int64, elementID string) (*resolvedElement, error) {
 	result, err := r.caller.Call(ctx, "get_window_state", map[string]any{
 		"pid": pid, "window_id": windowID, "timeout_ms": resolveSnapshotTimeoutMs,
-	}, r.cancel)
+	})
 	if err != nil {
 		return nil, fmt.Errorf("could not snapshot the window to resolve %q: %w", elementID, err)
 	}
@@ -314,7 +307,7 @@ func (r *JSRuntime) waitLaunchWindow(ctx context.Context, args map[string]any, r
 		if ctx.Err() != nil {
 			return ""
 		}
-		state, err := r.caller.Call(ctx, "list_windows", map[string]any{"pid": pid}, r.cancel)
+		state, err := r.caller.Call(ctx, "list_windows", map[string]any{"pid": pid})
 		if err == nil {
 			var payload struct {
 				Windows []struct {

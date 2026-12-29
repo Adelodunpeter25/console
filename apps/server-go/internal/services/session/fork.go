@@ -22,13 +22,6 @@ var ErrForkSessionNotFound = errors.New("session not found")
 // of the source session's history.
 var ErrForkMessageNotFound = errors.New("message not found")
 
-type forkMessage struct {
-	id        string
-	role      string
-	content   string
-	createdAt int64
-}
-
 // Fork duplicates the source session through messageID (inclusive) into a
 // new idle session and returns its header.
 func (s *Service) Fork(sourceID, messageID string) (types.SessionHeader, error) {
@@ -49,60 +42,36 @@ func (s *Service) Fork(sourceID, messageID string) (types.SessionHeader, error) 
 	}
 
 	// History cutoff: every message up to messageID in rowid order.
-	rows, err := srcConn.Query(
-		`SELECT id, role, created_at, skeleton, split_state FROM messages ORDER BY rowid ASC`)
+	var cutoff int64
+	err = srcConn.QueryRow(`SELECT rowid FROM messages WHERE id = ?`, messageID).Scan(&cutoff)
+	if errors.Is(err, sql.ErrNoRows) {
+		return types.SessionHeader{}, ErrForkMessageNotFound
+	}
 	if err != nil {
 		return types.SessionHeader{}, err
 	}
-	type scannedMessage struct {
-		id        string
-		role      string
-		createdAt int64
-		skeleton  sql.NullString
-		state     int
+	rows, err := srcConn.Query(`SELECT id FROM messages WHERE role = 'user' AND rowid <= ?`, cutoff)
+	if err != nil {
+		return types.SessionHeader{}, err
 	}
-	scanned := make([]scannedMessage, 0)
 	userIDs := make(map[string]struct{})
-	userCount := 0
-	found := false
 	for rows.Next() {
-		var m scannedMessage
-		if err := rows.Scan(&m.id, &m.role, &m.createdAt, &m.skeleton, &m.state); err != nil {
+		var id string
+		if err := rows.Scan(&id); err != nil {
 			rows.Close()
 			return types.SessionHeader{}, err
 		}
-		scanned = append(scanned, m)
-		if m.role == "user" {
-			userIDs[m.id] = struct{}{}
-			userCount++
-		}
-		if m.id == messageID {
-			found = true
-			break
-		}
+		userIDs[id] = struct{}{}
 	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
 		return types.SessionHeader{}, err
 	}
-	rows.Close()
-	if !found {
-		return types.SessionHeader{}, ErrForkMessageNotFound
-	}
-	// Rebuild each copied message from its skeleton and parts, then re-split
-	// on insert below, so a fork is built by exactly the same code as any
-	// other message.
-	srows := make([]storedRow, len(scanned))
-	for i, m := range scanned {
-		srows[i] = storedRow{id: m.id, skeleton: m.skeleton, state: m.state}
-	}
-	bodies := s.materialize(sourceID, srcProject, srcConn, srows, true)
-	copied := make([]forkMessage, 0, len(scanned))
-	for i, m := range scanned {
-		if bodies[i] == "" {
-			continue
-		}
-		copied = append(copied, forkMessage{id: m.id, role: m.role, content: bodies[i], createdAt: m.createdAt})
+	userCount := len(userIDs)
+	var copied int
+	if err := srcConn.QueryRow(`SELECT COUNT(*) FROM messages WHERE rowid <= ?`, cutoff).Scan(&copied); err != nil {
+		return types.SessionHeader{}, err
 	}
 
 	// File changes for the copied turns: modern rows join on the copied
@@ -165,7 +134,7 @@ func (s *Service) Fork(sourceID, messageID string) (types.SessionHeader, error) 
 		VALUES (?, ?, ?, ?, ?, ?, ?, 'idle', ?, ?, ?, ?,
 			?, ?, ?, ?, ?, ?)`,
 		newID, title, src.Cwd, src.ProjectID, src.ModelID, src.Provider,
-		len(copied), src.ApprovalMode, src.ThinkingLevel, now, now,
+		copied, src.ApprovalMode, src.ThinkingLevel, now, now,
 		worktreeCol(src.Worktree, func(w *types.SessionWorktree) string { return w.Path }),
 		worktreeCol(src.Worktree, func(w *types.SessionWorktree) string { return w.Branch }),
 		worktreeCol(src.Worktree, func(w *types.SessionWorktree) string { return w.Repo }),
@@ -201,14 +170,10 @@ func (s *Service) Fork(sourceID, messageID string) (types.SessionHeader, error) 
 		cleanupGlobal()
 		return types.SessionHeader{}, err
 	}
-	for _, m := range copied {
-		// Re-split from the source's rebuilt JSON rather than copying parts,
-		// so a fork is built by exactly the same code as any other message.
-		if _, err := insertMessage(tx, s.imagesFor(newID, srcProject), false, m.id, m.role, m.content, m.createdAt); err != nil {
-			tx.Rollback()
-			cleanupGlobal()
-			return types.SessionHeader{}, err
-		}
+	if err := copyMessages(srcConn, tx, cutoff); err != nil {
+		tx.Rollback()
+		cleanupGlobal()
+		return types.SessionHeader{}, err
 	}
 	for _, cr := range changes {
 		toolCallID := ""
@@ -226,23 +191,65 @@ func (s *Service) Fork(sourceID, messageID string) (types.SessionHeader, error) 
 			return types.SessionHeader{}, err
 		}
 	}
+	// Visual-card and attachment refs must resolve in the copy's own store.
+	if err := s.CopyImagesInto(sourceID, newID); err != nil {
+		tx.Rollback()
+		cleanupGlobal()
+		return types.SessionHeader{}, err
+	}
 	if err := tx.Commit(); err != nil {
 		cleanupGlobal()
 		return types.SessionHeader{}, err
 	}
 
-	// Visual-card and attachment refs must resolve in the copy's own store.
-	_ = s.CopyImagesInto(sourceID, newID)
-
 	return types.SessionHeader{
 		ID: newID, Title: title, Cwd: src.Cwd, ProjectID: src.ProjectID,
 		ModelID: src.ModelID, Provider: src.Provider,
 		ApprovalMode: src.ApprovalMode, ThinkingLevel: src.ThinkingLevel,
-		CreatedAt: now, UpdatedAt: now, MessageCount: len(copied),
+		CreatedAt: now, UpdatedAt: now, MessageCount: copied,
 		Status:   "idle",
 		Worktree: src.Worktree,
 		Box:      src.Box,
 	}, nil
+}
+
+// copyMessages copies the stored rows through cutoff as they are, one at a time,
+// so the fork keeps the source's order, ids and times without decoding anything.
+func copyMessages(src *sql.DB, dst *sql.Tx, cutoff int64) error {
+	if err := copyRows(src, dst, 6,
+		`SELECT id, role, skeleton, text, split_state, created_at FROM messages WHERE rowid <= ? ORDER BY rowid`,
+		`INSERT INTO messages (id, role, skeleton, text, split_state, created_at) VALUES (?, ?, ?, ?, ?, ?)`, cutoff); err != nil {
+		return err
+	}
+	return copyRows(src, dst, 5,
+		`SELECT p.message_id, p.slot, p.kind, p.meta, p.body FROM messages m JOIN message_parts p ON p.message_id = m.id WHERE m.rowid <= ?`,
+		`INSERT INTO message_parts (message_id, slot, kind, meta, body) VALUES (?, ?, ?, ?, ?)`, cutoff)
+}
+
+func copyRows(src *sql.DB, dst *sql.Tx, columns int, read, write string, cutoff int64) error {
+	rows, err := src.Query(read, cutoff)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	insert, err := dst.Prepare(write)
+	if err != nil {
+		return err
+	}
+	defer insert.Close()
+	values, targets := make([]any, columns), make([]any, columns)
+	for i := range values {
+		targets[i] = &values[i]
+	}
+	for rows.Next() {
+		if err := rows.Scan(targets...); err != nil {
+			return err
+		}
+		if _, err := insert.Exec(values...); err != nil {
+			return err
+		}
+	}
+	return rows.Err()
 }
 
 // CountWorktreeOwners reports how many session rows (any deleted state)

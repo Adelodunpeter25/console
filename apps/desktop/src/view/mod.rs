@@ -400,29 +400,6 @@ impl Render for ConsoleDesktopApp {
                             }
                         }
                         cancel_workspace_drags();
-                    } else if (event.keystroke.key == "r" || event.keystroke.key == "R")
-                        && !event.keystroke.modifiers.control
-                        && !event.keystroke.modifiers.alt
-                        && !event.keystroke.modifiers.platform
-                    {
-                        // Read the transcript handle and release the app first: the
-                        // cite callback updates the app, and nesting that inside an
-                        // app update panics.
-                        if let Some(app) = entity.upgrade() {
-                            let transcript = app.read(cx).active_transcript_view();
-                            if transcript.update(cx, |trans, cx| trans.trigger_cite(window, cx)) {
-                                cx.stop_propagation();
-                            }
-                        }
-                    } else if (event.keystroke.key == "c" || event.keystroke.key == "C")
-                        && (!event.keystroke.modifiers.control && !event.keystroke.modifiers.alt)
-                    {
-                        if let Some(app) = entity.upgrade() {
-                            let transcript = app.read(cx).active_transcript_view();
-                            if transcript.update(cx, |trans, cx| trans.trigger_copy(window, cx)) {
-                                cx.stop_propagation();
-                            }
-                        }
                     } else if event.keystroke.modifiers.platform
                         && event.keystroke.modifiers.shift
                         && event.keystroke.key.eq_ignore_ascii_case("n")
@@ -807,7 +784,7 @@ impl Render for ConsoleDesktopApp {
                                     .content()
                                     .to_string(),
                                 env: self.sidebar_env_filter.clone(),
-                                project: self.sidebar_project_filter.clone(),
+                                project: self.sidebar_project_picks(),
                                 has_general: self
                                     .merged_lists()
                                     .sessions
@@ -833,10 +810,7 @@ impl Render for ConsoleDesktopApp {
                                             app.update(cx, |this, cx| {
                                                 match project {
                                                     Some(id) => {
-                                                        if !this.sidebar_project_filter.remove(&id)
-                                                        {
-                                                            this.sidebar_project_filter.insert(id);
-                                                        }
+                                                        this.toggle_sidebar_project_filter(id)
                                                     }
                                                     None => this.sidebar_project_filter.clear(),
                                                 }

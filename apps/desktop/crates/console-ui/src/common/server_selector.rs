@@ -4,7 +4,10 @@
 
 use std::rc::Rc;
 
-use gpui::{App, InteractiveElement, IntoElement, ParentElement, Styled, Window, div, px};
+use gpui::{
+    App, Div, FontWeight, InteractiveElement, IntoElement, ParentElement, Stateful, Styled, Window,
+    div, px,
+};
 
 use crate::primitives::icons::{IconName, app_icon};
 use crate::primitives::menu::{ContextMenuHandle, MenuAlign, MenuItem, dropdown_menu};
@@ -48,6 +51,79 @@ pub fn server_selector(
         )
         .child(app_icon(IconName::ChevronDown, 11.0, theme.text_tertiary));
 
+    server_menu(trigger, id, servers, selected, handle, on_select)
+}
+
+/// The settings sidebar's form of the selector. It offers only online servers,
+/// plus the selected one so a dropped connection never hides the choice.
+pub fn server_header(
+    id: &'static str,
+    theme: &Theme,
+    servers: Vec<EnvironmentRow>,
+    selected: Option<String>,
+    handle: ContextMenuHandle,
+    on_select: Rc<dyn Fn(String, &mut Window, &mut App) + 'static>,
+) -> gpui::AnyElement {
+    let server = selected
+        .as_deref()
+        .and_then(|id| servers.iter().find(|s| s.id == id));
+    let label = server
+        .map(|s| s.name.clone())
+        .unwrap_or_else(|| "Choose a server".to_string());
+    let hover = theme.overlay;
+    let trigger = div()
+        .id(id)
+        .w_full()
+        .h(px(36.0))
+        .px(px(10.0))
+        .rounded(px(7.0))
+        .hover(move |s| s.bg(hover))
+        .cursor_pointer()
+        .flex()
+        .items_center()
+        .gap(px(10.0))
+        .child(
+            div()
+                .flex_none()
+                .size(px(22.0))
+                .rounded(px(6.0))
+                .bg(theme.overlay_strong)
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(app_icon(IconName::Server, 12.0, theme.text)),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_size(px(13.0))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(theme.text)
+                .child(label),
+        )
+        .child(app_icon(
+            IconName::ChevronsUpDown,
+            13.0,
+            theme.text_tertiary,
+        ));
+
+    let offered = servers
+        .into_iter()
+        .filter(|s| s.probe_state == ProbeState::Ok || selected.as_deref() == Some(s.id.as_str()))
+        .collect();
+    server_menu(trigger, id, offered, selected, handle, on_select)
+}
+
+fn server_menu(
+    trigger: Stateful<Div>,
+    id: &'static str,
+    servers: Vec<EnvironmentRow>,
+    selected: Option<String>,
+    handle: ContextMenuHandle,
+    on_select: Rc<dyn Fn(String, &mut Window, &mut App) + 'static>,
+) -> gpui::AnyElement {
     dropdown_menu(trigger, id, &handle, MenuAlign::BelowLeft, move |_| {
         servers
             .iter()

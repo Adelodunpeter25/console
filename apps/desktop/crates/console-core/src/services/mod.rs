@@ -20,6 +20,7 @@ pub mod project_scripts;
 pub mod prompts;
 pub mod provider;
 pub mod pull_request;
+pub mod push_presence;
 pub mod run;
 pub mod server_auth;
 pub mod server_update;
@@ -34,7 +35,7 @@ pub mod usage;
 pub use assist::AssistService;
 pub use auth::AuthService;
 pub use automation::{AutomationService, WebhookService};
-pub use browser_stream::{BrowserStreamState, BrowserStreamStatus};
+pub use browser_stream::{BrowserControl, BrowserStreamState, BrowserStreamStatus, BrowserWatch};
 pub use chrome::{ChromeImportData, ChromeService};
 pub use device::DeviceService;
 pub use drafts::DraftService;
@@ -58,6 +59,7 @@ pub use project_scripts::ProjectScriptsService;
 pub use prompts::PromptService;
 pub use provider::ProviderService;
 pub use pull_request::PullRequestService;
+pub use push_presence::report_presence;
 pub use run::{RunService, RunStreamItem};
 pub use server_auth::{
     DeviceInfo, PairingData, PairingGrantData, PairingGrantRequest, PairingRequest,

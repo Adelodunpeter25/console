@@ -61,7 +61,15 @@ pub struct McpServerConfig {
     pub env: Vec<(String, String)>,
     pub status: McpConnectionStatus,
     pub auth_url: Option<String>,
+    /// How many tools the server offers. The list sends only this count;
+    /// older servers send `tools` as well.
+    #[serde(skip_serializing)]
+    pub tool_count: usize,
     pub tools: Vec<McpToolInfo>,
+    /// Exempts a local server from the idle stop. `None` when the server is
+    /// too old to have the setting.
+    #[serde(rename = "keepAlive", skip_serializing_if = "Option::is_none")]
+    pub keep_alive: Option<bool>,
     /// The static-auth secret, on the way out only.
     ///
     /// The server stores it in the credential file and never sends it back,
@@ -108,8 +116,12 @@ struct McpServerConfigWire {
     error: Option<String>,
     #[serde(default, rename = "authUrl")]
     auth_url: Option<String>,
+    #[serde(default, rename = "toolCount")]
+    tool_count: usize,
     #[serde(default)]
     tools: Vec<McpToolInfo>,
+    #[serde(default, rename = "keepAlive")]
+    keep_alive: Option<bool>,
     /// The static-auth secret. The server never sends it back, so this is
     /// only ever what the user just typed.
     #[serde(default)]
@@ -193,7 +205,9 @@ impl From<McpServerConfigWire> for McpServerConfig {
                 None => McpConnectionStatus::default(),
             },
             auth_url: wire.auth_url,
+            tool_count: wire.tool_count.max(wire.tools.len()),
             tools: wire.tools,
+            keep_alive: wire.keep_alive,
             token: wire.token,
         }
     }

@@ -20,7 +20,21 @@ const (
 	EnvEmbedded = "CUA_DRIVER_EMBEDDED"
 	// EnvHostBundleID is the bundle identifier the driver reports against.
 	EnvHostBundleID = "CUA_DRIVER_HOST_BUNDLE_ID"
+	// EnvTelemetry is the driver's own usage-telemetry switch.
+	EnvTelemetry = "CUA_DRIVER_RS_TELEMETRY_ENABLED"
 )
+
+// EnsureTelemetryOff keeps the embedded driver from reporting usage from the
+// user's machine unless they opted in. Any telemetry setting the caller made,
+// including DO_NOT_TRACK, is left alone.
+func EnsureTelemetryOff() {
+	for _, name := range []string{"DO_NOT_TRACK", EnvTelemetry, "CUA_TELEMETRY_ENABLED", "CUA_TELEMETRY"} {
+		if os.Getenv(name) != "" {
+			return
+		}
+	}
+	_ = os.Setenv(EnvTelemetry, "0")
+}
 
 // EnsureHostEnv defaults the embedded-mode variables on macOS when the caller
 // did not set them explicitly, and returns the bundle identifier in effect
@@ -40,9 +54,6 @@ func EnsureHostEnv() string {
 	return os.Getenv(EnvHostBundleID)
 }
 
-// PlistStringForTest exposes the plist scan so its behaviour is pinned without
-// needing a real bundle on disk.
-func PlistStringForTest(plist, key string) string { return plistStringValue(plist, key) }
 func ownBundleID() string {
 	exe, err := os.Executable()
 	if err != nil {

@@ -79,7 +79,7 @@ func NewComputerResetTool(manager *Manager, sessionID string) tools.Tool {
 }
 
 func (t *computerResetTool) Execute(ctx context.Context, arguments json.RawMessage) (any, error) {
-	t.manager.dropRuntime(t.sessionID)
+	t.manager.Drop(t.sessionID)
 	return textResult("Computer-use session cleared. Variables are gone; call computer to start fresh."), nil
 }
 

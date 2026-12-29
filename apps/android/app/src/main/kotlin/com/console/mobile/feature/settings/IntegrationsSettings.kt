@@ -7,11 +7,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
@@ -38,15 +36,11 @@ import com.console.mobile.ui.components.common.new.PageHeaderHeight
 import com.console.mobile.ui.components.common.new.ProvideHazeState
 import com.console.mobile.ui.components.common.new.Section
 import com.console.mobile.ui.components.common.new.SectionDivider
-import com.console.mobile.ui.components.common.new.SectionSkeleton
-import com.console.mobile.ui.components.common.new.SkeletonLoader
-import com.console.mobile.ui.components.common.new.TonalIconButton
 import com.console.mobile.ui.theme.NewTheme
 import console.v1.IntegrationStatus
 import dev.chrisbanes.haze.hazeSource
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.Puzzle
-import io.github.lyxnx.compose.ui.tablericons.outline.Refresh
 
 /**
  * Helper tools the server shells out to (gh CLI, the Linux desktop stack).

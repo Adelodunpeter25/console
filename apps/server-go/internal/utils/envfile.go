@@ -42,6 +42,10 @@ func ParseEnvFile(contents string) map[string]string {
 	return out
 }
 
+// CrashedAtEnv tells a restarted server when its predecessor crashed, in Unix
+// milliseconds.
+const CrashedAtEnv = "CONSOLE_CRASHED_AT"
+
 // DaemonSwitches are the env vars that make the multi-call console binary
 // boot a server instead of acting as the CLI. The daemon runs with them
 // set, so every child it spawns inherits them unless they are stripped:

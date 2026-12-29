@@ -63,6 +63,9 @@ type Config struct {
 	Account *cloudauth.Service
 	// StorageDir is where the account credential lives.
 	StorageDir string
+	// CrashedAt is when the previous server process crashed, zero when this
+	// one was started normally.
+	CrashedAt time.Time
 }
 
 func New(cfg Config) (*fiber.App, *run.Service, func()) {
@@ -80,11 +83,7 @@ func New(cfg Config) (*fiber.App, *run.Service, func()) {
 		// get overwritten by later requests; run goroutines outlive their
 		// handler, so a mutated session id silently dropped persistence.
 		Immutable: true,
-		// Speech-to-text and generic file uploads are multipart. Fiber's 4 MB
-		// default leaves no room for framing around a near-limit file; the
-		// upload route streams with its own 50 MB cap, so the body limit only
-		// needs framing headroom above that.
-		BodyLimit: 52 << 20,
+		BodyLimit: maxBodyBytes,
 	})
 	app.Use(recover.New(recover.Config{
 		EnableStackTrace: true,
@@ -138,13 +137,15 @@ func New(cfg Config) (*fiber.App, *run.Service, func()) {
 			return claims.Device, claims.Exp, ok
 		}
 	}
+	app.Server().HeaderReceived = limitBody(authManager)
 	RegisterPairingRoutes(app, authManager)
 	app.Use(RequireDeviceToken(authManager))
 	RegisterAccountRoutes(app, cfg.Account, func() string { return cfg.Identity.Name }, cfg.StorageDir)
 	RegisterEgressRoutes(app, cfg.Egress, cfg.Account)
 
 	RegisterFavoriteRoutes(app, favorite.NewService(cfg.DB))
-	RegisterPromptRoutes(app, prompt.NewService(cfg.DB))
+	promptStore := prompt.NewService(cfg.DB)
+	RegisterPromptRoutes(app, promptStore)
 	draftService := draft.NewService(cfg.DB)
 	RegisterDraftRoutes(app, draftService)
 	RegisterLayoutRoutes(app, layout.NewService(cfg.DB))
@@ -186,7 +187,6 @@ func New(cfg Config) (*fiber.App, *run.Service, func()) {
 	authSvc := auth.NewAuthService()
 	authSvc.Usage = usageSvc
 	RegisterAuthRoutes(app, authSvc)
-	RegisterDeviceRoutes(app, authManager)
 	// The old freely-mintable token endpoint is intentionally removed. Device
 	// tokens can only be issued through a consumed pairing grant.
 	RegisterIntegrationRoutes(app)
@@ -203,6 +203,7 @@ func New(cfg Config) (*fiber.App, *run.Service, func()) {
 	autoStore := automations.New(cfg.DB.Global())
 	webhookStore := webhooks.New(cfg.DB.Global())
 	runSvc.SetAutomations(autoStore)
+	runSvc.SetSavedPrompts(promptStore)
 	runSvc.SetWebhooks(webhookStore)
 	runSvc.SetWebhookBaseURL(defaultWebhookBaseURL)
 	runSvc.SetConsoleServices(projects)
@@ -225,7 +226,7 @@ func New(cfg Config) (*fiber.App, *run.Service, func()) {
 		}
 		return res.GetMcpApp()
 	})
-	RegisterEventRoutes(app, authManager, func(sessionID string) string {
+	RegisterEventRoutes(app, authManager, newCrashNotice(cfg.CrashedAt, cfg.Identity.Name), func(sessionID string) string {
 		header, err := sessionService.Header(sessionID)
 		if err != nil || header == nil {
 			return ""
@@ -267,6 +268,9 @@ func New(cfg Config) (*fiber.App, *run.Service, func()) {
 	deviceSvc := device.NewService()
 	registerDeviceRoutes(app, deviceSvc)
 	runSvc.SetDevices(deviceSvc)
+	deviceSvc.ShutdownUnused(func() time.Duration {
+		return time.Duration(settings.NewService().Load().Devices.ShutdownAfterMinutes) * time.Minute
+	}, runSvc.Busy)
 	registerAssistRoutes(app, services.NewSessionService(cfg.DB), fs.NewFsService(), skills.NewService())
 	registerChromeImportRoutes(app, runSvc.BrowserManager())
 	RegisterBrowserRoutes(app, runSvc.BrowserManager())

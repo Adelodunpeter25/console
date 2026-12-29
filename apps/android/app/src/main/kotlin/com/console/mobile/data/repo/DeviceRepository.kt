@@ -154,11 +154,19 @@ class DeviceRepository(
             "$wsBase/api/computer/ws?saver=$saver$token"
         }
 
+    private val viewerId =
+        "android-" +
+            java.util.UUID
+                .randomUUID()
+                .toString()
+                .take(8)
+
     /** WebSocket URL for a chat's agent browser stream; the token rides the query like [getComputerStreamUrl]. */
     suspend fun getAgentBrowserStreamUrl(
         serverId: String,
         sessionId: String,
         tabId: String? = null,
+        pictureWidth: Int? = null,
     ): String =
         withContext(Dispatchers.IO) {
             val connection = servers.requireConnection(serverId)
@@ -179,6 +187,11 @@ class DeviceRepository(
             if (!tabId.isNullOrBlank()) {
                 params.add("tab=" + URLEncoder.encode(tabId, "UTF-8"))
             }
+            if (pictureWidth != null) {
+                params.add("width=$pictureWidth")
+            }
+            // Names this phone to the server, so control survives a reconnect.
+            params.add("viewer=" + URLEncoder.encode(viewerId, "UTF-8"))
             val qs = if (params.isEmpty()) "" else "?" + params.joinToString("&")
             "$wsBase/api/sessions/$sessionId/browser/ws$qs"
         }

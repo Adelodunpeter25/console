@@ -134,17 +134,23 @@ impl RenderOnce for TitleBar {
                         LeadingAction::Back(on_back) => div()
                             .id("titlebar-back")
                             .mt(px(4.0))
-                            .size(px(26.0))
+                            .h(px(26.0))
+                            .px(px(8.0))
                             .rounded(px(6.0))
                             .flex()
                             .items_center()
-                            .justify_center()
+                            .gap(px(6.0))
                             .cursor_default()
                             .hover(|s| s.bg(theme.overlay))
                             .active(|s| s.bg(theme.overlay_strong))
                             .on_click(move |_, window, cx| (on_back)(window, cx))
-                            .tooltip(Tooltip::text("Back"))
-                            .child(app_icon(IconName::ArrowLeft, 14.0, theme.text_tertiary)),
+                            .child(app_icon(IconName::ArrowLeft, 14.0, theme.text_secondary))
+                            .child(
+                                div()
+                                    .text_size(px(12.0))
+                                    .text_color(theme.text_secondary)
+                                    .child("Back to workspace"),
+                            ),
                     }),
             )
             // Center: the selected session's chat title — folder name. It is

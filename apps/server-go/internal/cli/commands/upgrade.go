@@ -495,7 +495,7 @@ func UpgradeDaemon(options UpgradeOptions) error {
 	}
 
 	before := daemon.GetStatus()
-	wasRunning := before.Running
+	wasRunning := before.Running || before.Restarting
 	port := before.Port
 	host := before.Host
 	if port == "" || host == "" {
@@ -531,10 +531,8 @@ func UpgradeDaemon(options UpgradeOptions) error {
 
 	if wasRunning {
 		fmt.Println("Restarting daemon on the new binary...")
-		if before.Pid != 0 {
-			if err := daemon.KillDaemon(before.Pid); err != nil {
-				fmt.Printf("Could not stop old daemon: %v\n", err)
-			}
+		if err := daemon.KillDaemon(before.Dir); err != nil {
+			fmt.Printf("Could not stop old daemon: %v\n", err)
 		}
 		return StartDaemon(StartOptions{Port: port, Host: host, Daemon: true, Dev: before.Mode == daemon.ModeDev})
 	}

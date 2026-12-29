@@ -97,12 +97,13 @@ func RegisterRunRoutes(app *fiber.App, runs *run.Service) {
 				return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"success": false, "error": err.Error()})
 			}
 		}
+		pingEvery, encode := negotiatePing(c), frameEncoder(c)
 		return streamSSEFrom(c, slowpath.SourceRun, func(sse *sseStream) {
 			var since *int64
 			if repeated {
 				since = new(int64)
 			}
-			pumpHub(sse, hub, since)
+			pumpHub(sse, hub, since, pingEvery, encode)
 		})
 	})
 
@@ -130,14 +131,12 @@ func RegisterRunRoutes(app *fiber.App, runs *run.Service) {
 		if hub == nil {
 			return c.Status(fiber.StatusConflict).JSON(fiber.Map{"success": false, "error": "No active run for session '" + sessionID + "'."})
 		}
+		pingEvery, encode := negotiatePing(c), frameEncoder(c)
 		return streamSSEFrom(c, slowpath.SourceRun, func(sse *sseStream) {
-			pumpHub(sse, hub, since)
+			pumpHub(sse, hub, since, pingEvery, encode)
 		})
 	})
 
-	// GET /api/sessions/:id/context — estimated context-window occupancy
-	// for the footer ring. Served from the per-session cache when the
-	// message count hasn't moved; recomputed otherwise.
 	app.Get("/api/sessions/:id/background-work", func(c fiber.Ctx) error {
 		items := runs.BackgroundWorkManager().List(c.Params("id"))
 		return c.JSON(fiber.Map{"success": true, "data": items})
@@ -364,23 +363,6 @@ func RegisterRunRoutes(app *fiber.App, runs *run.Service) {
 		return c.JSON(fiber.Map{"success": true, "data": data})
 	})
 
-	// GET /api/sessions/:id/queue/all — every queued prompt, next to run first.
-	app.Get("/api/sessions/:id/queue/all", func(c fiber.Ctx) error {
-		queue, err := runs.QueuedPrompts(c.Params("id"))
-		if err != nil {
-			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"success": false, "error": err.Error()})
-		}
-		items := make([]any, 0, len(queue))
-		for i := range queue {
-			item, err := run.QueuedPromptData(&queue[i])
-			if err != nil {
-				return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"success": false, "error": "encode failed"})
-			}
-			items = append(items, item)
-		}
-		return c.JSON(fiber.Map{"success": true, "data": fiber.Map{"queuedPrompts": items}})
-	})
-
 	// DELETE /api/sessions/:id/queue/:queueId — discard one queued prompt.
 	app.Delete("/api/sessions/:id/queue/:queueId", func(c fiber.Ctx) error {
 		deleted, err := runs.RemoveQueuedPrompt(c.Params("id"), c.Params("queueId"))
@@ -474,8 +456,19 @@ func parseAnswer(raw any) (tools.AskAnswer, bool) {
 	}
 }
 
-// runPingInterval spaces run-stream heartbeats.
-const runPingInterval = 15 * time.Second
+// textOnceHeader is sent by clients that can rebuild a step's closing frame from
+// the text streamed before it (see run.StepText). Others get the text again.
+const textOnceHeader = "X-Text-Once"
+
+type encodeFrame func(run.Frame) (name string, body any, drop bool)
+
+// frameEncoder picks how one connection's frames are written.
+func frameEncoder(c fiber.Ctx) encodeFrame {
+	if c.Get(textOnceHeader) == "" {
+		return func(f run.Frame) (string, any, bool) { return run.WireFrame(f.Event) }
+	}
+	return new(run.StepText).WireFrame
+}
 
 // deltaWindow is the shortest gap between two frames of model text.
 const deltaWindow = 60 * time.Millisecond
@@ -484,7 +477,7 @@ const deltaWindow = 60 * time.Millisecond
 // the terminal sessionEnd hub event is the
 // desktop's run-completion signal, so no extra terminal frame is needed.
 // Send errors (client gone) end the pump; the server-side run continues.
-func pumpHub(sse *sseStream, hub *run.Hub, since *int64) {
+func pumpHub(sse *sseStream, hub *run.Hub, since *int64, pingEvery time.Duration, encode encodeFrame) {
 	id, ch, replay := hub.Subscribe(since)
 	if ch == nil && since != nil {
 		// The run settled just before this resume: the refetch has it all.
@@ -507,7 +500,7 @@ func pumpHub(sse *sseStream, hub *run.Hub, since *int64) {
 		}
 	}
 	for _, f := range run.MergeDeltas(replay) {
-		if err := sendFrame(sse, f); err != nil {
+		if err := sendFrame(sse, f, encode); err != nil {
 			return
 		}
 	}
@@ -517,7 +510,7 @@ func pumpHub(sse *sseStream, hub *run.Hub, since *int64) {
 	// Heartbeat comment frames keep the connection alive through long
 	// silent stretches (a question awaiting the user, slow tools); SSE
 	// parsers ignore comments.
-	ping := time.NewTicker(runPingInterval)
+	ping := time.NewTicker(pingEvery)
 	defer ping.Stop()
 	var lastFlush time.Time
 	for {
@@ -572,7 +565,7 @@ func pumpHub(sse *sseStream, hub *run.Hub, since *int64) {
 			}
 		}
 		for _, f := range run.MergeDeltas(batch) {
-			if err := sendFrame(sse, f); err != nil {
+			if err := sendFrame(sse, f, encode); err != nil {
 				return
 			}
 		}
@@ -591,8 +584,8 @@ func pumpHub(sse *sseStream, hub *run.Hub, since *int64) {
 // sequence so a reconnecting client can resume from ?since=<seq>. Internal-only
 // kinds (token accounting, raw provider deltas) are dropped; the desktop
 // cannot parse them.
-func sendFrame(sse *sseStream, f run.Frame) error {
-	name, body, drop := run.WireFrame(f.Event)
+func sendFrame(sse *sseStream, f run.Frame, encode encodeFrame) error {
+	name, body, drop := encode(f)
 	if drop {
 		return nil
 	}

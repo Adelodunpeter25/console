@@ -258,15 +258,7 @@ impl ConsoleDesktopApp {
                             if let Some(window) = cx.active_window() {
                                 let _ = window.update(cx, |_, _window, cx| {
                                     app.update(cx, |this, cx| {
-                                        // Lazy: fetch only the active provider's live models.
-                                        // Static catalog stays visible as fallback, so we
-                                        // avoid N network calls on every open. Favorites
-                                        // shows static until its tab is visited.
-                                        if let PickerTab::Provider(name) =
-                                            this.pane_picker_tab("pane-main")
-                                        {
-                                            this.load_models_for_provider(&name, cx);
-                                        }
+                                        this.ensure_catalog_for_pane("pane-main", cx);
                                     });
                                 });
                             }
@@ -379,7 +371,8 @@ impl ConsoleDesktopApp {
                     let away = this
                         .last_inactive
                         .take()
-                        .is_some_and(|at| at.elapsed() >= std::time::Duration::from_secs(20));
+                        .and_then(|at| at.elapsed().ok())
+                        .is_some_and(|away| away >= std::time::Duration::from_secs(20));
                     let needs_check = this.environments.iter().any(|env| {
                         matches!(
                             console_core::connections::shared().status(&env.id),
@@ -408,7 +401,7 @@ impl ConsoleDesktopApp {
                     // the user has not opened stay until they are.
                     this.report_read_for_active_chat(cx);
                 } else {
-                    this.last_inactive = Some(std::time::Instant::now());
+                    this.last_inactive = Some(std::time::SystemTime::now());
                 }
                 cx.notify();
             }),
@@ -465,7 +458,7 @@ impl ConsoleDesktopApp {
                         let session_id = this.active_session_for_pane("pane-main");
                         let attachments = this.attachments_for_pane("pane-main");
                         let annotations = this.annotations_for_pane("pane-main");
-                        this.save_draft_for_session_with_context(
+                        let changed = this.save_draft_for_session_with_context(
                             session_id.as_deref(),
                             &text,
                             &mentions,
@@ -474,11 +467,15 @@ impl ConsoleDesktopApp {
                             &annotations,
                             cx,
                         );
-                        if let Some(session_id) = session_id {
+                        if changed && let Some(session_id) = session_id {
                             this.schedule_draft_push(session_id, cx);
                         }
                     }
-                    ComposerEvent::Focus => cx.notify(),
+                    ComposerEvent::Focus => {
+                        this.transcript_view
+                            .update(cx, |transcript, cx| transcript.drop_selection(cx));
+                        cx.notify();
+                    }
                     // Backspace on an empty composer removes the last staged
                     // attachment, the chat idiom for discarding a chip.
                     ComposerEvent::BackspaceOnEmpty
@@ -654,15 +651,16 @@ impl ConsoleDesktopApp {
             session_layouts_pending: std::cell::RefCell::new(std::collections::HashSet::new()),
             session_layouts_restoring: std::cell::RefCell::new(std::collections::HashSet::new()),
             drafts_push_pending: std::collections::HashSet::new(),
+            unsynced_drafts: std::collections::HashMap::new(),
+            drafts_save_pending: std::collections::HashSet::new(),
             draft_push_generations: std::collections::HashMap::new(),
             pending_project_override: std::collections::HashMap::new(),
             active_pane_id: initial_active_pane_id,
-            providers: Rc::from([]),
-            models_by_provider: Rc::new(std::collections::HashMap::new()),
-            loading_models: std::collections::HashSet::new(),
+            catalogs: std::collections::HashMap::new(),
+            empty_catalog: Default::default(),
+            catalog_request_seq: 0,
             selected_model: None,
             active_picker_tab: PickerTab::Favorites,
-            favorites: Rc::new(std::collections::HashSet::new()),
             approval_mode: ApprovalMode::default(),
             thinking_level: None,
             model_menu,
@@ -838,6 +836,7 @@ impl ConsoleDesktopApp {
             github_repos_loading: false,
             github_repos_error: None,
             github_repos_loaded: false,
+            github_repos_generation: 0,
             repo_task_cloning: None,
             provider_credentials: cx.new(|_| super::ProviderCredentialSettings::default()),
             stt: cx.new(|_| super::SttSettings::default()),
@@ -851,7 +850,6 @@ impl ConsoleDesktopApp {
             stt_transcribing: false,
             stt_mic_error: None,
             stt_mic_error_generation: 0,
-            server_auth: cx.new(|_| super::server_auth::ServerAuthSettings::default()),
             account: cx.new(|_| super::account::AccountState::default()),
             login_inputs: super::account::LoginInputs::new(window, cx),
             integrations: cx.new(|_| super::IntegrationSettings::default()),
@@ -882,6 +880,7 @@ impl ConsoleDesktopApp {
             bus_versions: std::collections::HashMap::new(),
             session_env_hint: std::collections::HashMap::new(),
             answered_servers: std::collections::HashSet::new(),
+            partial_session_lists: std::collections::HashSet::new(),
             pending_chat_loads: std::collections::HashSet::new(),
             chat_load_retried: std::collections::HashSet::new(),
             session_reload_inflight: std::collections::HashSet::new(),
@@ -894,6 +893,7 @@ impl ConsoleDesktopApp {
             open_when_listed: None,
             transcript_refresh_inflight: std::collections::HashSet::new(),
             transcript_refresh_queued: std::collections::HashSet::new(),
+            transcript_refresh_missed: std::collections::HashSet::new(),
             file_changes_refresh_inflight: std::collections::HashSet::new(),
             file_changes_refresh_queued: std::collections::HashSet::new(),
             sidebar_filter_menu,
@@ -947,6 +947,7 @@ impl ConsoleDesktopApp {
         app.start_browser_route(cx);
         app.start_account_token_loop(cx);
         app.start_account_status_loop(cx);
+        app.start_presence_loop(cx);
 
         app.init_notifications(cx);
 
@@ -990,6 +991,7 @@ impl ConsoleDesktopApp {
             },
         );
 
+        app.load_saved_drafts();
         let initial_session = app.active_session_for_pane("pane-main");
         app.restore_draft_for_pane("pane-main", initial_session.as_deref(), cx);
 

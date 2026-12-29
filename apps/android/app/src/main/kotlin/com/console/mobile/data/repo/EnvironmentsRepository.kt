@@ -74,8 +74,7 @@ class EnvironmentsRepository(
 
     /**
      * Save a server, reusing its environment if the address is already saved.
-     * Used after pairing: the pairing URL named the server, and an existing
-     * environment for the same address is reused rather than duplicated.
+     * An existing environment for the same address is never duplicated.
      */
     fun connectUrl(
         name: String,
@@ -90,30 +89,6 @@ class EnvironmentsRepository(
             return existing
         }
         return addEnvironment(name, url)
-    }
-
-    /**
-     * Keep a server in the list before it is connected: a failed pairing must
-     * not lose the entry the user typed. An existing environment for the same
-     * address is reused rather than duplicated. Nothing is loaded yet.
-     */
-    fun saveEnvironment(
-        name: String,
-        rawUrl: String,
-    ): Environment {
-        val url = rawUrl.trim().trimEnd('/')
-        val current = environmentsState.state.value
-        current.environments.firstOrNull { it.url.trimEnd('/') == url }?.let { return it }
-        val env =
-            Environment(
-                id = "env_" + UUID.randomUUID().toString().take(6),
-                name = name.trim(),
-                url = url,
-            )
-        val next = current.environments + env
-        environmentsState.set(current.copy(environments = next))
-        preferencesStore.saveEnvironments(next)
-        return env
     }
 
     fun removeEnvironment(id: String) {

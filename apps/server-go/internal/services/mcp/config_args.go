@@ -15,7 +15,7 @@ func ConfigFromArgs(args map[string]any, prev *ServerConfig) (*ServerConfig, err
 		cfg = &ServerConfig{
 			ID: prev.ID, Label: prev.Label, Transport: prev.Transport,
 			URL: prev.URL, Command: prev.Command, Args: prev.Args, Env: prev.Env,
-			Auth: prev.Auth, TierOverrides: prev.TierOverrides, Enabled: prev.Enabled,
+			Auth: prev.Auth, TierOverrides: prev.TierOverrides, Enabled: prev.Enabled, KeepAlive: prev.KeepAlive,
 		}
 	} else {
 		id, err := stringArg(args, "id")
@@ -104,6 +104,13 @@ func ConfigFromArgs(args map[string]any, prev *ServerConfig) (*ServerConfig, err
 			return nil, fmt.Errorf("enabled must be true or false, got %v", value)
 		}
 		cfg.Enabled = enabled
+	}
+	if value, present := args["keep_alive"]; present {
+		keepAlive, ok := value.(bool)
+		if !ok {
+			return nil, fmt.Errorf("keep_alive must be true or false, got %v", value)
+		}
+		cfg.KeepAlive = keepAlive
 	}
 	if err := ValidateServer(*cfg); err != nil {
 		return nil, err

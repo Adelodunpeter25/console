@@ -4,9 +4,8 @@
 //! new state field or sub-state can be added and reviewed in one place.
 
 use console_core::{
-    ApprovalMode, AskQuestionRequest, ConsoleClient, GitBranchInfo, ImageAttachment, Model,
-    ProjectInfo, Prompt, ProviderCatalogEntry, QueuedPrompt, SelectedModel, SessionListItem,
-    ThinkingLevel, WorkspaceNode,
+    ApprovalMode, AskQuestionRequest, ConsoleClient, GitBranchInfo, ImageAttachment, ProjectInfo,
+    Prompt, QueuedPrompt, SelectedModel, SessionListItem, ThinkingLevel, WorkspaceNode,
 };
 use console_ui::markdown::render::TranscriptSelection;
 use console_ui::terminal::TerminalView;
@@ -182,6 +181,11 @@ pub struct ConsoleDesktopApp {
         std::cell::RefCell<std::collections::HashSet<(String, String)>>,
     /// Sessions with a debounced server draft push in flight.
     pub(crate) drafts_push_pending: std::collections::HashSet<String>,
+    /// Drafts (and clears) the server has not confirmed, kept on disk until it has.
+    pub(crate) unsynced_drafts:
+        std::collections::HashMap<String, crate::persistence::drafts::SavedDraft>,
+    /// Drafts whose next write to disk is already scheduled.
+    pub(crate) drafts_save_pending: std::collections::HashSet<String>,
     /// Bumped on every `schedule_draft_push` so a stale debounce task stands down (trailing debounce). Keyed by session/draft key.
     pub(crate) draft_push_generations: std::collections::HashMap<String, u64>,
     /// User-picked folder per session awaiting server confirmation
@@ -190,20 +194,14 @@ pub struct ConsoleDesktopApp {
     pub(crate) pending_project_override: std::collections::HashMap<String, Option<String>>,
     /// The pane currently holding focus.
     pub active_pane_id: Option<String>,
-    /// Shared with every pane's model picker; cloned per frame as a refcount
-    /// bump.
-    pub providers: Rc<[ProviderCatalogEntry]>,
-    /// Live-fetched models per provider, keyed by provider name. Populated
-    /// lazily by `load_models_for_provider`; until a provider's entry exists,
-    /// the picker falls back to the static `models` embedded in
-    /// [`providers`], so the list is never blank. Shared across all panes.
-    pub(crate) models_by_provider: Rc<std::collections::HashMap<String, Vec<Model>>>,
-    /// Providers whose dynamic model list is mid-flight. Guards against
-    /// re-firing on every render/tab-switch.
-    pub(crate) loading_models: std::collections::HashSet<String>,
+    /// Each server's providers, models and favorites, keyed by server id.
+    pub(crate) catalogs: std::collections::HashMap<String, super::providers::ModelCatalog>,
+    /// Stands in for a server with no catalog yet. One shared value, so its
+    /// parts compare equal from frame to frame.
+    pub(crate) empty_catalog: super::providers::ModelCatalog,
+    pub(crate) catalog_request_seq: u64,
     pub selected_model: Option<SelectedModel>,
     pub active_picker_tab: PickerTab,
-    pub favorites: Rc<std::collections::HashSet<String>>,
     pub approval_mode: ApprovalMode,
     pub thinking_level: Option<ThinkingLevel>,
     pub model_menu: ContextMenuHandle,
@@ -655,6 +653,8 @@ pub struct ConsoleDesktopApp {
     /// list is ready by the second open without a boot-time request that
     /// would race the environment's base URL.
     pub github_repos_loaded: bool,
+    /// Bumped to make an in-flight paged fetch drop its remaining pages.
+    pub github_repos_generation: u64,
     /// The status line of the clone a repo task (clone + open or clone +
     /// select) is waiting on, like "Cloning console… 45%". The footer chip and
     /// the floating card show it, and a second tap waits instead of firing a
@@ -693,9 +693,6 @@ pub struct ConsoleDesktopApp {
     /// the generation guards against a stale timer clearing a newer error.
     pub stt_mic_error: Option<String>,
     pub stt_mic_error_generation: u64,
-    /// Device pairing state for the Servers settings page. See
-    /// state/server_auth.rs.
-    pub server_auth: Entity<super::server_auth::ServerAuthSettings>,
     /// The Console account: sign-in, server list and approvals. See
     /// state/account.rs.
     pub account: Entity<super::account::AccountState>,
@@ -751,6 +748,9 @@ pub struct ConsoleDesktopApp {
     /// workspace sweep and the scroll-position prune read every server's list,
     /// so they must wait until every saved server has had its say.
     pub(crate) answered_servers: std::collections::HashSet<String>,
+    /// Servers holding more chats than their list shows. A chat missing from
+    /// one of these lists is not gone.
+    pub(crate) partial_session_lists: std::collections::HashSet<String>,
     /// Chats whose pane is waiting for an owner: a restored or linked chat whose
     /// server has not listed it yet. Keyed by (pane id, chat id) so the load
     /// resumes into the pane that asked for it.
@@ -770,7 +770,7 @@ pub struct ConsoleDesktopApp {
     pub(crate) session_header_refresh: std::collections::HashMap<(String, String), bool>,
     /// Servers seen to send a chat's header along with its bus events.
     pub(crate) bus_header_servers: std::collections::HashSet<String>,
-    /// Servers whose lists changed since they were last saved to disk.
+    /// Servers whose lists or model catalog changed since they were last saved to disk.
     pub(crate) list_save_pending: std::collections::HashSet<String>,
     /// The server the first screen reads from, until its first list lands.
     pub(crate) boot_server_id: Option<String>,
@@ -780,6 +780,8 @@ pub struct ConsoleDesktopApp {
     /// those asked again while it was: a burst of messages costs one request.
     pub(crate) transcript_refresh_inflight: std::collections::HashSet<String>,
     pub(crate) transcript_refresh_queued: std::collections::HashSet<String>,
+    /// Chats whose refresh failed, tried again when their server is back.
+    pub(crate) transcript_refresh_missed: std::collections::HashSet<String>,
     /// Open chats whose file changes are being refetched from a bus event,
     /// and those asked again while it was: a burst of writes costs one request.
     pub(crate) file_changes_refresh_inflight: std::collections::HashSet<String>,
@@ -840,7 +842,8 @@ pub struct ConsoleDesktopApp {
     pub sidebar_draft_ids: std::collections::HashSet<String>,
     pub is_window_active: bool,
     /// When this window last lost focus, so a long absence can restart streams.
-    pub(crate) last_inactive: Option<std::time::Instant>,
+    /// Wall clock: `Instant` stands still while a Mac sleeps.
+    pub(crate) last_inactive: Option<std::time::SystemTime>,
     pub _subscriptions: Vec<Subscription>,
 }
 

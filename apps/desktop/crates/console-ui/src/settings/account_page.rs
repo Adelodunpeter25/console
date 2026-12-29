@@ -2,6 +2,10 @@
 //! the servers on the account with a live online check, and the signed-in
 //! devices. Also the two dialogs it opens: add a server and rename one.
 
+use super::kit::{
+    button, card, danger_button, icon_button_labelled, note, page as ui_page, quiet_button, row,
+    row_text, section, switch,
+};
 use crate::input::ComposerInput;
 use crate::markdown::render::MONO_FAMILY;
 use crate::primitives::icons::{IconName, app_icon};
@@ -9,8 +13,8 @@ use crate::primitives::{ContextMenuHandle, MenuAlign, MenuItem, dropdown_menu};
 use crate::theme::Theme;
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    App, ElementId, Entity, FontWeight, InteractiveElement, IntoElement, MouseButton,
-    ParentElement, RenderOnce, StatefulInteractiveElement, Styled, Window, div, px,
+    App, ElementId, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement, RenderOnce,
+    StatefulInteractiveElement, Styled, Window, div, px,
 };
 use std::rc::Rc;
 
@@ -60,12 +64,15 @@ pub struct InternetSettings {
     pub error: Option<String>,
     /// Result of the last test.
     pub test: Option<String>,
+    /// Counts requests, so a late quiet read cannot undo a newer change.
+    pub revision: u64,
 }
 
 /// A change to one server's internet settings, or a test of them.
 pub enum InternetAction {
     Share(bool),
     Via(String),
+    Fallback(bool),
     Test,
 }
 
@@ -104,6 +111,29 @@ impl AccountServerRow {
     }
 }
 
+/// One skill in the account's list.
+#[derive(Clone, Debug)]
+pub struct SkillRow {
+    pub key: String,
+    pub name: String,
+    pub description: String,
+    pub content: String,
+    pub version: String,
+    pub changed: String,
+    /// Whether every server has this version.
+    pub synced: bool,
+    pub servers: String,
+}
+
+/// The skills page: the list, the open skill and what was found at first sync.
+#[derive(Clone, Debug, Default)]
+pub struct SkillsPage {
+    pub skills: Vec<SkillRow>,
+    pub selected: Option<String>,
+    /// The first-sync pop-up: lines to show, or none.
+    pub import: Option<Vec<String>>,
+}
+
 #[derive(Clone, Debug)]
 pub struct PendingRow {
     pub id: String,
@@ -135,6 +165,15 @@ pub struct AccountPage {
     pub on_add_server: OnClick,
     /// The server whose page is showing, if any.
     pub detail: Option<ServerDetail>,
+    /// The skills page, when it is showing.
+    pub skills_page: Option<SkillsPage>,
+    pub skills_summary: String,
+    pub on_skills: OnClick,
+    pub on_skills_back: OnClick,
+    pub on_skill_select: OnId,
+    pub on_skill_close: OnClick,
+    pub on_skill_delete: OnId,
+    pub on_skill_import_done: OnClick,
     pub on_open: OnId,
     pub on_back: OnClick,
     /// The flag is true to install, false to only check.
@@ -177,143 +216,6 @@ fn initials(name: &str) -> String {
         .chain(last)
         .flat_map(char::to_uppercase)
         .collect()
-}
-
-fn card(theme: &Theme) -> gpui::Div {
-    div()
-        .flex()
-        .flex_col()
-        .rounded(px(10.0))
-        .border_1()
-        .border_color(theme.border)
-        .bg(theme.surface)
-}
-
-fn section(
-    theme: &Theme,
-    title: &'static str,
-    action: Option<impl IntoElement>,
-    body: impl IntoElement,
-) -> gpui::Div {
-    div()
-        .flex()
-        .flex_col()
-        .gap(px(8.0))
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .justify_between()
-                .min_h(px(28.0))
-                .px(px(4.0))
-                .child(
-                    div()
-                        .text_size(px(14.0))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(theme.text_secondary)
-                        .child(title),
-                )
-                .children(action),
-        )
-        .child(body)
-}
-
-/// A filled button, for the actions a dialog or card exists for.
-fn button(
-    theme: &Theme,
-    id: impl Into<ElementId>,
-    label: &'static str,
-    primary: bool,
-    on_click: impl Fn(&mut Window, &mut App) + 'static,
-) -> impl IntoElement {
-    let (bg, fg, border) = if primary {
-        (theme.accent, theme.on_inverse, theme.accent)
-    } else {
-        (theme.raised, theme.text, theme.border_strong)
-    };
-    let hover = theme.overlay;
-    div()
-        .id(id)
-        .flex_none()
-        .px(px(14.0))
-        .py(px(6.0))
-        .rounded(px(7.0))
-        .border_1()
-        .border_color(border)
-        .bg(bg)
-        .cursor_pointer()
-        .when(primary, |el| el.hover(|s| s.opacity(0.9)))
-        .when(!primary, |el| el.hover(move |s| s.bg(hover)))
-        .on_mouse_down(MouseButton::Left, move |_event, window, cx| {
-            cx.stop_propagation();
-            on_click(window, cx);
-        })
-        .child(
-            div()
-                .text_size(px(12.5))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(fg)
-                .child(label),
-        )
-}
-
-/// A text-only button, so actions stay quieter than the rows they act on.
-fn quiet_button(
-    theme: &Theme,
-    id: impl Into<ElementId>,
-    label: &'static str,
-    on_click: impl Fn(&mut Window, &mut App) + 'static,
-) -> impl IntoElement {
-    let hover = theme.text;
-    div()
-        .id(id)
-        .flex_none()
-        .px(px(4.0))
-        .py(px(6.0))
-        .text_size(px(12.5))
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(theme.text_secondary)
-        .cursor_pointer()
-        .hover(move |s| s.text_color(hover))
-        .on_mouse_down(MouseButton::Left, move |_event, window, cx| {
-            cx.stop_propagation();
-            on_click(window, cx);
-        })
-        .child(label)
-}
-
-fn row(theme: &Theme, index: usize) -> gpui::Div {
-    div()
-        .flex()
-        .items_center()
-        .gap(px(12.0))
-        .px(px(16.0))
-        .py(px(11.0))
-        .when(index > 0, |el| el.border_t_1().border_color(theme.border))
-}
-
-fn row_text(theme: &Theme, title: String, line: String, line_color: gpui::Hsla) -> gpui::Div {
-    div()
-        .flex_1()
-        .min_w_0()
-        .flex()
-        .flex_col()
-        .gap(px(2.0))
-        .child(
-            div()
-                .truncate()
-                .text_size(px(14.0))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(theme.text)
-                .child(title),
-        )
-        .child(
-            div()
-                .truncate()
-                .text_size(px(12.5))
-                .text_color(line_color)
-                .child(line),
-        )
 }
 
 /// A machine asking to join, shown on the page and in the Add server dialog.
@@ -409,29 +311,18 @@ fn server_row(
 
 fn fact(theme: &Theme, index: usize, label: &'static str, value: String) -> gpui::Div {
     row(theme, index)
+        .min_h(px(44.0))
         .justify_between()
-        .text_size(px(13.0))
-        .child(div().text_color(theme.text_secondary).child(label))
+        .child(note(theme, label))
         .child(
             div()
                 .min_w_0()
                 .truncate()
+                .text_size(px(13.5))
+                .font_weight(FontWeight::MEDIUM)
                 .text_color(theme.text)
                 .child(value),
         )
-}
-
-fn switch(theme: &Theme, on: bool) -> gpui::Div {
-    div()
-        .flex_none()
-        .w(px(32.0))
-        .h(px(18.0))
-        .p(px(2.0))
-        .rounded_full()
-        .flex()
-        .when(on, |el| el.justify_end().bg(theme.success))
-        .when(!on, |el| el.bg(theme.border_strong))
-        .child(div().size(px(14.0)).rounded_full().bg(theme.text))
 }
 
 fn internet_section(
@@ -536,10 +427,43 @@ fn internet_section(
                 )),
         );
 
+        let mut index = 2;
+        if let Some(fallback) = status.fallback.filter(|_| !status.via.is_empty()) {
+            let name = chosen.map_or("that server", |p| p.name.as_str());
+            let line = if status.offline {
+                format!("{name} is offline, so {} is going direct for now", s.name)
+            } else {
+                "Sites may block you while it is direct".to_string()
+            };
+            let act = page.on_internet.clone();
+            let id = s.id.clone();
+            body = body.child(
+                row(theme, index)
+                    .child(row_text(
+                        theme,
+                        format!("Use direct when {name} is offline"),
+                        line,
+                        theme.text_secondary,
+                    ))
+                    .child(
+                        switch(theme, fallback)
+                            .id("internet-fallback")
+                            .cursor_pointer()
+                            .when(!enabled, |el| el.opacity(0.5))
+                            .on_click(move |_, window, cx| {
+                                if enabled {
+                                    act(id.clone(), InternetAction::Fallback(!fallback), window, cx)
+                                }
+                            }),
+                    ),
+            );
+            index += 1;
+        }
+
         let act = page.on_internet.clone();
         let id = s.id.clone();
         body = body.child(
-            row(theme, 2)
+            row(theme, index)
                 .child(row_text(
                     theme,
                     "Check the connection".to_string(),
@@ -594,28 +518,14 @@ fn server_page(
 ) -> gpui::Div {
     let s = &d.row;
     let back = page.on_back.clone();
-    let header = div()
-        .flex()
-        .items_center()
-        .gap(px(8.0))
-        .child(
-            div()
-                .id("server-back")
-                .flex_none()
-                .p(px(4.0))
-                .cursor_pointer()
-                .on_click(move |_, window, cx| back(window, cx))
-                .child(app_icon(IconName::ArrowLeft, 16.0, theme.text_secondary)),
-        )
-        .child(
-            div()
-                .min_w_0()
-                .truncate()
-                .text_size(px(16.0))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(theme.text)
-                .child(s.name.clone()),
-        );
+    let back = icon_button_labelled(
+        theme,
+        "server-back",
+        IconName::ArrowLeft,
+        "Account",
+        false,
+        move |w, cx| back(w, cx),
+    );
     let status = match s.live {
         ServerLive::Checking => "Checking…",
         ServerLive::Online => "Online",
@@ -666,63 +576,297 @@ fn server_page(
     let enabled = s.live == ServerLive::Online && d.update != ServerUpdateState::Busy;
     let update = page.on_update.clone();
     let update_id = s.id.clone();
-    let update_button = if enabled {
-        button(theme, "server-update", label, apply, move |w, cx| {
+    let update_button = button(theme, "server-update", label, apply, move |w, cx| {
+        if enabled {
             update(update_id.clone(), apply, w, cx)
-        })
-        .into_any_element()
+        }
+    })
+    .when(!enabled, |el| el.opacity(0.5));
+    let version = if d.build.is_empty() {
+        "Installed build unknown".to_string()
     } else {
-        div()
-            .opacity(0.5)
-            .child(button(theme, "server-update", label, apply, |_, _| {}))
-            .into_any_element()
+        format!("Installed build {}", d.build)
     };
+    let software = card(theme).child(
+        row(theme, 0)
+            .child(row_text(
+                theme,
+                note.unwrap_or_else(|| "Software update".to_string()),
+                version,
+                theme.text_secondary,
+            ))
+            .child(update_button),
+    );
+
     let rename = page.on_rename.clone();
     let rename_id = s.id.clone();
     let remove = page.on_remove.clone();
     let remove_id = s.id.clone();
-
-    div()
-        .flex()
-        .flex_col()
-        .gap(px(16.0))
-        .child(header)
-        .child(facts)
-        .child(internet_section(theme, d, page, menu))
+    let manage = card(theme)
         .child(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(8.0))
-                .child(update_button)
-                .children(note.map(|text| {
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .text_size(px(12.5))
-                        .text_color(theme.text_secondary)
-                        .child(text)
-                })),
-        )
-        .child(
-            div()
-                .flex()
-                .gap(px(8.0))
+            row(theme, 0)
+                .child(row_text(
+                    theme,
+                    "Rename server",
+                    "Change how it appears on your devices",
+                    theme.text_secondary,
+                ))
                 .child(button(
                     theme,
                     "server-rename",
                     "Rename",
                     false,
                     move |w, cx| rename(rename_id.clone(), w, cx),
+                )),
+        )
+        .child(
+            row(theme, 1)
+                .child(row_text(
+                    theme,
+                    "Remove server",
+                    "It stops accepting this account. Run console login on it to add it again.",
+                    theme.text_secondary,
                 ))
-                .child(button(
+                .child(danger_button(
                     theme,
                     "server-remove",
                     "Remove",
-                    false,
                     move |w, cx| remove(remove_id.clone(), w, cx),
                 )),
-        )
+        );
+
+    ui_page(
+        theme,
+        s.name.clone(),
+        "One of your servers.",
+        Some(back.into_any_element()),
+    )
+    .child(facts)
+    .child(internet_section(theme, d, page, menu))
+    .child(section(theme, "Software", None::<gpui::Div>, software))
+    .child(section(theme, "Manage", None::<gpui::Div>, manage))
+}
+
+fn skills_row(theme: &Theme, summary: &str, open: &OnClick) -> gpui::Div {
+    let open = open.clone();
+    section(
+        theme,
+        "Skills",
+        None::<gpui::Div>,
+        card(theme).child(
+            row(theme, 0)
+                .id("open-skills")
+                .cursor_pointer()
+                .on_mouse_down(gpui::MouseButton::Left, move |_, w, cx| open(w, cx))
+                .child(row_text(
+                    theme,
+                    "Account skills",
+                    summary.to_string(),
+                    theme.text_secondary,
+                ))
+                .child(app_icon(IconName::ChevronRight, 16.0, theme.text_secondary)),
+        ),
+    )
+}
+
+fn skills_page(theme: &Theme, s: &SkillsPage, page: &AccountPage) -> gpui::Div {
+    let back = page.on_skills_back.clone();
+    let back = icon_button_labelled(
+        theme,
+        "skills-back",
+        IconName::ArrowLeft,
+        "Account",
+        false,
+        move |w, cx| back(w, cx),
+    );
+    let refresh = page.on_refresh.clone();
+    let refresh = quiet_button(
+        theme,
+        "skills-refresh",
+        if page.loading {
+            "Refreshing…"
+        } else {
+            "Refresh"
+        },
+        move |w, cx| refresh(w, cx),
+    );
+    let mut list = card(theme);
+    for (i, skill) in s.skills.iter().enumerate() {
+        let select = page.on_skill_select.clone();
+        let key = skill.key.clone();
+        let dot = if skill.synced {
+            theme.success
+        } else {
+            theme.warning
+        };
+        list = list.child(
+            row(theme, i)
+                .id(ElementId::from(format!("skill-{}", skill.key)))
+                .cursor_pointer()
+                .when(s.selected.as_deref() == Some(skill.key.as_str()), |el| {
+                    el.bg(theme.overlay_strong)
+                })
+                .on_mouse_down(gpui::MouseButton::Left, move |_, w, cx| {
+                    select(key.clone(), w, cx)
+                })
+                .child(row_text(
+                    theme,
+                    skill.name.clone(),
+                    skill.description.clone(),
+                    theme.text_secondary,
+                ))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(6.0))
+                        .text_size(px(12.0))
+                        .text_color(theme.text_secondary)
+                        .child(div().w(px(7.0)).h(px(7.0)).rounded_full().bg(dot))
+                        .child(skill.servers.clone()),
+                ),
+        );
+    }
+    if s.skills.is_empty() {
+        list = list.child(
+            row(theme, 0)
+                .text_size(px(12.5))
+                .text_color(theme.text_secondary)
+                .child("No skills yet. Add one to ~/.agents/skills on any server."),
+        );
+    }
+    let left = div()
+        .flex()
+        .flex_col()
+        .gap(px(14.0))
+        .flex_1()
+        .min_w_0()
+        .child(list);
+    let fact = |label: &'static str, value: String| {
+        div()
+            .flex()
+            .justify_between()
+            .gap(px(12.0))
+            .text_size(px(12.0))
+            .child(div().text_color(theme.text_tertiary).child(label))
+            .child(div().text_color(theme.text).child(value))
+    };
+    let panel = s
+        .selected
+        .as_ref()
+        .and_then(|k| s.skills.iter().find(|x| &x.key == k))
+        .map(|skill| {
+            let delete = page.on_skill_delete.clone();
+            let close = page.on_skill_close.clone();
+            let key = skill.key.clone();
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(14.0))
+                .w(px(300.0))
+                .flex_none()
+                .p(px(18.0))
+                .rounded(px(12.0))
+                .border_1()
+                .border_color(theme.border)
+                .bg(theme.raised)
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(10.0))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .text_size(px(16.0))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(theme.text)
+                                .child(skill.name.clone()),
+                        )
+                        .child(
+                            div()
+                                .id("skill-close")
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .w(px(28.0))
+                                .h(px(28.0))
+                                .rounded(px(8.0))
+                                .cursor_pointer()
+                                .hover(|s| s.bg(theme.overlay_strong))
+                                .on_mouse_down(gpui::MouseButton::Left, move |_, w, cx| {
+                                    close(w, cx)
+                                })
+                                .child(app_icon(IconName::X, 14.0, theme.text_secondary)),
+                        ),
+                )
+                .child(note(theme, skill.description.clone()))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(10.0))
+                        .pt(px(14.0))
+                        .border_t_1()
+                        .border_color(theme.border)
+                        .child(fact("Version", skill.version.clone()))
+                        .child(fact("Last changed", skill.changed.clone()))
+                        .child(fact("On servers", skill.servers.clone())),
+                )
+                .child(note(
+                    theme,
+                    "To change a skill, edit its file on any server.",
+                ))
+                .child(danger_button(
+                    theme,
+                    "skill-delete",
+                    "Delete",
+                    move |w, cx| delete(key.clone(), w, cx),
+                ))
+        });
+    let summary = if page.skills_summary.is_empty() {
+        String::new()
+    } else {
+        page.skills_summary.clone()
+    };
+    let actions = div()
+        .flex()
+        .items_center()
+        .gap(px(8.0))
+        .child(back)
+        .child(refresh);
+    ui_page(theme, "Skills", summary, Some(actions.into_any_element())).child(
+        div()
+            .flex()
+            .items_start()
+            .gap(px(20.0))
+            .child(left)
+            .children(panel),
+    )
+}
+
+fn skills_import_modal(theme: &Theme, lines: &[String], done: &OnClick) -> gpui::AnyElement {
+    let done = done.clone();
+    let mut body = div().flex().flex_col().gap(px(8.0));
+    for line in lines {
+        body = body.child(note(theme, line.clone()));
+    }
+    super::Modal {
+        title: "Found skills on your servers".to_string(),
+        width: 420.0,
+        content: body.into_any_element(),
+        footer: div()
+            .flex()
+            .justify_end()
+            .child(button(theme, "skills-import-done", "Got it", true, {
+                let done = done.clone();
+                move |w, cx| done(w, cx)
+            }))
+            .into_any_element(),
+        on_close: done,
+    }
+    .into_any_element()
 }
 
 fn device_row(
@@ -785,66 +929,59 @@ impl RenderOnce for AccountPage {
                 .into_any_element();
         }
 
+        if let Some(skills) = &self.skills_page {
+            let import = skills
+                .import
+                .as_ref()
+                .map(|lines| skills_import_modal(&theme, lines, &self.on_skill_import_done));
+            return div()
+                .child(skills_page(&theme, skills, &self))
+                .children(import)
+                .into_any_element();
+        }
+
         let refresh = self.on_refresh.clone();
         let sign_out = self.on_sign_out.clone();
-        let profile = div()
-            .flex()
-            .items_center()
-            .gap(px(12.0))
-            .px(px(4.0))
-            .child(
-                div()
-                    .flex_none()
-                    .size(px(44.0))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded_full()
-                    .bg(theme.raised)
-                    .text_size(px(15.0))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(theme.text)
-                    .child(initials(&self.name)),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .gap(px(2.0))
-                    .child(
-                        div()
-                            .truncate()
-                            .text_size(px(16.0))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(theme.text)
-                            .child(self.name.clone()),
-                    )
-                    .child(
-                        div()
-                            .truncate()
-                            .text_size(px(12.5))
-                            .text_color(theme.text_secondary)
-                            .child(self.email.clone()),
-                    ),
-            )
-            .child(quiet_button(
-                &theme,
-                "account-refresh",
-                if self.loading {
-                    "Refreshing…"
-                } else {
-                    "Refresh"
-                },
-                move |w, cx| refresh(w, cx),
-            ))
-            .child(quiet_button(
-                &theme,
-                "account-sign-out",
-                "Sign out",
-                move |w, cx| sign_out(w, cx),
-            ));
+        let skills_section = skills_row(&theme, &self.skills_summary, &self.on_skills);
+        let profile = card(&theme).child(
+            row(&theme, 0)
+                .child(
+                    div()
+                        .flex_none()
+                        .size(px(48.0))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded_full()
+                        .bg(theme.overlay_strong)
+                        .text_size(px(15.0))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(theme.text)
+                        .child(initials(&self.name)),
+                )
+                .child(row_text(
+                    &theme,
+                    self.name.clone(),
+                    self.email.clone(),
+                    theme.text_secondary,
+                ))
+                .child(quiet_button(
+                    &theme,
+                    "account-refresh",
+                    if self.loading {
+                        "Refreshing…"
+                    } else {
+                        "Refresh"
+                    },
+                    move |w, cx| refresh(w, cx),
+                ))
+                .child(quiet_button(
+                    &theme,
+                    "account-sign-out",
+                    "Sign out",
+                    move |w, cx| sign_out(w, cx),
+                )),
+        );
 
         let server_rows: Vec<gpui::AnyElement> = if self.servers.is_empty() {
             vec![
@@ -899,28 +1036,31 @@ impl RenderOnce for AccountPage {
             )
         });
 
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(20.0))
-            .child(profile)
-            .when_some(self.error.clone(), |el, error| {
-                el.child(
-                    div()
-                        .px(px(4.0))
-                        .text_size(px(12.5))
-                        .text_color(theme.danger)
-                        .child(error),
-                )
-            })
-            .children(
-                self.pending
-                    .iter()
-                    .map(|p| pending_card(&theme, p, &self.on_resolve)),
+        ui_page(
+            &theme,
+            "Account",
+            "Your profile, servers and signed-in devices.",
+            None,
+        )
+        .child(profile)
+        .when_some(self.error.clone(), |el, error| {
+            el.child(
+                div()
+                    .px(px(4.0))
+                    .text_size(px(12.5))
+                    .text_color(theme.danger)
+                    .child(error),
             )
-            .child(servers)
-            .children(devices_section)
-            .into_any_element()
+        })
+        .children(
+            self.pending
+                .iter()
+                .map(|p| pending_card(&theme, p, &self.on_resolve)),
+        )
+        .child(servers)
+        .child(skills_section)
+        .children(devices_section)
+        .into_any_element()
     }
 }
 
@@ -945,13 +1085,6 @@ fn field(theme: &Theme, label: &'static str, input: Entity<ComposerInput>) -> gp
                 .bg(theme.canvas)
                 .child(input),
         )
-}
-
-fn note(theme: &Theme, text: impl Into<gpui::SharedString>) -> gpui::Div {
-    div()
-        .text_size(px(12.5))
-        .text_color(theme.text_secondary)
-        .child(text.into())
 }
 
 /// Add a server: a command with a one-time code that joins straight away, or a

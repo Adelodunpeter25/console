@@ -145,7 +145,14 @@ fun DevicesScreen(
         if (!pageReady) return@LaunchedEffect
         val dev = selectedDevice
         if (dev != null && dev.isBooted) {
-            val streamUrl = repo.getStreamUrl(serverId ?: return@LaunchedEffect, dev.id, dev.platform)
+            val streamUrl =
+                try {
+                    repo.getStreamUrl(serverId ?: return@LaunchedEffect, dev.id, dev.platform)
+                } catch (e: com.console.mobile.data.api.ApiException) {
+                    android.util.Log.w("DevicesScreen", "Device stream not started", e)
+                    streamStatus = "Stream unavailable. ${e.message}"
+                    return@LaunchedEffect
+                }
             val config =
                 buildJsonObject {
                     put("streamUrl", streamUrl)

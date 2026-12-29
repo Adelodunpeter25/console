@@ -1,5 +1,5 @@
 use crate::types::ApiResponse;
-use crate::types::mcp::McpServerConfig;
+use crate::types::mcp::{McpServerConfig, McpToolInfo};
 use crate::utils::HttpTransport;
 use anyhow::{Context, Result, anyhow};
 
@@ -13,8 +13,10 @@ impl McpService {
         Self { transport }
     }
 
+    /// Lists the servers with a tool count each; `server_tools` loads the
+    /// tools of one. Servers from before `tools=0` send every tool here.
     pub async fn list_servers(&self) -> Result<Vec<McpServerConfig>> {
-        let url = self.transport.url("/api/mcp/servers").await;
+        let url = self.transport.url("/api/mcp/servers?tools=0").await;
         let resp = self
             .transport
             .client()
@@ -41,6 +43,43 @@ impl McpService {
         }
         // An empty list is not an error; the settings page just renders it.
         Ok(body.data.unwrap_or_default())
+    }
+
+    pub async fn server_tools(&self, id: &str) -> Result<Vec<McpToolInfo>> {
+        #[derive(serde::Deserialize)]
+        struct Detail {
+            #[serde(default)]
+            tools: Vec<McpToolInfo>,
+        }
+        let url = self
+            .transport
+            .url(&format!("/api/mcp/servers/{}", id))
+            .await;
+        let resp = self
+            .transport
+            .client()
+            .get(&url)
+            .headers(self.transport.build_headers().await)
+            .send()
+            .await
+            .context("failed to load MCP tools")?;
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let body = resp.text().await.unwrap_or_default();
+            anyhow::bail!("failed to load MCP tools: {} {}", status, body);
+        }
+        let body: ApiResponse<Detail> = self
+            .transport
+            .decode_json(resp)
+            .await
+            .context("failed to decode MCP tools response")?;
+        if !body.success {
+            anyhow::bail!(
+                body.error
+                    .unwrap_or_else(|| "failed to load MCP tools".into())
+            );
+        }
+        Ok(body.data.map(|detail| detail.tools).unwrap_or_default())
     }
 
     pub async fn save_server(&self, server: &McpServerConfig) -> Result<McpServerConfig> {

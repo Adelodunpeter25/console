@@ -42,6 +42,8 @@ class CatalogFixtureTest {
         assertEquals("OpenAI", codex.description)
         assertEquals("oauth", codex.auth_method)
         assertEquals(2, codex.models.size)
+        assertEquals(true, codex.connected)
+        assertEquals(false, entries[1].connected)
         val gpt5 = codex.models[0]
         assertEquals("gpt-5", gpt5.id)
         // uint32 counts stay JSON numbers.

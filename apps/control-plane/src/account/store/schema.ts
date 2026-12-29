@@ -1,4 +1,4 @@
-const VERSION = 1;
+const VERSION = 3;
 
 /** Creates and migrates the account tables. Skipped on wake once the version is stored. */
 export function migrate(storage: DurableObjectStorage): void {
@@ -23,6 +23,14 @@ export function migrate(storage: DurableObjectStorage): void {
 			id TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '', platform TEXT NOT NULL DEFAULT '',
 			created_at INTEGER NOT NULL, last_used_at INTEGER NOT NULL, revoked_at INTEGER
 		);
+		CREATE TABLE IF NOT EXISTS skills (
+			name_key TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', content TEXT NOT NULL,
+			checksum TEXT NOT NULL, version INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+			updated_by TEXT NOT NULL DEFAULT '', deleted_at INTEGER
+		);
+		CREATE TABLE IF NOT EXISTS skill_servers (
+			server_id TEXT PRIMARY KEY, applied TEXT NOT NULL DEFAULT '{}', synced_at INTEGER NOT NULL
+		);
 		CREATE TABLE IF NOT EXISTS enroll_requests (
 			id TEXT PRIMARY KEY, poll_hash TEXT NOT NULL, secret_hash TEXT NOT NULL, machine_name TEXT NOT NULL,
 			platform TEXT NOT NULL, ip TEXT NOT NULL, check_code TEXT NOT NULL, created_at INTEGER NOT NULL,
@@ -30,11 +38,13 @@ export function migrate(storage: DurableObjectStorage): void {
 		);`);
 	const addColumn = (table: string, column: string, type: string) => {
 		const columns = sql.exec<{ name: string }>(`PRAGMA table_info(${table})`).toArray();
-		if (!columns.some((c) => c.name === column)) sql.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+		if (!columns.some((c) => c.name === column))
+			sql.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
 	};
 	addColumn("auth_sessions", "device_id", "TEXT NOT NULL DEFAULT ''");
 	addColumn("auth_sessions", "last_used_at", "INTEGER NOT NULL DEFAULT 0");
 	addColumn("servers", "relay_name", "TEXT NOT NULL DEFAULT ''");
 	addColumn("servers", "share_internet", "INTEGER NOT NULL DEFAULT 0");
+	addColumn("devices", "push_token", "TEXT NOT NULL DEFAULT ''");
 	storage.kv.put("schema", VERSION);
 }

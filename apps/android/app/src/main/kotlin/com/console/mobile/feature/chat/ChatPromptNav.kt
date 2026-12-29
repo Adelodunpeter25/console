@@ -16,13 +16,13 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -30,7 +30,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.console.mobile.core.util.formatTimeAgo
 import com.console.mobile.data.model.SessionPrompt
+import com.console.mobile.ui.components.common.new.ActionButton
+import com.console.mobile.ui.components.common.new.Banner
 import com.console.mobile.ui.components.common.new.BaseSheet
+import com.console.mobile.ui.components.common.new.LoadingState
 import com.console.mobile.ui.theme.NewTheme
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.ArrowNarrowDown
@@ -55,12 +58,12 @@ internal fun ChatScrollPill(
                 .height(36.dp)
                 .clip(shape)
                 .background(NewTheme.Raised)
-                .border(1.dp, Color.White.copy(alpha = 0.1f), shape),
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         PillSection(TablerIcons.Outline.ListIcon, "Jump to prompt", onOpenPrompts)
         if (showScrollToBottom) {
-            Box(modifier = Modifier.width(1.dp).height(15.dp).background(Color.White.copy(alpha = 0.1f)))
+            Box(modifier = Modifier.width(1.dp).height(15.dp).background(MaterialTheme.colorScheme.outlineVariant))
             PillSection(TablerIcons.Outline.ArrowNarrowDown, "Scroll to bottom", onScrollToBottom)
         }
     }
@@ -90,6 +93,8 @@ private fun PillSection(
 @Composable
 internal fun PromptsSheet(
     prompts: List<SessionPrompt>?,
+    failed: Boolean,
+    onRetry: () -> Unit,
     onSelect: (fromEnd: Int) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -110,7 +115,12 @@ internal fun PromptsSheet(
             }
         }
         if (prompts == null) {
-            Text("Loading…", color = NewTheme.TextMuted, fontSize = 15.sp, modifier = Modifier.padding(4.dp))
+            if (failed) {
+                Banner("Couldn't load prompts")
+                ActionButton("Retry", onRetry, modifier = Modifier.fillMaxWidth().padding(top = 12.dp))
+            } else {
+                LoadingState()
+            }
             return@BaseSheet
         }
         val listState = rememberLazyListState(initialFirstVisibleItemIndex = (prompts.size - 1).coerceAtLeast(0))

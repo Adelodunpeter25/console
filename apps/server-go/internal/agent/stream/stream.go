@@ -5,6 +5,9 @@ package stream
 
 import "sync"
 
+// keepCapacity is the largest queue array kept once it has been read.
+const keepCapacity = 1024
+
 type Stream[T any] struct {
 	mu       sync.Mutex
 	events   []T
@@ -67,6 +70,24 @@ func (s *Stream[T]) Complete() {
 	s.mu.Unlock()
 }
 
+// releaseLocked drops the event just handed out. A run can emit hundreds of
+// thousands, so the queue keeps only those still waiting to be read.
+func (s *Stream[T]) releaseLocked() {
+	var zero T
+	s.events[s.idx] = zero
+	s.idx++
+	switch {
+	case s.idx == len(s.events):
+		s.events, s.idx = s.events[:0], 0
+		if cap(s.events) > keepCapacity {
+			s.events = nil
+		}
+	case s.idx >= keepCapacity && s.idx*2 >= len(s.events):
+		// Copied, not shifted in place, so the larger array is freed too.
+		s.events, s.idx = append([]T(nil), s.events[s.idx:]...), 0
+	}
+}
+
 // Next returns the next event; ok=false when the stream is drained or
 // failed. err is non-nil only when Fail was called.
 func (s *Stream[T]) Next() (event T, err error, ok bool) {
@@ -74,7 +95,7 @@ func (s *Stream[T]) Next() (event T, err error, ok bool) {
 		s.mu.Lock()
 		if s.idx < len(s.events) {
 			event = s.events[s.idx]
-			s.idx++
+			s.releaseLocked()
 			s.mu.Unlock()
 			return event, nil, true
 		}

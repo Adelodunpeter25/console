@@ -38,6 +38,10 @@ func (s *Service) Discover(cwd string) []Skill {
 		}
 	}
 
+	for _, skill := range loadSkillsFromDir(filepath.Join(home, ".console", "sync")) {
+		byName[skill.Name] = skill
+	}
+
 	// Farthest ancestor first, so the closest project dir wins a name clash.
 	ancestors := systemprompt.AncestorDirs(cwd, "")
 	slices.Reverse(ancestors)

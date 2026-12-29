@@ -6,7 +6,9 @@
 <style>
   html, body { margin: 0; padding: 0; height: 100%; width: 100%; background: #0c0c0e; overflow: hidden; user-select: none; -webkit-user-select: none; }
   #stage { position: fixed; top: 0; left: 0; right: 0; bottom: 0; display: flex; align-items: center; justify-content: center; }
-  img { flex: none; display: block; -webkit-user-drag: none; cursor: default; outline: none; }
+  img { flex: none; display: block; -webkit-user-drag: none; cursor: default; outline: none; touch-action: none; }
+  /* Offscreen but focusable, so the phone's keyboard has a field to type into. */
+  #typer { position: fixed; left: 0; bottom: 0; width: 1px; height: 1px; opacity: 0; border: 0; padding: 0; background: transparent; color: transparent; caret-color: transparent; }
   /* An empty picture box gets an outline drawn around it. */
   img:not([src]) { visibility: hidden; }
   #status { display: none; position: absolute; left: 8px; bottom: 8px; font: 11px/1.4 -apple-system, system-ui, sans-serif; color: rgba(255,255,255,.9); background: rgba(180,30,30,.85); padding: 4px 8px; border-radius: 6px; pointer-events: none; }
@@ -18,6 +20,7 @@
 <body>
 <div id="stage">
   <img id="screen" alt="" />
+  <input id="typer" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-hidden="true" tabindex="-1" />
   <div id="status"></div>
 </div>
 <script>
@@ -33,6 +36,23 @@
   let sawPing = false;
   let stallTimer = null;
   let streamW = 1280, streamH = 800;
+  const typer = document.getElementById('typer');
+  // Who is driving the page: 'agent', 'you' or 'other'.
+  let control = 'agent';
+
+  function post(msg) {
+    const text = JSON.stringify(msg);
+    if (window.AndroidBridge && window.AndroidBridge.postMessage) {
+      try { window.AndroidBridge.postMessage(text); } catch(e) {}
+    }
+    if (window.ipc && window.ipc.postMessage) {
+      try { window.ipc.postMessage(text); } catch(e) {}
+    }
+  }
+
+  function send(msg) {
+    if (ws && ws.readyState === 1) ws.send(JSON.stringify(msg));
+  }
 
   function postStatus(s) {
     if (s === reportedStatus) return;
@@ -106,6 +126,10 @@
 
   // Drops the connection but leaves the last picture up, for a hidden viewer.
   function pause() {
+    // A viewer that goes away gives the browser back at once, not after the
+    // server's wait for a reconnect.
+    if (control === 'you') send({ type: 'release' });
+    control = 'agent';
     if (retry) { clearTimeout(retry); retry = null; }
     if (stallTimer) { clearInterval(stallTimer); stallTimer = null; }
     currentUrl = null;
@@ -148,6 +172,12 @@
           } else if (msg.type === 'size' && msg.width > 0 && msg.height > 0) {
             streamW = msg.width; streamH = msg.height;
             resizeImg();
+          } else if (msg.type === 'control') {
+            control = msg.state === 'you' || msg.state === 'other' ? msg.state : 'agent';
+            if (control !== 'you') typer.blur();
+            post({ type: 'control', state: control });
+          } else if (msg.type === 'error') {
+            post({ type: 'error', message: msg.message });
           }
         } catch(e) {}
       }
@@ -170,6 +200,100 @@
       }
     }, 1000);
   }
+
+  // A place on the picture as fractions of it, or null outside it.
+  function at(ev) {
+    const r = img.getBoundingClientRect();
+    if (!r.width || !r.height) return null;
+    const x = (ev.clientX - r.left) / r.width, y = (ev.clientY - r.top) / r.height;
+    return x >= 0 && x <= 1 && y >= 0 && y <= 1 ? { x: x, y: y } : null;
+  }
+
+  function mods(ev) {
+    return (ev.altKey ? 1 : 0) | (ev.ctrlKey ? 2 : 0) | (ev.metaKey ? 4 : 0) | (ev.shiftKey ? 8 : 0);
+  }
+
+  // One finger: a tap is a click, a drag scrolls. Dragging the page like a
+  // phone page is what a thumb expects, so a press that moves is not a click.
+  let touch = null;
+  const SLOP = 8;
+  img.addEventListener('pointerdown', function (ev) {
+    if (control !== 'you') return;
+    img.setPointerCapture(ev.pointerId);
+    touch = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, lastY: ev.clientY, lastX: ev.clientX, moved: false, mouse: ev.pointerType === 'mouse', pos: at(ev), time: Date.now() };
+    if (touch.mouse && touch.pos) send({ type: 'mouse', kind: 'down', x: touch.pos.x, y: touch.pos.y, clicks: 1, button: ev.button === 2 ? 'right' : 'left', modifiers: mods(ev) });
+  });
+  img.addEventListener('pointermove', function (ev) {
+    if (control !== 'you' || !touch || touch.id !== ev.pointerId) return;
+    if (touch.mouse) {
+      const p = at(ev);
+      if (p) send({ type: 'mouse', kind: 'move', x: p.x, y: p.y, button: 'left' });
+      return;
+    }
+    if (!touch.moved && Math.hypot(ev.clientX - touch.x, ev.clientY - touch.y) < SLOP) return;
+    touch.moved = true;
+    const p = at(ev) || touch.pos;
+    if (p) send({ type: 'wheel', x: p.x, y: p.y, dx: touch.lastX - ev.clientX, dy: touch.lastY - ev.clientY });
+    touch.lastX = ev.clientX; touch.lastY = ev.clientY;
+  });
+  function endPointer(ev) {
+    if (!touch || touch.id !== ev.pointerId) return;
+    const t = touch;
+    touch = null;
+    if (control !== 'you') return;
+    if (t.mouse) {
+      const p = at(ev) || t.pos;
+      if (p) send({ type: 'mouse', kind: 'up', x: p.x, y: p.y, clicks: 1, button: ev.button === 2 ? 'right' : 'left', modifiers: mods(ev) });
+      return;
+    }
+    if (t.moved || ev.type === 'pointercancel' || !t.pos) return;
+    send({ type: 'mouse', kind: 'move', x: t.pos.x, y: t.pos.y });
+    send({ type: 'mouse', kind: 'down', x: t.pos.x, y: t.pos.y, clicks: 1, button: 'left' });
+    send({ type: 'mouse', kind: 'up', x: t.pos.x, y: t.pos.y, clicks: 1, button: 'left' });
+    // A tap may have landed on a field; the keyboard follows it.
+    typer.focus({ preventScroll: true });
+  }
+  img.addEventListener('pointerup', endPointer);
+  img.addEventListener('pointercancel', endPointer);
+  img.addEventListener('wheel', function (ev) {
+    if (control !== 'you') return;
+    const p = at(ev);
+    if (!p) return;
+    ev.preventDefault();
+    send({ type: 'wheel', x: p.x, y: p.y, dx: ev.deltaX, dy: ev.deltaY, modifiers: mods(ev) });
+  }, { passive: false });
+
+  // Keys. A phone keyboard reports 'Unidentified' for letters, so typed text is
+  // sent from the input event instead and only named keys travel as keys.
+  const KEYCODES = { Backspace: 8, Tab: 9, Enter: 13, Escape: 27, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, Delete: 46 };
+  typer.addEventListener('keydown', function (ev) {
+    if (control !== 'you') return;
+    const named = KEYCODES[ev.key];
+    if (!named && !(ev.ctrlKey || ev.metaKey)) return;
+    ev.preventDefault();
+    send({ type: 'key', kind: 'down', key: ev.key, code: ev.code, keyCode: named || ev.keyCode, modifiers: mods(ev) });
+  });
+  typer.addEventListener('keyup', function (ev) {
+    if (control !== 'you') return;
+    const named = KEYCODES[ev.key];
+    if (!named && !(ev.ctrlKey || ev.metaKey)) return;
+    ev.preventDefault();
+    send({ type: 'key', kind: 'up', key: ev.key, code: ev.code, keyCode: named || ev.keyCode, modifiers: mods(ev) });
+  });
+  typer.addEventListener('input', function (ev) {
+    if (control === 'you' && !ev.isComposing && typer.value) send({ type: 'text', text: typer.value });
+    if (!ev.isComposing) typer.value = '';
+  });
+  typer.addEventListener('compositionend', function () {
+    if (control === 'you' && typer.value) send({ type: 'text', text: typer.value });
+    typer.value = '';
+  });
+  typer.addEventListener('paste', function (ev) {
+    if (control !== 'you') return;
+    ev.preventDefault();
+    const text = ev.clipboardData && ev.clipboardData.getData('text');
+    if (text) send({ type: 'text', text: text });
+  });
 
   // Auto-connect when loaded directly from the server (desktop webview).
   if (window.location.protocol === 'http:' || (window.location.protocol === 'https:' && window.location.host !== 'appassets.androidplatform.net')) {
@@ -200,7 +324,16 @@
       connect(url);
     },
     stop: stop,
-    pause: pause
+    pause: pause,
+    // The app's buttons.
+    take: function () { send({ type: 'take' }); },
+    release: function () { send({ type: 'release' }); typer.blur(); },
+    handBack: function () { send({ type: 'handback' }); typer.blur(); },
+    back: function () { send({ type: 'nav', kind: 'back' }); },
+    forward: function () { send({ type: 'nav', kind: 'forward' }); },
+    reload: function () { send({ type: 'nav', kind: 'reload' }); },
+    go: function (address) { send({ type: 'nav', kind: 'go', text: address }); },
+    keyboard: function (show) { if (control === 'you') { if (show) typer.focus({ preventScroll: true }); else typer.blur(); } }
   };
 })();
 </script>

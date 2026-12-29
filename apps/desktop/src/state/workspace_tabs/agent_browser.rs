@@ -116,19 +116,18 @@ impl ConsoleDesktopApp {
             .insert(session_id.to_string(), preview);
     }
 
-    /// The Watch Browser pill: brings a hidden card back, and opens the full
-    /// tab once the card is already there.
+    /// The Watch Browser pill: brings a closed or tucked card back.
     pub(crate) fn watch_agent_browser(&mut self, session_id: &str, cx: &mut Context<Self>) {
-        let open = self
-            .agent_browser_previews
+        self.show_agent_browser_preview(session_id, cx);
+        cx.notify();
+    }
+
+    /// Whether the floating card or the full tab already shows this chat's browser.
+    pub(crate) fn agent_browser_on_screen(&self, session_id: &str, cx: &Context<Self>) -> bool {
+        self.agent_browser_previews
             .get(session_id)
-            .is_some_and(|preview| preview.read(cx).mode() == console_ui::PreviewMode::Open);
-        if open || self.agent_browser_tab_visible(session_id) {
-            self.open_agent_browser_tab(session_id, cx);
-        } else {
-            self.show_agent_browser_preview(session_id, cx);
-            cx.notify();
-        }
+            .is_some_and(|preview| preview.read(cx).mode() == console_ui::PreviewMode::Open)
+            || self.agent_browser_tab_visible(session_id)
     }
 
     fn agent_browser_tab_visible(&self, session_id: &str) -> bool {
@@ -202,40 +201,5 @@ impl ConsoleDesktopApp {
             });
         })
         .detach();
-    }
-    /// Whether a chat tab for this session is open in any workspace.
-    pub(crate) fn session_is_open(&self, session_id: &str) -> bool {
-        let mut roots: Vec<&console_core::WorkspaceNode> = vec![&self.workspace_root];
-        roots.extend(self.project_workspace_roots.values());
-        roots.iter().any(|root| {
-            root.leaves().iter().any(|leaf| {
-                leaf.tabs.iter().any(|tab| match tab {
-                    WorkspaceTabConfig::Chat {
-                        session_id: sid, ..
-                    } => sid == session_id,
-                    _ => false,
-                })
-            })
-        })
-    }
-
-    /// The pane showing a chat, for its run state. Falls back to the main
-    /// pane lookup when the chat is only in a stashed workspace.
-    pub(crate) fn pane_of_session(&self, session_id: &str) -> Option<String> {
-        let mut roots: Vec<&console_core::WorkspaceNode> = vec![&self.workspace_root];
-        roots.extend(self.project_workspace_roots.values());
-        for root in roots {
-            if let Some(leaf) = root.leaves().iter().find(|leaf| {
-                leaf.tabs.iter().any(|tab| match tab {
-                    WorkspaceTabConfig::Chat {
-                        session_id: sid, ..
-                    } => sid == session_id,
-                    _ => false,
-                })
-            }) {
-                return Some(leaf.id.clone());
-            }
-        }
-        None
     }
 }

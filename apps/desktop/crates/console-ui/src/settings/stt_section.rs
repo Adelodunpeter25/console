@@ -15,13 +15,14 @@
 //! replace action, like the API-key rows do.
 
 use super::Modal;
+use super::kit::{button, led, note, quiet_button, remove_button, row, row_text, tag};
 use crate::input::ComposerInput;
 use crate::theme::Theme;
 use console_core::types::SttStatus;
 use gpui::prelude::FluentBuilder;
 use gpui::{
     App, ElementId, Entity, InteractiveElement, IntoElement, MouseButton, ParentElement,
-    RenderOnce, StatefulInteractiveElement, Styled, Window, div, px,
+    RenderOnce, Styled, Window, div, px,
 };
 use std::rc::Rc;
 
@@ -90,9 +91,6 @@ impl RenderOnce for SttSection {
             == Some("env");
 
         let busy = self.busy;
-        let on_connect = self.on_connect.clone();
-        let on_disconnect = self.on_disconnect.clone();
-        let on_use = self.on_use.clone();
 
         let status_text = if busy {
             "Working...".to_string()
@@ -116,261 +114,97 @@ impl RenderOnce for SttSection {
         };
 
         let status_color = if busy || configured {
-            theme.accent
+            theme.success
         } else {
             theme.text_ghost
         };
 
-        let account_rows = accounts.iter().enumerate().map(|(index, account)| {
+        let account_rows = accounts.iter().map(|account| {
             let provider = account.provider.clone();
             let name = stt_provider_name(&provider);
             let is_env = account.source.as_deref() == Some("env");
             let is_active = account.active;
             let use_provider = provider.clone();
             let replace_provider = provider.clone();
-            let on_use = on_use.clone();
-            let on_connect = on_connect.clone();
+            let on_use = self.on_use.clone();
+            let on_connect = self.on_connect.clone();
 
-            div()
-                .id(ElementId::from(format!("stt-account-{provider}")))
-                .flex()
-                .items_center()
-                .justify_between()
-                .gap(px(8.0))
-                .pt(px(if index == 0 { 2.0 } else { 8.0 }))
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(8.0))
-                        .child(
-                            div()
-                                .text_size(px(12.5))
-                                .text_color(theme.text)
-                                .child(name.to_string()),
-                        )
-                        .children(is_env.then(|| {
-                            div()
-                                .text_size(px(10.0))
-                                .text_color(theme.text_tertiary)
-                                .child("Environment")
-                        }))
-                        .children(is_active.then(|| {
-                            div()
-                                .text_size(px(10.0))
-                                .font_weight(gpui::FontWeight::SEMIBOLD)
-                                .text_color(theme.accent)
-                                .px(px(5.0))
-                                .py(px(1.0))
-                                .rounded(px(4.0))
-                                .bg(theme.overlay_strong)
-                                .child("ACTIVE")
-                        })),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(10.0))
-                        .children((!is_active).then(|| {
-                            let provider = use_provider.clone();
-                            let on_use = on_use.clone();
-                            div()
-                                .id(ElementId::from(format!("stt-use-{use_provider}")))
-                                .text_size(px(11.0))
-                                .font_weight(gpui::FontWeight::MEDIUM)
-                                .text_color(if busy {
-                                    theme.text_ghost
-                                } else {
-                                    theme.text_secondary
-                                })
-                                .cursor_pointer()
-                                .hover(|s| s.text_color(theme.accent))
-                                .on_mouse_down(MouseButton::Left, move |_event, window, cx| {
-                                    cx.stop_propagation();
-                                    if !busy {
-                                        (on_use)(provider.clone(), window, cx);
-                                    }
-                                })
-                                .child(if busy { "Using..." } else { "Use" })
-                        }))
-                        .children((!is_env && !busy).then(|| {
-                            let provider = replace_provider.clone();
-                            let on_connect = on_connect.clone();
-                            div()
-                                .id(ElementId::from(format!("stt-replace-{replace_provider}")))
-                                .text_size(px(11.0))
-                                .font_weight(gpui::FontWeight::MEDIUM)
-                                .text_color(theme.text_secondary)
-                                .cursor_pointer()
-                                .hover(|s| s.text_color(theme.text))
-                                .on_mouse_down(MouseButton::Left, move |_event, window, cx| {
-                                    cx.stop_propagation();
-                                    (on_connect)(provider.clone(), window, cx);
-                                })
-                                .child("Replace")
-                        })),
-                )
+            row(&theme, 1)
+                .min_h(px(46.0))
+                .pl(px(38.0))
+                .child(row_text(&theme, name, "", theme.text_secondary))
+                .when(is_env, |el| {
+                    el.child(tag(&theme, "Environment", theme.text_secondary))
+                })
+                .when(is_active, |el| {
+                    el.child(tag(&theme, "Active", theme.success))
+                })
+                .when(!is_active, |el| {
+                    el.child(quiet_button(
+                        &theme,
+                        ElementId::from(format!("stt-use-{provider}")),
+                        if busy { "Using…" } else { "Use" },
+                        move |window, cx| {
+                            if !busy {
+                                (on_use)(use_provider.clone(), window, cx);
+                            }
+                        },
+                    ))
+                })
+                .when(!is_env && !busy, |el| {
+                    el.child(quiet_button(
+                        &theme,
+                        ElementId::from(format!("stt-replace-{provider}")),
+                        "Replace",
+                        move |window, cx| (on_connect)(replace_provider.clone(), window, cx),
+                    ))
+                })
+        });
+
+        let connect = (!busy && !(configured && from_env)).then(|| {
+            let connect_provider = next_unconfigured_provider(&accounts);
+            let on_connect = self.on_connect.clone();
+            button(
+                &theme,
+                "btn-stt-connect",
+                if configured { "Add" } else { "Connect" },
+                false,
+                move |window, cx| (on_connect)(connect_provider.clone(), window, cx),
+            )
+        });
+        let disconnect = (!busy && configured && !from_env).then(|| {
+            let on_disconnect = self.on_disconnect.clone();
+            remove_button(
+                &theme,
+                "btn-stt-disconnect",
+                "Disconnect all",
+                move |window, cx| (on_disconnect)(window, cx),
+            )
         });
 
         div()
             .flex()
             .flex_col()
-            .gap(px(16.0))
             .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(4.0))
-                    .child(
-                        div()
-                            .text_size(px(16.0))
-                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .text_color(theme.text)
-                            .child("Speech to Text"),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(12.5))
-                            .text_color(theme.text_secondary)
-                            .child(
-                                "Transcribes recordings with a server-side model from Cloudflare, Groq or OpenAI.",
-                            ),
-                    ),
+                row(&theme, 0)
+                    .child(led(status_color))
+                    .child(row_text(
+                        &theme,
+                        "Speech to text",
+                        format!("{status_text} · {detail_text}"),
+                        theme.text_secondary,
+                    ))
+                    .children(disconnect)
+                    .children(connect),
             )
-            .child(
-                div()
-                    .p(px(12.0))
-                    .rounded(px(8.0))
-                    .border_1()
-                    .border_color(theme.border)
-                    .bg(theme.surface)
-                    .flex()
-                    .flex_col()
-                    .gap(px(10.0))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(10.0))
-                                    .child(
-                                        div().w(px(8.0)).h(px(8.0)).rounded_full().bg(status_color),
-                                    )
-                                    .child(
-                                        div()
-                                            .flex()
-                                            .flex_col()
-                                            .gap(px(2.0))
-                                            .child(
-                                                div()
-                                                    .text_size(px(13.5))
-                                                    .font_weight(gpui::FontWeight::MEDIUM)
-                                                    .text_color(theme.text)
-                                                    .child(status_text),
-                                            )
-                                            .child(
-                                                div()
-                                                    .text_size(px(11.5))
-                                                    .text_color(theme.text_tertiary)
-                                                    .child(detail_text),
-                                            ),
-                                    ),
-                            )
-                            .child({
-                                if busy || (configured && from_env) {
-                                    div().into_any_element()
-                                } else {
-                                    let on_connect = on_connect.clone();
-                                    let connect_provider = next_unconfigured_provider(&accounts);
-                                    let connect = div()
-                                        .id("btn-stt-connect")
-                                        .px(px(10.0))
-                                        .py(px(5.0))
-                                        .rounded(px(6.0))
-                                        .border_1()
-                                        .border_color(theme.border_strong)
-                                        .bg(theme.raised)
-                                        .cursor_pointer()
-                                        .hover(|s| s.bg(theme.overlay))
-                                        .active(|s| s.bg(theme.overlay_strong))
-                                        .on_mouse_down(
-                                            MouseButton::Left,
-                                            move |_event, window, cx| {
-                                                cx.stop_propagation();
-                                                (on_connect)(connect_provider.clone(), window, cx);
-                                            },
-                                        )
-                                        .child(
-                                            div()
-                                                .text_size(px(12.0))
-                                                .font_weight(gpui::FontWeight::MEDIUM)
-                                                .text_color(theme.text)
-                                                .child(if configured { "Add" } else { "Connect" }),
-                                        );
-
-                                    if configured {
-                                        let on_disconnect = on_disconnect.clone();
-                                        div()
-                                            .flex()
-                                            .items_center()
-                                            .gap(px(8.0))
-                                            .child(connect)
-                                            .child(
-                                                div()
-                                                    .id("btn-stt-disconnect")
-                                                    .px(px(10.0))
-                                                    .py(px(5.0))
-                                                    .rounded(px(6.0))
-                                                    .border_1()
-                                                    .border_color(theme.border_strong)
-                                                    .bg(theme.raised)
-                                                    .cursor_pointer()
-                                                    .hover(|s| s.bg(theme.overlay))
-                                                    .active(|s| s.bg(theme.overlay_strong))
-                                                    .on_mouse_down(
-                                                        MouseButton::Left,
-                                                        move |_event, window, cx| {
-                                                            cx.stop_propagation();
-                                                            (on_disconnect)(window, cx);
-                                                        },
-                                                    )
-                                                    .child(
-                                                        div()
-                                                            .text_size(px(12.0))
-                                                            .font_weight(gpui::FontWeight::MEDIUM)
-                                                            .text_color(theme.text)
-                                                            .child("Disconnect all"),
-                                                    ),
-                                            )
-                                            .into_any_element()
-                                    } else {
-                                        connect.into_any_element()
-                                    }
-                                }
-                            }),
-                    )
-                    .children(account_rows)
-            )
-            .child(match self.error.clone() {
-                Some(error) => div()
-                    .text_size(px(11.5))
-                    .text_color(theme.text_secondary)
-                    .child(error)
-                    .into_any_element(),
-                None => div().into_any_element(),
+            .children(account_rows)
+            .when_some(self.error, |el, error| {
+                el.child(note(&theme, error).px(px(16.0)).pb(px(12.0)))
             })
             .into_any_element()
     }
 }
 
-/// The Connect dialog, rendered in the shared settings modal shell above the
-/// whole window. Both inputs arrive empty each time it opens; on Connect the
-/// caller reads them, hands them to the server, and clears them.
 #[derive(IntoElement)]
 pub struct SttConfigModal {
     pub provider: String,

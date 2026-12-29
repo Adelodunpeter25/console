@@ -49,6 +49,32 @@ impl FsService {
         }
     }
 
+    pub async fn create_dir(&self, path: &str) -> Result<()> {
+        let url = self.transport.url("/api/fs/dir").await;
+        let resp = self
+            .transport
+            .client()
+            .post(&url)
+            .headers(self.transport.build_headers().await)
+            .json(&serde_json::json!({ "path": path }))
+            .send()
+            .await
+            .context("Failed to create folder")?;
+        let body: ApiResponse<DirCreateResponse> = self
+            .transport
+            .decode_json(resp)
+            .await
+            .context("Failed to parse create folder response")?;
+        if body.success {
+            Ok(())
+        } else {
+            Err(anyhow!(
+                body.error
+                    .unwrap_or_else(|| "Failed to create folder".into())
+            ))
+        }
+    }
+
     pub async fn get_entries(
         &self,
         path: &str,

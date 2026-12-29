@@ -73,7 +73,7 @@ pub use picker_menus::{
 pub use project_browse_palette::ProjectBrowsePalette;
 pub use queued_prompt_card::{queued_prompt_card, queued_prompt_row, queued_prompts_stack};
 pub use quick_open_palette::QuickOpenPalette;
-pub use server_selector::server_selector;
+pub use server_selector::{server_header, server_selector};
 pub use stripe::centered_stripe;
 pub use usage_meter::UsageMeter;
 pub use usage_panel::UsagePanel;

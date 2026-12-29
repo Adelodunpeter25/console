@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 )
 
 const traceURL = "https://cloudflare.com/cdn-cgi/trace"
@@ -22,19 +24,33 @@ type PeerStatus struct {
 
 // Status is what GET /api/egress reports.
 type Status struct {
-	Share bool         `json:"share"`
-	Via   string       `json:"via"`
-	Panel string       `json:"panel"`
-	Peers []PeerStatus `json:"peers"`
+	Share bool   `json:"share"`
+	Via   string `json:"via"`
+	Panel string `json:"panel"`
+	// Fallback is the setting; Offline is true while it has the agent's
+	// browser going direct.
+	Fallback bool         `json:"fallback"`
+	Offline  bool         `json:"offline"`
+	Peers    []PeerStatus `json:"peers"`
 }
 
 func (s *Service) Status(ctx context.Context) (Status, error) {
-	s.Refresh(ctx)
+	// A check-in is a round trip to the control plane, so the known list is
+	// answered at once and refreshed for the next read.
+	if len(s.Peers()) == 0 {
+		s.Refresh(ctx)
+	} else {
+		go func() {
+			defer crashreport.Recover()
+			s.Refresh(context.Background())
+		}()
+	}
 	settings, err := LoadSettings(s.Dir)
 	if err != nil {
 		return Status{}, err
 	}
-	out := Status{Share: settings.Share, Via: settings.Via, Panel: settings.Panel, Peers: []PeerStatus{}}
+	out := Status{Share: settings.Share, Via: settings.Via, Panel: settings.Panel, Peers: []PeerStatus{},
+		Fallback: settings.Fallback, Offline: settings.Fallback && s.offline(settings.Via)}
 	for _, p := range s.Peers() {
 		out.Peers = append(out.Peers, PeerStatus{ID: p.ID, Name: p.Name, Share: p.Share})
 	}

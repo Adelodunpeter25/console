@@ -6,7 +6,6 @@
 
 use std::rc::Rc;
 
-use chrono::TimeZone as _;
 use gpui::{
     AnyElement, App, ClipboardItem, ElementId, InteractiveElement, IntoElement, ParentElement,
     Styled, Window,

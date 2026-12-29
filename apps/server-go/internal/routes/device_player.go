@@ -7,11 +7,14 @@
 // Wire (identical for iOS and Android), owned by the Go pump:
 //
 //	server -> player text:    {"type":"meta","width","height","name","codec"}
+//	                          {"type":"replay","frames"}: that many pictures
+//	                          follow at once
 //	server -> player binary:  tag byte + payload; `1` avcC description,
 //	                          `2` key frame, `3` delta (AVCC H.264).
 //	player -> server text:    {"type":"touch","action":"down|move|up","x","y"},
 //	                          `scroll`, `key` (Android keycode), `text`,
-//	                          `button`, `reset`; x/y in stream pixels.
+//	                          `button`, `reset`, `replay` (start again from
+//	                          the last key frame); x/y in stream pixels.
 package routes
 
 import _ "embed"

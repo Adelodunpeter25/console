@@ -270,6 +270,10 @@ pub enum AgentSessionEvent {
         turn_id: String,
         #[serde(default)]
         turn: Option<console_proto::AgentAssistantMessage>,
+        /// The turn's text was left blank because it was already streamed;
+        /// [`crate::utils::step_text::StepText`] puts it back.
+        #[serde(default, rename = "textStreamed")]
+        text_streamed: bool,
     },
     ToolExecutionStart {
         calls: Vec<console_proto::ToolCall>,

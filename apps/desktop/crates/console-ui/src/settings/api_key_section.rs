@@ -1,9 +1,10 @@
+use super::kit::{button, input_box, led, note, remove_button, row, row_text};
 use crate::input::ComposerInput;
 use crate::theme::Theme;
 use console_core::types::ProviderCredentialStatus;
+use gpui::prelude::FluentBuilder;
 use gpui::{
-    App, ElementId, Entity, InteractiveElement, IntoElement, MouseButton, ParentElement,
-    RenderOnce, StatefulInteractiveElement, Styled, Window, div, px,
+    App, ElementId, Entity, IntoElement, ParentElement, RenderOnce, Styled, Window, div, px,
 };
 use std::rc::Rc;
 
@@ -91,187 +92,80 @@ impl RenderOnce for ApiKeyProviderSection {
         let configured = state.configured;
         let status_text = state.status_text.to_string();
         let status_color = if configured {
-            theme.accent
+            theme.success
         } else {
             theme.text_ghost
         };
 
         let pid = self.provider_id.clone();
-        let mut row = div()
-            .id(ElementId::from(format!("apikey-row-{pid}")))
-            .p(px(12.0))
-            .rounded(px(8.0))
-            .border_1()
-            .border_color(theme.border)
-            .bg(theme.surface)
-            .flex()
-            .flex_col()
-            .gap(px(10.0))
-            .child(
+        let line = if self.description.is_empty() {
+            status_text
+        } else {
+            format!("{status_text} · {}", self.description)
+        };
+
+        let on_toggle = self.on_toggle_form.clone();
+        let header = row(&theme, 0)
+            .child(led(status_color))
+            .child(row_text(
+                &theme,
+                self.display_name.clone(),
+                line,
+                theme.text_secondary,
+            ))
+            .when(state.can_remove, |el| {
+                let on_remove = self.on_remove.clone();
+                el.child(remove_button(
+                    &theme,
+                    ElementId::from(format!("btn-apikey-remove-{pid}")),
+                    "Remove",
+                    move |window, cx| (on_remove)(window, cx),
+                ))
+            })
+            .child(button(
+                &theme,
+                ElementId::from(format!("btn-apikey-{pid}")),
+                if configured { "Replace" } else { "Add key" },
+                false,
+                move |window, cx| (on_toggle)(window, cx),
+            ));
+
+        let form = self
+            .key_input
+            .clone()
+            .filter(|_| self.form_open)
+            .map(|input| {
+                let submit_input = input.clone();
+                let on_submit = self.on_submit.clone();
                 div()
                     .flex()
                     .items_center()
-                    .justify_between()
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(10.0))
-                            .child(div().w(px(8.0)).h(px(8.0)).rounded_full().bg(status_color))
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_col()
-                                    .gap(px(2.0))
-                                    .child(
-                                        div()
-                                            .text_size(px(13.5))
-                                            .font_weight(gpui::FontWeight::MEDIUM)
-                                            .text_color(theme.text)
-                                            .child(self.display_name.clone()),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_size(px(11.5))
-                                            .text_color(theme.text_tertiary)
-                                            .child(status_text),
-                                    ),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(8.0))
-                            // An env-supplied key is not ours to remove.
-                            .child(if state.can_remove {
-                                div()
-                                    .id(ElementId::from(format!("btn-apikey-remove-{pid}")))
-                                    .px(px(10.0))
-                                    .py(px(5.0))
-                                    .rounded(px(6.0))
-                                    .border_1()
-                                    .border_color(theme.border_strong)
-                                    .bg(theme.raised)
-                                    .cursor_pointer()
-                                    .hover(|s| s.bg(theme.overlay))
-                                    .active(|s| s.bg(theme.overlay_strong))
-                                    .child(
-                                        div()
-                                            .text_size(px(12.0))
-                                            .font_weight(gpui::FontWeight::MEDIUM)
-                                            .text_color(theme.text)
-                                            .child("Remove"),
-                                    )
-                                    .on_mouse_down(MouseButton::Left, {
-                                        let on_remove = self.on_remove.clone();
-                                        move |_event, window, cx| {
-                                            cx.stop_propagation();
-                                            (on_remove)(window, cx);
-                                        }
-                                    })
-                                    .into_any_element()
-                            } else {
-                                div().into_any_element()
-                            })
-                            .child({
-                                let on_toggle = self.on_toggle_form.clone();
-                                div()
-                                    .id(ElementId::from(format!("btn-apikey-{pid}")))
-                                    .px(px(10.0))
-                                    .py(px(5.0))
-                                    .rounded(px(6.0))
-                                    .border_1()
-                                    .border_color(theme.border_strong)
-                                    .bg(theme.raised)
-                                    .cursor_pointer()
-                                    .hover(|s| s.bg(theme.overlay))
-                                    .active(|s| s.bg(theme.overlay_strong))
-                                    .child(
-                                        div()
-                                            .text_size(px(12.0))
-                                            .font_weight(gpui::FontWeight::MEDIUM)
-                                            .text_color(theme.text)
-                                            .child(if configured { "Replace" } else { "Add key" }),
-                                    )
-                                    .on_mouse_down(MouseButton::Left, move |_event, window, cx| {
-                                        cx.stop_propagation();
-                                        (on_toggle)(window, cx);
-                                    })
-                            }),
-                    ),
-            );
-
-        if !self.description.is_empty() {
-            row = row.child(
-                div()
-                    .text_size(px(11.5))
-                    .text_color(theme.text_tertiary)
-                    .child(self.description.clone()),
-            );
-        }
-
-        // A failed credentials fetch renders as "Add key" — indistinguishable
-        // from "no key stored" unless the failure is shown even with the
-        // form closed.
-        if let Some(error) = self.error {
-            row = row.child(
-                div()
-                    .text_size(px(11.5))
-                    .text_color(theme.text_secondary)
-                    .child(error),
-            );
-        }
-
-        if self.form_open
-            && let Some(input) = self.key_input.clone()
-        {
-            // Clone for the widget, keep the original for the click
-            // handler that reads the typed value.
-            let submit_input = input.clone();
-            row = row.child(
-                div()
-                    .border_1()
-                    .border_color(theme.border)
-                    .bg(theme.canvas)
-                    .rounded(px(6.0))
-                    .px(px(8.0))
-                    .py(px(6.0))
-                    .child(input),
-            );
-            row = row.child(
-                div()
-                    .id(ElementId::from(format!("btn-apikey-save-{pid}")))
-                    .px(px(10.0))
-                    .py(px(5.0))
-                    .rounded(px(6.0))
-                    .bg(theme.accent)
-                    .cursor_pointer()
-                    .hover(|s| s.opacity(0.9))
-                    .child(
-                        div()
-                            .text_size(px(12.0))
-                            .font_weight(gpui::FontWeight::MEDIUM)
-                            .text_color(theme.on_inverse)
-                            .child("Save"),
-                    )
-                    .on_mouse_down(MouseButton::Left, {
-                        let on_submit = self.on_submit.clone();
-                        move |_event, window, cx| {
-                            cx.stop_propagation();
-                            // Read the key out of the input at click time and
-                            // hand ownership to the caller, which drops it once
-                            // the request completes.
+                    .gap(px(8.0))
+                    .px(px(16.0))
+                    .pb(px(12.0))
+                    .child(input_box(&theme, input).flex_1())
+                    .child(button(
+                        &theme,
+                        ElementId::from(format!("btn-apikey-save-{pid}")),
+                        "Save",
+                        true,
+                        move |window, cx| {
                             let key = submit_input.read(cx).content().to_string();
-                            if key.trim().is_empty() {
-                                return;
+                            if !key.trim().is_empty() {
+                                (on_submit)(key.trim().to_string(), window, cx);
                             }
-                            (on_submit)(key.trim().to_string(), window, cx);
-                        }
-                    }),
-            );
-        }
+                        },
+                    ))
+            });
 
-        row.into_any_element()
+        div()
+            .flex()
+            .flex_col()
+            .child(header)
+            .children(form)
+            .when_some(self.error, |el, error| {
+                el.child(note(&theme, error).px(px(16.0)).pb(px(12.0)))
+            })
+            .into_any_element()
     }
 }

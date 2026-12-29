@@ -30,6 +30,11 @@ const (
 
 	commitLogMaxEntries    = 32
 	commitObjectMaxEntries = 256
+
+	// diffCacheMaxBytes bounds the patches kept in memory; one over
+	// diffCacheMaxEntryBytes is read again rather than kept.
+	diffCacheMaxBytes      = 16 << 20
+	diffCacheMaxEntryBytes = 4 << 20
 )
 
 // valueCache is a bounded TTL map with per-key coalescing: concurrent callers
@@ -40,6 +45,10 @@ type valueCache[V any] struct {
 	entries  map[string]cacheEntry[V]
 	inflight map[string]*cacheCall[V]
 	max      int
+	// cost and maxCost bound the total size of the values when cost is set.
+	cost    func(V) int
+	maxCost int
+	total   int
 }
 
 type cacheEntry[V any] struct {
@@ -60,6 +69,14 @@ func newValueCache[V any](max int) *valueCache[V] {
 		inflight: make(map[string]*cacheCall[V]),
 		max:      max,
 	}
+}
+
+// newDiffCache is a value cache for patches, bounded by size as well as count.
+func newDiffCache() *valueCache[string] {
+	c := newValueCache[string](commitObjectMaxEntries)
+	c.cost = func(diff string) int { return len(diff) }
+	c.maxCost = diffCacheMaxBytes
+	return c
 }
 
 // getOrFill returns the cached value for key when it is fresh and its stamp
@@ -99,20 +116,34 @@ func (c *valueCache[V]) getOrFill(
 }
 
 func (c *valueCache[V]) put(key, stamp string, value V) {
-	if len(c.entries) >= c.max {
-		// Oldest-first trim to half. Cheap, and enough to keep the map bounded
-		// without tracking access order on every read.
-		oldest := time.Now()
-		for _, entry := range c.entries {
-			if entry.at.Before(oldest) {
-				oldest = entry.at
-			}
-		}
-		for k, entry := range c.entries {
-			if !entry.at.After(oldest) || len(c.entries) > c.max/2 {
-				delete(c.entries, k)
-			}
+	c.drop(key)
+	size := 0
+	if c.cost != nil {
+		if size = c.cost(value); size > diffCacheMaxEntryBytes {
+			return
 		}
 	}
+	for len(c.entries) >= c.max || (c.cost != nil && c.total+size > c.maxCost && len(c.entries) > 0) {
+		var oldest string
+		var at time.Time
+		for k, entry := range c.entries {
+			if at.IsZero() || entry.at.Before(at) {
+				oldest, at = k, entry.at
+			}
+		}
+		c.drop(oldest)
+	}
 	c.entries[key] = cacheEntry[V]{value: value, at: time.Now(), stamp: stamp}
+	c.total += size
+}
+
+func (c *valueCache[V]) drop(key string) {
+	entry, ok := c.entries[key]
+	if !ok {
+		return
+	}
+	if c.cost != nil {
+		c.total -= c.cost(entry.value)
+	}
+	delete(c.entries, key)
 }

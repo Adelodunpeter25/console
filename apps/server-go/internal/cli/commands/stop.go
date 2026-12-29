@@ -20,6 +20,15 @@ type StopOptions struct {
 // exited.
 func StopDaemon(options StopOptions) error {
 	status := daemon.GetStatus()
+	if status.Restarting {
+		if err := daemon.KillDaemon(status.Dir); err != nil {
+			return fmt.Errorf("stop daemon: %w", err)
+		}
+		if !options.Quiet {
+			fmt.Println("Daemon had crashed and was about to restart. It stays stopped now.")
+		}
+		return nil
+	}
 	if !status.Running {
 		if !options.Quiet {
 			fmt.Println("Daemon is not running")
@@ -30,7 +39,7 @@ func StopDaemon(options StopOptions) error {
 	if !options.Quiet {
 		fmt.Printf("Stopping daemon (PID: %d)...\n", status.Pid)
 	}
-	if err := daemon.KillDaemon(status.Pid); err != nil {
+	if err := daemon.KillDaemon(status.Dir); err != nil {
 		return fmt.Errorf("stop daemon %d: %w", status.Pid, err)
 	}
 	if !options.Quiet {

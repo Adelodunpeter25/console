@@ -12,26 +12,26 @@ EXTRA_CARGO_ARGS=()
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
-        --release)
-            IS_RELEASE=true
-            shift
-            ;;
-        --debug)
-            IS_RELEASE=false
-            shift
-            ;;
-        --out-dir)
-            OUT_DIR="$2"
-            shift 2
-            ;;
-        --target)
-            TARGET_TRIPLE="$2"
-            shift 2
-            ;;
-        *)
-            EXTRA_CARGO_ARGS+=("$1")
-            shift
-            ;;
+    --release)
+        IS_RELEASE=true
+        shift
+        ;;
+    --debug)
+        IS_RELEASE=false
+        shift
+        ;;
+    --out-dir)
+        OUT_DIR="$2"
+        shift 2
+        ;;
+    --target)
+        TARGET_TRIPLE="$2"
+        shift 2
+        ;;
+    *)
+        EXTRA_CARGO_ARGS+=("$1")
+        shift
+        ;;
     esac
 done
 
@@ -80,7 +80,7 @@ if [[ -f "$ICON_PNG" ]]; then
     cp "$ICON_PNG" "$STAGE_DIR/console.png"
 fi
 
-cat << 'DESKTOP' > "$STAGE_DIR/console.desktop"
+cat <<'DESKTOP' >"$STAGE_DIR/console.desktop"
 [Desktop Entry]
 Type=Application
 Name=Console

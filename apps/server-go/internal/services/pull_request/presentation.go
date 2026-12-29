@@ -211,6 +211,12 @@ func prDetailToProto(detail *github.DetailData, methods []string) *consolev1.Pul
 			Name: c.Name, Status: c.Status, Conclusion: c.Conclusion, Url: c.URL,
 		})
 	}
+	for _, c := range detail.Commits {
+		out.Commits = append(out.Commits, &consolev1.PullRequestCommit{
+			Sha: c.SHA, Message: c.Message, Author: c.Author, CommittedAt: c.CommittedAt,
+			ChecksState: PRChecksState(c.RollupState, nil),
+		})
+	}
 	for _, r := range detail.Reviews {
 		out.Reviews = append(out.Reviews, &consolev1.PullRequestReview{
 			Author: r.Author, State: r.State, SubmittedAt: r.SubmittedAt, Body: r.Body,

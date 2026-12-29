@@ -25,4 +25,5 @@ type ProviderEntry struct {
 	Description string  `json:"description"`
 	Models      []Model `json:"models"`
 	AuthMethod  string  `json:"authMethod"`
+	Connected   bool    `json:"connected"`
 }

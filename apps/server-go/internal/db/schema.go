@@ -4,6 +4,8 @@ package db
 
 import (
 	"database/sql"
+	"fmt"
+	"hash/crc32"
 	"strings"
 )
 
@@ -332,8 +334,9 @@ func InitGlobalDB(db *sql.DB) error {
 	return nil
 }
 
-func InitSessionDB(db *sql.DB) error {
-	if _, err := db.Exec(`
+// sessionTables is the current shape of a session database. A column added to a
+// table that may already exist also goes in sessionColumns.
+const sessionTables = `
 		CREATE TABLE IF NOT EXISTS session_meta (
 			id INTEGER PRIMARY KEY CHECK (id = 1),
 			title TEXT NOT NULL,
@@ -401,7 +404,8 @@ func InitSessionDB(db *sql.DB) error {
 			covered INTEGER NOT NULL,
 			signature TEXT NOT NULL,
 			prefix TEXT NOT NULL,
-			created_at INTEGER NOT NULL
+			created_at INTEGER NOT NULL,
+			resume TEXT
 		);
 
 		CREATE TABLE IF NOT EXISTS session_prompt (
@@ -409,25 +413,6 @@ func InitSessionDB(db *sql.DB) error {
 			state TEXT NOT NULL,
 			updated_at INTEGER NOT NULL
 		);
-
-		CREATE TABLE IF NOT EXISTS session_subagents (
-			id TEXT PRIMARY KEY,
-			parent_tool_call_id TEXT NOT NULL,
-			name TEXT NOT NULL,
-			role TEXT NOT NULL,
-			prompt TEXT NOT NULL,
-			current_turn INTEGER NOT NULL DEFAULT 0,
-			status TEXT NOT NULL,
-			summary TEXT,
-			error TEXT,
-			activities TEXT NOT NULL DEFAULT '[]',
-			created_at INTEGER NOT NULL,
-			updated_at INTEGER NOT NULL
-		);
-
-		CREATE INDEX IF NOT EXISTS idx_session_subagents_created_at ON session_subagents(created_at);
-		CREATE INDEX IF NOT EXISTS idx_session_subagents_running
-			ON session_subagents(created_at) WHERE status = 'running';
 
 		CREATE TABLE IF NOT EXISTS session_queued_prompt (
 			id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -441,54 +426,10 @@ func InitSessionDB(db *sql.DB) error {
 			approval_mode TEXT,
 			created_at INTEGER NOT NULL
 		);
-	`); err != nil {
-		return err
-	}
-	// The session task list was removed; drop the table on databases that
-	// still carry it. Harmless when it is already gone.
-	if _, err := db.Exec(`DROP TABLE IF EXISTS session_todos`); err != nil {
-		return err
-	}
 
-	rows, err := db.Query(`PRAGMA table_info(session_queued_prompt)`)
-	if err != nil {
-		return err
-	}
-	hasContextFiles := false
-	hasAnnotations := false
-	for rows.Next() {
-		var cid int
-		var name, columnType string
-		var notNull, primaryKey int
-		var defaultValue any
-		if err := rows.Scan(&cid, &name, &columnType, &notNull, &defaultValue, &primaryKey); err != nil {
-			rows.Close()
-			return err
-		}
-		if name == "context_files" {
-			hasContextFiles = true
-		}
-		if name == "annotations" {
-			hasAnnotations = true
-		}
-	}
-	if err := rows.Close(); err != nil {
-		return err
-	}
-	if !hasContextFiles {
-		if _, err = db.Exec(`ALTER TABLE session_queued_prompt ADD COLUMN context_files TEXT`); err != nil {
-			return err
-		}
-	}
-	if !hasAnnotations {
-		if _, err = db.Exec(`ALTER TABLE session_queued_prompt ADD COLUMN annotations TEXT`); err != nil {
-			return err
-		}
-	}
-
-	// The queue holds any number of prompts, oldest first by seq. The old
-	// single-row table is only a source for rows staged before the upgrade.
-	if _, err = db.Exec(`
+		-- The queue holds any number of prompts, oldest first by seq. The old
+		-- single-row table above is only a source for rows staged before the
+		-- upgrade.
 		CREATE TABLE IF NOT EXISTS session_queue (
 			seq INTEGER PRIMARY KEY AUTOINCREMENT,
 			queue_id TEXT NOT NULL UNIQUE,
@@ -504,119 +445,68 @@ func InitSessionDB(db *sql.DB) error {
 			client_message_id TEXT,
 			created_at INTEGER NOT NULL
 		);
+`
+
+// sessionColumns are the columns added after their table first shipped.
+var sessionColumns = []struct{ table, name, decl string }{
+	{"session_queued_prompt", "context_files", "TEXT"},
+	{"session_queued_prompt", "annotations", "TEXT"},
+	{"session_file_changes", "reviewed", "INTEGER NOT NULL DEFAULT 0"},
+	{"session_file_changes", "user_message_id", "TEXT NOT NULL DEFAULT ''"},
+	{"session_file_changes", "tool_call_id", "TEXT NOT NULL DEFAULT ''"},
+	{"session_queue", "source", "TEXT"},
+	{"session_queue", "source_provider", "TEXT"},
+	{"session_queue", "client_message_id", "TEXT"},
+	{"session_meta", "thinking_level", "TEXT"},
+	{"session_compaction", "resume", "TEXT"},
+}
+
+// sessionUpgrades run once the tables and columns are in place.
+const sessionUpgrades = `
+		-- The session task list was removed; drop it where it still exists.
+		DROP TABLE IF EXISTS session_todos;
 		INSERT OR IGNORE INTO session_queue
 			(queue_id, prompt, context_files, attachments, annotations, model_id, provider, approval_mode, created_at)
 			SELECT queue_id, prompt, context_files, attachments, annotations, model_id, provider, approval_mode, created_at
 			FROM session_queued_prompt;
 		DELETE FROM session_queued_prompt;
-	`); err != nil {
-		return err
-	}
+		-- Only Plan and Full Access remain; legacy modes fall back to Plan.
+		UPDATE session_meta SET approval_mode = 'plan-mode' WHERE approval_mode NOT IN ('plan-mode', 'full-access');
+`
 
-	// Additive migration for session DBs created before per-file review
-	// tracking: add the reviewed column when missing.
-	var reviewedCount int
-	if err := db.QueryRow(
-		`SELECT COUNT(*) FROM pragma_table_info('session_file_changes') WHERE name = 'reviewed'`,
-	).Scan(&reviewedCount); err != nil {
+// sessionSchemaVersion is stored in a session database's user_version once it is
+// up to date, so opening it again skips the setup. It is a checksum of the setup
+// itself: any edit above changes it, and nobody has to remember to.
+var sessionSchemaVersion = int32(crc32.ChecksumIEEE(fmt.Append(nil, sessionTables, sessionColumns, sessionUpgrades))>>1) | 1
+
+func InitSessionDB(db *sql.DB) error {
+	var version int32
+	if err := db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		return err
 	}
-	if reviewedCount == 0 {
-		if _, err := db.Exec(`ALTER TABLE session_file_changes ADD COLUMN reviewed INTEGER NOT NULL DEFAULT 0`); err != nil {
+	if version == sessionSchemaVersion {
+		return nil
+	}
+	if _, err := db.Exec(sessionTables); err != nil {
+		return err
+	}
+	for _, c := range sessionColumns {
+		var count int
+		if err := db.QueryRow(
+			`SELECT COUNT(*) FROM pragma_table_info(?) WHERE name = ?`, c.table, c.name,
+		).Scan(&count); err != nil {
+			return err
+		}
+		if count > 0 {
+			continue
+		}
+		if _, err := db.Exec(`ALTER TABLE ` + c.table + ` ADD COLUMN ` + c.name + ` ` + c.decl); err != nil {
 			return err
 		}
 	}
-
-	// Additive migration: link file-change rows to the user message that
-	// started their turn.
-	var userMsgCount int
-	if err := db.QueryRow(
-		`SELECT COUNT(*) FROM pragma_table_info('session_file_changes') WHERE name = 'user_message_id'`,
-	).Scan(&userMsgCount); err != nil {
+	if _, err := db.Exec(sessionUpgrades); err != nil {
 		return err
 	}
-	if userMsgCount == 0 {
-		if _, err := db.Exec(`ALTER TABLE session_file_changes ADD COLUMN user_message_id TEXT NOT NULL DEFAULT ''`); err != nil {
-			return err
-		}
-	}
-
-	// Additive migration: associate existing and future file-change rows with
-	// the tool call that produced them.
-	var toolCallIDCount int
-	if err := db.QueryRow(
-		`SELECT COUNT(*) FROM pragma_table_info('session_file_changes') WHERE name = 'tool_call_id'`,
-	).Scan(&toolCallIDCount); err != nil {
-		return err
-	}
-	if toolCallIDCount == 0 {
-		if _, err := db.Exec(`ALTER TABLE session_file_changes ADD COLUMN tool_call_id TEXT NOT NULL DEFAULT ''`); err != nil {
-			return err
-		}
-	}
-
-	// Additive migration: add source to pre-existing session_queue rows.
-	var queueSourceCount int
-	if err := db.QueryRow(
-		`SELECT COUNT(*) FROM pragma_table_info('session_queue') WHERE name = 'source'`,
-	).Scan(&queueSourceCount); err != nil {
-		return err
-	}
-	if queueSourceCount == 0 {
-		if _, err := db.Exec(`ALTER TABLE session_queue ADD COLUMN source TEXT`); err != nil {
-			return err
-		}
-	}
-
-	// Additive migration: source_provider rides along with source.
-	var queueSourceProviderCount int
-	if err := db.QueryRow(
-		`SELECT COUNT(*) FROM pragma_table_info('session_queue') WHERE name = 'source_provider'`,
-	).Scan(&queueSourceProviderCount); err != nil {
-		return err
-	}
-	if queueSourceProviderCount == 0 {
-		if _, err := db.Exec(`ALTER TABLE session_queue ADD COLUMN source_provider TEXT`); err != nil {
-			return err
-		}
-	}
-
-	// Additive migration: the sending client's prompt id, so a resend is still
-	// recognised while the prompt waits in the queue across a restart.
-	var queueClientMessageCount int
-	if err := db.QueryRow(
-		`SELECT COUNT(*) FROM pragma_table_info('session_queue') WHERE name = 'client_message_id'`,
-	).Scan(&queueClientMessageCount); err != nil {
-		return err
-	}
-	if queueClientMessageCount == 0 {
-		if _, err := db.Exec(`ALTER TABLE session_queue ADD COLUMN client_message_id TEXT`); err != nil {
-			return err
-		}
-	}
-
-	// Additive migration: add thinking_level to pre-existing session_meta rows.
-	var thinkingCount int
-	if err := db.QueryRow(
-		`SELECT COUNT(*) FROM pragma_table_info('session_meta') WHERE name = 'thinking_level'`,
-	).Scan(&thinkingCount); err != nil {
-		return err
-	}
-	if thinkingCount == 0 {
-		if _, err := db.Exec(`ALTER TABLE session_meta ADD COLUMN thinking_level TEXT`); err != nil {
-			return err
-		}
-	}
-
-	// Only Plan and Full Access remain; legacy modes fall back to Plan.
-	for _, stmt := range []string{
-		`UPDATE session_meta SET approval_mode = 'plan-mode' WHERE approval_mode NOT IN ('plan-mode', 'full-access')`,
-		`UPDATE session_queued_prompt SET approval_mode = 'plan-mode' WHERE approval_mode IS NOT NULL AND approval_mode NOT IN ('plan-mode', 'full-access')`,
-	} {
-		if _, err := db.Exec(stmt); err != nil {
-			return err
-		}
-	}
-
-	return nil
+	_, err := db.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, sessionSchemaVersion))
+	return err
 }

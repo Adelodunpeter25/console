@@ -64,13 +64,23 @@ func kernelMethods(r *Runtime) []jskernel.Method {
 	for _, def := range catalog {
 		def := def
 		allowed := def.argNames()
+		if def.name == "boot" {
+			allowed = append(allowed, "name")
+		}
 		methods = append(methods, jskernel.Method{
 			Name: def.name,
 			Call: func(ctx context.Context, args map[string]any) (*jskernel.Result, error) {
 				if err := jskernel.OnlyArgs(args, allowed...); err != nil {
 					return nil, err
 				}
-				return def.handler(r, ctx, args)
+				out, err := def.handler(r, ctx, args)
+				if err != nil {
+					// The device may be gone.
+					if svc := r.manager.deviceService(); svc != nil {
+						svc.ForgetDevices()
+					}
+				}
+				return out, err
 			},
 		})
 	}

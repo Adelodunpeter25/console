@@ -47,9 +47,9 @@ pub(super) struct PrKey {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum DetailTab {
-    Summary,
-    Timeline,
-    Code,
+    Overview,
+    Files,
+    Commits,
 }
 
 /// A changed file's server-parsed diff, as the server answered. The shared
@@ -208,7 +208,7 @@ impl PullRequestsView {
             review: ContextMenuHandle::new(cx),
             merge: ContextMenuHandle::new(cx),
         };
-        let mut view = Self {
+        let view = Self {
             servers: Vec::new(),
             server_id: None,
             on_pick_server: None,
@@ -737,7 +737,7 @@ impl Render for PullRequestsView {
                 div()
                     .h_full()
                     .w_full()
-                    .max_w(px(920.0))
+                    .max_w(px(if self.detail.is_some() { 1100.0 } else { 920.0 }))
                     .flex()
                     .flex_col()
                     .child(body),

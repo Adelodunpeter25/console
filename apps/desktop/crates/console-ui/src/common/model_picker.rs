@@ -127,7 +127,7 @@ impl RenderOnce for ModelDropdownMenu {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = Theme::current(cx);
         let selected_model = self.selected;
-        let active_tab = self.active_tab.clone();
+        let active_tab = offered_tab(self.active_tab.clone(), &self.providers);
         let on_tab = self.on_tab;
         let on_select = self.on_select;
         let on_favorite = self.on_favorite;
@@ -429,6 +429,7 @@ impl RenderOnce for ModelDropdownMenu {
                             .flex_col()
                             .gap_y(px(3.0))
                             .when(visible_models.is_empty(), |el| {
+                                let no_providers = self.providers.is_empty();
                                 let is_favorites = active_tab == PickerTab::Favorites;
                                 el.size_full()
                                     .flex()
@@ -439,7 +440,9 @@ impl RenderOnce for ModelDropdownMenu {
                                         div()
                                             .text_size(px(11.5))
                                             .text_color(theme.text_tertiary)
-                                            .child(if is_favorites {
+                                            .child(if no_providers {
+                                                "Connect a provider in Settings"
+                                            } else if is_favorites {
                                                 "No Favourites"
                                             } else {
                                                 "No models found"
@@ -571,6 +574,18 @@ impl RenderOnce for ModelDropdownMenu {
     }
 }
 
+/// The provider a tab points at may have been logged out since it was chosen.
+fn offered_tab(tab: PickerTab, providers: &[ProviderCatalogEntry]) -> PickerTab {
+    match &tab {
+        PickerTab::Provider(name) if !providers.iter().any(|p| &p.name == name) => {
+            providers.first().map_or(PickerTab::Favorites, |p| {
+                PickerTab::Provider(p.name.clone())
+            })
+        }
+        _ => tab,
+    }
+}
+
 /// Move the picker's rail selection by `delta` tabs, wrapping at both ends.
 /// The row highlight resets so it re-resolves against the new tab's list.
 fn cycle_picker_tab(
@@ -629,7 +644,7 @@ impl RenderOnce for ModelRolePicker {
         let selected_provider = selected.as_ref().map(|s| s.provider.clone());
         let providers = self.providers;
         let models_by_provider = self.models_by_provider;
-        let active_tab = self.active_tab;
+        let active_tab = offered_tab(self.active_tab, &providers);
         let favorites = self.favorites;
         let on_select = self.on_select;
         let on_clear = self.on_clear;
@@ -643,7 +658,8 @@ impl RenderOnce for ModelRolePicker {
             .id(ElementId::Name(
                 format!("model-role-trigger-{}", self.label).into(),
             ))
-            .w_full()
+            .w(px(260.0))
+            .flex_none()
             .p(px(9.0))
             .rounded(px(7.0))
             .border_1()
@@ -968,24 +984,28 @@ impl RenderOnce for ModelRolePicker {
         };
 
         div()
+            .flex_1()
+            .min_w_0()
             .flex()
-            .flex_col()
-            .gap(px(5.0))
+            .items_center()
+            .gap(px(14.0))
             .child(
                 div()
+                    .flex_1()
+                    .min_w_0()
                     .flex()
                     .flex_col()
-                    .gap(px(1.0))
+                    .gap(px(2.0))
                     .child(
                         div()
-                            .text_size(px(13.0))
+                            .text_size(px(13.5))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(theme.text)
                             .child(self.label),
                     )
                     .child(
                         div()
-                            .text_size(px(11.5))
+                            .text_size(px(12.0))
                             .text_color(theme.text_secondary)
                             .child(self.description),
                     ),

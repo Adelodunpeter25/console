@@ -37,6 +37,8 @@ type Service struct {
 	Log  *slog.Logger
 	// OnPeers receives the account's other servers after each check-in.
 	OnPeers func([]Peer)
+	// OnSkills receives the account's skills revision after each check-in.
+	OnSkills func(int64)
 
 	mu      sync.Mutex
 	failed  bool
@@ -175,7 +177,9 @@ func (s *Service) beat(ctx context.Context, cred *Credential) {
 	var ae *apiError
 	if errors.As(err, &ae) && ae.Status == 401 {
 		s.log().Warn("Console account no longer recognises this server; run 'console login' again")
-		_ = ClearCredential(s.Dir)
+		if err := ClearCredential(s.Dir); err != nil {
+			s.log().Warn("could not remove the rejected account credential", "error", err)
+		}
 		s.mu.Lock()
 		s.cred, s.ver = nil, nil
 		s.mu.Unlock()
@@ -197,6 +201,9 @@ func (s *Service) beat(ctx context.Context, cred *Credential) {
 	if s.OnPeers != nil {
 		s.OnPeers(reply.Peers)
 	}
+	if s.OnSkills != nil {
+		s.OnSkills(reply.SkillsRev)
+	}
 	if ver != nil {
 		ver.setMinVersion(reply.TokenVersion)
 		ver.refresh(ctx, false)
@@ -206,7 +213,9 @@ func (s *Service) beat(ctx context.Context, cred *Credential) {
 		if cred.AccountID == "" {
 			cred.AccountID = reply.AccountID
 		}
-		_ = SaveCredential(s.Dir, *cred)
+		if err := SaveCredential(s.Dir, *cred); err != nil {
+			s.log().Warn("could not save the account credential", "error", err)
+		}
 	}
 }
 

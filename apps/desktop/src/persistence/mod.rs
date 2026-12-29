@@ -1,5 +1,6 @@
 pub mod auth;
 pub mod cache;
+pub mod drafts;
 pub mod layout;
 pub mod store;
 pub mod window;
@@ -17,8 +18,7 @@ pub use workspace::{PersistedScriptTabs, PersistedWorkspace, WorkspacesDocument}
 /// Everything the app reads from disk when a window opens.
 ///
 /// The state document holds the window frame, the sidebar layout, the
-/// servers, the workspace tree and chat drafts are not
-/// persisted (the floating composer's draft has its own section there).
+/// servers and the workspace tree. Unsynced drafts are in [`drafts`].
 /// Reading them together keeps the startup path to one read
 /// of the state file instead of three.
 pub struct StartupState {

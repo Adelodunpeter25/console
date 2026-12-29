@@ -11,7 +11,6 @@ use gpui::{
     KeyDownEvent, ParentElement, Render, Styled, WeakEntity, Window, div,
 };
 use std::rc::Rc;
-use std::time::Duration;
 
 pub struct SettingsWindow {
     app: WeakEntity<ConsoleDesktopApp>,
@@ -65,7 +64,6 @@ pub(crate) struct SettingsStateHandles {
     pub integrations: Entity<crate::state::IntegrationSettings>,
     pub chrome: Entity<crate::state::ChromeImportSettings>,
     pub update: Entity<crate::state::UpdateSettings>,
-    pub server_auth: Entity<crate::state::ServerAuthSettings>,
     pub auth: Entity<crate::state::ProviderAuthSettings>,
     pub account: Entity<crate::state::AccountState>,
 }
@@ -108,8 +106,6 @@ impl SettingsWindow {
             Some(cx.observe(&handles.integrations, |_, _, cx| cx.notify()));
         let chrome_subscription = Some(cx.observe(&handles.chrome, |_, _, cx| cx.notify()));
         let update_subscription = Some(cx.observe(&handles.update, |_, _, cx| cx.notify()));
-        let server_auth_subscription =
-            Some(cx.observe(&handles.server_auth, |_, _, cx| cx.notify()));
         let account_subscription = Some(cx.observe(&handles.account, |this, account, cx| {
             let account = account.read(cx);
             this.account_dialog_open =
@@ -194,7 +190,6 @@ impl SettingsWindow {
         subscriptions.extend(credentials_subscription);
         subscriptions.extend(stt_subscription);
         subscriptions.extend(auth_subscription);
-        subscriptions.extend(server_auth_subscription);
         subscriptions.extend(account_subscription);
         subscriptions.extend(update_subscription);
         subscriptions.extend(chrome_subscription);
@@ -365,15 +360,15 @@ impl SettingsWindow {
     pub fn set_tab(
         &mut self,
         tab: SettingsTab,
+        server: Option<String>,
         client: console_core::ConsoleClient,
         cx: &mut Context<Self>,
     ) {
         self.active_tab = tab;
         if tab == SettingsTab::Mcp {
             self.mcp.fetch_mcp_servers_with_client(client, cx);
-        }
-        if tab == SettingsTab::Prompts {
-            self.fetch_prompts(cx);
+        } else if tab == SettingsTab::Prompts {
+            self.prompts.fetch_for(server, client, cx);
         }
         cx.notify();
     }
@@ -469,7 +464,8 @@ impl SettingsWindow {
         )> = {
             let app = app_entity.read(cx);
             let creds = app.provider_credentials.read(cx);
-            app.providers
+            app.settings_catalog()
+                .providers
                 .iter()
                 .filter(|p| p.auth_method == "api-key")
                 .map(|p| {
@@ -710,6 +706,7 @@ impl SettingsWindow {
         cx: &mut Context<Self>,
     ) {
         self.mcp.servers.clear();
+        self.mcp.expanded_server_id = None;
         self.mcp.is_modal_open = false;
         self.prompts.prompts.clear();
         self.prompts.projects.clear();
@@ -773,7 +770,7 @@ impl Render for SettingsWindow {
                 let selected = app.settings_server_id();
                 let handle = app.settings_server_menu.clone();
                 let entity = self.app.clone();
-                console_ui::server_selector(
+                console_ui::server_header(
                     "settings-server-selector",
                     &theme,
                     rows,
@@ -968,7 +965,7 @@ impl Render for SettingsWindow {
                 };
 
                 ProvidersPage {
-                    providers: app.providers.clone(),
+                    providers: app.settings_catalog().providers.clone(),
                     auth_status: auth.status.clone(),
                     logging_in: auth.logging_in.clone(),
                     on_login,
@@ -1079,6 +1076,55 @@ impl Render for SettingsWindow {
                         internet: account.internet.get(&s.id).cloned().unwrap_or_default(),
                         update: account.updates.get(&s.id).cloned().unwrap_or_default(),
                     });
+                let skills_summary = {
+                    let n = account.skills.skills.len();
+                    let word = if n == 1 { "skill" } else { "skills" };
+                    let total = account.skills.servers_total;
+                    let servers = if total == 1 { "server" } else { "servers" };
+                    format!("{n} {word} · on {total} {servers}")
+                };
+                let skills_page = account.skills_open.then(|| {
+                    let total = account.skills.servers_total;
+                    console_ui::settings::SkillsPage {
+                        skills: account
+                            .skills
+                            .skills
+                            .iter()
+                            .map(|s| {
+                                let synced = s.servers_synced >= total;
+                                console_ui::settings::SkillRow {
+                                    key: s.key.clone(),
+                                    name: s.name.clone(),
+                                    description: s.description.clone(),
+                                    content: s.content.clone(),
+                                    version: s.version.to_string(),
+                                    changed: format!(
+                                        "{}{}",
+                                        console_shared::time::format_time_ago(s.updated_at, now, "a while ago"),
+                                        if s.updated_by.is_empty() { String::new() } else { format!(" · {}", s.updated_by) },
+                                    ),
+                                    synced,
+                                    servers: format!("{} of {}", s.servers_synced, total),
+                                }
+                            })
+                            .collect(),
+                        selected: account.skill_selected.clone(),
+                        import: account.skills.import.as_ref().map(|i| {
+                            let mut lines = vec![format!(
+                                "{} skills were already on your servers. They are now on your account and copied to every server.",
+                                i.added
+                                    .iter()
+                                    .chain(i.conflicts.iter().map(|c| &c.name))
+                                    .collect::<std::collections::HashSet<_>>()
+                                    .len()
+                            )];
+                            for c in &i.conflicts {
+                                lines.push(format!("{} was different on two servers. Kept the newest, from {}.", c.name, c.from));
+                            }
+                            lines
+                        }),
+                    }
+                });
                 let on_open: Rc<dyn Fn(String, &mut Window, &mut App) + 'static> = {
                     let app_handle = self.app.clone();
                     Rc::new(move |id, _w, cx| {
@@ -1233,6 +1279,79 @@ impl Render for SettingsWindow {
                     pending: pending_rows(&account.pending),
                     servers,
                     detail,
+                    skills_page,
+                    skills_summary,
+                    on_skills: {
+                        let app_handle = self.app.clone();
+                        Rc::new(move |_w, cx| {
+                            if let Some(app) = app_handle.upgrade() {
+                                app.update(cx, |this, cx| this.show_skills_page(true, cx));
+                            }
+                        })
+                    },
+                    on_skills_back: {
+                        let app_handle = self.app.clone();
+                        Rc::new(move |_w, cx| {
+                            if let Some(app) = app_handle.upgrade() {
+                                app.update(cx, |this, cx| this.show_skills_page(false, cx));
+                            }
+                        })
+                    },
+                    on_skill_select: {
+                        let app_handle = self.app.clone();
+                        Rc::new(move |key, _w, cx| {
+                            if let Some(app) = app_handle.upgrade() {
+                                app.update(cx, |this, cx| this.select_skill(Some(key), cx));
+                            }
+                        })
+                    },
+                    on_skill_close: {
+                        let app_handle = self.app.clone();
+                        Rc::new(move |_w, cx| {
+                            if let Some(app) = app_handle.upgrade() {
+                                app.update(cx, |this, cx| this.select_skill(None, cx));
+                            }
+                        })
+                    },
+                    on_skill_delete: {
+                        let app_handle = self.app.clone();
+                        Rc::new(move |key: String, window, cx| {
+                            let Some(app) = app_handle.upgrade() else {
+                                return;
+                            };
+                            let name = app
+                                .read(cx)
+                                .account
+                                .read(cx)
+                                .skills
+                                .skills
+                                .iter()
+                                .find(|s| s.key == key)
+                                .map(|s| s.name.clone())
+                                .unwrap_or_else(|| "this skill".to_string());
+                            let reply = window.prompt(
+                                gpui::PromptLevel::Warning,
+                                &format!("Delete {name}?"),
+                                Some("It is removed from your account and from the copies on your servers. This can't be undone."),
+                                &["Delete", "Cancel"],
+                                cx,
+                            );
+                            cx.spawn(async move |cx| {
+                                if reply.await.ok() == Some(0) {
+                                    app.update(cx, |this, cx| this.delete_skill(key, cx));
+                                }
+                            })
+                            .detach();
+                        })
+                    },
+                    on_skill_import_done: {
+                        let app_handle = self.app.clone();
+                        Rc::new(move |_w, cx| {
+                            if let Some(app) = app_handle.upgrade() {
+                                app.update(cx, |this, cx| this.dismiss_skill_import(cx));
+                            }
+                        })
+                    },
                     on_open,
                     on_back,
                     on_update,
@@ -1349,12 +1468,6 @@ impl Render for SettingsWindow {
                         });
                     })
                 };
-                let on_save: Rc<dyn Fn(&mut Window, &mut App) + 'static> = {
-                    let do_save = do_save.clone();
-                    Rc::new(move |_window: &mut Window, cx: &mut App| {
-                        do_save(cx);
-                    })
-                };
                 let do_save_on_clear = do_save.clone();
                 let on_select: Rc<
                     dyn Fn(String, String, String, Entity<ComposerInput>, &mut Window, &mut App)
@@ -1393,7 +1506,9 @@ impl Render for SettingsWindow {
                         && let Some(app) = app_for_tab.upgrade()
                     {
                         app.update(cx, |app_state, cx| {
-                            app_state.load_models_for_provider(provider, cx);
+                            if let Some(server_id) = app_state.settings_server_id() {
+                                app_state.load_models_for_provider(&server_id, provider, cx);
+                            }
                         });
                     }
                 });
@@ -1402,15 +1517,16 @@ impl Render for SettingsWindow {
                     Rc::new(move |provider, model_id, _window, cx| {
                         if let Some(app) = app_for_fav.upgrade() {
                             app.update(cx, |app_state, cx| {
-                                app_state.toggle_model_favorite(provider, model_id, cx);
+                                let server_id = app_state.settings_server_id();
+                                app_state.toggle_model_favorite(server_id, provider, model_id, cx);
                             });
                         }
                     });
                 ModelsPage {
-                    providers: app.providers.clone(),
-                    models_by_provider: app.models_by_provider.clone(),
+                    providers: app.settings_catalog().offered.clone(),
+                    models_by_provider: app.settings_catalog().models.clone(),
                     tabs: self.model_tabs.clone(),
-                    favorites: app.favorites.clone(),
+                    favorites: app.settings_catalog().favorites.clone(),
                     vision_input: self.model_vision_input.clone(),
                     smol_input: self.model_smol_input.clone(),
                     menus: self.model_menus.clone(),
@@ -1419,7 +1535,6 @@ impl Render for SettingsWindow {
                     on_clear,
                     on_tab,
                     on_favorite,
-                    on_save,
                     saving: self.model_saving,
                     error: self.model_error.clone(),
                 }
@@ -1495,7 +1610,7 @@ impl Render for SettingsWindow {
 
                 UsagePage {
                     reports: app.usage_reports.clone(),
-                    providers: app.providers.clone(),
+                    providers: app.settings_catalog().providers.clone(),
                     auth_status: auth.status.clone(),
                     credentials: std::rc::Rc::new(
                         app.provider_credentials.read(cx).statuses.clone(),
@@ -1554,7 +1669,7 @@ impl Render for SettingsWindow {
                 };
 
                 ProjectsPage {
-                    projects: app.all_projects(),
+                    projects: app.projects_of_settings_server(),
                     on_add_project,
                     on_remove_project,
                 }

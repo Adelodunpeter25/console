@@ -6,13 +6,59 @@ use gpui::{
 };
 
 use super::text_runs::{SearchPaint, input_text_runs};
-use super::{ComposerInput, FieldMode, MentionChipStatus};
+use super::{ComposerInput, ComposerMention, FieldMode, MentionChipStatus};
 use crate::common::file_mention_chip::{
     FILE_MENTION_ICON_Y_NUDGE, FILE_MENTION_RADIUS, file_mention_colors,
 };
 use crate::theme::Theme;
 
-pub(crate) const MENTION_ICON_CELL: Pixels = px(22.0);
+const MENTION_ICON_CELL: Pixels = px(22.0);
+
+/// Icon slot drawn before a chip's label: non-breaking, so the icon wraps with
+/// its label instead of being left behind (and clipped) at the row's edge.
+const MENTION_ICON_SLOT: &str = "\u{2007}\u{2007}\u{2007}";
+
+/// `content` as drawn: the spaces before each chip label become the icon slot.
+/// The slot replaces exactly as many bytes, so every offset into `content`
+/// holds for the drawn text too.
+fn glue_mention_leads(content: &str, mentions: &[ComposerMention]) -> String {
+    let mut drawn = content.to_owned();
+    for mention in mentions {
+        let Some(slot) = mention
+            .range
+            .start
+            .checked_sub(MENTION_ICON_SLOT.len())
+            .map(|start| start..mention.range.start)
+        else {
+            continue;
+        };
+        if drawn
+            .get(slot.clone())
+            .is_some_and(|lead| lead.bytes().all(|b| b == b' '))
+        {
+            drawn.replace_range(slot, MENTION_ICON_SLOT);
+        }
+    }
+    drawn
+}
+
+/// A chip's pill boxes, one per row its label covers, and the icon cell that
+/// leads the first. The cell narrows rather than overhang the text's left edge.
+pub(crate) fn mention_chip_rects(
+    layout: &TextLayout,
+    range: &std::ops::Range<usize>,
+) -> (Vec<Bounds<Pixels>>, Option<Bounds<Pixels>>) {
+    let mut rects = crate::markdown::render::range_rects(layout, range, 3.0, 1.0);
+    let cell = rects.first_mut().map(|first| {
+        let width = (first.origin.x - layout.bounds().left())
+            .min(MENTION_ICON_CELL)
+            .max(px(COMPOSER_MENTION_ICON_SIZE + 2.0));
+        first.origin.x -= width;
+        first.size.width += width;
+        Bounds::new(first.origin, size(width, first.size.height))
+    });
+    (rects, cell)
+}
 
 /// Sized to the composer's 13.5px text; the shared 11px chip icon reads too small here.
 const COMPOSER_MENTION_ICON_SIZE: f32 = 14.0;
@@ -267,6 +313,8 @@ impl Element for InputElement {
             let input = self.input.read(cx);
             let content = if input.masked {
                 gpui::SharedString::from("*".repeat(input.content.len()))
+            } else if input.mode == FieldMode::Composer && !input.mentions.is_empty() {
+                glue_mention_leads(&input.content, &input.mentions).into()
             } else {
                 input.content.clone()
             };
@@ -527,16 +575,13 @@ impl Element for InputElement {
                 .update(cx, |input, _| input.caret_reconciled = Some(follow_state));
         }
         let icon_size = px(COMPOSER_MENTION_ICON_SIZE);
-        let extra_left = MENTION_ICON_CELL;
-
         for mention_icon in &mut layout_state.mention_icons {
             let layout = layout_state.text.layout();
-            let rects = crate::markdown::render::range_rects(layout, &mention_icon.range, 3.0, 1.0);
-            if let Some(first_rect) = rects.first() {
+            if let (_, Some(cell)) = mention_chip_rects(layout, &mention_icon.range) {
                 let icon_origin = point(
-                    first_rect.origin.x - extra_left + (extra_left - icon_size) / 2.0,
-                    first_rect.origin.y
-                        + (first_rect.size.height - icon_size) / 2.0
+                    cell.origin.x + (cell.size.width - icon_size) / 2.0,
+                    cell.origin.y
+                        + (cell.size.height - icon_size) / 2.0
                         + px(FILE_MENTION_ICON_Y_NUDGE),
                 );
                 let child_origin = window.layout_bounds(mention_icon._layout_id).origin;
@@ -638,42 +683,27 @@ impl Element for InputElement {
             }
         }
         if input.mode == FieldMode::Composer && !input.mentions.is_empty() {
-            let extra_left = MENTION_ICON_CELL;
-
+            let (mention_bg, mention_border, _) = file_mention_colors(theme);
             for (mention_idx, mention) in input.mentions.iter().enumerate() {
-                if mention.range.end <= input.content.len() {
-                    let rects =
-                        crate::markdown::render::range_rects(layout, &mention.range, 3.0, 1.0);
-                    let (mention_bg, mention_border, _) = file_mention_colors(theme);
-                    for (idx, rect) in rects.iter().enumerate() {
-                        let mut quad_rect = *rect;
-                        if idx == 0 {
-                            quad_rect.origin.x -= extra_left;
-                            quad_rect.size.width += extra_left;
-                            if input.hovered_mention == Some(mention_idx) {
-                                let cell = Bounds::new(
-                                    quad_rect.origin,
-                                    size(MENTION_ICON_CELL, quad_rect.size.height),
-                                );
-                                window.paint_quad(quad(
-                                    cell,
-                                    px(FILE_MENTION_RADIUS),
-                                    theme.overlay,
-                                    px(1.0),
-                                    mention_border,
-                                    BorderStyle::default(),
-                                ));
-                            }
-                        }
-                        window.paint_quad(quad(
-                            quad_rect,
-                            px(FILE_MENTION_RADIUS),
-                            mention_bg,
-                            px(1.0),
-                            mention_border,
-                            BorderStyle::default(),
-                        ));
-                    }
+                if mention.range.end > input.content.len() {
+                    continue;
+                }
+                let (rects, cell) = mention_chip_rects(layout, &mention.range);
+                let hovered_cell = cell
+                    .filter(|_| input.hovered_mention == Some(mention_idx))
+                    .map(|cell| (cell, theme.overlay));
+                for (rect, background) in hovered_cell
+                    .into_iter()
+                    .chain(rects.into_iter().map(|rect| (rect, mention_bg)))
+                {
+                    window.paint_quad(quad(
+                        rect,
+                        px(FILE_MENTION_RADIUS),
+                        background,
+                        px(1.0),
+                        mention_border,
+                        BorderStyle::default(),
+                    ));
                 }
             }
         }

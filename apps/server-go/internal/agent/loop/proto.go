@@ -103,9 +103,12 @@ func MessageFromProtoBytes(raw []byte) (any, error) {
 }
 
 // ToProtoMessageUserForWire exposes the user-message conversion to the run
-// wire layer, which ships it as the turnStart payload.
+// wire layer, which ships it as the turnStart payload. The prompt update is only
+// for the model.
 func ToProtoMessageUserForWire(m UserMessage) *consolev1.AgentUserMessage {
-	return userToProto(m)
+	out := userToProto(m)
+	out.PromptUpdate = nil
+	return out
 }
 
 func userToProto(m UserMessage) *consolev1.AgentUserMessage {

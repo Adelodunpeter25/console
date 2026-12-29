@@ -5,13 +5,14 @@
 //! Detection runs live server-side on every refresh, so installing then
 //! hitting Refresh flips the row with no restart.
 
+use super::kit::{
+    button, card, error_note, icon_button_labelled, note, page, row, row_text, section, tag,
+};
+use crate::primitives::icons::IconName;
 use crate::theme::Theme;
 use console_core::types::IntegrationStatus;
 use gpui::prelude::FluentBuilder;
-use gpui::{
-    App, InteractiveElement, IntoElement, ParentElement, RenderOnce, StatefulInteractiveElement,
-    Styled, Window, div, px,
-};
+use gpui::{App, ElementId, IntoElement, ParentElement, RenderOnce, Styled, Window, div, px};
 use std::rc::Rc;
 
 #[derive(IntoElement)]
@@ -32,315 +33,146 @@ impl RenderOnce for IntegrationsPage {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = Theme::current(cx);
 
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(16.0))
-            .child(
-                div()
-                    .flex()
-                    .items_start()
-                    .justify_between()
-                    .gap(px(12.0))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap(px(4.0))
-                            .child(
-                                div()
-                                    .text_size(px(16.0))
-                                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                                    .text_color(theme.text)
-                                    .child("Integrations"),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(12.5))
-                                    .text_color(theme.text_secondary)
-                                    .child(
-                                        "Helper tools the server uses on your behalf. Status is checked live on the server — install anything missing and the row updates when it finishes.",
-                                    ),
-                            ),
-                    )
-                    .child(refresh_button(self.loading, self.on_refresh.clone(), &theme)),
-            )
-            .when_some(self.error.clone(), |el, err| {
-                el.child(
-                    div()
-                        .px(px(12.0))
-                        .py(px(8.0))
-                        .rounded(px(6.0))
-                        .bg(theme.danger.opacity(0.12))
-                        .border_1()
-                        .border_color(theme.danger)
-                        .text_size(px(12.0))
-                        .text_color(theme.danger)
-                        .child(err),
-                )
-            })
-            .child(if self.integrations.is_empty() {
-                div()
-                    .px(px(2.0))
-                    .text_size(px(12.5))
-                    .text_color(theme.text_ghost)
-                    .child(if self.loading {
-                        "Checking the server…"
-                    } else {
-                        "No integrations reported."
-                    })
-                    .into_any_element()
-            } else {
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(10.0))
-                    .children(self.integrations.iter().map(|row| {
+        let loading = self.loading;
+        let on_refresh = self.on_refresh.clone();
+        let refresh = icon_button_labelled(
+            &theme,
+            "integrations-refresh",
+            IconName::Refresh,
+            if loading { "Checking…" } else { "Refresh" },
+            false,
+            move |window, cx| {
+                if !loading {
+                    (on_refresh)(window, cx);
+                }
+            },
+        )
+        .when(loading, |el| el.opacity(0.5));
+
+        let (installed, available): (Vec<_>, Vec<_>) = self
+            .integrations
+            .iter()
+            .partition(|row| row.installed.unwrap_or(false));
+        let group = |title: &'static str, rows: Vec<&IntegrationStatus>| {
+            (!rows.is_empty()).then(|| {
+                section(
+                    &theme,
+                    title,
+                    None::<gpui::Div>,
+                    card(&theme).children(rows.into_iter().enumerate().map(|(index, item)| {
                         integration_row(
-                            row,
-                            self.loading,
+                            index,
+                            item,
+                            loading,
                             self.on_install.clone(),
                             self.on_update.clone(),
                             &theme,
                         )
-                    }))
-                    .into_any_element()
+                    })),
+                )
             })
+        };
+
+        page(
+            &theme,
+            "Integrations",
+            "Helper tools the server uses on your behalf, checked live.",
+            Some(refresh.into_any_element()),
+        )
+        .when_some(self.error.clone(), |el, err| {
+            el.child(error_note(&theme, err))
+        })
+        .when(self.integrations.is_empty(), |el| {
+            el.child(note(
+                &theme,
+                if loading {
+                    "Checking the server…"
+                } else {
+                    "No integrations reported."
+                },
+            ))
+        })
+        .children(group("Installed", installed))
+        .children(group("Available", available))
     }
 }
 
-fn refresh_button(
-    loading: bool,
-    on_refresh: Rc<dyn Fn(&mut Window, &mut App) + 'static>,
-    theme: &Theme,
-) -> impl IntoElement {
-    let button = div()
-        .id("integrations-refresh")
-        .px(px(12.0))
-        .py(px(6.0))
-        .rounded(px(6.0))
-        .border_1()
-        .border_color(theme.border)
-        .bg(theme.surface)
-        .opacity(if loading { 0.5 } else { 1.0 })
-        .child(
-            div()
-                .text_size(px(12.0))
-                .font_weight(gpui::FontWeight::MEDIUM)
-                .text_color(theme.text)
-                .child(if loading { "Checking…" } else { "Refresh" }),
-        );
-    if loading {
-        button.into_any_element()
-    } else {
-        button
-            .cursor_pointer()
-            .hover(|s| s.opacity(0.9))
-            .on_click(move |_event, window, cx| {
-                cx.stop_propagation();
-                on_refresh(window, cx);
-            })
-            .into_any_element()
-    }
-}
-
-/// One integration: name + status pill, description, then either the detected
-/// version/path or the install hint + URL with an Install button.
 fn integration_row(
-    row: &IntegrationStatus,
+    index: usize,
+    item: &IntegrationStatus,
     loading: bool,
     on_install: Rc<dyn Fn(String, &mut Window, &mut App) + 'static>,
     on_update: Rc<dyn Fn(String, &mut Window, &mut App) + 'static>,
     theme: &Theme,
 ) -> impl IntoElement {
-    // `installed` has explicit presence on the wire — a missing key reads as
-    // not installed, never as unknown.
-    let installed = row.installed.unwrap_or(false);
-    let update_available = row.update_available.unwrap_or(false);
-    let (pill_text, pill_color) = if !installed {
-        ("Not installed", theme.danger)
+    // A missing `installed` key reads as not installed, never as unknown.
+    let installed = item.installed.unwrap_or(false);
+    let update_available = item.update_available.unwrap_or(false);
+    let (status, color) = if !installed {
+        ("Not installed", theme.text_secondary)
     } else if update_available {
         ("Update available", theme.warning)
     } else {
         ("Installed", theme.success)
     };
 
-    let mut card = div()
-        .flex()
-        .flex_col()
-        .gap(px(8.0))
-        .p(px(12.0))
-        .rounded(px(8.0))
-        .border_1()
-        .border_color(theme.border)
-        .bg(theme.surface)
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .justify_between()
-                .gap(px(8.0))
-                .child(
-                    div()
-                        .text_size(px(13.0))
-                        .font_weight(gpui::FontWeight::SEMIBOLD)
-                        .text_color(theme.text)
-                        .child(row.name.clone()),
-                )
-                .child(
-                    div()
-                        .px(px(8.0))
-                        .py(px(2.0))
-                        .rounded(px(999.0))
-                        .bg(pill_color.opacity(0.12))
-                        .child(
-                            div()
-                                .text_size(px(11.0))
-                                .font_weight(gpui::FontWeight::MEDIUM)
-                                .text_color(pill_color)
-                                .child(pill_text),
-                        ),
-                ),
-        )
-        .child(
-            div()
-                .text_size(px(12.0))
-                .text_color(theme.text_secondary)
-                .child(row.description.clone()),
-        );
-
-    if installed {
-        // Version/path are optional on the wire: a binary that resolves but
-        // whose probe fails still reads installed, just without details.
-        let mut details = String::new();
-        if let Some(version) = row.version.as_ref() {
-            details.push_str(&format!("v{version}"));
-        }
-        if let Some(path) = row.binary_path.as_ref() {
-            if !details.is_empty() {
-                details.push_str(" · ");
-            }
-            details.push_str(path);
-        }
-        if update_available {
-            if let Some(latest) = row.latest_version.as_ref() {
-                if !details.is_empty() {
-                    details.push_str(" · ");
-                }
-                details.push_str(&format!("v{latest} available"));
-            }
-        }
-        if !details.is_empty() {
-            card = card.child(
-                div()
-                    .text_size(px(11.5))
-                    .text_color(theme.text_ghost)
-                    .child(details),
-            );
-        }
+    let detail = if installed {
+        [
+            item.version.as_ref().map(|v| format!("v{v}")),
+            item.binary_path.clone(),
+            item.latest_version
+                .as_ref()
+                .filter(|_| update_available)
+                .map(|v| format!("v{v} available")),
+        ]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" · ")
     } else {
-        let install_button = {
-            let install_id = row.id.clone();
-            let button = div()
-                .id(format!("integrations-install-{}", row.id))
-                .px(px(12.0))
-                .py(px(6.0))
-                .rounded(px(6.0))
-                .bg(theme.accent)
-                .opacity(if loading { 0.5 } else { 1.0 })
-                .child(
-                    div()
-                        .text_size(px(12.0))
-                        .font_weight(gpui::FontWeight::MEDIUM)
-                        .text_color(theme.on_inverse)
-                        .child(if loading { "Installing…" } else { "Install" }),
-                );
-            if loading {
-                button.into_any_element()
-            } else {
-                button
-                    .cursor_pointer()
-                    .hover(|s| s.opacity(0.9))
-                    .on_click(move |_event, window, cx| {
-                        cx.stop_propagation();
-                        on_install(install_id.clone(), window, cx);
-                    })
-                    .into_any_element()
-            }
-        };
-        card = card.child(
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(8.0))
-                .rounded(px(6.0))
-                .border_1()
-                .border_color(theme.border)
-                .bg(theme.canvas)
-                .px(px(10.0))
-                .py(px(8.0))
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .gap(px(8.0))
-                        .child(
-                            div()
-                                .flex_1()
-                                .flex()
-                                .flex_col()
-                                .gap(px(4.0))
-                                .child(
-                                    div()
-                                        .text_size(px(11.5))
-                                        .text_color(theme.text_secondary)
-                                        .child(format!("Install with: {}", row.install_hint)),
-                                )
-                                .child(
-                                    div()
-                                        .text_size(px(11.0))
-                                        .text_color(theme.text_ghost)
-                                        .child(row.install_url.clone()),
-                                ),
-                        )
-                        .child(install_button),
-                ),
-        );
-    }
+        format!("Install with: {} · {}", item.install_hint, item.install_url)
+    };
 
-    if installed && update_available {
-        let update_button = {
-            let update_id = row.id.clone();
-            let button = div()
-                .id(format!("integrations-update-{}", row.id))
-                .px(px(12.0))
-                .py(px(6.0))
-                .rounded(px(6.0))
-                .bg(theme.accent)
-                .opacity(if loading { 0.5 } else { 1.0 })
-                .child(
-                    div()
-                        .text_size(px(12.0))
-                        .font_weight(gpui::FontWeight::MEDIUM)
-                        .text_color(theme.on_inverse)
-                        .child(if loading { "Updating…" } else { "Update" }),
-                );
-            if loading {
-                button.into_any_element()
-            } else {
-                button
-                    .cursor_pointer()
-                    .hover(|s| s.opacity(0.9))
-                    .on_click(move |_event, window, cx| {
-                        cx.stop_propagation();
-                        on_update(update_id.clone(), window, cx);
-                    })
-                    .into_any_element()
-            }
+    let action = (!installed || update_available).then(|| {
+        let id = item.id.clone();
+        let run = if installed { on_update } else { on_install };
+        let label = match (installed, loading) {
+            (false, false) => "Install",
+            (false, true) => "Installing…",
+            (true, false) => "Update",
+            (true, true) => "Updating…",
         };
-        card = card.child(div().flex().justify_end().child(update_button));
-    }
+        button(
+            theme,
+            ElementId::from(format!("integrations-action-{}", item.id)),
+            label,
+            !installed,
+            move |window, cx| {
+                if !loading {
+                    (run)(id.clone(), window, cx);
+                }
+            },
+        )
+        .when(loading, |el| el.opacity(0.5))
+    });
 
-    card.into_any_element()
+    row(theme, index)
+        .child(
+            row_text(
+                theme,
+                item.name.clone(),
+                item.description.clone(),
+                theme.text_secondary,
+            )
+            .when(!detail.is_empty(), |el| {
+                el.child(
+                    div()
+                        .text_size(px(11.5))
+                        .text_color(theme.text_tertiary)
+                        .child(detail),
+                )
+            }),
+        )
+        .child(tag(theme, status, color))
+        .children(action)
 }

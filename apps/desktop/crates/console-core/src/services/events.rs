@@ -5,6 +5,7 @@
 //! `reset` frame and the caller refetches instead of replaying.
 use crate::types::{BusEvent, BusReset};
 use crate::utils::http_transport::HttpStatusError;
+use crate::utils::sse_reader::{PING_HEADER, WANTED_PING_SECS};
 use crate::utils::{HttpTransport, SseStreamReader};
 use anyhow::{Context, Result};
 use futures_util::{Stream, StreamExt};
@@ -41,6 +42,7 @@ impl EventBusService {
             .client()
             .get(&url)
             .headers(self.transport.build_headers().await)
+            .header(PING_HEADER, WANTED_PING_SECS)
             .send()
             .await
             .context("Failed to connect to event stream")?;

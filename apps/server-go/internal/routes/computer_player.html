@@ -23,7 +23,7 @@
   const statusEl = document.getElementById('status');
   const canvas = document.getElementById('screen');
   const ctx = canvas.getContext('2d', { alpha: false, desynchronized: true });
-  let ws = null, decoder = null, retry = null;
+  let ws = null, decoder = null, retry = null, hideTimer = null;
   let streamW = 1920, streamH = 1080;
   let needKey = true, currentUrl = null;
   let lastSharedClipboard = null;
@@ -36,6 +36,13 @@
   // this many queued chunks, stop feeding it until it drains: the queue is
   // unbounded, which is what freezes the picture.
   const MAX_DECODE_QUEUE = 4;
+  // The desktop is captured and sent for as long as this page is connected.
+  const HIDDEN_DISCONNECT_MS = 3000;
+  const KEY_FRAME_GAP_MS = 3000;
+  let askedForKey = 0;
+  // About one wheel notch of an X server.
+  const WHEEL_NOTCH_PX = 50;
+  let wheelRest = 0, lastWheel = 0;
   let ignoreClipboardEvents = false;
   let clipboardSync = false;
 
@@ -153,8 +160,24 @@
   window.addEventListener('resize', resizeCanvas);
   window.addEventListener('blur', releaseInput);
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) releaseInput();
+    clearTimeout(hideTimer);
+    if (document.hidden) {
+      releaseInput();
+      hideTimer = setTimeout(disconnect, HIDDEN_DISCONNECT_MS);
+    } else if (currentUrl && !ws && !retry) {
+      connect(currentUrl);
+    }
   });
+
+  // The server makes key frames only on request, and holds back the pictures
+  // before the one asked for.
+  function requestKey() {
+    const now = performance.now();
+    if (askedForKey && now - askedForKey < KEY_FRAME_GAP_MS) return;
+    askedForKey = now;
+    if (!decoder || decoder.state === 'closed') initDecoder();
+    sendInput({ type: 'keyframe' });
+  }
 
   function initDecoder() {
     if (decoder && decoder.state !== 'closed') {
@@ -192,12 +215,9 @@
     });
   }
 
-  function stop() {
+  function disconnect() {
     releaseInput();
     if (retry) { clearTimeout(retry); retry = null; }
-    currentUrl = null;
-    reportedStatus = null;
-    waitingForKey = false;
     if (ws) {
       try { ws.onclose = null; ws.close(); } catch(e) {}
       ws = null;
@@ -206,6 +226,14 @@
       try { decoder.close(); } catch(e) {}
       decoder = null;
     }
+  }
+
+  function stop() {
+    clearTimeout(hideTimer);
+    disconnect();
+    currentUrl = null;
+    reportedStatus = null;
+    waitingForKey = false;
     setStatus(null, 'idle');
   }
 
@@ -222,6 +250,8 @@
 
   function connect(wsUrl) {
     if (!wsUrl) return;
+    retry = null;
+    askedForKey = 0;
     setStatus('Connecting to remote desktop...', 'connecting');
     initDecoder();
 
@@ -288,11 +318,15 @@
           waitingForKey = true;
           setStatus('Catching up…', 'waiting for video');
         }
+        requestKey();
         return;
       }
 
       // The first chunk after configure() must be a key frame.
-      if (needKey && !isKey) return;
+      if (needKey && !isKey) {
+        requestKey();
+        return;
+      }
       needKey = false;
 
       const nal = new Uint8Array(buf, 16);
@@ -304,6 +338,7 @@
         }));
       } catch(err) {
         needKey = true;
+        requestKey();
       }
     };
   }
@@ -392,10 +427,22 @@
   canvas.addEventListener('wheel', (e) => {
     e.preventDefault();
     const { x, y } = getCoords(e.clientX, e.clientY);
+    // Trackpads send many small steps: add them up, but let the first one of a
+    // gesture scroll at once.
+    const delta = e.deltaMode === 1 ? e.deltaY * WHEEL_NOTCH_PX : e.deltaY;
+    if (!delta) return;
+    if (e.timeStamp - lastWheel > 250 || delta * wheelRest < 0) {
+      wheelRest = Math.sign(delta) * Math.max(Math.abs(delta), WHEEL_NOTCH_PX);
+    } else {
+      wheelRest += delta;
+    }
+    lastWheel = e.timeStamp;
+    const notches = Math.trunc(wheelRest / WHEEL_NOTCH_PX);
+    if (!notches) return;
+    wheelRest -= notches * WHEEL_NOTCH_PX;
     // The remote X server reads a positive wheel value as wheel-up, so flip
     // the browser delta to match macOS natural scrolling.
-    const wheel = e.deltaY < 0 ? 120 : -120;
-    sendInput({ type: 'mouse', x, y, mask: 0, wheel });
+    sendInput({ type: 'mouse', x, y, mask: 0, wheel: -notches });
   }, { passive: false });
 
   function toKeysym(e) {

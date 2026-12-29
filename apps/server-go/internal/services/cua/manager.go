@@ -27,9 +27,6 @@ type Manager struct {
 	// toolNames is the inventory as last observed, so Status can report the
 	// tool surface even before any tool has been called.
 	toolNames []string
-	// stoppedFlag records that a Stop is in force. A Stop both refuses new
-	// work and cancels whatever the driver already admitted.
-	stoppedFlag bool
 	// js is one persistent JavaScript kernel per chat session. Sessions are
 	// unbounded over a server lifetime, so the cache is capped: evicting a
 	// runtime only loses that session's variables, which the model rebuilds
@@ -129,33 +126,14 @@ func (m *Manager) sessionRuntime(sessionID string) (*JSRuntime, error) {
 		if err != nil {
 			return nil, err
 		}
-		runtime, err := NewJSRuntime(driver)
-		if err != nil {
-			return nil, err
-		}
-		runtime.SetCancel(m.Stopped)
-		return runtime, nil
+		return NewJSRuntime(driver)
 	})
 }
 
-// dropRuntime forgets a session's kernel: variables and bindings are gone,
-// and the next call starts fresh. Safe to call for unknown sessions.
-func (m *Manager) dropRuntime(sessionID string) {
+// Drop forgets a session's kernel and its screenshots: variables and bindings
+// are gone, and the next call starts fresh. Safe to call for unknown sessions.
+func (m *Manager) Drop(sessionID string) {
 	m.js.Drop(sessionID)
-}
-
-// SessionRuntimeCount reports how many session kernels are live, for tests
-// and status surfaces.
-func (m *Manager) SessionRuntimeCount() int {
-	return m.js.Len()
-}
-
-// Available reports whether the driver loaded, without attempting to open it.
-func (m *Manager) Available() bool {
-	m.mu.Lock()
-	_, err := m.driver, m.initErr
-	m.mu.Unlock()
-	return m.driver != nil && err == nil
 }
 
 // Status describes the runtime for a status endpoint or a CLI probe.
@@ -214,30 +192,6 @@ func (m *Manager) Status() Status {
 	return out
 }
 
-// Stop refuses new work and cancels anything admitted. An action already in
-// flight may still take effect; its outcome is reported as unknown rather than
-// rolled back, because the driver cannot undo an action it has already sent.
-func (m *Manager) Stop() {
-	m.mu.Lock()
-	m.stoppedFlag = true
-	driver := m.driver
-	m.mu.Unlock()
-	if driver != nil {
-		driver.Stop()
-	}
-}
-
-// Resume clears a stop so the driver accepts work again.
-func (m *Manager) Resume() {
-	m.mu.Lock()
-	m.stoppedFlag = false
-	driver := m.driver
-	m.mu.Unlock()
-	if driver != nil {
-		driver.Resume()
-	}
-}
-
 // Close shuts the runtime down. It is safe to call more than once.
 func (m *Manager) Close() error {
 	m.mu.Lock()
@@ -291,15 +245,6 @@ func (m *Manager) EvalOnce(ctx context.Context, code string, timeout time.Durati
 		return nil, err
 	}
 	return runtime.Eval(ctx, code, timeout)
-}
-
-// Stopped reports whether a stop is in force. This is the per-call cancel hook
-// handed to the driver, so a Stop interrupts the action already in flight
-// rather than only refusing the next one.
-func (m *Manager) Stopped() bool {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.stoppedFlag
 }
 
 // ErrNoDriver reports that computer use is unavailable, with the reason.

@@ -13,56 +13,62 @@ OUT_DIR="$DESKTOP_DIR/dist"
 TARGET_TRIPLE=""
 SIGN_IDENTITY="-"
 MAIN_ENTITLEMENTS=""
+SKIP_BUILD=false
 EXTRA_CARGO_ARGS=()
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
-        --mode)
-            MODE="$2"
-            shift 2
-            ;;
-        --release)
-            IS_RELEASE=true
-            MODE="prod"
-            shift
-            ;;
-        --debug)
-            IS_RELEASE=false
-            MODE="dev"
-            shift
-            ;;
-        --bundle-id)
-            BUNDLE_ID="$2"
-            shift 2
-            ;;
-        --app-name)
-            APP_NAME="$2"
-            shift 2
-            ;;
-        --out-dir)
-            OUT_DIR="$2"
-            shift 2
-            ;;
-        # Cross-compile triple (e.g. x86_64-apple-darwin on an arm64 host).
-        # The binary lands under target/<triple>/, handled in section 2.
-        --target)
-            TARGET_TRIPLE="$2"
-            shift 2
-            ;;
-        # Signing identity (`-` = ad-hoc, the default). Pass a Developer ID
-        # for distribution together with the entitlements flags below.
-        --sign)
-            SIGN_IDENTITY="$2"
-            shift 2
-            ;;
-        --main-entitlements)
-            MAIN_ENTITLEMENTS="$2"
-            shift 2
-            ;;
-        *)
-            EXTRA_CARGO_ARGS+=("$1")
-            shift
-            ;;
+    --mode)
+        MODE="$2"
+        shift 2
+        ;;
+    --release)
+        IS_RELEASE=true
+        MODE="prod"
+        shift
+        ;;
+    --debug)
+        IS_RELEASE=false
+        MODE="dev"
+        shift
+        ;;
+    --bundle-id)
+        BUNDLE_ID="$2"
+        shift 2
+        ;;
+    --app-name)
+        APP_NAME="$2"
+        shift 2
+        ;;
+    --out-dir)
+        OUT_DIR="$2"
+        shift 2
+        ;;
+    # Cross-compile triple (e.g. x86_64-apple-darwin on an arm64 host).
+    # The binary lands under target/<triple>/, handled in section 2.
+    --target)
+        TARGET_TRIPLE="$2"
+        shift 2
+        ;;
+    # Signing identity (`-` = ad-hoc, the default). Pass a Developer ID
+    # for distribution together with the entitlements flags below.
+    --sign)
+        SIGN_IDENTITY="$2"
+        shift 2
+        ;;
+    # Package the binary already in target/ instead of running cargo.
+    --skip-build)
+        SKIP_BUILD=true
+        shift
+        ;;
+    --main-entitlements)
+        MAIN_ENTITLEMENTS="$2"
+        shift 2
+        ;;
+    *)
+        EXTRA_CARGO_ARGS+=("$1")
+        shift
+        ;;
     esac
 done
 
@@ -103,16 +109,16 @@ if [[ ! -f "$ICNS_FILE" && -f "$ICON_PNG" ]]; then
     ICONSET_DIR="$(mktemp -d)/AppIcon.iconset"
     mkdir -p "$ICONSET_DIR"
 
-    sips -z 16 16     "$ICON_PNG" --out "$ICONSET_DIR/icon_16x16.png" > /dev/null 2>&1
-    sips -z 32 32     "$ICON_PNG" --out "$ICONSET_DIR/icon_16x16@2x.png" > /dev/null 2>&1
-    sips -z 32 32     "$ICON_PNG" --out "$ICONSET_DIR/icon_32x32.png" > /dev/null 2>&1
-    sips -z 64 64     "$ICON_PNG" --out "$ICONSET_DIR/icon_32x32@2x.png" > /dev/null 2>&1
-    sips -z 128 128   "$ICON_PNG" --out "$ICONSET_DIR/icon_128x128.png" > /dev/null 2>&1
-    sips -z 256 256   "$ICON_PNG" --out "$ICONSET_DIR/icon_128x128@2x.png" > /dev/null 2>&1
-    sips -z 256 256   "$ICON_PNG" --out "$ICONSET_DIR/icon_256x256.png" > /dev/null 2>&1
-    sips -z 512 512   "$ICON_PNG" --out "$ICONSET_DIR/icon_256x256@2x.png" > /dev/null 2>&1
-    sips -z 512 512   "$ICON_PNG" --out "$ICONSET_DIR/icon_512x512.png" > /dev/null 2>&1
-    sips -z 1024 1024 "$ICON_PNG" --out "$ICONSET_DIR/icon_512x512@2x.png" > /dev/null 2>&1
+    sips -z 16 16 "$ICON_PNG" --out "$ICONSET_DIR/icon_16x16.png" >/dev/null 2>&1
+    sips -z 32 32 "$ICON_PNG" --out "$ICONSET_DIR/icon_16x16@2x.png" >/dev/null 2>&1
+    sips -z 32 32 "$ICON_PNG" --out "$ICONSET_DIR/icon_32x32.png" >/dev/null 2>&1
+    sips -z 64 64 "$ICON_PNG" --out "$ICONSET_DIR/icon_32x32@2x.png" >/dev/null 2>&1
+    sips -z 128 128 "$ICON_PNG" --out "$ICONSET_DIR/icon_128x128.png" >/dev/null 2>&1
+    sips -z 256 256 "$ICON_PNG" --out "$ICONSET_DIR/icon_128x128@2x.png" >/dev/null 2>&1
+    sips -z 256 256 "$ICON_PNG" --out "$ICONSET_DIR/icon_256x256.png" >/dev/null 2>&1
+    sips -z 512 512 "$ICON_PNG" --out "$ICONSET_DIR/icon_256x256@2x.png" >/dev/null 2>&1
+    sips -z 512 512 "$ICON_PNG" --out "$ICONSET_DIR/icon_512x512.png" >/dev/null 2>&1
+    sips -z 1024 1024 "$ICON_PNG" --out "$ICONSET_DIR/icon_512x512@2x.png" >/dev/null 2>&1
 
     iconutil -c icns "$ICONSET_DIR" -o "$ICNS_FILE"
     rm -rf "$(dirname "$ICONSET_DIR")"
@@ -128,13 +134,16 @@ if [[ "$IS_RELEASE" == true || "$MODE" == "prod" ]]; then
     TARGET_SUBDIR="release"
 fi
 
-echo "==> Building binary with cargo..."
 if [[ -n "$TARGET_TRIPLE" ]]; then
     BUILD_FLAGS+=("--target" "$TARGET_TRIPLE")
 fi
-if [[ ${#EXTRA_CARGO_ARGS[@]} -gt 0 ]]; then
+if [[ "$SKIP_BUILD" == true ]]; then
+    echo "==> Using the binary already built..."
+elif [[ ${#EXTRA_CARGO_ARGS[@]} -gt 0 ]]; then
+    echo "==> Building binary with cargo..."
     cargo build "${BUILD_FLAGS[@]}" "${EXTRA_CARGO_ARGS[@]}"
 else
+    echo "==> Building binary with cargo..."
     cargo build "${BUILD_FLAGS[@]}"
 fi
 
@@ -173,7 +182,7 @@ fi
 # 4. Generate Info.plist
 VERSION=$(grep '^version' "$DESKTOP_DIR/Cargo.toml" | head -n 1 | cut -d '"' -f 2 || echo "0.1.0")
 
-cat << PLIST > "$CONTENTS_DIR/Info.plist"
+cat <<PLIST >"$CONTENTS_DIR/Info.plist"
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -207,7 +216,6 @@ cat << PLIST > "$CONTENTS_DIR/Info.plist"
 </dict>
 </plist>
 PLIST
-
 
 # 5. Code signing, inside-out so nested code is sealed before the container.
 # Ad-hoc (`-`) by default; pass --sign with a Developer ID for distribution.

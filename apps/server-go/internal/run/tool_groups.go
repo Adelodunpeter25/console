@@ -21,6 +21,12 @@ func (g *toolGroups) list(sessionID string) []string {
 	return append([]string(nil), g.entries[sessionID]...)
 }
 
+func (g *toolGroups) forget(sessionID string) {
+	g.mu.Lock()
+	delete(g.entries, sessionID)
+	g.mu.Unlock()
+}
+
 // add records a loaded group (no-op when already recorded).
 func (g *toolGroups) add(sessionID, group string) {
 	g.mu.Lock()

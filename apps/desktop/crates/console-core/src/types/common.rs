@@ -13,6 +13,9 @@ pub struct ApiResponse<T> {
     /// can open `/api/events?since=` without missing a write in between.
     #[serde(default)]
     pub seq: Option<i64>,
+    /// Whether a list response left items out. Absent from an older server.
+    #[serde(default, rename = "hasMore")]
+    pub has_more: Option<bool>,
 }
 
 /// How much autonomy an agent run has. Persisted on the session as

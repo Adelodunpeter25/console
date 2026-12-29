@@ -1,4 +1,4 @@
-// Message operations: append, replace.
+// Message operations: append.
 package session
 
 import (
@@ -75,54 +75,42 @@ func (s *Service) AppendMessages(sessionID string, messages []types.AgentMessage
 	return nil
 }
 
-// ReplaceMessages rewrites session history after repairing an interrupted
-// tool turn.
-func (s *Service) ReplaceMessages(sessionID string, messages []types.AgentMessage) error {
+// AppendInterruptedResult stores the result a tool call never got because the
+// server stopped, right after the assistant message that made the call. Nothing
+// already stored changes. It does nothing when another message has followed
+// meanwhile, since the result would then land out of order.
+func (s *Service) AppendInterruptedResult(sessionID, assistantID string, msg types.AgentMessage) error {
 	projectID, ok, err := s.projectIDBySession(sessionID)
-	if err != nil {
+	if err != nil || !ok {
 		return err
-	}
-	if !ok {
-		return nil
 	}
 	conn, err := s.manager.Session(sessionID, projectID)
 	if err != nil {
 		return err
 	}
-
-	now := utils.NowMillis()
-	images := s.imagesFor(sessionID, projectID)
 	tx, err := conn.Begin()
 	if err != nil {
 		return err
 	}
-	// Delete the parts explicitly rather than relying on ON DELETE CASCADE,
-	// which only fires when the connection has foreign_keys switched on.
-	if _, err := tx.Exec(`DELETE FROM message_parts`); err != nil {
-		tx.Rollback()
+	defer tx.Rollback()
+	var lastID string
+	var createdAt int64
+	if err := tx.QueryRow(`SELECT id, created_at FROM messages ORDER BY rowid DESC LIMIT 1`).Scan(&lastID, &createdAt); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(`DELETE FROM messages`); err != nil {
-		tx.Rollback()
-		return err
+	if lastID != assistantID {
+		return nil
 	}
-	for i, msg := range messages {
-		id := msg.ID
-		if id == "" {
-			sum := sha256.Sum256([]byte(jsonEncodeMessage(i, msg.Data)))
-			id = hex.EncodeToString(sum[:])
-		}
-		if _, err := insertMessage(tx, images, false, id, msg.Role, string(msg.Data), now); err != nil {
-			tx.Rollback()
-			return err
-		}
+	// The call's own time: a later one would count the stopped hours as work.
+	added, err := insertMessage(tx, nil, true, msg.ID, msg.Role, string(msg.Data), createdAt)
+	if err != nil || !added {
+		return err
 	}
 	if err := tx.Commit(); err != nil {
 		return err
 	}
-	// Images the old history held may no longer be referenced by anything.
-	s.sweepImages(sessionID, projectID, conn)
-	s.recordMessages(sessionID, now, len(messages), false)
+	s.recordMessages(sessionID, createdAt, 1, false)
 	s.publishUpdated(sessionID)
+	s.publishMessage(sessionID, msg.ID)
 	return nil
 }

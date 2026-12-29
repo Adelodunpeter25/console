@@ -22,8 +22,7 @@ pub(crate) async fn client_for_env(env_id: &str, url: &str) -> console_core::Con
         .upsert(
             env_id,
             url,
-            super::account::token_for_env(env_id, url, crate::persistence::server_auth_token(url))
-                .await,
+            super::account::token_for_env(env_id, url).await,
         )
         .await
 }
@@ -134,33 +133,6 @@ impl ConsoleDesktopApp {
             self.save_persisted_environments();
         }
 
-        // The first screen starts on the starting rule's server. Nothing is
-        // "active": this only picks where the surfaces with no chat of their
-        // own begin, and the user can change it in the page.
-        let start = self.starting_server_id();
-
-        // The device this app is known as on the server, restored beside the
-        // token. The server never sends it back, so it is read from the
-        // credential store; without it the app cannot tell which entry on
-        // the server's device list is this one, and would offer to revoke
-        // itself.
-        let start_url = start.as_deref().and_then(|id| self.env_url(id));
-        if let Some(url) = start_url.as_deref()
-            && let Some(auth) = crate::persistence::load_server_auth(url)
-            && !auth.device_id.is_empty()
-        {
-            self.server_auth.update(cx, |server_auth, _| {
-                server_auth.device = Some(console_core::services::ServerDevice {
-                    id: auth.device_id,
-                    name: auth.device_name,
-                    platform: "desktop".to_string(),
-                    created_at: None,
-                    last_seen_at: None,
-                    revoked_at: None,
-                });
-            });
-        }
-
         // Every saved server is registered, so a lookup by id never misses.
         let registrations: Vec<(String, String)> = self
             .environments
@@ -196,13 +168,6 @@ impl ConsoleDesktopApp {
         }
         self.paint_saved_lists(cx);
         self.load_all_environment_sessions(cx);
-    }
-
-    /// The address of the server a settings page shows.
-    pub fn selected_server_url(&self) -> String {
-        self.starting_server_id()
-            .and_then(|id| self.env_url(&id))
-            .unwrap_or_default()
     }
 
     pub fn save_persisted_environments(&self) {
@@ -361,6 +326,7 @@ impl ConsoleDesktopApp {
                 // An account server is the same one at any of its addresses.
                 if !env_id.starts_with("acct-") {
                     crate::persistence::cache::remove_server(&env_id);
+                    self.catalogs.remove(&env_id);
                 }
                 if let Some(removed) = self.projects_by_env.remove(&env_id) {
                     let gone: std::collections::HashSet<String> =
@@ -377,6 +343,8 @@ impl ConsoleDesktopApp {
                     self.stt.update(cx, |stt, _| stt.status = None);
                     self.github_repos = None;
                     self.github_repos_loaded = false;
+                    self.github_repos_loading = false;
+                    self.github_repos_generation += 1;
                 }
                 let rebuild_id = env_id.clone();
                 cx.spawn(async move |entity, cx| {
@@ -428,10 +396,12 @@ impl ConsoleDesktopApp {
         if self.pull_requests_server_id.as_deref() == Some(env_id.as_str()) {
             self.pull_requests_server_id = None;
         }
+        self.forget_server_drafts(&env_id);
         self.environments.retain(|e| e.id != env_id);
         self.env_probes.remove(&env_id);
         console_core::connections::shared().remove(&env_id);
         crate::persistence::cache::remove_server(&env_id);
+        self.catalogs.remove(&env_id);
         self.bus_header_servers.remove(&env_id);
         self.sessions_by_env.remove(&env_id);
         if let Some(removed) = self.projects_by_env.remove(&env_id) {
@@ -443,6 +413,7 @@ impl ConsoleDesktopApp {
         self.session_layouts_cache
             .retain(|(env, _), _| env != &env_id);
         self.answered_servers.remove(&env_id);
+        self.partial_session_lists.remove(&env_id);
         // The chat->server map and the per-chat media clients named a server
         // that is gone; the next chat shown re-binds them.
         self.session_env_hint.retain(|_, hinted| hinted != &env_id);
@@ -504,7 +475,6 @@ impl ConsoleDesktopApp {
             || state
                 .refreshed_at
                 .is_some_and(|at| at.elapsed() < std::time::Duration::from_secs(60));
-        drop(state);
         // A persisted token on every saved server means no minting is needed,
         // so waiting for the control plane would only slow the first paint.
         if !primed && !self.environments.is_empty() {
@@ -607,8 +577,14 @@ impl ConsoleDesktopApp {
                             this.schedule_list_save(&env_id, cx);
                             changed = true;
                         }
-                        if let Ok((sessions, seq)) = sessions_res {
-                            if let Some(seq) = seq {
+                        if let Ok(list) = sessions_res {
+                            let sessions = list.sessions;
+                            if list.has_more {
+                                this.partial_session_lists.insert(env_id.clone());
+                            } else {
+                                this.partial_session_lists.remove(&env_id);
+                            }
+                            if let Some(seq) = list.seq {
                                 this.advance_bus_cursor(&env_id, seq);
                             }
                             this.sync_bus_streams(cx);
@@ -644,7 +620,7 @@ impl ConsoleDesktopApp {
                                     // predate a chat just created (it would look
                                     // dead).
                                     if !created_meanwhile {
-                                        this.sweep_dead_workspaces(cx);
+                                        this.sweep_dead_workspaces(None, cx);
                                     }
                                 }
                             }
@@ -699,6 +675,7 @@ impl ConsoleDesktopApp {
             .remove(&(env_id.to_string(), session_id.to_string()));
         crate::persistence::cache::remove_chat(env_id, session_id);
         self.unsent_prompts.remove(session_id);
+        self.forget_unsynced_draft(session_id, i64::MAX);
         self.pending_chat_loads
             .retain(|(_, pending)| pending != session_id);
         self.chat_load_retried.remove(session_id);
@@ -807,17 +784,71 @@ impl ConsoleDesktopApp {
         console_core::merge_server_lists(&lists, self.sidebar_env_filter.as_deref())
     }
 
+    /// The picked projects as ids of `visible`. A repository joined across
+    /// servers goes by a different id once the environment narrows the list, so
+    /// a pick follows its key to the copy in view.
+    fn resolve_project_picks(
+        &self,
+        visible: &[console_core::ProjectInfo],
+    ) -> std::collections::HashSet<String> {
+        self.sidebar_project_filter
+            .iter()
+            .map(|id| self.resolve_project_pick(id, visible))
+            .collect()
+    }
+
+    fn resolve_project_pick(&self, id: &str, visible: &[console_core::ProjectInfo]) -> String {
+        if visible.iter().any(|p| p.id == id) {
+            return id.to_string();
+        }
+        let key = self
+            .projects_by_env
+            .values()
+            .flat_map(|list| list.iter())
+            .find(|p| p.id == id)
+            .map(|p| p.project_key.as_str())
+            .filter(|key| !key.is_empty());
+        let mut matches = visible
+            .iter()
+            .filter(|p| key == Some(p.project_key.as_str()));
+        match (matches.next(), matches.next()) {
+            (Some(only), None) => only.id.clone(),
+            _ => id.to_string(),
+        }
+    }
+
+    pub fn sidebar_project_picks(&self) -> std::collections::HashSet<String> {
+        self.resolve_project_picks(&self.merged_lists().projects)
+    }
+
+    pub fn toggle_sidebar_project_filter(&mut self, id: String) {
+        let visible = self.merged_lists().projects;
+        let same: Vec<String> = self
+            .sidebar_project_filter
+            .iter()
+            .filter(|picked| self.resolve_project_pick(picked, &visible) == id)
+            .cloned()
+            .collect();
+        if same.is_empty() {
+            self.sidebar_project_filter.insert(id);
+        } else {
+            for picked in same {
+                self.sidebar_project_filter.remove(&picked);
+            }
+        }
+    }
+
     /// Projects the filter menu offers: every project of the servers in view,
-    /// whatever project is currently picked.
+    /// whatever project is currently picked. Projects sharing a name carry their
+    /// server or folder so they can be told apart.
     pub fn sidebar_filter_projects(&self) -> Vec<console_core::ProjectInfo> {
         let mut projects = self.merged_lists().projects;
         // Projects picked before the environment narrowed the list still have
         // to resolve to names for the chips and the menu.
         let missing: Vec<String> = self
-            .sidebar_project_filter
-            .iter()
-            .filter(|id| !projects.iter().any(|p| &p.id == *id))
-            .cloned()
+            .resolve_project_picks(&projects)
+            .into_iter()
+            .filter(|id| !projects.iter().any(|p| &p.id == id))
             .collect();
         for id in missing {
             if let Some(picked) = self
@@ -829,7 +860,44 @@ impl ConsoleDesktopApp {
                 projects.push(picked.clone());
             }
         }
+        self.label_same_named_projects(&mut projects);
         projects
+    }
+
+    fn label_same_named_projects(&self, projects: &mut [console_core::ProjectInfo]) {
+        let server_of = |id: &str| {
+            self.environments
+                .iter()
+                .find(|env| {
+                    self.projects_by_env
+                        .get(&env.id)
+                        .is_some_and(|list| list.iter().any(|p| p.id == id))
+                })
+                .map(|env| env.name.as_str())
+        };
+        let mut by_name = std::collections::HashMap::<String, Vec<usize>>::new();
+        for (index, project) in projects.iter().enumerate() {
+            by_name.entry(project.name.clone()).or_default().push(index);
+        }
+        for indexes in by_name.into_values().filter(|indexes| indexes.len() > 1) {
+            let servers: std::collections::HashSet<_> = indexes
+                .iter()
+                .map(|&i| server_of(&projects[i].id))
+                .collect();
+            let by_server = servers.len() == indexes.len();
+            for i in indexes {
+                let label = if by_server {
+                    server_of(&projects[i].id).map(str::to_string)
+                } else {
+                    std::path::Path::new(&projects[i].path)
+                        .parent()
+                        .map(|parent| parent.display().to_string())
+                };
+                if let Some(label) = label {
+                    projects[i].name = format!("{} · {label}", projects[i].name);
+                }
+            }
+        }
     }
 
     pub fn merged_sidebar_data(
@@ -842,23 +910,20 @@ impl ConsoleDesktopApp {
         use console_core::ProjectInfoExt;
         let mut merged = self.merged_lists();
         if !self.sidebar_project_filter.is_empty() {
+            let picks = self.resolve_project_picks(&merged.projects);
             let picked: Vec<console_core::ProjectInfo> = merged
                 .projects
                 .iter()
-                .filter(|p| self.sidebar_project_filter.contains(&p.id))
+                .filter(|p| picks.contains(&p.id))
                 .cloned()
                 .collect();
             // A picked project that is not on a server in view matches nothing,
             // rather than the filter silently turning off for it.
-            let general = self
-                .sidebar_project_filter
-                .contains(console_ui::layout::NO_PROJECT_KEY);
+            let general = picks.contains(console_ui::layout::NO_PROJECT_KEY);
             merged.sessions.retain(|s| {
                 picked.iter().any(|p| p.matches_session(s)) || (general && s.project_id.is_none())
             });
-            merged
-                .projects
-                .retain(|p| self.sidebar_project_filter.contains(&p.id));
+            merged.projects.retain(|p| picks.contains(&p.id));
         }
         let meta = merged
             .sessions

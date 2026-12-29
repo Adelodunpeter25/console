@@ -3,6 +3,7 @@
 package services
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -245,6 +246,10 @@ func (s *SessionService) ListFiltered(f session.ListFilter) ([]types.SessionHead
 	return s.inner.ListFiltered(f)
 }
 
+func (s *SessionService) ListPage(f session.ListFilter) (list []types.SessionHeader, hasMore bool, err error) {
+	return s.inner.ListPage(f)
+}
+
 func (s *SessionService) Load(sessionID string, limit int64, before int64) (*types.LoadedSession, error) {
 	loaded, err := s.inner.Load(sessionID, limit, before)
 	if err == nil && loaded != nil && loaded.Header.Cwd != "" {
@@ -255,8 +260,8 @@ func (s *SessionService) Load(sessionID string, limit int64, before int64) (*typ
 }
 
 // LoadTurns is the turn-paged read behind the transcript endpoints.
-func (s *SessionService) LoadTurns(sessionID string, limit int64, before int64, active bool) (*session.LoadedTurns, error) {
-	loaded, err := s.inner.LoadTurns(sessionID, limit, before, active)
+func (s *SessionService) LoadTurns(sessionID string, limit int64, before int64, active, lazyScripts bool) (*session.LoadedTurns, error) {
+	loaded, err := s.inner.LoadTurns(sessionID, limit, before, active, lazyScripts)
 	if err == nil && loaded != nil && loaded.Header.Cwd != "" {
 		fssvc.PrewarmFff(loaded.Header.Cwd)
 	}
@@ -270,6 +275,10 @@ func (s *SessionService) HasMessage(sessionID, messageID string) (bool, error) {
 
 func (s *SessionService) ToolResult(sessionID, messageID, callID string) (*consolev1.ToolResult, error) {
 	return s.inner.ToolResult(sessionID, messageID, callID)
+}
+
+func (s *SessionService) ToolCall(sessionID, messageID, callID string) (*consolev1.ToolCall, error) {
+	return s.inner.ToolCall(sessionID, messageID, callID)
 }
 
 func (s *SessionService) ListPrompts(sessionID string) ([]session.PromptEntry, error) {
@@ -305,16 +314,12 @@ func (s *SessionService) LoadPrompt(sessionID string) (string, error) {
 	return s.inner.LoadPrompt(sessionID)
 }
 
-func (s *SessionService) ClearPrompt(sessionID string) error {
-	return s.inner.ClearPrompt(sessionID)
+func (s *SessionService) SaveCompactionResume(sessionID, signature, resume string) error {
+	return s.inner.SaveCompactionResume(sessionID, signature, resume)
 }
 
-func (s *SessionService) ClearCompaction(sessionID string) error {
-	return s.inner.ClearCompaction(sessionID)
-}
-
-func (s *SessionService) LoadSplit(sessionID string) ([]session.StoredSplit, error) {
-	return s.inner.LoadSplit(sessionID)
+func (s *SessionService) LoadSplit(sessionID string, q session.SplitQuery) ([]session.StoredSplit, error) {
+	return s.inner.LoadSplit(sessionID, q)
 }
 
 // Cross-chat reference operations (see services/session/reference.go).
@@ -490,8 +495,8 @@ func (s *SessionService) UpdateApprovalMode(sessionID, approvalMode string) erro
 
 // Search finds messages whose words contain every word of query. See
 // session.Service.Search.
-func (s *SessionService) Search(scope session.SearchScope, query string, opts session.SearchOptions) (*session.SearchResult, error) {
-	return s.inner.Search(scope, query, opts)
+func (s *SessionService) Search(ctx context.Context, scope session.SearchScope, query string, opts session.SearchOptions) (*session.SearchResult, error) {
+	return s.inner.Search(ctx, scope, query, opts)
 }
 
 // Capabilities lists the built-in capabilities switched on for a session.
@@ -544,10 +549,6 @@ func (s *SessionService) UpdateStatusOnly(sessionID, status string) error {
 	return s.inner.UpdateStatusOnly(sessionID, status)
 }
 
-func (s *SessionService) GetSubagents(sessionID string) ([]types.SubagentInfo, error) {
-	return s.inner.GetSubagents(sessionID)
-}
-
 func (s *SessionService) ProjectByDir(dir string) (string, error) {
 	return s.inner.ProjectByDir(dir)
 }
@@ -564,8 +565,8 @@ func (s *SessionService) UpdateMessage(sessionID, messageID string, data []byte)
 	return s.inner.UpdateMessage(sessionID, messageID, data)
 }
 
-func (s *SessionService) ReplaceMessages(sessionID string, messages []types.AgentMessage) error {
-	return s.inner.ReplaceMessages(sessionID, messages)
+func (s *SessionService) AppendInterruptedResult(sessionID, assistantID string, msg types.AgentMessage) error {
+	return s.inner.AppendInterruptedResult(sessionID, assistantID, msg)
 }
 
 func (s *SessionService) SaveSessionSuggestions(sessionID string, items []string) error {
@@ -584,16 +585,8 @@ func (s *SessionService) RecordFileChange(sessionID string, change types.Session
 	return s.inner.RecordFileChange(sessionID, change)
 }
 
-func (s *SessionService) GetSessionFileChanges(sessionID string, turnIndex int) ([]types.SessionFileChange, error) {
-	return s.inner.GetSessionFileChanges(sessionID, turnIndex)
-}
-
 func (s *SessionService) GetSessionFileChangesWithoutDiff(sessionID string, turnIndex int) ([]types.SessionFileChange, error) {
 	return s.inner.GetSessionFileChangesWithoutDiff(sessionID, turnIndex)
-}
-
-func (s *SessionService) GetFileChangeSummary(sessionID string, turnIndex int) (*session.FileChangeSummary, error) {
-	return s.inner.GetFileChangeSummary(sessionID, turnIndex)
 }
 
 func (s *SessionService) GetFileChangeDiff(sessionID, path string, turnIndex int) (*string, error) {

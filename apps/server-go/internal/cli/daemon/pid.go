@@ -56,6 +56,18 @@ func (r Record) Alive() bool {
 	return start.Unix() == r.Start.Unix()
 }
 
+// endWithin waits for the process to exit, and kills it once grace runs out.
+func (r Record) endWithin(grace time.Duration) {
+	for _, wait := range []time.Duration{grace, time.Second} {
+		for deadline := time.Now().Add(wait); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+			if !r.Alive() {
+				return
+			}
+		}
+		_ = sysproc.KillProcess(r.Pid)
+	}
+}
+
 // Uptime reports how long the recorded process has been running.
 func (r Record) Uptime() (time.Duration, bool) {
 	if r.Pid <= 0 {
@@ -73,14 +85,20 @@ func WritePidFile(pid int) error {
 	if err := EnsureConsoleDir(); err != nil {
 		return err
 	}
+	return os.WriteFile(pidFilePath(ConsoleDir()), []byte(newRecord(pid).String()), 0o644)
+}
+
+func newRecord(pid int) Record {
 	start, _ := sysproc.ProcessStart(pid)
-	return os.WriteFile(pidFilePath(ConsoleDir()), []byte(Record{Pid: pid, Start: start}.String()), 0o644)
+	return Record{Pid: pid, Start: start}
 }
 
 // ReadPidFile reads the record in dir, or a zero Record if it is
 // absent/unreadable. A file written by an older build holds only the pid.
-func ReadPidFile(dir string) Record {
-	data, err := os.ReadFile(pidFilePath(dir))
+func ReadPidFile(dir string) Record { return readRecord(pidFilePath(dir)) }
+
+func readRecord(path string) Record {
+	data, err := os.ReadFile(path)
 	if err != nil {
 		return Record{}
 	}
@@ -106,29 +124,31 @@ func RemovePidFile(dir string) {
 	_ = os.Remove(pidFilePath(dir))
 }
 
-// removePidFileFor deletes whichever storage dir's PID file holds pid.
-func removePidFileFor(pid int) {
-	for _, dir := range []string{ConsoleDir(), AlternateConsoleDir()} {
-		if ReadPidFile(dir).Pid == pid {
-			RemovePidFile(dir)
-		}
+// RemovePidFileOf deletes the active directory's PID file if it still names pid.
+func RemovePidFileOf(pid int) {
+	if ReadPidFile(ConsoleDir()).Pid == pid {
+		RemovePidFile(ConsoleDir())
 	}
 }
 
-// KillDaemon sends SIGTERM, waits up to 15s for graceful exit, then SIGKILL.
-// Removes whichever PID file held pid once it's confirmed gone.
-func KillDaemon(pid int) error {
-	if err := sysproc.TermProcess(pid); err != nil {
-		return err
-	}
-	for i := 0; i < 150; i++ {
-		time.Sleep(100 * time.Millisecond)
-		if !sysproc.Alive(pid) {
-			removePidFileFor(pid)
-			return nil
+// KillDaemon stops the daemon of one storage directory for good: its watcher is
+// told to stay out of it first, then the server gets SIGTERM, up to 15s for a
+// graceful exit, then SIGKILL.
+func KillDaemon(dir string) error {
+	watcher := readRecord(watchFilePath(dir))
+	_ = os.Remove(watchFilePath(dir))
+	// Read after the watcher lost its file: from here on the pid cannot change.
+	if rec := ReadPidFile(dir); rec.Alive() {
+		if err := sysproc.TermProcess(rec.Pid); err != nil && rec.Alive() {
+			return err
 		}
+		rec.endWithin(15 * time.Second)
 	}
-	_ = sysproc.KillProcess(pid)
-	removePidFileFor(pid)
+	// It may have been starting the server just now. It then stops that server
+	// before it exits.
+	watcher.endWithin(5 * time.Second)
+	if !ReadPidFile(dir).Alive() {
+		RemovePidFile(dir)
+	}
 	return nil
 }

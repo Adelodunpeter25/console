@@ -26,10 +26,10 @@
 //! still under the held borrow.
 //!
 //! So the API is deliberately SPLIT, and the split is the fix:
-//!   - [`pick_image_file`] is SYNCHRONOUS. It only asks AppKit to show the
+//!   - [`pick_files`] is SYNCHRONOUS. It only asks AppKit to show the
 //!     panel and returns a receiver, so calling it inside an `entity.update`
 //!     is cheap and holds no borrow across any modal loop.
-//!   - [`resolve_single_path`] is the async half. Awaiting it yields, and the
+//!   - [`resolve_paths`] is the async half. Awaiting it yields, and the
 //!     dispatcher polls it later when no borrow is held.
 //!
 //! Callers must await the second half OFF the UI's current stack.
@@ -60,22 +60,6 @@ pub fn pick_files(cx: &mut App) -> PathReply {
     })
 }
 
-/// Open the native image picker. Returns once the panel is *shown* — not once
-/// it is dismissed. Await the result with [`resolve_single_path`].
-///
-/// `PathPromptOptions` has no extension-filter field, so the panel cannot be
-/// restricted to decodable types the way the old osascript prompt could. A
-/// picked file that is not a supported image is still rejected by the caller
-/// after the panel closes, exactly as before.
-pub fn pick_image_file(cx: &mut App) -> PathReply {
-    cx.prompt_for_paths(PathPromptOptions {
-        files: true,
-        directories: false,
-        multiple: false,
-        prompt: Some("Select an image".into()),
-    })
-}
-
 /// The async half for [`pick_files`]: every chosen path, or an empty vec on
 /// cancel / panel error.
 pub async fn resolve_paths(receiver: PathReply) -> Vec<std::path::PathBuf> {
@@ -89,35 +73,4 @@ pub async fn resolve_paths(receiver: PathReply) -> Vec<std::path::PathBuf> {
             Vec::new()
         }
     }
-}
-
-/// Collapse a panel reply to one optional path.
-///
-/// Three shapes collapse to `None`: an explicit cancel, an empty selection,
-/// and an error opening the panel (documented as possible on Linux).
-pub async fn resolve_single_path(receiver: PathReply) -> Option<String> {
-    let Ok(result) = receiver.await else {
-        return None;
-    };
-    let paths = match result {
-        Ok(paths) => paths,
-        Err(error) => {
-            log::warn!("native path prompt failed: {error}");
-            return None;
-        }
-    };
-    // `multiple: false`, so there is at most one — but the platform type is a
-    // Vec, so take the first rather than assuming.
-    let path = paths.into_iter().flatten().next()?;
-    Some(to_path_string(path))
-}
-
-/// Render a picked path as a plain string, dropping a trailing separator so
-/// the value we send to the server is a clean path.
-fn to_path_string(path: PathBuf) -> String {
-    let mut text = path.to_string_lossy().into_owned();
-    while text.len() > 1 && text.ends_with('/') {
-        text.pop();
-    }
-    text
 }

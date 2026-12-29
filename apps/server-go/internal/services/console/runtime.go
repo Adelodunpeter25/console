@@ -13,6 +13,7 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/background"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/jskernel"
 	projectssvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/projects"
+	promptsvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/prompt"
 	terminalsvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/terminal"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/webhooks"
 )
@@ -26,6 +27,7 @@ type Runtime struct {
 	sessions       *services.SessionService
 	projects       *projectssvc.ProjectService
 	automations    *automations.Service
+	savedPrompts   *promptsvc.Service
 	webhooks       *webhooks.Service
 	webhookBaseURL func() string
 	active         func(string) bool

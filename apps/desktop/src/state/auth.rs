@@ -139,6 +139,7 @@ impl ConsoleDesktopApp {
 
     fn login_oauth(&mut self, provider: OAuthProviderId, cx: &mut Context<Self>) {
         let client = self.client_for_selected_server();
+        let server = self.settings_server_id();
         let provider_name = provider.as_str().to_string();
 
         cx.spawn(async move |entity, cx| {
@@ -301,7 +302,7 @@ impl ConsoleDesktopApp {
                         // auth_login_url deliberately stays with the error, so
                         // the provider card still offers a copyable link.
                         this.refresh_auth_status(cx);
-                        this.invalidate_provider_models(&provider_name);
+                        this.invalidate_provider_models(server.as_deref(), &provider_name, cx);
                         cx.notify();
                     });
                 }
@@ -319,6 +320,7 @@ impl ConsoleDesktopApp {
         }
 
         let client = self.client_for_selected_server();
+        let server = self.settings_server_id();
         cx.spawn(async move |entity, cx| {
             let res = client
                 .auth
@@ -337,7 +339,7 @@ impl ConsoleDesktopApp {
                                     );
                                 }
                             });
-                            this.invalidate_provider_models(&provider);
+                            this.invalidate_provider_models(server.as_deref(), &provider, cx);
                             this.update_auth(cx, |auth| auth.account_busy = None);
                         }
                         Err(err) => {
@@ -419,6 +421,7 @@ impl ConsoleDesktopApp {
         }
 
         let client = self.client_for_selected_server();
+        let server = self.settings_server_id();
         cx.spawn(async move |entity, cx| {
             let res = client.auth.delete_account(&provider, &account_id).await;
             let _ = cx.update(|cx| {
@@ -444,7 +447,7 @@ impl ConsoleDesktopApp {
                                 }
                                 auth.account_busy = None;
                             });
-                            this.invalidate_provider_models(&provider);
+                            this.invalidate_provider_models(server.as_deref(), &provider, cx);
                         }
                         Err(err) => {
                             this.update_auth(cx, |auth| {

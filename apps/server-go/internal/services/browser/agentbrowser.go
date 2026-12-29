@@ -134,22 +134,6 @@ func (m *Manager) abCloseSession(ctx context.Context, e *tabEntry) {
 	_, _ = m.abRun(ctx, e, "close")
 }
 
-// abMeta refreshes a tab's cached url/title from agent-browser.
-func (m *Manager) abMeta(ctx context.Context, e *tabEntry) (string, string) {
-	if err := m.abEnsureBound(ctx, e); err != nil {
-		return e.url, e.title
-	}
-	url, err1 := m.abRun(ctx, e, "get", "url")
-	title, err2 := m.abRun(ctx, e, "get", "title")
-	if err1 == nil && strings.TrimSpace(url) != "" {
-		e.url = strings.TrimSpace(url)
-	}
-	if err2 == nil {
-		e.title = strings.TrimSpace(title)
-	}
-	return e.url, e.title
-}
-
 // abSnapshot returns agent-browser's accessibility snapshot text.
 func (m *Manager) abSnapshot(ctx context.Context, e *tabEntry, selector string) (string, error) {
 	if err := m.abEnsureBound(ctx, e); err != nil {
@@ -227,16 +211,40 @@ func (m *Manager) abInteract(ctx context.Context, e *tabEntry, action, ref, sele
 			out, err = m.abRun(ctx, e, "find", "text", strings.TrimPrefix(selector, "text="), "click")
 			break
 		}
+		if args := m.abObserveArgs(action, target, text); args != nil {
+			observed, notActed, obsErr := m.runObserved(ctx, e, args, action)
+			if obsErr == nil {
+				out = observed
+				break
+			}
+			if !notActed {
+				return "", obsErr
+			}
+			// Certainly did not act: fall through to the plain run once.
+		}
 		out, err = m.abRun(ctx, e, "click", target)
 	case "type":
 		if ref != "" || selector != "" {
-			var warnings string
-			out, warnings, err = m.abExec(ctx, e, "fill", target, text)
-			out = warnings + out
+			if args := m.abObserveArgs(action, target, text); args != nil {
+				observed, notActed, obsErr := m.runObserved(ctx, e, args, action)
+				if obsErr == nil {
+					out = observed
+				} else if !notActed {
+					return "", obsErr
+				} else {
+					var warnings string
+					out, warnings, err = m.abExec(ctx, e, "fill", target, text)
+					out = warnings + out
+				}
+			} else {
+				var warnings string
+				out, warnings, err = m.abExec(ctx, e, "fill", target, text)
+				out = warnings + out
+			}
 		} else {
 			out, err = m.abRun(ctx, e, "keyboard", "type", text)
 		}
-		if err == nil && submit {
+		if err == nil && submit && out != "" {
 			if pressOut, pressErr := m.abRun(ctx, e, "press", "Enter"); pressErr != nil {
 				return "", fmt.Errorf("typed the text but could not press Enter: %s: %w", strings.TrimSpace(pressOut), pressErr)
 			}
@@ -299,7 +307,7 @@ func (m *Manager) abHandleInteraction(ctx context.Context, e *tabEntry, req tool
 	if req.Action != "snapshot" && ref != "" && e.hasDriverRefs() {
 		return tools.BrowserActionResult{}, false
 	}
-	url, title := m.abMeta(ctx, e)
+	url, title := m.refreshTabMeta(e)
 	header := formatTabHeader(e.id, title, url)
 	switch req.Action {
 	case "snapshot":
@@ -308,7 +316,7 @@ func (m *Manager) abHandleInteraction(ctx context.Context, e *tabEntry, req tool
 			return tools.BrowserActionResult{}, false
 		}
 		e.setDriverRefs(false)
-		return tools.BrowserActionResult{Result: header + "\n\n" + out}, true
+		return tools.BrowserActionResult{Result: header + "\n\n" + capResult(out)}, true
 	case "click", "type":
 		out, err := m.abInteract(ctx, e, req.Action, ref, strings.TrimSpace(req.Selector), req.Text, req.Submit)
 		if errors.Is(err, errAbNotActed) {
@@ -328,4 +336,117 @@ func (m *Manager) abHandleInteraction(ctx context.Context, e *tabEntry, req tool
 	default:
 		return tools.BrowserActionResult{}, false
 	}
+}
+
+// abObserveSupported probes the installed CLI once for --observe. Older
+// versions reject unknown flags, so support is a runtime property, not
+// an assumption. False on any probe failure: callers then run plain.
+var (
+	abObserveOnce sync.Once
+	abObserveOK   bool
+)
+
+func abObserveSupported() bool {
+	abObserveOnce.Do(func() {
+		bin := AgentBrowserPath()
+		if bin == "" {
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		out, err := exec.CommandContext(ctx, bin, "--help").Output()
+		if err != nil {
+			return
+		}
+		abObserveOK = strings.Contains(string(out), "--observe")
+	})
+	return abObserveOK
+}
+
+// abObservation is the subset of agent-browser --json output we surface:
+// the page delta after an action plus its network/error signals.
+type abObservation struct {
+	Snapshot struct {
+		Kind string `json:"kind"`
+		Tree string `json:"tree"`
+	} `json:"snapshot"`
+	Network struct {
+		Settled    bool     `json:"settled"`
+		WaitedMs   int64    `json:"waitedMs"`
+		Requests   int      `json:"requests"`
+		Pending    []string `json:"pending"`
+		Failed     []string `json:"failed"`
+		PageErrors []string `json:"pageErrors"`
+	} `json:"network"`
+}
+
+// parseAbObservation extracts the observation from a --json reply. Any
+// shape surprise yields ok=false: the plain action result is kept.
+func parseAbObservation(raw string) (abObservation, bool) {
+	var env struct {
+		Data struct {
+			Observation *abObservation `json:"observation"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(raw), &env); err != nil || env.Data.Observation == nil {
+		return abObservation{}, false
+	}
+	return *env.Data.Observation, true
+}
+
+// observationText renders the delta and signals as result text. An
+// unchanged snapshot contributes nothing (no fake deltas); incomplete
+// settling is reported as incomplete, never as idle.
+func observationText(obs abObservation) string {
+	var b strings.Builder
+	if obs.Snapshot.Kind != "" && obs.Snapshot.Kind != "unchanged" && strings.TrimSpace(obs.Snapshot.Tree) != "" {
+		b.WriteString("\nChanged:\n" + strings.TrimSpace(obs.Snapshot.Tree))
+	}
+	net := obs.Network
+	for _, f := range net.Failed {
+		b.WriteString("\nnetwork: failed " + clip(f, 300))
+	}
+	for _, p := range net.PageErrors {
+		b.WriteString("\npage error: " + clip(p, 300))
+	}
+	if len(net.Pending) > 0 {
+		b.WriteString(fmt.Sprintf("\nnetwork: still loading (%d pending)", len(net.Pending)))
+	} else if !net.Settled && net.Requests >= 0 {
+		b.WriteString("\nnetwork: settle incomplete")
+	}
+	return b.String()
+}
+
+// abObserveArgs decides the one-shot observed invocation for click/fill.
+// Returns nil when observed mode does not apply (unsupported CLI, or a
+// locator form observe cannot carry).
+func (m *Manager) abObserveArgs(action, target, text string) []string {
+	if !abObserveSupported() {
+		return nil
+	}
+	switch action {
+	case "click":
+		return []string{"click", target, "--observe", "--json"}
+	case "type":
+		return []string{"fill", target, text, "--observe", "--json"}
+	}
+	return nil
+}
+
+// runObserved executes args once. On success it returns the plain
+// result text with any observation appended. On failure it reports
+// whether the action certainly did not run (safe to retry plain).
+func (m *Manager) runObserved(ctx context.Context, e *tabEntry, args []string, action string) (string, bool, error) {
+	out, err := m.abRun(ctx, e, args...)
+	if err != nil {
+		mapped := abActionError(out, err)
+		return "", errors.Is(mapped, errAbNotActed), mapped
+	}
+	result := "Done"
+	if obs, ok := parseAbObservation(out); ok {
+		if extra := observationText(obs); extra != "" {
+			result += extra
+		}
+	}
+	return result, false, nil
 }

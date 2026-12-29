@@ -30,6 +30,7 @@ import console.v1.GitCommitsResponse
 import console.v1.GitDiffResponse
 import console.v1.GitStatusSummary
 import console.v1.McpServerStatus
+import console.v1.McpTool
 import console.v1.Model
 import console.v1.ModelFavorite
 import console.v1.ProjectInfo
@@ -43,7 +44,6 @@ import console.v1.SessionFileChange
 import console.v1.SessionHeader
 import console.v1.SessionSettleResponse
 import console.v1.SessionSnoozeResponse
-import console.v1.SubagentInfo
 import console.v1.UsageReport
 import console.v1.UsageStats
 import kotlinx.serialization.json.JsonElement
@@ -73,6 +73,10 @@ data class EgressStatus(
     val share: Boolean,
     val via: String,
     val peers: List<EgressPeer>,
+    /** Go direct while the chosen server is offline; null from a server too old to do it. */
+    val fallback: Boolean?,
+    /** True while that is happening. */
+    val offline: Boolean,
 )
 
 interface ConsoleApi {
@@ -109,10 +113,21 @@ interface ConsoleApi {
         callId: String,
     ): com.console.mobile.data.model.ToolResult
 
-    /** Header, first message page and every side panel in one request. */
+    /** GET /api/sessions/:id/messages/:messageId/calls/:callId — a tool call with the script history pages leave out. */
+    suspend fun getToolCall(
+        sessionId: String,
+        messageId: String,
+        callId: String,
+    ): com.console.mobile.data.model.ToolCall
+
+    /**
+     * Header, first message page and every side panel in one request. With the
+     * copy [saved] last time, only the turns that changed since are downloaded.
+     */
     suspend fun getSessionBootstrap(
         id: String,
-        /** Handed the content type and body as they came, for the copy kept on the phone. */
+        saved: com.console.mobile.data.local.SavedReply? = null,
+        /** Handed the content type and full body, for the copy kept on the phone. */
         onRaw: (String, ByteArray) -> Unit = { _, _ -> },
     ): com.console.mobile.data.model.SessionBootstrapResponse
 
@@ -128,12 +143,19 @@ interface ConsoleApi {
     /** This server's build state; [apply] asks it to update. */
     suspend fun serverUpdate(apply: Boolean): ServerUpdate
 
+    /** Asks this server to seal notifications for this phone with [publicKey]. */
+    suspend fun registerPush(
+        deviceId: String,
+        publicKey: String,
+    )
+
     suspend fun egressStatus(): EgressStatus
 
     /** Replaces only the settings given. */
     suspend fun updateEgress(
         share: Boolean? = null,
         via: String? = null,
+        fallback: Boolean? = null,
     ): EgressStatus
 
     /** The address websites see from this server's agent browser. */
@@ -224,8 +246,6 @@ interface ConsoleApi {
 
     /** GET /api/sessions/:id/suggestions — follow-up prompts kept until the next run starts. */
     suspend fun getSuggestions(id: String): List<String>
-
-    suspend fun getSubagents(id: String): List<SubagentInfo>
 
     suspend fun getBackgroundWork(id: String): List<BackgroundWork>
 
@@ -325,6 +345,12 @@ interface ConsoleApi {
 
     suspend fun addProject(path: String): ProjectInfo
 
+    /** POST /api/projects/init — the server creates <parentDir>/<name>, runs git init and registers it. */
+    suspend fun initProject(
+        name: String,
+        parentDir: String,
+    ): ProjectInfo
+
     suspend fun deleteProject(projectId: String)
 
     suspend fun getFsBrowse(
@@ -421,20 +447,11 @@ interface ConsoleApi {
 
     suspend fun getApprovalModes(): List<ApprovalModeOption>
 
-    // server pairing/authentication (shared protobuf types)
-    suspend fun pair(request: console.v1.PairDeviceRequest): console.v1.PairDeviceResponse
-
-    /** Pair against a specific server address, as named by a pasted pairing URL. */
+    /** Pair against a specific server address. Only the debug test harness uses this. */
     suspend fun pairWithUrl(
         baseUrl: String,
         request: console.v1.PairDeviceRequest,
     ): console.v1.PairDeviceResponse
-
-    suspend fun createPairingGrant(request: console.v1.PairingGrantRequest): console.v1.PairingGrantResponse
-
-    suspend fun listAuthDevices(): List<console.v1.ServerDevice>
-
-    suspend fun revokeAuthDevice(id: String)
 
     suspend fun getAuthStatus(): console.v1.AuthStatusResponse
 
@@ -467,7 +484,7 @@ interface ConsoleApi {
     suspend fun disconnectGitHub()
 
     // repos of the connected GitHub account, for the pickers' GitHub section
-    suspend fun getGithubRepos(): List<com.console.mobile.data.model.GithubRepo>
+    suspend fun getGithubRepos(page: Int): List<com.console.mobile.data.model.GithubRepo>
 
     /** POST /api/projects/clone — clone a remote repo and register it; empty parentDir means the server's projects root. */
     suspend fun cloneProject(
@@ -557,7 +574,10 @@ interface ConsoleApi {
 
     suspend fun getUsageStats(days: Int): UsageStats
 
+    /** Every server with its tool count; [getMcpServerTools] loads the tools of one. */
     suspend fun listMcpServers(): List<McpServerStatus>
+
+    suspend fun getMcpServerTools(id: String): List<McpTool>
 
     suspend fun saveMcpServer(payload: McpSavePayload): McpServerStatus
 

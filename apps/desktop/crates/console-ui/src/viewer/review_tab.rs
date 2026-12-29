@@ -487,7 +487,9 @@ fn picker_panel(
     // look like nothing happened.
     if list_state.item_count() != entries.len() {
         let top = list_state.logical_scroll_top();
-        list_state.reset(entries.len());
+        // Unmeasured rows count as zero height, which caps scrolling at the
+        // rows already drawn.
+        list_state.reset_with_uniform_height(entries.len(), px(PICKER_ROW_HEIGHT));
         if !entries.is_empty() {
             list_state.scroll_to(ListOffset {
                 item_ix: top.item_ix.min(entries.len() - 1),

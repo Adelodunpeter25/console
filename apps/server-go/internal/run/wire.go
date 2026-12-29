@@ -26,9 +26,9 @@ import (
 
 var wireProtoMarshal = protojson.MarshalOptions{}
 
-// marshalProtoList encodes a slice of messages as a JSON array of protojson
+// MarshalProtoList encodes a slice of messages as a JSON array of protojson
 // objects.
-func marshalProtoList[T proto.Message](items []T) (json.RawMessage, error) {
+func MarshalProtoList[T proto.Message](items []T) (json.RawMessage, error) {
 	elements := make([]json.RawMessage, 0, len(items))
 	for _, item := range items {
 		raw, err := wireProtoMarshal.Marshal(item)
@@ -341,7 +341,7 @@ func WireFrame(e loop.Event) (string, any, bool) {
 		for _, c := range e.Calls {
 			calls = append(calls, toolCallToProto(c))
 		}
-		data, err := marshalProtoList(calls)
+		data, err := MarshalProtoList(calls)
 		if err != nil {
 			return "", nil, true
 		}

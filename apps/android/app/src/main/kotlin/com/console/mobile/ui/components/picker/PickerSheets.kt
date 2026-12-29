@@ -72,6 +72,8 @@ import io.github.lyxnx.compose.ui.tablericons.outline.GitBranch
 import io.github.lyxnx.compose.ui.tablericons.outline.Refresh
 import io.github.lyxnx.compose.ui.tablericons.outline.Star
 import io.github.lyxnx.compose.ui.tablericons.outline.X
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
@@ -144,18 +146,19 @@ fun ProjectPickerSheet(
                 }
                 OptionRow(title = "No project", subtitle = "Work in a scratch folder", selected = selectedId == null) { onSelectNone() }
             }
-            if (projects.isEmpty()) {
-                ActionButton(
-                    text = "Add new project",
-                    onClick = onAddProject,
-                    kind = ActionButtonKind.Primary,
-                    modifier = Modifier.fillMaxWidth().padding(top = 20.dp),
-                )
-            }
+            ActionButton(
+                text = "Add new project",
+                onClick = onAddProject,
+                kind = if (projects.isEmpty()) ActionButtonKind.Primary else ActionButtonKind.Secondary,
+                modifier = Modifier.fillMaxWidth().padding(top = 20.dp),
+            )
             GithubPickerSection(serverId = serverId, onSelect = onSelect, onConnectGithub = onConnectGithub)
         }
     }
 }
+
+// Must match the server's picker page size.
+private const val GITHUB_PAGE_SIZE = 30
 
 /**
  * The GitHub part of a project picker: the connected account's repositories,
@@ -182,20 +185,36 @@ private fun GithubPickerSection(
     val cloning = serverId?.let { clones[it] }
     var cloneError by remember { mutableStateOf<String?>(null) }
 
+    var loadJob by remember { mutableStateOf<Job?>(null) }
+
     fun load() {
-        scope.launch {
-            loading = true
-            error = null
-            try {
-                repos = AppContainer.projectRepository.listGithubRepos(serverId ?: error("No server is saved"))
-            } catch (e: ApiException) {
-                if (e.code != "409") error = e.message ?: "Couldn't load repositories"
-            } catch (_: Exception) {
-                error = "Couldn't load repositories"
-            } finally {
-                loading = false
+        loadJob?.cancel()
+        loadJob =
+            scope.launch {
+                loading = true
+                error = null
+                try {
+                    val target = serverId ?: error("No server is saved")
+                    var all = emptyList<GithubRepo>()
+                    var page = 1
+                    do {
+                        val batch = AppContainer.projectRepository.listGithubRepos(target, page++)
+                        val before = all.size
+                        all = (all + batch).distinctBy { it.fullName }
+                        repos = all
+                        loading = false
+                        // A server that predates paging repeats the same list.
+                    } while (batch.size == GITHUB_PAGE_SIZE && all.size > before)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: ApiException) {
+                    if (e.code != "409") error = e.message ?: "Couldn't load repositories"
+                } catch (_: Exception) {
+                    error = "Couldn't load repositories"
+                } finally {
+                    loading = false
+                }
             }
-        }
     }
     LaunchedEffect(Unit) { load() }
 
@@ -221,7 +240,7 @@ private fun GithubPickerSection(
                 Note("Loading repositories…")
             }
 
-            error != null -> {
+            error != null && repos == null -> {
                 Note("Couldn't load repositories")
                 ActionRow(icon = TablerIcons.Outline.Refresh, title = "Retry") { load() }
             }
@@ -239,7 +258,7 @@ private fun GithubPickerSection(
             }
 
             else -> {
-                repos?.take(20)?.forEach { repo ->
+                repos?.forEach { repo ->
                     val label = repo.fullName.ifBlank { repo.name }
                     val busy = cloning?.label == label
                     val percent =
@@ -284,7 +303,7 @@ fun ModelPickerSheet(
     val providerState by AppContainer.providerStateHolder.slices.collectFor(serverId)
     val scope = rememberCoroutineScope()
     var search by remember { mutableStateOf("") }
-    val providers = providerState.providers
+    val providers = providerState.providers.filter { it.connected != false }
     val pageCount = 1 + providers.size
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { pageCount })
     val tabListState = rememberLazyListState()
@@ -320,8 +339,8 @@ fun ModelPickerSheet(
             val provider = key.substring(0, sep)
             val modelId = key.substring(sep + 1)
             val model = modelsByProvider[provider]?.firstOrNull { it.id == modelId } ?: return@mapNotNull null
-            val entry = providerState.providers.firstOrNull { it.name == provider }
-            FavoriteEntry(provider, model, entry?.display_name?.ifBlank { provider } ?: provider)
+            val entry = providers.firstOrNull { it.name == provider } ?: return@mapNotNull null
+            FavoriteEntry(provider, model, entry.display_name.ifBlank { provider })
         }
 
     fun toggleFavorite(
@@ -436,6 +455,10 @@ fun ModelPickerSheet(
                 when {
                     (providerState.loadingFavorites || anyModelLoading || bootstrapping) && favoriteEntries.isEmpty() -> {
                         LoadingState()
+                    }
+
+                    providers.isEmpty() && providerState.providers.isNotEmpty() -> {
+                        ModelPlaceholder("Connect a provider in Settings")
                     }
 
                     visibleFavorites.isEmpty() -> {

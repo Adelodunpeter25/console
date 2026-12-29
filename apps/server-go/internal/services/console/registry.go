@@ -84,7 +84,7 @@ func consoleCatalog() []methodDef {
 		{name: "session.delete", description: "Soft-delete a session; it must not be running.", requiresFullAccess: true, args: map[string]ArgSpec{"session_id": str(true, "session id")}, handler: (*Runtime).sessionsDelete},
 		{name: "session.settle", description: "Settle a finished chat: moves it to the Settled section, unpins and unsnoozes it, and closes its browser tabs. Chats left settled for 7 days are soft-deleted. It must not be running or have a queued prompt.", requiresFullAccess: true, args: map[string]ArgSpec{"session_id": str(true, "session id")}, handler: (*Runtime).sessionsSettle},
 		{name: "session.unsettle", description: "Move a settled chat back to active.", requiresFullAccess: true, args: map[string]ArgSpec{"session_id": str(true, "session id")}, handler: (*Runtime).sessionsUnsettle},
-		{name: "session.search", description: "Find messages containing every word of a query across sessions.", args: map[string]ArgSpec{
+		{name: "session.search", description: "Find messages containing every word of a query across this project's sessions, or every session with all_projects. When it stops early, note says how many sessions were covered and next_cursor carries on.", args: map[string]ArgSpec{
 			"query":           str(true, "words to search for, case-insensitive"),
 			"session_id":      str(false, "search one session"),
 			"project_id":      str(false, "search one project's sessions"),
@@ -93,6 +93,7 @@ func consoleCatalog() []methodDef {
 			"roles":           array(false, "message roles to search, e.g. [\"user\",\"assistant\"]"),
 			"limit":           integer(false, "max hits overall"),
 			"per_session":     integer(false, "max hits per session"),
+			"cursor":          str(false, "next_cursor from a previous search with the same arguments"),
 			"include_deleted": boolean(false, "also search soft-deleted sessions"),
 		}, handler: (*Runtime).sessionsSearch},
 		{name: "session.fork", description: "Copy a session's history through a message into a new idle session.", args: map[string]ArgSpec{
@@ -103,7 +104,7 @@ func consoleCatalog() []methodDef {
 		{name: "session.create", description: "Create a persistent session; with prompt it starts a run and notifies this session when it finishes.", args: map[string]ArgSpec{
 			"prompt":         str(false, "first prompt; starts the session working when given"),
 			"project_id":     str(false, "project to run in; its path becomes cwd"),
-			"cwd":            str(false, "working directory"),
+			"cwd":            str(false, "working directory; defaults to this session's"),
 			"model":          str(false, "model id; defaults to this session's model"),
 			"provider":       str(false, "provider name; defaults to this session's provider"),
 			"thinking_level": str(false, "thinking level, checked against the model"),
@@ -181,6 +182,28 @@ func consoleCatalog() []methodDef {
 		{name: "webhook.unsubscribe", description: "Delete a webhook subscription on this session.", args: map[string]ArgSpec{
 			"id": str(true, "subscription id"),
 		}, handler: (*Runtime).webhooksUnsubscribe},
+
+		{name: "savedPrompt.list", description: "List saved prompts (reusable snippets shown as chips) with their full content. Defaults to this session's project plus global prompts; pass an empty project_id for every prompt. These are the user's saved prompts, not prompts you send to a session (that is session.prompt).", args: map[string]ArgSpec{
+			"project_id": str(false, "project id; defaults to this session's project, empty string lists every prompt"),
+		}, handler: (*Runtime).savedPromptsList},
+		{name: "savedPrompt.get", description: "Read one saved prompt by id.", args: map[string]ArgSpec{
+			"id": str(true, "saved prompt id from savedPrompt.list"),
+		}, handler: (*Runtime).savedPromptsGet},
+		{name: "savedPrompt.create", description: "Save a reusable prompt snippet the user can insert as a chip. Defaults to this session's project; pass an empty project_id to make it global. Names are unique.", args: map[string]ArgSpec{
+			"name":       str(true, "short unique name shown on the chip"),
+			"content":    str(true, "the reusable prompt text"),
+			"project_id": str(false, "project id; defaults to this session's project, empty string saves globally"),
+		}, handler: (*Runtime).savedPromptsCreate},
+		{name: "savedPrompt.update", description: "Update a saved prompt's name, content, enabled state, or project scope. Only fields given change; an empty project_id makes it global.", args: map[string]ArgSpec{
+			"id":         str(true, "saved prompt id"),
+			"name":       str(false, "new name"),
+			"content":    str(false, "new prompt text"),
+			"enabled":    boolean(false, "enable or disable the prompt"),
+			"project_id": str(false, "project id, or empty string to make it global"),
+		}, handler: (*Runtime).savedPromptsUpdate},
+		{name: "savedPrompt.delete", description: "Delete a saved prompt by id.", args: map[string]ArgSpec{
+			"id": str(true, "saved prompt id"),
+		}, handler: (*Runtime).savedPromptsDelete},
 	}
 	return withPluralAliases(primaries)
 }

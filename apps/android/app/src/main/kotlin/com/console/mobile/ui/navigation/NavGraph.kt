@@ -1,6 +1,5 @@
 package com.console.mobile.ui.navigation
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -13,7 +12,6 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -28,7 +26,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.navigation.NavDestination.Companion.hasRoute
+import androidx.navigation.NavController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -108,7 +106,7 @@ fun AppNavGraph() {
     LaunchedEffect(pendingOpen) {
         val id = AppContainer.consumePendingOpenFromNotification() ?: return@LaunchedEffect
         AppContainer.appStateHolder.openChatSession(id)
-        navController.navigate(RouteChat) { launchSingleTop = true }
+        navController.open(RouteChat)
     }
 
     // Adb launch extras (--es route chat:<id> etc.), consumed once so a harness
@@ -119,36 +117,36 @@ fun AppNavGraph() {
         val route = options.route ?: return@LaunchedEffect
         when (route) {
             is LaunchRoute.Home -> {
-                navController.navigate(RouteHome) { launchSingleTop = true }
+                navController.open(RouteHome)
             }
 
             is LaunchRoute.PullRequests -> {
-                navController.navigate(RoutePullRequests) { launchSingleTop = true }
+                navController.openTab(RoutePullRequests)
             }
 
             is LaunchRoute.Usage -> {
-                navController.navigate(RouteUsage) { launchSingleTop = true }
+                navController.openTab(RouteUsage)
             }
 
             is LaunchRoute.Settings -> {
-                navController.navigate(RouteSettings) { launchSingleTop = true }
+                navController.openTab(RouteSettings)
             }
 
             is LaunchRoute.Files -> {
-                navController.navigate(RouteFiles) { launchSingleTop = true }
+                navController.open(RouteFiles)
             }
 
             is LaunchRoute.Terminal -> {
-                navController.navigate(RouteTerminal) { launchSingleTop = true }
+                navController.open(RouteTerminal)
             }
 
             is LaunchRoute.Changes -> {
-                navController.navigate(RouteChanges) { launchSingleTop = true }
+                navController.open(RouteChanges)
             }
 
             is LaunchRoute.Chat -> {
                 route.sessionId?.let { AppContainer.appStateHolder.openChatSession(it) }
-                navController.navigate(RouteChat) { launchSingleTop = true }
+                navController.open(RouteChat)
             }
         }
     }
@@ -178,9 +176,13 @@ fun AppNavGraph() {
         if (appState.activeTab == com.console.mobile.data.store.MobileTab.Chat && !appState.selectedSessionId.isNullOrBlank()) {
             val current = backStackEntry?.destination?.route ?: ""
             if (!current.contains("RouteChat", ignoreCase = true)) {
-                navController.navigate(RouteChat) { launchSingleTop = true }
+                navController.open(RouteChat)
             }
         }
+    }
+
+    LaunchedEffect(appState.pendingRevealPath) {
+        if (appState.pendingRevealPath != null) navController.open(RouteFiles)
     }
 
     // Transcript links open in Chrome, like MCP sign-in links; file paths open
@@ -243,8 +245,8 @@ fun AppNavGraph() {
                     ) {
                         composable<RouteHome> {
                             HomeScreen(
-                                onOpenSettings = { navController.navigate(RouteSettings) },
-                                onOpenChat = { navController.navigate(RouteChat) { launchSingleTop = true } },
+                                onOpenSettings = { navController.openTab(RouteSettings) },
+                                onOpenChat = { navController.open(RouteChat) },
                             )
                         }
                         composable<RouteChat> {
@@ -252,48 +254,36 @@ fun AppNavGraph() {
                                 ChatScreen(
                                     onBackToHome = {
                                         AppContainer.appStateHolder.setActiveTab(com.console.mobile.data.store.MobileTab.Home)
-                                        navController.navigate(RouteHome) { launchSingleTop = true }
+                                        navController.open(RouteHome)
                                     },
                                     onOpenTab = { tab ->
                                         when (tab) {
                                             com.console.mobile.data.store.MobileTab.Files -> {
-                                                navController.navigate(
-                                                    RouteFiles,
-                                                ) { launchSingleTop = true }
+                                                navController.open(RouteFiles)
                                             }
 
                                             com.console.mobile.data.store.MobileTab.Changes -> {
-                                                navController.navigate(RouteChanges) {
-                                                    launchSingleTop =
-                                                        true
-                                                }
+                                                navController.open(RouteChanges)
                                             }
 
                                             com.console.mobile.data.store.MobileTab.Terminal -> {
-                                                navController.navigate(RouteTerminal) {
-                                                    launchSingleTop =
-                                                        true
-                                                }
+                                                navController.open(RouteTerminal)
                                             }
 
                                             com.console.mobile.data.store.MobileTab.Devices -> {
-                                                navController.navigate(RouteDevices) {
-                                                    launchSingleTop =
-                                                        true
-                                                }
+                                                navController.open(RouteDevices)
                                             }
 
                                             com.console.mobile.data.store.MobileTab.Computer -> {
-                                                navController.navigate(RouteComputer) {
-                                                    launchSingleTop =
-                                                        true
-                                                }
+                                                navController.open(RouteComputer)
                                             }
 
                                             else -> {}
                                         }
                                     },
-                                    onAddProject = { serverId -> navController.navigate(RouteAddProject(serverId)) },
+                                    onAddProject = { serverId, fromScratch ->
+                                        navController.navigate(if (fromScratch) RouteNewProject(serverId) else RouteAddProject(serverId))
+                                    },
                                     onConnectGithub = { navController.navigate(RouteSettingsProviders) },
                                     onOpenPorts = { navController.navigate(RoutePorts) { launchSingleTop = true } },
                                     onOpenUrl = { url -> openInBrowser(context, url) },
@@ -332,21 +322,15 @@ fun AppNavGraph() {
                                 AppContainer.appStateHolder.setActiveTab(target)
                                 when (target) {
                                     com.console.mobile.data.store.MobileTab.Home -> {
-                                        navController.navigate(RouteHome) {
-                                            launchSingleTop =
-                                                true
-                                        }
+                                        navController.open(RouteHome)
                                     }
 
                                     com.console.mobile.data.store.MobileTab.Chat -> {
-                                        navController.navigate(RouteChat) {
-                                            launchSingleTop =
-                                                true
-                                        }
+                                        navController.open(RouteChat)
                                     }
 
                                     else -> {
-                                        navController.navigate(RouteHome) { launchSingleTop = true }
+                                        navController.open(RouteHome)
                                     }
                                 }
                             })
@@ -365,21 +349,15 @@ fun AppNavGraph() {
                                 AppContainer.appStateHolder.setActiveTab(target)
                                 when (target) {
                                     com.console.mobile.data.store.MobileTab.Home -> {
-                                        navController.navigate(RouteHome) {
-                                            launchSingleTop =
-                                                true
-                                        }
+                                        navController.open(RouteHome)
                                     }
 
                                     com.console.mobile.data.store.MobileTab.Chat -> {
-                                        navController.navigate(RouteChat) {
-                                            launchSingleTop =
-                                                true
-                                        }
+                                        navController.open(RouteChat)
                                     }
 
                                     else -> {
-                                        navController.navigate(RouteChat) { launchSingleTop = true }
+                                        navController.open(RouteChat)
                                     }
                                 }
                             })
@@ -398,21 +376,15 @@ fun AppNavGraph() {
                                 AppContainer.appStateHolder.setActiveTab(target)
                                 when (target) {
                                     com.console.mobile.data.store.MobileTab.Home -> {
-                                        navController.navigate(RouteHome) {
-                                            launchSingleTop =
-                                                true
-                                        }
+                                        navController.open(RouteHome)
                                     }
 
                                     com.console.mobile.data.store.MobileTab.Chat -> {
-                                        navController.navigate(RouteChat) {
-                                            launchSingleTop =
-                                                true
-                                        }
+                                        navController.open(RouteChat)
                                     }
 
                                     else -> {
-                                        navController.navigate(RouteHome) { launchSingleTop = true }
+                                        navController.open(RouteHome)
                                     }
                                 }
                             })
@@ -420,13 +392,13 @@ fun AppNavGraph() {
                         composable<RouteDevices> {
                             DevicesScreen(onBack = {
                                 AppContainer.appStateHolder.setActiveTab(com.console.mobile.data.store.MobileTab.Chat)
-                                navController.navigate(RouteChat) { launchSingleTop = true }
+                                navController.open(RouteChat)
                             })
                         }
                         composable<RouteComputer> {
                             ComputerScreen(onBack = {
                                 AppContainer.appStateHolder.setActiveTab(com.console.mobile.data.store.MobileTab.Chat)
-                                navController.navigate(RouteChat) { launchSingleTop = true }
+                                navController.open(RouteChat)
                             })
                         }
                         composable<RouteAgentBrowser> { entry ->
@@ -448,12 +420,11 @@ fun AppNavGraph() {
                             SettingsScreen(
                                 onBackToHome = {
                                     AppContainer.appStateHolder.setActiveTab(com.console.mobile.data.store.MobileTab.Home)
-                                    navController.navigate(RouteHome) {
-                                        launchSingleTop = true
-                                        popUpTo(RouteHome)
-                                    }
+                                    navController.open(RouteHome)
                                 },
-                                onAddProject = { serverId -> navController.navigate(RouteAddProject(serverId)) },
+                                onAddProject = { serverId, fromScratch ->
+                                    navController.navigate(if (fromScratch) RouteNewProject(serverId) else RouteAddProject(serverId))
+                                },
                             )
                         }
                         composable<RoutePullRequests> {
@@ -475,8 +446,23 @@ fun AppNavGraph() {
                                 onBack = { navController.popBackStack() },
                                 onOpenSession = { sessionId ->
                                     AppContainer.appStateHolder.openChatSession(sessionId)
-                                    navController.navigate(RouteChat) { launchSingleTop = true }
+                                    navController.open(RouteChat)
                                 },
+                                onOpenFiles = {
+                                    navController.navigate(RoutePullRequestFiles(route.serverId, route.owner, route.repo, route.number)) {
+                                        launchSingleTop = true
+                                    }
+                                },
+                            )
+                        }
+                        composable<RoutePullRequestFiles> { entry ->
+                            val route = entry.toRoute<RoutePullRequestFiles>()
+                            com.console.mobile.feature.pullrequests.PullRequestFilesScreen(
+                                serverId = route.serverId,
+                                owner = route.owner,
+                                repo = route.repo,
+                                number = route.number,
+                                onBack = { navController.popBackStack() },
                             )
                         }
                         composable<RouteUsage> {
@@ -485,8 +471,18 @@ fun AppNavGraph() {
                         composable<RouteSettingsProviders> {
                             SettingsScreen(
                                 onBackToHome = { navController.popBackStack() },
-                                onAddProject = { serverId -> navController.navigate(RouteAddProject(serverId)) },
+                                onAddProject = { serverId, fromScratch ->
+                                    navController.navigate(if (fromScratch) RouteNewProject(serverId) else RouteAddProject(serverId))
+                                },
                                 startSection = com.console.mobile.feature.settings.SettingsSection.Providers,
+                            )
+                        }
+                        composable<RouteNewProject> { entry ->
+                            com.console.mobile.feature.settings.NewProjectScreen(
+                                serverId = entry.toRoute<RouteNewProject>().serverId,
+                                onBack = { navController.popBackStack() },
+                                onCreated = { navController.popBackStack() },
+                                onConnectGithub = { navController.navigate(RouteSettingsProviders) },
                             )
                         }
                         composable<RouteAddProject> { entry ->
@@ -513,29 +509,26 @@ fun AppNavGraph() {
                                 when (tab) {
                                     FloatingNavTab.Chats -> {
                                         AppContainer.appStateHolder.setActiveTab(com.console.mobile.data.store.MobileTab.Home)
-                                        navController.navigate(RouteHome) {
-                                            launchSingleTop = true
-                                            popUpTo(RouteHome)
-                                        }
+                                        navController.open(RouteHome)
                                     }
 
                                     FloatingNavTab.PullRequests -> {
-                                        navController.navigate(RoutePullRequests) { launchSingleTop = true }
+                                        navController.openTab(RoutePullRequests)
                                     }
 
                                     FloatingNavTab.Usage -> {
-                                        navController.navigate(RouteUsage) { launchSingleTop = true }
+                                        navController.openTab(RouteUsage)
                                     }
 
                                     FloatingNavTab.Settings -> {
-                                        navController.navigate(RouteSettings) { launchSingleTop = true }
+                                        navController.openTab(RouteSettings)
                                     }
                                 }
                             },
                             onNewChat = {
                                 val id = AppContainer.startNewChat()
                                 AppContainer.appStateHolder.openChatSession(id)
-                                navController.navigate(RouteChat) { launchSingleTop = true }
+                                navController.open(RouteChat)
                             },
                         )
                     }
@@ -543,5 +536,18 @@ fun AppNavGraph() {
             }
             ConfirmPromptHost()
         }
+    }
+}
+
+// Returns to a screen already in the history instead of stacking another copy: every
+// entry adds saved state, and too much of it crashes with TransactionTooLargeException.
+private fun <T : Any> NavController.open(route: T) {
+    if (!popBackStack(route, inclusive = false)) navigate(route) { launchSingleTop = true }
+}
+
+private fun <T : Any> NavController.openTab(route: T) {
+    navigate(route) {
+        popUpTo(RouteHome)
+        launchSingleTop = true
     }
 }

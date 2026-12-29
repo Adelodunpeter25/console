@@ -41,6 +41,8 @@ data class ToolCall(
     val kindFlags: Int? = null,
     val icon: String? = null,
     val summary: String? = null,
+    /** Message to load the arguments from on expand, when a history page left them out. */
+    val argumentsMessageId: String? = null,
 ) {
     private fun flag(bit: Int) = kindFlags?.let { it and bit != 0 } ?: false
 

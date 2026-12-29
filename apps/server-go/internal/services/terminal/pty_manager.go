@@ -8,6 +8,7 @@
 package terminal
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"os/exec"
@@ -35,8 +36,12 @@ const (
 	outputFrameBytes = 64 * 1024
 )
 
-// Cap for buffered output so a flooding program can't balloon memory.
-const pausedBufferLimitBytes = 8 * 1024 * 1024
+// Caps for buffered output so a flooding program can't balloon memory: one for
+// a connected client that is behind, a smaller one while nobody is connected.
+const (
+	queuedOutputLimitBytes   = 8 * 1024 * 1024
+	detachedOutputLimitBytes = 1024 * 1024
+)
 
 // How long a shell survives without a connected socket before it is killed.
 const detachGrace = 60 * time.Second
@@ -112,10 +117,6 @@ type PtySession struct {
 
 	manager *PtyManager
 
-	// Callbacks registered by the WS route. Guarded by outputMu.
-	onData func([]byte)
-	onExit func(int)
-
 	// killed is set once; checked atomically so Write/Resize never hold a
 	// mutex across blocking ptmx syscalls.
 	killed atomic.Bool
@@ -123,19 +124,25 @@ type PtySession struct {
 	writeMu sync.Mutex
 
 	// Output coalescing + backpressure state, all guarded by outputMu.
-	outputMu     sync.Mutex
-	outputQueue  [][]byte
-	outputBytes  int
-	flushTimer   *time.Timer
-	paused       bool
-	pausedBuffer [][]byte
-	pausedBytes  int
-	pending      [][]byte
-	pendingCount int
+	outputMu    sync.Mutex
+	client      *attachment // nil while no socket is connected
+	outputQueue [][]byte
+	outputBytes int
+	flushTimer  *time.Timer
+	paused      bool
 
 	attachGen    uint64
 	graceTimer   *time.Timer
 	graceExpired bool
+}
+
+// attachment is one connected socket. sendMu is held from taking output off the
+// queue until it is sent, so frames go out in order. It belongs to the socket
+// and not the session, so a stalled socket can't block the one replacing it.
+type attachment struct {
+	sendMu sync.Mutex
+	onData func([]byte)
+	onExit func(int)
 }
 
 // Attach connects a WS pump and delivers output held while nothing was
@@ -154,19 +161,15 @@ func (s *PtySession) Attach(onData func([]byte), onExit func(int)) (uint64, bool
 		s.graceTimer.Stop()
 		s.graceTimer = nil
 	}
-	s.onData = onData
-	s.onExit = onExit
-	toFlush := append(s.pending, s.pausedBuffer...)
-	s.pending = nil
-	s.pendingCount = 0
-	s.pausedBuffer = nil
-	s.pausedBytes = 0
+	client := &attachment{onData: onData, onExit: onExit}
+	client.sendMu.Lock()
+	defer client.sendMu.Unlock()
+	s.client = client
 	s.paused = false
+	held := s.takeOutput()
 	s.outputMu.Unlock()
 
-	for _, chunk := range toFlush {
-		onData(chunk)
-	}
+	client.send(held)
 	return gen, true
 }
 
@@ -178,15 +181,14 @@ func (s *PtySession) Detach(gen uint64) {
 	if gen != s.attachGen || s.killed.Load() {
 		return
 	}
-	s.onData = nil
-	s.onExit = nil
-	s.paused = true
+	s.client = nil
+	s.trimOutput()
 	if s.graceTimer != nil {
 		s.graceTimer.Stop()
 	}
 	s.graceTimer = time.AfterFunc(detachGrace, func() {
 		s.outputMu.Lock()
-		expired := gen == s.attachGen && s.onData == nil && !s.graceExpired && !s.killed.Load()
+		expired := gen == s.attachGen && s.client == nil && !s.graceExpired && !s.killed.Load()
 		if expired {
 			s.graceExpired = true
 			s.graceTimer = nil
@@ -261,16 +263,8 @@ func (s *PtySession) Kill() {
 		return
 	}
 	s.outputMu.Lock()
-	if s.flushTimer != nil {
-		s.flushTimer.Stop()
-		s.flushTimer = nil
-	}
 	// Drop buffered output so a killed session releases memory promptly.
-	s.outputQueue = nil
-	s.outputBytes = 0
-	s.pausedBuffer = nil
-	s.pausedBytes = 0
-	s.pending = nil
+	s.takeOutput()
 	if s.graceTimer != nil {
 		s.graceTimer.Stop()
 		s.graceTimer = nil
@@ -294,78 +288,57 @@ func (s *PtySession) Pause() {
 	}
 }
 
-// Resume drains the held buffer back through the coalescing queue.
+// Resume sends what was held since Pause.
 func (s *PtySession) Resume() {
 	s.outputMu.Lock()
-	if !s.paused || s.killed.Load() {
-		s.outputMu.Unlock()
-		return
-	}
 	s.paused = false
-	held := s.pausedBuffer
-	s.pausedBuffer = nil
-	s.pausedBytes = 0
 	s.outputMu.Unlock()
+	s.flushOutput()
+}
 
-	for _, chunk := range held {
-		s.enqueueOutput(chunk)
+// takeOutput empties the queue. Called with outputMu held.
+func (s *PtySession) takeOutput() [][]byte {
+	if s.flushTimer != nil {
+		s.flushTimer.Stop()
+		s.flushTimer = nil
+	}
+	queued := s.outputQueue
+	s.outputQueue = nil
+	s.outputBytes = 0
+	return queued
+}
+
+// trimOutput drops the oldest output over the limit. Called with outputMu held.
+func (s *PtySession) trimOutput() {
+	limit := queuedOutputLimitBytes
+	if s.client == nil {
+		limit = detachedOutputLimitBytes
+	}
+	for s.outputBytes > limit {
+		s.outputBytes -= len(s.outputQueue[0])
+		s.outputQueue[0] = nil
+		s.outputQueue = s.outputQueue[1:]
 	}
 }
 
-// enqueueOutput routes one PTY read into the coalescing queue or the paused
-// buffer. The caller must pass an owned copy (the read buffer is reused).
+// enqueueOutput queues a copy of one PTY read and schedules its flush. With no
+// client, or while paused, the output is held for the next attach or resume.
 func (s *PtySession) enqueueOutput(chunk []byte) {
 	s.outputMu.Lock()
 	if s.killed.Load() {
 		s.outputMu.Unlock()
 		return
 	}
-	// No callbacks yet (spawn → attach gap): hold early output, capped.
-	if s.onData == nil && !s.paused {
-		cp := make([]byte, len(chunk))
-		copy(cp, chunk)
-		s.pending = append(s.pending, cp)
-		s.pendingCount++
-		if len(s.pending) > 100 {
-			s.pending[0] = nil
-			s.pending = s.pending[1:]
-			s.pendingCount--
-		}
+	s.outputQueue = append(s.outputQueue, bytes.Clone(chunk))
+	s.outputBytes += len(chunk)
+	s.trimOutput()
+	if s.client == nil || s.paused {
 		s.outputMu.Unlock()
 		return
-	}
-	if s.paused {
-		cp := make([]byte, len(chunk))
-		copy(cp, chunk)
-		s.pausedBuffer = append(s.pausedBuffer, cp)
-		s.pausedBytes += len(cp)
-		for s.pausedBytes > pausedBufferLimitBytes && len(s.pausedBuffer) > 0 {
-			dropped := len(s.pausedBuffer[0])
-			s.pausedBuffer[0] = nil
-			s.pausedBuffer = s.pausedBuffer[1:]
-			s.pausedBytes -= dropped
-		}
-		s.outputMu.Unlock()
-		return
-	}
-	cp := make([]byte, len(chunk))
-	copy(cp, chunk)
-	s.outputQueue = append(s.outputQueue, cp)
-	s.outputBytes += len(cp)
-	for s.outputBytes > pausedBufferLimitBytes && len(s.outputQueue) > 0 {
-		dropped := len(s.outputQueue[0])
-		s.outputQueue[0] = nil
-		s.outputQueue = s.outputQueue[1:]
-		s.outputBytes -= dropped
 	}
 	shouldFlush := s.outputBytes >= outputFlushBytes
-	if shouldFlush {
-		if s.flushTimer != nil {
-			s.flushTimer.Stop()
-			s.flushTimer = nil
-		}
-	} else if s.flushTimer == nil {
-		s.flushTimer = time.AfterFunc(outputFlushMs, func() { s.flushOutput() })
+	if !shouldFlush && s.flushTimer == nil {
+		s.flushTimer = time.AfterFunc(outputFlushMs, s.flushOutput)
 	}
 	s.outputMu.Unlock()
 
@@ -374,59 +347,32 @@ func (s *PtySession) enqueueOutput(chunk []byte) {
 	}
 }
 
-// flushOutput ships the coalesced window as 64KB-capped frames.
+// flushOutput ships the queue to the connected client.
 func (s *PtySession) flushOutput() {
 	s.outputMu.Lock()
-	if s.flushTimer != nil {
-		s.flushTimer.Stop()
-		s.flushTimer = nil
-	}
-	if len(s.outputQueue) == 0 || s.killed.Load() {
-		s.outputMu.Unlock()
-		return
-	}
-	if s.paused || s.onData == nil {
-		// Paused (or detached) mid-window: hold for resume/attach.
-		for _, chunk := range s.outputQueue {
-			s.pausedBuffer = append(s.pausedBuffer, chunk)
-			s.pausedBytes += len(chunk)
-		}
-		for s.pausedBytes > pausedBufferLimitBytes && len(s.pausedBuffer) > 0 {
-			dropped := len(s.pausedBuffer[0])
-			s.pausedBuffer[0] = nil
-			s.pausedBuffer = s.pausedBuffer[1:]
-			s.pausedBytes -= dropped
-		}
-		s.outputQueue = nil
-		s.outputBytes = 0
-		s.outputMu.Unlock()
-		return
-	}
-	queued := s.outputQueue
-	s.outputQueue = nil
-	s.outputBytes = 0
-	onData := s.onData
+	client := s.client
 	s.outputMu.Unlock()
-
-	var joined []byte
-	if len(queued) == 1 {
-		joined = queued[0]
-	} else {
-		total := 0
-		for _, c := range queued {
-			total += len(c)
-		}
-		joined = make([]byte, 0, total)
-		for _, c := range queued {
-			joined = append(joined, c...)
-		}
+	if client == nil {
+		return
 	}
+	client.sendMu.Lock()
+	defer client.sendMu.Unlock()
+	s.outputMu.Lock()
+	if s.client != client || s.paused {
+		// Replaced or detached while waiting: the queue is no longer ours.
+		s.outputMu.Unlock()
+		return
+	}
+	queued := s.takeOutput()
+	s.outputMu.Unlock()
+	client.send(queued)
+}
+
+// send ships chunks as 64KB-capped frames. Called with sendMu held.
+func (a *attachment) send(chunks [][]byte) {
+	joined := bytes.Join(chunks, nil)
 	for i := 0; i < len(joined); i += outputFrameBytes {
-		end := i + outputFrameBytes
-		if end > len(joined) {
-			end = len(joined)
-		}
-		onData(joined[i:end])
+		a.onData(joined[i:min(i+outputFrameBytes, len(joined))])
 	}
 }
 
@@ -586,10 +532,10 @@ func (m *PtyManager) Spawn(params types.TerminalSpawnParams) (*PtySession, error
 		}
 		session.Kill()
 		session.outputMu.Lock()
-		onExit := session.onExit
+		client := session.client
 		session.outputMu.Unlock()
-		if onExit != nil {
-			onExit(code)
+		if client != nil {
+			client.onExit(code)
 		}
 	}()
 

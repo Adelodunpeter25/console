@@ -34,8 +34,8 @@ type Repo struct {
 }
 
 // ListRepos returns the connected account's repositories, most recently
-// pushed first. A nil client gets the default (5s timeout) client.
-func ListRepos(ctx context.Context, client *http.Client) ([]Repo, error) {
+// pushed first: one page of them, or all of them when page is 0. A nil client gets the default (5s per page) client.
+func ListRepos(ctx context.Context, client *http.Client, page int) ([]Repo, error) {
 	cred, err := LoadCredential()
 	if err != nil || strings.TrimSpace(cred.Token) == "" {
 		return nil, ErrNotConnected
@@ -43,12 +43,35 @@ func ListRepos(ctx context.Context, client *http.Client) ([]Repo, error) {
 	if client == nil {
 		client = &http.Client{Timeout: 5 * time.Second}
 	}
+	if page > 0 {
+		return listReposPage(ctx, client, cred.Token, page, pickerPageSize)
+	}
+	repos := []Repo{}
+	for page := 1; ; page++ {
+		batch, err := listReposPage(ctx, client, cred.Token, page, reposPerPage)
+		if err != nil {
+			return nil, err
+		}
+		repos = append(repos, batch...)
+		if len(batch) < reposPerPage {
+			return repos, nil
+		}
+	}
+}
+
+// The clients stop paging on a short page, so pickerPageSize must match theirs.
+const (
+	reposPerPage   = 100
+	pickerPageSize = 30
+)
+
+func listReposPage(ctx context.Context, client *http.Client, token string, page, perPage int) ([]Repo, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
-		APIBase+"/user/repos?per_page=100&sort=pushed&direction=desc&affiliation=owner,collaborator,organization_member", nil)
+		fmt.Sprintf("%s/user/repos?per_page=%d&page=%d&sort=pushed&direction=desc&affiliation=owner,collaborator,organization_member", APIBase, perPage, page), nil)
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("Authorization", "Bearer "+cred.Token)
+	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
 	req.Header.Set("User-Agent", "console-agent")
@@ -71,7 +94,7 @@ func ListRepos(ctx context.Context, client *http.Client) ([]Repo, error) {
 		return nil, fmt.Errorf("GitHub returned an unexpected response (%d).", resp.StatusCode)
 	}
 	if readErr != nil {
-		return nil, fmt.Errorf("Could not read the GitHub response: %w", err)
+		return nil, fmt.Errorf("Could not read the GitHub response: %w", readErr)
 	}
 
 	var parsed []struct {

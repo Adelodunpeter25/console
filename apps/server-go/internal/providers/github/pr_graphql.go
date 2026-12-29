@@ -165,20 +165,27 @@ func FetchPRDetail(ctx context.Context, token, owner, repo string, number uint32
 							StatusCheckRollup *struct {
 								State    string
 								Contexts struct {
-									Nodes []struct {
-										TypeName   string `json:"__typename"`
-										Name       string
-										Status     string
-										Conclusion *string
-										DetailsUrl string
-										TargetUrl  string
-										State      string
-									} `json:"nodes"`
+									Nodes    []checkNode `json:"nodes"`
+									PageInfo pageInfo    `json:"pageInfo"`
 								}
 							}
 						}
 					} `json:"nodes"`
 				}
+				History struct {
+					Nodes []struct {
+						Commit struct {
+							Oid           string
+							Message       string
+							CommittedDate string
+							Author        *struct {
+								Name string
+								User *struct{ Login string }
+							}
+							StatusCheckRollup *struct{ State string }
+						}
+					} `json:"nodes"`
+				} `json:"history"`
 				Reviews struct {
 					Nodes []struct {
 						Author      *struct{ Login string }
@@ -213,19 +220,19 @@ func FetchPRDetail(ctx context.Context, token, owner, repo string, number uint32
 				commits(last: 1) { nodes { commit {
 					statusCheckRollup {
 						state
-						contexts(first: 50) { nodes {
-							__typename
-							... on CheckRun { name status conclusion detailsUrl }
-							... on StatusContext { name: context state targetUrl }
-						} }
+						contexts(first: 100) { %s }
 					}
+				} } }
+				history: commits(last: 100) { nodes { commit {
+					oid message committedDate author { name user { login } }
+					statusCheckRollup { state }
 				} } }
 				reviews(last: 100) { nodes { author { login } state submittedAt body } }
 				comments(last: 30) { nodes { author { login } body createdAt }
 					pageInfo { startCursor hasPreviousPage } }
 			}
 		}
-	}`, prSummaryFields)
+	}`, prSummaryFields, checkFields)
 	if err := graphqlRequest(ctx, token, query, map[string]any{"owner": owner, "name": repo, "number": number}, &out); err != nil {
 		return nil, err
 	}
@@ -261,7 +268,15 @@ func FetchPRDetail(ctx context.Context, token, owner, repo string, number uint32
 		rollup := pr.Commits.Nodes[0].Commit.StatusCheckRollup
 		if rollup != nil {
 			detail.Summary.RollupState = rollup.State
-			for _, c := range rollup.Contexts.Nodes {
+			nodes := rollup.Contexts.Nodes
+			if rollup.Contexts.PageInfo.HasNextPage {
+				rest, err := fetchMoreChecks(ctx, token, owner, repo, pr.HeadRefOid, rollup.Contexts.PageInfo.EndCursor)
+				if err != nil {
+					return nil, err
+				}
+				nodes = append(nodes, rest...)
+			}
+			for _, c := range nodes {
 				check := CheckData{Name: c.Name, Status: lower(c.Status), URL: c.DetailsUrl}
 				if check.URL == "" {
 					check.URL = c.TargetUrl
@@ -277,6 +292,21 @@ func FetchPRDetail(ctx context.Context, token, owner, repo string, number uint32
 				detail.Checks = append(detail.Checks, check)
 			}
 		}
+	}
+	for _, n := range pr.History.Nodes {
+		c := n.Commit
+		// messageHeadline arrives already shortened with an ellipsis.
+		headline, _, _ := strings.Cut(c.Message, "\n")
+		commit := CommitData{SHA: c.Oid, Message: headline, CommittedAt: c.CommittedDate}
+		if c.Author != nil {
+			if commit.Author = loginOf(c.Author.User); commit.Author == "" {
+				commit.Author = c.Author.Name
+			}
+		}
+		if c.StatusCheckRollup != nil {
+			commit.RollupState = c.StatusCheckRollup.State
+		}
+		detail.Commits = append(detail.Commits, commit)
 	}
 	for _, r := range pr.Reviews.Nodes {
 		detail.Reviews = append(detail.Reviews, ReviewData{

@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -30,7 +31,7 @@ fun MeterBar(
                 .fillMaxWidth()
                 .height(height)
                 .clip(RoundedCornerShape(999.dp))
-                .background(Color.White.copy(alpha = 0.1f)),
+                .background(MaterialTheme.colorScheme.surfaceVariant),
     ) {
         if (fraction > 0f) {
             Box(

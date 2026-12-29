@@ -10,12 +10,11 @@ export default defineConfig(({ mode }) => {
 			compatibilityDate: "2026-10-23",
 			entrypoint,
 			env: {
-				TUNNEL: bindings.durableObject({ worker: name, exportName: "Tunnel" }),
 				ACCOUNT: bindings.durableObject({ worker: name, exportName: "Account" }),
 				DIRECTORY: bindings.durableObject({ worker: name, exportName: "Directory" }),
 			},
 			exports: {
-				Tunnel: exports.durableObject({ storage: "sqlite" }),
+				Tunnel: exports.durableObject({ state: "deleted" }),
 				Account: exports.durableObject({ storage: "sqlite" }),
 				Directory: exports.durableObject({ storage: "sqlite" }),
 			},

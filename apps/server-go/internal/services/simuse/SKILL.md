@@ -30,7 +30,14 @@ retrying. `print()` narrates; the final value is returned to you.
    Do not poll `sim.devices()` in a loop. On success boot returns the live
    `id` (serial, e.g. emulator-5554), `name`, `platform` and `slim`.
    Boot is slim by default (disables ~45 bloat packages incl. Chrome/Play
-   Store); pass `slim: false` to boot with everything enabled. After any
+   Store); pass `slim: false` to boot with everything enabled. Android boot
+   env overrides go in `env` (strings only), e.g.
+   `env: {SIM_GO_ANDROID_GPU: "host"}` to force the host GPU, or
+   `SIM_GO_ANDROID_COLD: "1"` for a cold boot. Allowed keys:
+   SIM_GO_ANDROID_GPU, SIM_GO_ANDROID_RAM_MB, SIM_GO_ANDROID_COLD,
+   SIM_GO_ANDROID_BOOT_TIMEOUT, ANDROID_HOME. If the device is already
+   booted, `env` is ignored (shutdown first to re-boot with new settings).
+   After any
    verb, `id` also accepts the device name; an exact ID wins.
 2. `sim.snapshot()` returns the accessibility tree as text, one element per
    line: `@e3 [button] "Login"`. Interactive elements come first.
@@ -39,8 +46,8 @@ retrying. `print()` narrates; the final value is returned to you.
    usually do not need another snapshot. `settle` (default true) waits until the screen stops changing, up to
    `timeout_ms` (default 5000), and returns `settled`, the screen and a `diff`
    (`added`/`changed` lines carry fresh refs; `removed` lines are informational,
-   their refs are dead). `settled: false` means it timed out and the screen is
-   the last capture. Pass `settle: false` to skip it.
+   their refs are dead; after a large change `diff` only counts them).
+   `settled: false` means it timed out and the screen is the last capture. Pass `settle: false` to skip it.
 
 Rules that matter:
 
@@ -74,7 +81,8 @@ Rules that matter:
 - `quality` other than `full` means the tree is incomplete (games, webviews,
   custom canvases). Call `sim.screenshot()` and tap by normalized point.
 - `sim.screenshot()` returns an image. End the script with its result, for
-  example `var shot = sim.screenshot(); shot`, or you will not see it.
+  example `var shot = sim.screenshot(); shot`, or you will not see it. It may
+  be scaled down; the result then says the real size.
 - With one booted device, `platform` and `id` can be omitted. With several, name it.
 - Devices are shared with the user's live view; do not shut one down unless
   asked.

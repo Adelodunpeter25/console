@@ -157,6 +157,13 @@ impl TranscriptView {
         window.refresh();
     }
 
+    pub fn drop_selection(&mut self, cx: &mut Context<Self>) {
+        if self.selected_text().is_some() {
+            self.selection.selection.borrow_mut().clear();
+            cx.notify();
+        }
+    }
+
     pub fn trigger_cite(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if !self.has_active_cite_popup() {
             return false;

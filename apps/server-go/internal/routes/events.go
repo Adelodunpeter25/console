@@ -19,19 +19,17 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/slowpath"
 )
 
-// busPingInterval spaces heartbeats through quiet stretches.
-const busPingInterval = 15 * time.Second
-
 // sessionHeaderJSON returns a chat's current header as GET
 // /api/sessions/:id/header encodes it, or "" when there is none.
 type sessionHeaderJSON func(sessionID string) string
 
-func RegisterEventRoutes(app *fiber.App, authenticator authManager, header sessionHeaderJSON) {
+func RegisterEventRoutes(app *fiber.App, authenticator authManager, crash *crashNotice, header sessionHeaderJSON) {
 	app.Get("/api/events", func(c fiber.Ctx) error {
 		// The stream outlives the request that opened it, so the credential
 		// is captured here and validated on every ping: a device revoked
 		// while connected loses the stream within one interval.
 		credential := bearer(c)
+		device, _ := c.Locals("authenticatedDeviceID").(string)
 		var since *int64
 		if raw := c.Query("since"); raw != "" {
 			v, err := parseSince(raw)
@@ -40,6 +38,7 @@ func RegisterEventRoutes(app *fiber.App, authenticator authManager, header sessi
 			}
 			since = &v
 		}
+		pingEvery := negotiatePing(c)
 		streamSSEFrom(c, slowpath.SourceEventBus, func(sse *sseStream) {
 			snap := events.Default.Subscribe(since)
 			defer events.Default.Unsubscribe(snap.Sub.ID)
@@ -62,11 +61,14 @@ func RegisterEventRoutes(app *fiber.App, authenticator authManager, header sessi
 					return
 				}
 			}
+			if err := crash.send(sse, device, snap.Seq); err != nil {
+				return
+			}
 			if err := sse.Flush(); err != nil {
 				return
 			}
 
-			ping := time.NewTicker(busPingInterval)
+			ping := time.NewTicker(pingEvery)
 			defer ping.Stop()
 			for {
 				select {

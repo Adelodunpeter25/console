@@ -10,6 +10,8 @@
 package routes
 
 import (
+	"time"
+
 	"github.com/MoeForge/moego/json"
 
 	"github.com/gofiber/fiber/v3"
@@ -141,10 +143,18 @@ func RegisterScriptRoutes(app *fiber.App, scripts *projectssvc.ProjectScriptsSer
 				}
 				return sse.Send(name, string(raw))
 			}
+			// A quiet script writes nothing, so only a ping notices that the
+			// client has left.
+			ping := time.NewTicker(defaultPing)
+			defer ping.Stop()
 			for {
 				select {
 				case <-sse.Done():
 					return
+				case <-ping.C:
+					if err := sse.Ping(); err != nil {
+						return
+					}
 				case event, ok := <-events:
 					if !ok {
 						return

@@ -22,8 +22,8 @@ func RestartDaemon(options RestartOptions) error {
 
 	before := daemon.GetStatus()
 
-	if before.Running {
-		if err := daemon.KillDaemon(before.Pid); err != nil {
+	if before.Running || before.Restarting {
+		if err := daemon.KillDaemon(before.Dir); err != nil {
 			fmt.Printf("Failed to stop daemon: %v\n", err)
 		} else {
 			fmt.Println("Daemon stopped successfully")
@@ -33,7 +33,7 @@ func RestartDaemon(options RestartOptions) error {
 	}
 
 	dev := options.Dev
-	if !dev && before.Running && before.Mode == daemon.ModeDev {
+	if !dev && before.Mode == daemon.ModeDev {
 		dev = true
 	}
 	return StartDaemon(StartOptions{

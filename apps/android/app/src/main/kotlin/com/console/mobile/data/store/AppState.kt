@@ -65,6 +65,7 @@ class AppStateHolder(
                 previousTab = if (cur.activeTab != MobileTab.Files) cur.activeTab else cur.previousTab,
                 activeTab = MobileTab.Files,
                 pendingRevealPath = path,
+                sheetFile = null,
             )
         }
     }

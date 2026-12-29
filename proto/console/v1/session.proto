@@ -2,12 +2,12 @@ syntax = "proto3";
 
 package console.v1;
 
-option go_package = "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1;consolev1";
-
 import "console/v1/diff.proto";
 import "console/v1/draft.proto";
 import "console/v1/event.proto";
 import "console/v1/message.proto";
+
+option go_package = "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1;consolev1";
 
 // Session headers (Phase 3, second slice). Requests stay hand-parsed:
 // create/update distinguish omitted from explicit null (scratchpad), which
@@ -48,7 +48,7 @@ message SessionHeader {
   optional int64 deleted_at = 13;
   SessionWorktree worktree = 14;
   optional int64 pinned_at = 15;
-  optional int64 settled_at = 16;  // unset = active
+  optional int64 settled_at = 16; // unset = active
   // A run finished or needs the user after any client last showed this chat.
   // Computed on the server from two timestamps, so no client re-derives it.
   bool unread = 17;
@@ -320,4 +320,14 @@ message SessionBootstrapResponse {
   repeated AskQuestionRequest pending_questions = 12;
   repeated TranscriptTurn turns = 13;
   optional FileChangeSummary file_change_summary = 14;
+  // Fingerprint of every turn on the page, oldest first. A client that sends
+  // the fingerprints of its saved copy (`have`, comma-separated) gets only the
+  // other turns in `turns` and takes the rest from that copy.
+  repeated string turn_hashes = 15;
+  // Fingerprint of `changes`, which is left out when it equals the client's
+  // `haveChanges`.
+  string changes_hash = 16;
+  // `changes` covers only the turns on this page (requests with `lazy=changes`
+  // only). GET /changes has the rest; file_change_summary counts them all.
+  bool changes_partial = 17;
 }

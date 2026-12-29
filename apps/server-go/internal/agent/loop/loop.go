@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/stream"
@@ -258,6 +259,23 @@ type Agent struct {
 	// UserMessageID, when set, is the id persisted for the run's user
 	// message, so callers can link side records (file changes) to it.
 	UserMessageID string
+
+	mu         sync.Mutex
+	transcript []any
+}
+
+// Transcript is the conversation as the model has seen it, up to the last
+// finished step.
+func (a *Agent) Transcript() []any {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.transcript
+}
+
+func (a *Agent) setTranscript(history []any) {
+	a.mu.Lock()
+	a.transcript = history
+	a.mu.Unlock()
 }
 
 func New(provider Provider, executor *Executor, sessions *services.SessionService) *Agent {
@@ -306,6 +324,7 @@ func (a *Agent) run(ctx context.Context, sessionID string, history []any, user U
 		history = stripUserImages(history)
 	}
 	for {
+		a.setTranscript(history)
 		if a.ToolDefs != nil {
 			// Re-read each turn so lazily loaded tool groups become visible.
 			toolsList = a.ToolDefs()
@@ -317,6 +336,7 @@ func (a *Agent) run(ctx context.Context, sessionID string, history []any, user U
 		}
 		history = append(history, assistant)
 		dropSeenViewMedia(history)
+		a.setTranscript(history)
 
 		if assistant.StopReason != StopToolUse {
 			var runUsage *RunUsage
@@ -374,6 +394,7 @@ func (a *Agent) run(ctx context.Context, sessionID string, history []any, user U
 			return
 		}
 		history = append(history, resultMsg)
+		a.setTranscript(history)
 		// Aborted mid-tools: results are persisted (history stays valid for
 		// the next run) but no further provider turn starts.
 		if err := ctx.Err(); err != nil {

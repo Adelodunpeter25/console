@@ -25,8 +25,9 @@ func (s *Service) StoreImage(sessionID string, body []byte) (string, error) {
 
 // CopyImagesInto re-stores the source session's images in the destination
 // store, so a forked history's refs (attachments and visual cards alike)
-// resolve in the copy. Missing files are skipped: cards keep their workspace
-// path as a fallback.
+// resolve in the copy. Files that cannot be read are skipped: cards keep their
+// workspace path as a fallback. One that cannot be written is an error, since the
+// copied messages only hold its ref.
 func (s *Service) CopyImagesInto(srcID, dstID string) error {
 	srcProject, _, err := s.projectIDBySession(srcID)
 	if err != nil {
@@ -53,7 +54,9 @@ func (s *Service) CopyImagesInto(srcID, dstID string) error {
 		if getErr != nil {
 			continue
 		}
-		_, _ = dst.put(body)
+		if _, err := dst.put(body); err != nil {
+			return err
+		}
 	}
 	return nil
 }

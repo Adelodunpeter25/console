@@ -12,6 +12,7 @@ package run
 import (
 	"fmt"
 	"github.com/MoeForge/moego/json"
+	"log/slog"
 	"slices"
 	"strings"
 	"sync"
@@ -334,6 +335,7 @@ func (c *promptCache) forget(sessionID string) {
 // sessionPrompt returns the session's prompt, restoring the saved one first
 // after a restart so the cached prefix is reproduced byte for byte.
 func (s *Service) sessionPrompt(sessionID string, opts systemprompt.BuildOptions) systemprompt.Result {
+	s.touchChat(sessionID)
 	if s.sessions != nil && !s.prompts.has(sessionID) {
 		if raw, err := s.sessions.LoadPrompt(sessionID); err == nil && raw != "" {
 			var st promptState
@@ -350,6 +352,8 @@ func (s *Service) savePrompt(sessionID string) {
 		return
 	}
 	if state, changed := s.prompts.snapshot(sessionID); changed {
-		_ = s.sessions.SavePrompt(sessionID, state)
+		if err := s.sessions.SavePrompt(sessionID, state); err != nil {
+			slog.Warn("save system prompt failed", "session", sessionID, "error", err)
+		}
 	}
 }

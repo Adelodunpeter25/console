@@ -4,6 +4,7 @@ import com.console.mobile.core.realtime.ServerSignals
 import com.console.mobile.data.model.McpOAuthCallbackPayload
 import com.console.mobile.data.model.McpSavePayload
 import com.console.mobile.data.store.McpStateHolder
+import console.v1.McpTool
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -41,6 +42,21 @@ class McpRepository(
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 mcpState.patch(serverId) { it.copy(loading = false, loaded = true, error = e.message ?: "Failed to load MCP servers") }
             }
+        }
+    }
+
+    /** One server's tools, or null when they could not be loaded. */
+    suspend fun loadTools(
+        serverId: String,
+        id: String,
+    ): List<McpTool>? {
+        val api = servers.api(serverId) ?: return null
+        return try {
+            withContext(Dispatchers.IO) { api.getMcpServerTools(id) }
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            mcpState.patch(serverId) { it.copy(error = e.message ?: "Failed to load MCP tools") }
+            null
         }
     }
 

@@ -92,6 +92,17 @@ func githubCatalog() []methodDef {
 		{name: "pr.close", description: "Close a pull request without merging.", requiresFullAccess: true, args: prTarget(true, nil), handler: (*Runtime).PrClose},
 		{name: "pr.reopen", description: "Reopen a closed pull request.", requiresFullAccess: true, args: prTarget(true, nil), handler: (*Runtime).PrReopen},
 		{name: "pr.ready", description: "Mark a draft pull request ready for review.", requiresFullAccess: true, args: prTarget(true, nil), handler: (*Runtime).PrReady},
+		{name: "pr.update_branch", description: "Bring a pull request's branch up to date by merging its base branch into it.", requiresFullAccess: true, args: prTarget(true, map[string]ArgSpec{
+			"expected_head": str(false, "head SHA from pr.read; refused if the branch moved"),
+		}), handler: (*Runtime).PrUpdateBranch},
+		{name: "pr.review", description: "Submit a review: approve, request changes or comment. GitHub refuses approving or requesting changes on your own pull request.", requiresFullAccess: true, args: prTarget(true, map[string]ArgSpec{
+			"event": str(true, "approve, request_changes or comment"),
+			"body":  str(false, "review text; required unless approving"),
+		}), handler: (*Runtime).PrReview},
+		{name: "pr.request_reviewers", description: "Ask users or teams to review a pull request.", requiresFullAccess: true, args: prTarget(true, map[string]ArgSpec{
+			"reviewers":      arrayArg(false, "GitHub logins"),
+			"team_reviewers": arrayArg(false, "team slugs"),
+		}), handler: (*Runtime).PrRequestReviewers},
 		{name: "ci.runs", description: "GitHub Actions workflow runs (30 per page): id, conclusion, head SHA, URL. Use this for CI across branches; use pr.read's checks for a PR's head commit.", args: prTarget(false, map[string]ArgSpec{
 			"branch":   str(false, "only runs for this branch"),
 			"workflow": str(false, "workflow id or file name, e.g. ci.yml"),
@@ -100,12 +111,30 @@ func githubCatalog() []methodDef {
 		}), handler: (*Runtime).CiRuns},
 		{name: "ci.jobs", description: "Jobs of one workflow run, with each step's conclusion and the job URL. Pass filter: 'failed' to see only failures.", args: prTarget(false, map[string]ArgSpec{
 			"run_id": integer(true, "workflow run id from ci.runs"),
-			"filter": str(false, "latest or failed"),
+			"filter": str(false, "latest (default) or failed"),
 		}), handler: (*Runtime).CiJobs},
-		{name: "ci.watch", description: "Watch a commit's GitHub Actions runs in the background. The session wakes once, when every run has finished, with the pass/fail result. Pass branch (its current head) or sha. If CI already finished, the result comes back immediately.", args: prTarget(false, map[string]ArgSpec{
+		{name: "ci.logs", description: "The end of one job's log, timestamps removed. error_lines gives the line numbers of GitHub's errors; page back with before.", args: prTarget(false, map[string]ArgSpec{
+			"job_id": integer(true, "job id from ci.jobs"),
+			"lines":  integer(false, "lines to return, default 200, at most 1000"),
+			"before": integer(false, "return the lines before this line number, e.g. a result's first_line"),
+		}), handler: (*Runtime).CiLogs},
+		{name: "ci.rerun", description: "Re-run a workflow run (run_id), only its failed jobs (run_id with failed: true), or one job (job_id). Dependent jobs re-run too. Follow with ci.watch({sha: head_sha}).", requiresFullAccess: true, args: prTarget(false, map[string]ArgSpec{
+			"run_id": integer(false, "workflow run id from ci.runs"),
+			"job_id": integer(false, "job id from ci.jobs; use instead of run_id"),
+			"failed": boolean(false, "with run_id, re-run only the failed jobs"),
+		}), handler: (*Runtime).CiRerun},
+		{name: "ci.cancel", description: "Cancel a queued or running workflow run.", requiresFullAccess: true, args: prTarget(false, map[string]ArgSpec{
+			"run_id": integer(true, "workflow run id from ci.runs"),
+		}), handler: (*Runtime).CiCancel},
+		{name: "ci.watch", description: "Watch a commit's GitHub Actions runs in the background. The session wakes once, when every run has finished, with the pass/fail result. Pass branch (its current head) or sha. If CI already finished, or the repository has no active Actions workflow at all, the result comes back immediately (status finished; the summary says there is no CI to wait for).", args: prTarget(false, map[string]ArgSpec{
 			"branch": str(false, "branch whose current head commit to watch"),
 			"sha":    str(false, "commit SHA to watch; takes precedence over branch"),
 		}), handler: (*Runtime).CiWatch},
+		{name: "ci.dispatch", description: "Start a workflow by hand; it must declare the workflow_dispatch trigger.", requiresFullAccess: true, args: prTarget(false, map[string]ArgSpec{
+			"workflow": str(true, "workflow id or file name, e.g. ci.yml"),
+			"ref":      str(true, "branch or tag to run on"),
+			"inputs":   {Type: "object", Doc: "the workflow's declared inputs"},
+		}), handler: (*Runtime).CiDispatch},
 		{name: "ci.watches", description: "This session's pending CI watches: id, commit and repository.", args: map[string]ArgSpec{}, handler: (*Runtime).CiWatches},
 		{name: "ci.unwatch", description: "Cancel a pending CI watch.", args: map[string]ArgSpec{
 			"id": str(true, "watch id from ci.watch or ci.watches"),
@@ -122,6 +151,20 @@ func githubCatalog() []methodDef {
 			"labels": arrayArg(false, "label names to apply"),
 		}), handler: (*Runtime).IssuesCreate},
 		{name: "issues.comment", description: "Add one comment to an issue.", requiresFullAccess: true, args: prTarget(true, map[string]ArgSpec{"body": str(true, "comment text")}), handler: (*Runtime).IssuesComment},
+		{name: "issues.update", description: "Edit, close or reopen an issue, or set its labels and assignees.", requiresFullAccess: true, args: prTarget(true, map[string]ArgSpec{
+			"title":        str(false, "new title"),
+			"body":         str(false, "new body"),
+			"state":        str(false, "open or closed"),
+			"state_reason": str(false, "completed, not_planned or reopened"),
+			"labels":       arrayArg(false, "replaces all labels; [] clears them"),
+			"assignees":    arrayArg(false, "replaces all assignees; [] clears them"),
+		}), handler: (*Runtime).IssuesUpdate},
+		{name: "releases.list", description: "List releases, newest first (30 per page).", args: prTarget(false, map[string]ArgSpec{
+			"cursor": str(false, "page number from a previous result's cursor"),
+		}), handler: (*Runtime).ReleasesList},
+		{name: "releases.read", description: "One release's notes and downloadable files; the latest release when tag is omitted.", args: prTarget(false, map[string]ArgSpec{
+			"tag": str(false, "release tag"),
+		}), handler: (*Runtime).ReleasesRead},
 		{name: "branch", description: "Look up one branch's head SHA and protection flag; use before pr.create to check a head branch exists.", args: prTarget(false, map[string]ArgSpec{
 			"branch": str(true, "branch name"),
 		}), handler: (*Runtime).Branch},

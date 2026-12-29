@@ -100,7 +100,9 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 	} else if effectiveThinking == "" {
 		effectiveThinking = model.DefaultThinking
 		if effectiveThinking != "" && (header.ThinkingLevel == nil || *header.ThinkingLevel != effectiveThinking) {
-			_ = s.sessions.UpdateThinkingLevel(sessionID, effectiveThinking)
+			if err := s.sessions.UpdateThinkingLevel(sessionID, effectiveThinking); err != nil {
+				slog.Warn("save thinking level failed", "session", sessionID, "error", err)
+			}
 		}
 	}
 	var wakeLabel string
@@ -158,12 +160,18 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 	if err := roles.ValidateLevel(model, effectiveThinking); err != nil {
 		// Persist the user message even though validation fails, so the
 		// failed turn is visible in history.
-		_ = s.sessions.AppendMessage(sessionID, userMessageRecord(user))
+		if appendErr := s.sessions.AppendMessage(sessionID, userMessageRecord(user)); appendErr != nil {
+			slog.Warn("save rejected prompt failed", "session", sessionID, "error", appendErr)
+		}
 		hub.Broadcast(loop.Event{Kind: loop.EventError, Text: err.Error()})
 		return err
 	}
 
-	history, err := s.LoadHistory(sessionID)
+	images := withImages
+	if stripImages {
+		images = withoutImages
+	}
+	history, err := s.LoadHistory(sessionID, images)
 	if err != nil {
 		hub.Broadcast(loop.Event{Kind: loop.EventError, Text: err.Error()})
 		return err
@@ -353,14 +361,7 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 			return nil
 		},
 		ToolDefs: func() []tools.Definition {
-			var defs []tools.Definition
-			for _, def := range registry.Definitions() {
-				switch def.Name {
-				case "code", "codeReset", "code_reset":
-					defs = append(defs, def)
-				}
-			}
-			return defs
+			return registry.DefinitionsOf("code", "codeReset", "code_reset")
 		},
 		SystemPrompt:   prompt.StableSystem,
 		Setup:          setup,
@@ -403,7 +404,7 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 		}
 		return string(mode)
 	}
-	loadCtx = &loadContext{sessionID: sessionID, projectID: projectID, cwd: header.Cwd, mode: runMode, caps: caps, browserHandler: s.browserManager.HandlerFor(sessionID)}
+	loadCtx = &loadContext{sessionID: sessionID, projectID: projectID, cwd: header.Cwd, mode: runMode, caps: caps, browserHandler: s.browserManager.HandlerFor(sessionID), ask: askHandler}
 	for _, failure := range s.loadCapabilities(loadCtx, registry) {
 		user.Content += "\n\n" + failure
 	}
@@ -414,10 +415,8 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 	// the same position an in-run loadTools call appends them, so the tool
 	// order matches the previous run's turns.
 	if mcpManager != nil {
-		for _, group := range s.groups.list(sessionID) {
-			if _, _, err := mcp.LoadGroup(ctx, mcpManager, registry, group); err != nil {
-				slog.Warn("restore tool group failed", "session", sessionID, "group", group, "error", err)
-			}
+		for group, err := range mcp.RestoreGroups(ctx, mcpManager, registry, s.groups.list(sessionID)) {
+			slog.Warn("restore tool group failed", "session", sessionID, "group", group, "error", err)
 		}
 	}
 	executor = loop.NewExecutor(registry, mode)
@@ -442,9 +441,16 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 		cmManager = codemode.NewManager(s.mcpManager, executor.Mode)
 	}
 	rt, err := cmManager.Get(sessionID, executor)
+	// Tail-only, so the cached prefix is unaffected. Declared before the
+	// closure below, which reads it on every provider request.
+	var codeRuntime *codemode.Runtime
+	warnFreshRuntime := false
 	if err == nil {
+		defer rt.ReleaseCaller(executor)
+		codeRuntime = rt
 		if ranCode(history) {
 			rt.WarnIfNew()
+			warnFreshRuntime = true
 		}
 		registry.Add(codemode.NewCodeTool(rt), codemode.NewCodeResetTool(rt))
 	} else {
@@ -454,14 +460,7 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 	agent.Usage = usage
 	agent.UserMessageID = turn.UserMessageID
 	agent.ToolDefs = func() []tools.Definition {
-		var defs []tools.Definition
-		for _, def := range registry.Definitions() {
-			switch def.Name {
-			case "code", "codeReset", "code_reset":
-				defs = append(defs, def)
-			}
-		}
-		return defs
+		return registry.DefinitionsOf("code", "codeReset", "code_reset")
 	}
 	agent.SystemPrompt = prompt.StableSystem
 	agent.Setup = setup
@@ -478,6 +477,9 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 		}
 		if work := s.backgroundContext(sessionID); work != "" {
 			parts = append(parts, "<background-work>\n"+work+"\n</background-work>")
+		}
+		if warnFreshRuntime && codeRuntime != nil && codeRuntime.Fresh() {
+			parts = append(parts, "[The REPL was restarted since your earlier code calls: variables, helper functions, and store() values from those calls are gone. Define anything you need in the same script before using it. Files you edited earlier are unaffected \u2014 only in-memory state was lost.]")
 		}
 		return strings.Join(nonEmpty(parts), "\n\n")
 	}
@@ -529,6 +531,6 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 		hub.Broadcast(loop.Event{Kind: loop.EventError, Text: err.Error()})
 		return err
 	}
-	return s.runAgentEvents(ctx, sessionID, providerID, modelID, usage, events, hub)
+	return s.runAgentEvents(ctx, sessionID, providerID, modelID, agent, events, hub)
 
 }

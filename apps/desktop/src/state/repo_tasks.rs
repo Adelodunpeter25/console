@@ -33,6 +33,9 @@ fn clone_status(name: &str, progress: Option<&JobProgress>) -> String {
     }
 }
 
+// Must match the server's picker page size.
+const GITHUB_PAGE_SIZE: usize = 30;
+
 impl ConsoleDesktopApp {
     /// Fetch the connected account's repositories for the pickers' GitHub
     /// section — but only if no fetch has completed for the active server
@@ -47,67 +50,88 @@ impl ConsoleDesktopApp {
     }
 
     /// Fetch the connected account's repositories for the pickers' GitHub
-    /// section. A failure is kept in `github_repos_error` so the menus can
-    /// distinguish "no repos" from "could not load".
+    /// section, a page at a time so the menus fill in as they arrive. A
+    /// failure is kept in `github_repos_error` so the menus can distinguish
+    /// "no repos" from "could not load".
     pub fn refresh_github_repos(&mut self, cx: &mut Context<Self>) {
         if self.github_repos_loading {
             return;
         }
         self.github_repos_loading = true;
         self.github_repos_error = None;
+        self.github_repos_generation += 1;
+        let generation = self.github_repos_generation;
         cx.notify();
 
         let client = self.client_for_selected_server();
         cx.spawn(async move |entity, cx| {
-            let result = client.projects.list_github_repos().await;
-            let _ = cx.update(|cx| {
-                if let Some(app) = entity.upgrade() {
-                    app.update(cx, |this, cx| {
-                        this.github_repos_loading = false;
-                        this.github_repos_loaded = true;
-                        // An open floating composer paints its own copy of
-                        // this list — keep it in step.
-                        let mirror = this.floating_composer.open;
-                        match result {
-                            Ok(repos) => {
-                                this.github_repos = Some(std::rc::Rc::from(repos.clone()));
-                                this.github_repos_error = None;
-                                if mirror {
-                                    this.floating_composer.github_repos =
-                                        Some(std::rc::Rc::from(repos));
-                                    this.floating_composer.github_repos_loading = false;
-                                    this.floating_composer.github_repos_error = None;
-                                }
-                            }
-                            // Not-connected is a state, not a failure: the
-                            // menus show their own "connect" row for it, not
-                            // an error line.
-                            Err(error) if console_core::is_github_not_connected(&error) => {
-                                this.github_repos = None;
-                                this.github_repos_error = None;
-                                this.clear_github_status(cx);
-                                if mirror {
-                                    this.floating_composer.github_repos = None;
-                                    this.floating_composer.github_repos_loading = false;
-                                    this.floating_composer.github_repos_error = None;
-                                }
-                            }
-                            Err(error) => {
-                                log::warn!("github repo list error: {error}");
-                                this.github_repos_error = Some(error.to_string());
-                                if mirror {
-                                    this.floating_composer.github_repos_loading = false;
-                                    this.floating_composer.github_repos_error =
-                                        Some(error.to_string());
-                                }
-                            }
+            let mut repos: Vec<GithubRepo> = Vec::new();
+            for page in 1.. {
+                let result = client.projects.list_github_repos(page).await;
+                let mut more = false;
+                if let Ok(batch) = &result {
+                    let before = repos.len();
+                    for repo in batch {
+                        if !repos.iter().any(|r| r.full_name == repo.full_name) {
+                            repos.push(repo.clone());
                         }
-                        cx.notify();
-                    });
+                    }
+                    // A server that predates paging repeats the same list.
+                    more = batch.len() == GITHUB_PAGE_SIZE && repos.len() > before;
                 }
-            });
+                let current = cx.update(|cx| {
+                    let Some(app) = entity.upgrade() else {
+                        return false;
+                    };
+                    app.update(cx, |this, cx| {
+                        if this.github_repos_generation != generation {
+                            return false;
+                        }
+                        this.apply_github_repos(result.map(|_| repos.clone()), cx);
+                        true
+                    })
+                });
+                if !more || !current {
+                    break;
+                }
+            }
         })
         .detach();
+    }
+
+    fn apply_github_repos(
+        &mut self,
+        result: anyhow::Result<Vec<GithubRepo>>,
+        cx: &mut Context<Self>,
+    ) {
+        self.github_repos_loading = false;
+        self.github_repos_loaded = true;
+        // An open floating composer paints its own copy of this list — keep
+        // it in step.
+        let mirror = self.floating_composer.open;
+        match result {
+            Ok(repos) => {
+                self.github_repos = Some(std::rc::Rc::from(repos));
+                self.github_repos_error = None;
+            }
+            // Not-connected is a state, not a failure: the menus show their
+            // own "connect" row for it, not an error line.
+            Err(error) if console_core::is_github_not_connected(&error) => {
+                self.github_repos = None;
+                self.github_repos_error = None;
+                self.clear_github_status(cx);
+            }
+            Err(error) => {
+                log::warn!("github repo list error: {error}");
+                self.github_repos_error = Some(error.to_string());
+            }
+        }
+        if mirror {
+            self.floating_composer.github_repos = self.github_repos.clone();
+            self.floating_composer.github_repos_loading = false;
+            self.floating_composer.github_repos_error = self.github_repos_error.clone();
+        }
+        cx.notify();
     }
 
     /// The footer's one-tap action: clone (or reuse) the repo and open the

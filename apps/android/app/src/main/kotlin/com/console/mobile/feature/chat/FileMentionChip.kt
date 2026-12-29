@@ -144,13 +144,14 @@ internal data class MentionVisual(
 )
 
 /**
- * Composer styling: each `@path` mention renders as a reserved icon slot (4 spaces,
+ * Composer styling: each `@path` mention renders as a reserved icon slot (4
+ * non-breaking spaces so the icon never wraps away from its filename,
  * ~16dp) followed by just its filename in accent color — the `@` and parent
  * directories are hidden. Length-changing, so cursor offsets are mapped both
  * ways. The slot at [TransformedMention.tSlot] is where the composer overlays
  * the file icon inside the pill.
  */
-private const val MENTION_ICON_SLOT = "    "
+private const val MENTION_ICON_SLOT = "\u00A0\u00A0\u00A0\u00A0"
 
 internal data class MentionItem(
     val range: IntRange,

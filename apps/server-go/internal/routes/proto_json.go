@@ -6,6 +6,8 @@ import (
 
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
+
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/run"
 )
 
 var protoMarshal = protojson.MarshalOptions{}
@@ -15,13 +17,5 @@ var protoUnmarshal = protojson.UnmarshalOptions{DiscardUnknown: true}
 // objects, preserving the old bare-array list shapes (e.g. favorites,
 // projects) while sourcing every element from generated types.
 func marshalProtoList[T proto.Message](items []T) (json.RawMessage, error) {
-	elements := make([]json.RawMessage, 0, len(items))
-	for _, item := range items {
-		raw, err := protoMarshal.Marshal(item)
-		if err != nil {
-			return nil, err
-		}
-		elements = append(elements, raw)
-	}
-	return json.Marshal(elements)
+	return run.MarshalProtoList(items)
 }

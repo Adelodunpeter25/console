@@ -5,12 +5,15 @@
 package run
 
 import (
+	"errors"
 	"github.com/MoeForge/moego/json"
 	"log/slog"
 	"strings"
 
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/compaction"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/loop"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/tools"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/session"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/types"
 )
 
@@ -26,85 +29,120 @@ func isCompactionMarker(m any) bool {
 	return false
 }
 
-func DecodeHistory(stored []json.RawMessage) []any {
-	out := make([]any, 0, len(stored))
-	for _, raw := range stored {
-		if len(raw) == 0 {
-			continue
-		}
-		if msg, err := loop.MessageFromProtoBytes(raw); err == nil && !isCompactionMarker(msg) {
-			out = append(out, msg)
-		}
-	}
-	return out
-}
+// historyImages says whether LoadHistory reads image files. Only a request that
+// sends them to a model needs the bytes.
+type historyImages bool
+
+const (
+	withImages    historyImages = true
+	withoutImages historyImages = false
+)
 
 // LoadHistory reads session history directly through the split storage path,
-// bypassing monolithic JSON reassembly and redundant base64 conversions.
-func (s *Service) LoadHistory(sessionID string) ([]any, error) {
-	splits, err := s.sessions.LoadSplit(sessionID)
+// bypassing monolithic JSON reassembly and redundant base64 conversions. A
+// compacted session is read from its summary on: the history then starts with a
+// compaction.Resumed, which the checkpoint swaps for the summary.
+func (s *Service) LoadHistory(sessionID string, images historyImages) ([]any, error) {
+	cp := s.checkpoint(sessionID)
+	if head, ok := cp.Resume(); ok {
+		splits, err := s.sessions.LoadSplit(sessionID, session.SplitQuery{AfterID: head.ThroughID, Images: bool(images)})
+		if err != nil && !errors.Is(err, session.ErrMessageGone) {
+			return nil, err
+		}
+		tail, _ := decodeSplits(splits)
+		orphan := false
+		if len(tail) > 0 {
+			_, orphan = asToolResult(tail[0])
+		}
+		if err == nil && !orphan {
+			return s.healHistory(sessionID, append([]any{head}, tail...), splits), nil
+		}
+	}
+	splits, err := s.sessions.LoadSplit(sessionID, session.SplitQuery{Images: bool(images)})
 	if err != nil {
 		return nil, err
 	}
-	out := make([]any, 0, len(splits))
+	stored, ids := decodeSplits(splits)
+	history := s.healHistory(sessionID, stored, splits)
+	s.rememberResume(sessionID, cp, history, stored, ids)
+	return history, nil
+}
+
+// decodeSplits returns the messages a model may see and the id each is stored
+// under.
+func decodeSplits(splits []session.StoredSplit) (messages []any, ids []string) {
+	messages, ids = make([]any, 0, len(splits)), make([]string, 0, len(splits))
 	for _, row := range splits {
 		if row.Skeleton == "" {
 			continue
 		}
 		if msg, err := loop.MessageFromSplit([]byte(row.Skeleton), row.Parts); err == nil && !isCompactionMarker(msg) {
-			out = append(out, msg)
+			messages, ids = append(messages, msg), append(ids, row.ID)
 		}
 	}
-	return s.healHistory(sessionID, out)
+	return messages, ids
 }
 
-func (s *Service) healHistory(sessionID string, history []any) ([]any, error) {
+// rememberResume notes which stored message the checkpoint reaches, so the next
+// load can start after it. Done on a whole load, where the checkpoint has just
+// been checked against every message.
+func (s *Service) rememberResume(sessionID string, cp *compaction.Checkpoint, history, stored []any, ids []string) {
+	covered := cp.Covered(history)
+	through, row := "", 0
+	for _, msg := range history[:covered] {
+		if _, isResult := asToolResult(msg); isResult {
+			if row == len(stored) {
+				return
+			}
+			if _, isStored := asToolResult(stored[row]); !isStored {
+				through = "" // only healing added it, so it has no row to start after
+				continue
+			}
+		}
+		through = ids[row]
+		row++
+	}
+	if through == "" {
+		return
+	}
+	head, ok := cp.SetResume(through, history[:covered], countUserMessages(history[:covered]))
+	if !ok {
+		return
+	}
+	raw, err := json.Marshal(head)
+	if err != nil {
+		return
+	}
+	_, signature, _, _ := cp.Snapshot()
+	if err := s.sessions.SaveCompactionResume(sessionID, signature, string(raw)); err != nil {
+		slog.Warn("save compaction resume failed", "session", sessionID, "error", err)
+	}
+}
+
+// healHistory gives every tool call a result. The stored chat is left as it is,
+// except that a call the server stopped in the middle of, when nothing follows
+// it, gets its missing result saved: ids and times of the rest must not move,
+// because file changes and clients refer to them.
+func (s *Service) healHistory(sessionID string, history []any, splits []session.StoredSplit) []any {
 	healed, changed := HealHistoryMessages(history)
-	if !changed || s.sessions == nil || s.IsActive(sessionID) {
-		return healed, nil
+	if !changed || len(splits) == 0 || s.IsActive(sessionID) {
+		return healed
 	}
-	msgs := make([]types.AgentMessage, 0, len(healed))
-	for _, m := range healed {
-		protoBytes, err := loop.ToProtoBytes(m)
-		if err != nil {
-			continue
-		}
-		role := ""
-		id := ""
-		switch msg := m.(type) {
-		case loop.UserMessage:
-			role = string(loop.RoleUser)
-		case *loop.UserMessage:
-			role = string(loop.RoleUser)
-		case loop.AssistantMessage:
-			role = string(loop.RoleAssistant)
-			id = msg.ID
-		case *loop.AssistantMessage:
-			role = string(loop.RoleAssistant)
-			id = msg.ID
-		case loop.ToolResultMessage:
-			role = string(loop.RoleToolResult)
-		case *loop.ToolResultMessage:
-			role = string(loop.RoleToolResult)
-		}
-		if id == "" {
-			id = "msg_" + randomHex(16)
-		}
-		msgs = append(msgs, types.AgentMessage{
-			ID:   id,
-			Role: role,
-			Data: protoBytes,
-		})
+	result, ok := asToolResult(healed[len(healed)-1])
+	if _, stored := asToolResult(history[len(history)-1]); !ok || stored {
+		return healed
 	}
-	if err := s.sessions.ReplaceMessages(sessionID, msgs); err != nil {
-		slog.Warn("heal history: replace messages failed", "session", sessionID, "error", err)
+	raw, err := loop.ToProtoBytes(result)
+	if err != nil {
+		return healed
 	}
-	return healed, nil
+	msg := types.AgentMessage{ID: "msg_" + randomHex(16), Role: string(loop.RoleToolResult), Data: raw}
+	if err := s.sessions.AppendInterruptedResult(sessionID, splits[len(splits)-1].ID, msg); err != nil {
+		slog.Warn("heal history: saving the interrupted result failed", "session", sessionID, "error", err)
+	}
+	return healed
 }
 
-// HealHistoryMessages inspects decoded history and ensures every assistant message
-// that contains tool calls is immediately followed by a tool-result message covering
-// all of its calls. Any missing results are filled with interrupted error results.
 // stripLegacyModelNotice removes the old "<context>\nModel: ..." block that
 // the harness injected into user history. It is provider-facing text that
 // shifts with the model, so keeping it in stored history poisons the cache.
@@ -124,6 +162,9 @@ func stripLegacyModelNotice(content string) (string, bool) {
 	return rest[i+len("\n</context>\n\n"):], true
 }
 
+// HealHistoryMessages inspects decoded history and ensures every assistant message
+// that contains tool calls is immediately followed by a tool-result message covering
+// all of its calls. Any missing results are filled with interrupted error results.
 func HealHistoryMessages(history []any) ([]any, bool) {
 	out := make([]any, 0, len(history))
 	changed := false

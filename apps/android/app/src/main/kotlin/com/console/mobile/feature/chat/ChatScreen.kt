@@ -14,10 +14,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -87,7 +87,7 @@ private var lastBottomChromeHeight = 0.dp
 fun ChatScreen(
     onBackToHome: () -> Unit,
     onOpenTab: (MobileTab) -> Unit,
-    onAddProject: (String?) -> Unit,
+    onAddProject: (serverId: String?, fromScratch: Boolean) -> Unit,
     onConnectGithub: () -> Unit = {},
     onOpenPorts: () -> Unit,
     onOpenUrl: (String) -> Unit,
@@ -283,8 +283,8 @@ fun ChatScreen(
         if (AppContainer.sessionRepository.showSavedChat(sessionId)) sessionDetailLoaded = true
         val header =
             coroutineScope {
-                // Subagents are not in the bootstrap response, so they stay a separate call.
-                launch { AppContainer.chatRepository.loadSubagents(sessionId) }
+                // Subagents only show live: a run still going replays its own.
+                AppContainer.chatRepository.clearSubagents(sessionId)
                 AppContainer.sessionRepository.loadBootstrap(sessionId) ?: run {
                     // Older server without the endpoint, or a failed fetch: the per-panel calls.
                     val detail = async { AppContainer.sessionRepository.loadDetail(sessionId) }
@@ -455,8 +455,13 @@ fun ChatScreen(
             .collectAsStateWithLifecycle()
             .value[sessionId]
     val latestUserId = turns.lastOrNull { it.userMessage != null }?.userMessage?.id
-    LaunchedEffect(promptsSheet, sessionId, latestUserId) {
-        if (promptsSheet) AppContainer.sessionRepository.ensurePrompts(sessionId, latestUserId)
+    var promptsFailed by remember(sessionId) { mutableStateOf(false) }
+    var promptsAttempt by remember { mutableIntStateOf(0) }
+    LaunchedEffect(promptsSheet, sessionId, latestUserId, promptsAttempt) {
+        if (promptsSheet) {
+            promptsFailed = false
+            promptsFailed = !AppContainer.sessionRepository.ensurePrompts(sessionId, latestUserId)
+        }
     }
     val userRows = remember { mutableListOf<Int>() }
 
@@ -679,7 +684,7 @@ fun ChatScreen(
                                 sessionAutomations.any { it.status == "active" } || sessionWebhooks.any { it.status == "active" },
                             changes = changeTotals,
                             pullRequests = linkedPullRequests,
-                            hasAgentBrowser = agentBrowserTabs.isNotEmpty(),
+                            hasAgentBrowser = agentBrowserTabs.isNotEmpty() && !agentBrowserSheet,
                             // The pill brings a hidden card back, and opens the full view
                             // once the card is already there.
                             onWatchLive = {
@@ -806,6 +811,8 @@ fun ChatScreen(
             if (promptsSheet) {
                 PromptsSheet(
                     prompts = promptList?.prompts,
+                    failed = promptsFailed,
+                    onRetry = { promptsAttempt++ },
                     onSelect = { fromEnd ->
                         promptsSheet = false
                         jumpToPrompt(fromEnd)

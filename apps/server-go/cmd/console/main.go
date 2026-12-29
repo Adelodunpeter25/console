@@ -1,9 +1,11 @@
 // Multi-call binary entry point.
 //
-// One compiled `console` executable serves two roles:
+// One compiled `console` executable serves three roles:
 //   - default:        the management CLI (start/stop/status/logs/logs) and,
 //     via a hidden subcommand, the git credential helper
 //   - CONSOLE_SERVE=1: the agent server itself
+//   - computer-capture: the desktop capture process the server starts for the
+//     Computer tab
 //
 // `console start` re-executes this same binary detached with CONSOLE_SERVE=1
 // so a single installed file can both manage and BE the daemon.
@@ -18,6 +20,7 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/gitconfig"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/providers/github"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/serve"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/computer"
 )
 
 func main() {
@@ -50,6 +53,14 @@ func main() {
 			op = os.Args[1]
 		}
 		os.Exit(github.RunCredentialHelper(op, os.Stdin, os.Stdout))
+	}
+
+	if len(os.Args) == 2 && os.Args[1] == computer.CaptureCommand {
+		if err := computer.RunCapture(); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
 	}
 
 	if os.Getenv("CONSOLE_SERVE") == "1" && len(os.Args) == 1 {

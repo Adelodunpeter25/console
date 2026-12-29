@@ -819,7 +819,7 @@ func (r *Runtime) Eval(ctx context.Context, code string, timeout time.Duration) 
 
 	s, compileErr := wrapTopLevelAwait(code)
 	if compileErr != nil {
-		return nil, Errorf("JavaScript error: %s", jsErrorText(compileErr))
+		return nil, Errorf("JavaScript error: %s\n%s", jsErrorText(compileErr), compileHint(code, compileErr))
 	}
 
 	r.rt.ClearInterrupt()
@@ -923,6 +923,16 @@ func (r *Runtime) Eval(ctx context.Context, code string, timeout time.Duration) 
 		}
 	}
 	return r.renderCompletion(completion)
+}
+
+// compileHint says what a parse failure means for the model: the script never
+// started, so none of its declarations or edits exist.
+func compileHint(code string, err error) string {
+	hint := "[Nothing in this script ran: no variables were defined and no file was changed. Fix the syntax and send the whole script again.]"
+	if strings.Contains(code, "`") && strings.Contains(code, "${") {
+		hint += "\n[A `${...}` inside a backtick string is JavaScript interpolation, so Kotlin/shell/JS-template text pasted into one breaks. Write it as \\${...}, or build the text from single-quoted lines joined with \"\\n\".]"
+	}
+	return hint
 }
 
 // failure builds an evaluation error that keeps what the script had printed.

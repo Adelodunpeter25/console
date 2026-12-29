@@ -1,8 +1,8 @@
 //go:build linux || darwin
 
 // CGo dlopen bindings to libvoxl (github.com/Adelodunpeter25/voxl-go).
-// Loaded at runtime from VOXL_LIB_PATH or next to the server binary so the
-// server starts cleanly even when libvoxl is absent.
+// Loaded at runtime from VOXL_LIB_PATH or next to the console binary, by the
+// capture process only.
 package computer
 
 /*
@@ -40,7 +40,6 @@ typedef int32_t (*voxl_session_stop_t)(VoxlSession *s);
 typedef int32_t (*voxl_session_send_mouse_t)(VoxlSession *s, int32_t x, int32_t y, uint32_t button_mask, int32_t wheel);
 typedef int32_t (*voxl_session_send_key_t)(VoxlSession *s, uint32_t keysym, int32_t down);
 typedef int32_t (*voxl_session_resize_t)(VoxlSession *s, uint32_t width, uint32_t height);
-typedef void (*voxl_session_destroy_t)(VoxlSession *s);
 
 static voxl_session_create_t p_voxl_create;
 static voxl_session_start_t p_voxl_start;
@@ -49,7 +48,6 @@ static voxl_session_stop_t p_voxl_stop;
 static voxl_session_send_mouse_t p_voxl_send_mouse;
 static voxl_session_send_key_t p_voxl_send_key;
 static voxl_session_resize_t p_voxl_resize;
-static voxl_session_destroy_t p_voxl_destroy;
 
 static void *voxl_open_library(const char *path) { return dlopen(path, RTLD_NOW|RTLD_LOCAL); }
 static void *voxl_symbol(void *dl, const char *name) { return dlsym(dl, name); }
@@ -69,9 +67,7 @@ static bool voxl_bind_all(void *dl) {
 	p_voxl_send_key = (voxl_session_send_key_t)voxl_symbol(dl, "voxl_session_send_key");
 	if (!p_voxl_send_key) return false;
 	p_voxl_resize = (voxl_session_resize_t)voxl_symbol(dl, "voxl_session_resize");
-	if (!p_voxl_resize) return false;
-	p_voxl_destroy = (voxl_session_destroy_t)voxl_symbol(dl, "voxl_session_destroy");
-	return p_voxl_destroy != NULL;
+	return p_voxl_resize != NULL;
 }
 
 extern void goVoxlFrame(uint8_t *data, size_t len, uint32_t kind, void *user);
@@ -105,7 +101,6 @@ static int32_t go_voxl_send_key(VoxlSession *s, uint32_t keysym, int32_t down) {
 static int32_t go_voxl_resize(VoxlSession *s, uint32_t w, uint32_t h) {
 	return p_voxl_resize(s, w, h);
 }
-static void go_voxl_destroy(VoxlSession *s) { p_voxl_destroy(s); }
 */
 import "C"
 
@@ -193,10 +188,13 @@ type voxlConfig struct {
 	EnableResize bool
 }
 
+// voxlKindBinary marks a callback payload as a wire frame. The rest is JSON
+// that no viewer reads.
+const voxlKindBinary = 1
+
+// voxlSession lives as long as its process, so nothing frees it.
 type voxlSession struct {
-	mu     sync.Mutex
-	p      *C.VoxlSession
-	handle cgo.Handle
+	p *C.VoxlSession
 }
 
 func voxlRC(code C.int32_t) error {
@@ -243,49 +241,30 @@ func newVoxlSession(cfg voxlConfig) (*voxlSession, error) {
 }
 
 type voxlHandlers struct {
-	frame     FrameHandler
-	clipboard ClipboardHandler
+	frame     func(kind uint32, data []byte)
+	clipboard func(text string)
 }
 
 //export goVoxlFrame
 func goVoxlFrame(data *C.uint8_t, n C.size_t, kind C.uint32_t, user unsafe.Pointer) {
 	h := cgo.Handle(uintptr(user))
 	fn := h.Value().(voxlHandlers)
-	if fn.frame != nil {
-		fn.frame(uint32(kind), unsafe.Slice((*byte)(unsafe.Pointer(data)), int(n)))
-	}
+	fn.frame(uint32(kind), unsafe.Slice((*byte)(unsafe.Pointer(data)), int(n)))
 }
 
 //export goVoxlClipboard
 func goVoxlClipboard(data *C.uint8_t, n C.size_t, user unsafe.Pointer) {
 	h := cgo.Handle(uintptr(user))
 	fn := h.Value().(voxlHandlers)
-	if fn.clipboard != nil {
-		fn.clipboard(string(unsafe.Slice((*byte)(unsafe.Pointer(data)), int(n))))
-	}
+	fn.clipboard(string(unsafe.Slice((*byte)(unsafe.Pointer(data)), int(n))))
 }
 
-func (s *voxlSession) Start(fn FrameHandler, clip ClipboardHandler) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.p == nil {
-		return errors.New("voxl: session destroyed")
-	}
-	s.handle = cgo.NewHandle(voxlHandlers{frame: fn, clipboard: clip})
-	if err := voxlRC(C.go_voxl_start(s.p, C.uintptr_t(s.handle))); err != nil {
-		s.handle.Delete()
-		s.handle = 0
-		return err
-	}
-	return nil
+func (s *voxlSession) Start(frame func(kind uint32, data []byte), clipboard func(text string)) error {
+	h := cgo.NewHandle(voxlHandlers{frame: frame, clipboard: clipboard})
+	return voxlRC(C.go_voxl_start(s.p, C.uintptr_t(h)))
 }
 
 func (s *voxlSession) Stop() error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.p == nil {
-		return nil
-	}
 	return voxlRC(C.go_voxl_stop(s.p))
 }
 
@@ -315,18 +294,4 @@ func (s *voxlSession) SetClipboard(text string) error {
 		p = (*C.uint8_t)(unsafe.Pointer(&b[0]))
 	}
 	return voxlRC(C.go_voxl_set_clipboard(s.p, p, C.size_t(len(b))))
-}
-
-func (s *voxlSession) Close() {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.p == nil {
-		return
-	}
-	C.go_voxl_destroy(s.p)
-	s.p = nil
-	if s.handle != 0 {
-		s.handle.Delete()
-		s.handle = 0
-	}
 }

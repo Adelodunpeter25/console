@@ -17,14 +17,26 @@ actions too, since every low-level operation is a method here.
   typo fails loudly. A failure throws; catch it only when a fallback makes
   sense.
 - `browser.evaluate({script})` runs JavaScript in the page and returns
-  its stringified result (capped at 30k chars). Use it to read page state
-  no method above can express; prefer the methods above when they can.
+  its stringified result (capped at 30k chars). Scripts may use top-level
+  `return` and `await`; they are wrapped automatically. Use it to read page
+  state no method above can express; prefer the methods above when they can.
+- `browser.waitFor({networkIdle: true})` waits for in-flight requests to
+  settle; `{response: "/api/"}` waits for a matching request to complete.
+  Both combine with the selector/text/url conditions (all must hold), and
+  timeouts name what was still pending.
 - Page dialogs are answered for you and reported as a `Note`: alerts are
   accepted, `confirm` and `prompt` are dismissed. Pass
   `acceptDialog: true` to the click that opens one to answer OK, and only when
   the user asked for exactly what the dialog confirms; otherwise ask first.
 - `open` and `goto` return the HTTP `status`. A missing page still opens, so
   check for 404 or 500 before trusting what it says.
+- `browser.performance()` reads timing, Web Vitals and slowest resources;
+  `browser.screenshot({fullPage: true})` captures beyond the viewport.
+- `browser.network()` and `browser.console()` read requests and console
+  output/errors captured since page load; pass a previous read's `next`
+  as `since` to poll incrementally. Failed requests and page errors during
+  an action are also surfaced automatically as `Note`s. Headers are
+  credential-redacted and bodies are not included.
 - Only `http` and `https` pages open; local files are refused.
 - Traces are off by default: successful calls are quiet. Add `trace: true` to
   any browser call to include the action trace; failed calls include it automatically.
@@ -33,6 +45,14 @@ actions too, since every low-level operation is a method here.
   accept terms/consent. If a click would do one of these, stop and ask the
   user instead. Research, reading, form filling that the user asked for, and
   navigation are fine.
+
+## Handing over to the user
+
+When a page needs something only the user can do (signing in, a two-factor
+code, a captcha, a consent screen), open the page, then tell the user what to
+do and end your turn. They use Take control on the browser view, do it
+themselves, and press Hand back, which wakes you. Look at the page again before
+carrying on. Never ask for a password in chat.
 
 ## Discovering methods
 
@@ -51,6 +71,10 @@ Tabs you open with `browser.open` are **kernel-owned**: only `browser_reset`,
 `browser.close`, and `browser.closeAll` close them — nothing else. They
 **persist between runs**: a tab left open stays open, on its page, for the
 user's next message, and settling or deleting the chat closes what is left.
+
+After hours without use a page is put away to save memory. Its tab keeps its id
+and opens its address again when you next use it, and a `Note` says so. Do not
+count on text left in a form until then.
 
 That persistence is the point, so **do not close tabs just because your own
 work is done**. Close a tab only when the task is finished and nothing points

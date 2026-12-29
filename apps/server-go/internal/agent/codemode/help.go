@@ -59,7 +59,7 @@ var builtinCatalog = []builtinDoc{
 
 	{name: "browser", group: "browser", signature: "browser.open({url}) | browser.snapshot() | browser(code)", doc: "Drive the built-in browser: navigate, observe, extract, and clean up. Also browser.tabs(), browser.close({tabId})."},
 
-	{name: "github", group: "github", signature: "github.<method>(args)", doc: "Operate GitHub pull requests, Actions CI (ci.runs/ci.jobs/ci.watch), issues (issues.list/read/create/comment), branches (branch) and PR files/diffs. Use this instead of gh or the GitHub API. Use github.help({query}) and github.describe({name}) to discover methods and arguments."},
+	{name: "github", group: "github", signature: "github.<method>(args)", doc: "Operate GitHub pull requests, Actions CI (ci.runs/ci.jobs/ci.logs/ci.rerun/ci.cancel/ci.dispatch/ci.watch), issues (issues.list/read/create/comment/update), releases (releases.list/read), branches (branch) and PR files/diffs. Use this instead of gh or the GitHub API. Use github.help({query}) and github.describe({name}) to discover methods and arguments."},
 
 	{name: "sim", group: "sim", signature: "sim.<method>(args)", doc: "Drive iOS simulators and Android emulators: sim.devices(), sim.boot(), sim.snapshot() (accessibility tree with refs), sim.tap({ref}), sim.fill, sim.press, sim.screenshot(), sim.launch. Use sim.help({query}) and sim.describe({name}) to discover methods."},
 	{name: "console", group: "console", signature: "console.<method>(args)", doc: "Operate the app: sessions (create, prompt, wait, read, fork), ports (listening dev servers are forwarded automatically; port.forward fixes a missed one), scripts, projects, boxes (isolated project copies: box.status), automations, webhooks, models and approval modes. Discover methods with console.help() or console.help({query}), and arguments with console.describe({name}). console.log/print still work for narration."},
@@ -70,8 +70,8 @@ var builtinCatalog = []builtinDoc{
 	{name: "mcp.tools", group: "mcp", signature: "mcp.tools({id})", doc: "Discover an MCP server's tools. A tool with uiResourceUri renders its mcp.call results as an MCP App card."},
 	{name: "mcp.call", group: "mcp", signature: "mcp.call({id, tool, args})", doc: "Call an MCP tool directly. Do NOT use fetch/webSearch for configured MCP services."},
 	{name: "mcp.connect", group: "mcp", signature: "mcp.connect({id})", doc: "Connect an MCP server and report when it is ready or needs user sign-in."},
-	{name: "mcp.add", group: "mcp", signature: "mcp.add({id, transport, ...})", doc: "Register an MCP server. Needs full-access; tokens are managed in Settings, never passed here."},
-	{name: "mcp.update", group: "mcp", signature: "mcp.update({id, ...})", doc: "Change a server's config; absent keys keep their stored value. Needs full-access."},
+	{name: "mcp.add", group: "mcp", signature: "mcp.add({id, transport, ...})", doc: "Register an MCP server. Local servers stop after 15 idle minutes and restart on the next call; keep_alive: true keeps one running, e.g. a browser. Needs full-access; tokens are managed in Settings, never passed here."},
+	{name: "mcp.update", group: "mcp", signature: "mcp.update({id, ...})", doc: "Change a server's config; absent keys keep their stored value. Changed connection settings restart the server on its next use; keep_alive: true exempts a local server from the idle stop. Needs full-access."},
 	{name: "mcp.remove", group: "mcp", signature: "mcp.remove({id})", doc: "Delete a server's config. Needs full-access."},
 	{name: "mcp.disconnect", group: "mcp", signature: "mcp.disconnect({id})", doc: "Close a server's live session without deleting its config."},
 	{name: "mcp.reset_auth", group: "mcp", signature: "mcp.reset_auth({id})", doc: "Drop a server's stored credential so the next connect signs in afresh."},

@@ -103,7 +103,6 @@ struct State {
 /// Shared by every window: one connection pool, one client per server.
 #[derive(Clone)]
 pub struct ServerConnections {
-    http: reqwest::Client,
     state: Arc<Mutex<State>>,
 }
 
@@ -116,7 +115,6 @@ impl Default for ServerConnections {
 impl ServerConnections {
     pub fn new() -> Self {
         Self {
-            http: crate::utils::http_transport::shared_http_client(),
             state: Arc::new(Mutex::new(State::default())),
         }
     }
@@ -152,8 +150,7 @@ impl ServerConnections {
             return client;
         }
         // Built outside the lock: resolving an iroh address can take a moment.
-        let client =
-            ConsoleClient::with_http(Some(url.to_string()), token.clone(), self.http.clone());
+        let client = ConsoleClient::new_with_auth(Some(url.to_string()), token.clone());
         client.set_base_url(url).await;
 
         let mut state = self.lock();

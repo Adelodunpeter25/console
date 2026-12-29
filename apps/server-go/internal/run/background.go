@@ -194,6 +194,8 @@ func wakeMessage(items []background.Work) string {
 			return "Subagent cancelled, continuing agent"
 		}
 		return "Subagent completed, continuing agent"
+	case kinds[background.KindBrowser]:
+		return "Browser handed back, continuing agent"
 	case kinds[background.KindSim]:
 		if cancelled {
 			return "Device boot cancelled, continuing agent"

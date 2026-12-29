@@ -16,8 +16,10 @@ import (
 )
 
 var (
-	ciNoRunsTimeout = 15 * time.Minute
-	ciWatchTimeout  = 6 * time.Hour
+	ciNoRunsTimeout    = 3 * time.Minute
+	ciWatchTimeout     = 6 * time.Hour
+	ciWorkflowRechecks = 3
+	ciWorkflowRetry    = time.Second
 )
 
 // CIWatch is one commit a session is waiting on.
@@ -54,7 +56,11 @@ func (s *Service) queryCIWatches(where string, args ...any) ([]CIWatch, error) {
 }
 
 // CreateCIWatch starts watching a commit (or a branch's current head). When
-// every run has already finished it answers at once and stores nothing.
+// every run has already finished, or the repository has no active Actions
+// workflow at all, it answers at once and stores nothing; the no-CI answer is
+// informational (status "finished", summary says there is no CI to wait for).
+// A repository whose workflows exist but did not trigger for this commit is
+// still watched, and evaluateCI gives up after ciNoRunsTimeout.
 func (s *Service) CreateCIWatch(ctx context.Context, sessionID, owner, repo, branch, sha string) (map[string]any, error) {
 	if s.database == nil || sessionID == "" {
 		return nil, errors.New("CI watches need a session")
@@ -77,15 +83,30 @@ func (s *Service) CreateCIWatch(ctx context.Context, sessionID, owner, repo, bra
 			return nil, err
 		}
 		sha = found.Commit.SHA
+	} else {
+		// Runs and webhooks are matched on the full SHA only.
+		if sha, err = github.GetCommitSHA(ctx, token, owner, repo, sha); err != nil {
+			return nil, err
+		}
 	}
 	w := CIWatch{ID: "ciw_" + utils.RandomID(), SessionID: sessionID, Owner: owner, Repo: repo, SHA: sha, Branch: branch, CreatedAt: time.Now().UnixMilli()}
+	out := map[string]any{"id": w.ID, "sha": sha, "repo_owner": owner, "repo_name": repo}
+
+	// A repo with no active workflow can never produce a run for this commit,
+	// so waiting would only stall until the grace period expires. Answer now
+	// instead. A lookup failure falls through to the watch below, which still
+	// ends with the no-runs message after ciNoRunsTimeout.
+	if !s.hasActiveWorkflow(ctx, token, owner, repo) {
+		out["status"], out["summary"] = "finished", fmt.Sprintf("No GitHub Actions workflows found in %s/%s, so there is no CI to wait for.", owner, repo)
+		return out, nil
+	}
+
 	if _, err := s.database.Global().Exec(`INSERT INTO github_ci_watches (`+ciWatchColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?)`,
 		w.ID, w.SessionID, w.Owner, w.Repo, w.SHA, w.Branch, w.CreatedAt); err != nil {
 		return nil, err
 	}
 	s.EnsureRepoHook(ctx, owner, repo)
 
-	out := map[string]any{"id": w.ID, "sha": sha, "repo_owner": owner, "repo_name": repo}
 	done, summary, err := s.evaluateCI(ctx, token, w, false)
 	if err != nil {
 		s.finishCIWatch(w.ID)
@@ -98,6 +119,31 @@ func (s *Service) CreateCIWatch(ctx context.Context, sessionID, owner, repo, bra
 	out["status"] = "watching"
 	out["note"] = "The session wakes once every run of this commit has finished."
 	return out, nil
+}
+
+// hasActiveWorkflow reports whether the repository has any active Actions
+// workflow, re-checking briefly before concluding it has none: a workflow
+// added in the very push being watched may not be listed yet. Any lookup
+// error counts as "unknown" (true), so the caller falls back to watching and
+// the grace period in evaluateCI still ends the wait.
+func (s *Service) hasActiveWorkflow(ctx context.Context, token, owner, repo string) bool {
+	for i := 0; i < ciWorkflowRechecks; i++ {
+		if i > 0 {
+			select {
+			case <-ctx.Done():
+				return true
+			case <-time.After(ciWorkflowRetry):
+			}
+		}
+		has, err := github.HasActiveWorkflow(ctx, token, owner, repo)
+		if err != nil {
+			return true
+		}
+		if has {
+			return true
+		}
+	}
+	return false
 }
 
 // ListCIWatches returns a session's pending watches.
@@ -130,8 +176,10 @@ func (s *Service) finishCIWatch(id string) bool {
 }
 
 // evaluateCI reports whether a watch has a final answer. A commit with no
-// runs yet stays pending until ciNoRunsTimeout, since the workflow may not
-// exist yet when the watch starts.
+// runs yet stays pending until ciNoRunsTimeout: the repo has workflows, but
+// none triggered for this commit (path filters, dispatch-only, ...), and
+// GitHub can also be slow to register a run. Repos with no workflow at all
+// never reach here; CreateCIWatch answers them immediately.
 func (s *Service) evaluateCI(ctx context.Context, token string, w CIWatch, enforceTimeouts bool) (bool, string, error) {
 	runs, err := github.ListWorkflowRunsForSHA(ctx, token, w.Owner, w.Repo, w.SHA)
 	if err != nil {
@@ -145,7 +193,7 @@ func (s *Service) evaluateCI(ctx context.Context, token string, w CIWatch, enfor
 	age := time.Since(time.UnixMilli(w.CreatedAt))
 	if len(runs) == 0 {
 		if enforceTimeouts && age > ciNoRunsTimeout {
-			return true, fmt.Sprintf("No CI runs appeared for %s in %s after %d minutes. The commit may not trigger any workflow.", short, where, int(ciNoRunsTimeout.Minutes())), nil
+			return true, fmt.Sprintf("No CI runs appeared for %s in %s after %d minutes. The repository has workflows, but none triggered for this commit.", short, where, int(ciNoRunsTimeout.Minutes())), nil
 		}
 		return false, "", nil
 	}

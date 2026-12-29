@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,7 +41,6 @@ import io.github.lyxnx.compose.ui.tablericons.outline.PlugConnected
 import io.github.lyxnx.compose.ui.tablericons.outline.Trash
 import io.github.lyxnx.compose.ui.tablericons.outline.User
 import io.github.lyxnx.compose.ui.tablericons.outline.UserCircle
-import io.github.lyxnx.compose.ui.tablericons.outline.Wifi
 
 enum class SettingsSection { Account, Providers, Models, Integrations, Projects, DeletedChats, Mcp, Prompts }
 
@@ -55,7 +53,7 @@ enum class SettingsSection { Account, Providers, Models, Integrations, Projects,
 @Composable
 fun SettingsScreen(
     onBackToHome: () -> Unit,
-    onAddProject: (String?) -> Unit,
+    onAddProject: (serverId: String?, fromScratch: Boolean) -> Unit,
     startSection: SettingsSection? = null,
 ) {
     var section by rememberSaveable { mutableStateOf<SettingsSection?>(startSection) }

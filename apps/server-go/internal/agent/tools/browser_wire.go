@@ -27,14 +27,25 @@ type BrowserActionRequest struct {
 	// AcceptDialog answers OK to the one confirm or prompt this click/type
 	// opens. Without it they are dismissed.
 	AcceptDialog bool `json:"acceptDialog,omitempty"`
+	// network/console reads: only entries with Seq greater than Since are
+	// returned, so a cursor from an earlier read resumes where it left off.
+	Since           int64  `json:"since,omitempty"`
+	WaitNetworkIdle bool   `json:"waitNetworkIdle,omitempty"`
+	WaitResponse    string `json:"waitResponse,omitempty"`
+	Status          int    `json:"status,omitempty"`
+	Level           string `json:"level,omitempty"`
+	Limit           int    `json:"limit,omitempty"`
+	FullPage        bool   `json:"fullPage,omitempty"`
 }
 
 // BrowserActionResult is the outcome of one low-level page action.
 type BrowserActionResult struct {
 	Result string `json:"result,omitempty"`
 	Error  string `json:"error,omitempty"`
-	// ImageBase64 is an optional PNG payload (screenshot action).
+	// ImageBase64 is an optional picture (screenshot action) in the ImageMime
+	// format.
 	ImageBase64 string `json:"imageBase64,omitempty"`
+	ImageMime   string `json:"imageMime,omitempty"`
 	// Status is the HTTP status of the page a navigate loaded; 0 when the
 	// page did not come over HTTP.
 	Status int `json:"status,omitempty"`

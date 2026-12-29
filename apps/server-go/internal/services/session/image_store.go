@@ -7,8 +7,7 @@
 // lifetime. That is deliberate: a store shared across sessions would need
 // reference counting across separate databases, and a crash between writing a
 // file and recording a reference could delete an image a message still needs.
-// Here, deleting a session deletes its folder, and the only cleanup needed is
-// sweeping files a rewritten history no longer refers to.
+// Here, deleting a session deletes its folder, and no other cleanup is needed.
 //
 // A failure of the store never fails a write or a read of a message: the body
 // stays in the database instead, and a file that cannot be read makes the read
@@ -17,30 +16,14 @@ package session
 
 import (
 	"crypto/sha256"
-	"database/sql"
-	"encoding/base64"
 	"encoding/hex"
 	"fmt"
-	"github.com/MoeForge/moego/json"
-	"log/slog"
 	"os"
 	"path/filepath"
-	"regexp"
-	"strings"
-	"time"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/msgparts"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/utils"
 )
-
-// ImageSweepGrace is how old an unreferenced file must be before a sweep may
-// delete it. A write puts the file down before its row commits, so a younger
-// file may belong to a message still being saved.
-var ImageSweepGrace = time.Hour
-
-// visualRefPattern finds session-store refs carried by visual cards, which
-// live in the message skeleton, not in message_parts meta.
-var visualRefPattern = regexp.MustCompile("\"ref\"\\s*:\\s*\"([0-9a-f]{64})\"")
 
 type imageStore struct{ dir string }
 
@@ -171,154 +154,4 @@ func refOnlyImages(parts []msgparts.Part) {
 		parts[i].Body = []byte("ref:" + p.Meta.Ref)
 		parts[i].Meta.Encoding = "text"
 	}
-}
-
-// refsInUse is every ref the session's parts still point at.
-func refsInUse(queryRows func() ([]string, error)) (map[string]bool, error) {
-	metas, err := queryRows()
-	if err != nil {
-		return nil, err
-	}
-	used := make(map[string]bool)
-	for _, raw := range metas {
-		var m msgparts.Meta
-		if json.Unmarshal([]byte(raw), &m) == nil && m.Ref != "" {
-			used[m.Ref] = true
-		}
-	}
-	return used, nil
-}
-
-// sweep deletes files nothing refers to and that are older than the grace
-// period. It only ever touches names the store creates (a digest, or a stale
-// temp file), so an unrelated file placed in the folder is never removed.
-func (st *imageStore) sweep(used map[string]bool, grace time.Duration) (removed int, err error) {
-	entries, err := os.ReadDir(st.dir)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return 0, nil
-		}
-		return 0, err
-	}
-	cutoff := time.Now().Add(-grace)
-	for _, e := range entries {
-		name := e.Name()
-		ours := validRef(name) || strings.HasPrefix(name, ".tmp-")
-		if !ours || !e.Type().IsRegular() || used[name] {
-			continue
-		}
-		info, err := e.Info()
-		if err != nil || info.ModTime().After(cutoff) {
-			continue
-		}
-		if os.Remove(filepath.Join(st.dir, name)) == nil {
-			removed++
-		}
-	}
-	return removed, nil
-}
-
-// addVisualRefsInUse marks every ref a visual card in the skeleton points
-// at as still in use, so the sweep never deletes bytes a card needs.
-func addVisualRefsInUse(conn *sql.DB, used map[string]bool) {
-	rows, err := conn.Query(`SELECT skeleton FROM messages WHERE skeleton LIKE '%"visual"%'`)
-	if err != nil {
-		return
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var sk sql.NullString
-		if err := rows.Scan(&sk); err != nil || !sk.Valid {
-			continue
-		}
-		// Embedded-JSON specs carry the ref in plain sight; base64-wrapped
-		// specs (the protojson form) need decoding first.
-		for _, m := range visualRefPattern.FindAllStringSubmatch(sk.String, -1) {
-			used[m[1]] = true
-		}
-		addVisualSpecRefs(sk.String, used)
-	}
-}
-
-// addVisualSpecRefs extracts refs from base64-wrapped visual specs.
-func addVisualSpecRefs(skeleton string, used map[string]bool) {
-	var root struct {
-		ToolResult *struct {
-			Results []struct {
-				Visual *struct {
-					Spec json.RawMessage `json:"spec"`
-				} `json:"visual"`
-			} `json:"results"`
-		} `json:"toolResult"`
-	}
-	if err := json.Unmarshal([]byte(skeleton), &root); err != nil || root.ToolResult == nil {
-		return
-	}
-	for _, res := range root.ToolResult.Results {
-		if res.Visual == nil || len(res.Visual.Spec) == 0 {
-			continue
-		}
-		var b64 string
-		if err := json.Unmarshal(res.Visual.Spec, &b64); err != nil {
-			continue // embedded JSON object: covered by the regex scan above
-		}
-		decoded, err := base64.StdEncoding.DecodeString(b64)
-		if err != nil {
-			continue
-		}
-		for _, m := range visualRefPattern.FindAllStringSubmatch(string(decoded), -1) {
-			used[m[1]] = true
-		}
-	}
-}
-
-// sweepImages deletes this session's image files that no part refers to any
-// more. It is best effort: a failure only leaves files behind for the next sweep.
-func (s *Service) sweepImages(sessionID, projectID string, conn *sql.DB) {
-	st := s.imagesFor(sessionID, projectID)
-	if st == nil {
-		return
-	}
-	used, err := refsInUse(func() ([]string, error) {
-		rows, err := conn.Query(`SELECT meta FROM message_parts WHERE meta LIKE '%"ref"%'`)
-		if err != nil {
-			return nil, err
-		}
-		defer rows.Close()
-		var metas []string
-		for rows.Next() {
-			var m string
-			if err := rows.Scan(&m); err != nil {
-				return nil, err
-			}
-			metas = append(metas, m)
-		}
-		return metas, rows.Err()
-	})
-	if err != nil {
-		slog.Warn("image sweep skipped", "session", sessionID, "error", err)
-		return
-	}
-	addVisualRefsInUse(conn, used)
-	if n, err := st.sweep(used, ImageSweepGrace); err != nil {
-		slog.Warn("image sweep failed", "session", sessionID, "error", err)
-	} else if n > 0 {
-		slog.Info("image sweep removed unreferenced files", "session", sessionID, "files", n)
-	}
-}
-
-// ImageStoreForTest exposes the store to the external test package, so the
-// guarantees that the message read path would otherwise mask (it falls back to
-// the original on any mismatch) can be tested head on.
-type ImageStoreForTest struct{ st *imageStore }
-
-// NewImageStoreForTest opens a store rooted at dir.
-func NewImageStoreForTest(dir string) *ImageStoreForTest {
-	return &ImageStoreForTest{&imageStore{dir: dir}}
-}
-
-func (x *ImageStoreForTest) Put(b []byte) (string, error)   { return x.st.put(b) }
-func (x *ImageStoreForTest) Get(ref string) ([]byte, error) { return x.st.get(ref) }
-func (x *ImageStoreForTest) Sweep(used map[string]bool, grace time.Duration) (int, error) {
-	return x.st.sweep(used, grace)
 }

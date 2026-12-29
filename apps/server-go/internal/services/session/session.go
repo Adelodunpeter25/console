@@ -227,7 +227,24 @@ const sessionListOrder = `ORDER BY pinned_at IS NULL, pinned_at DESC, updated_at
 // pinned), then newest first. Cwd takes precedence over projectId, deleted
 // filter flips the condition, and Query filters title with case-insensitive LIKE.
 func (s *Service) ListFiltered(f ListFilter) ([]types.SessionHeader, error) {
+	list, _, err := s.ListPage(f)
+	return list, err
+}
+
+// ListPage is ListFiltered that also says whether more sessions match than it
+// returned.
+func (s *Service) ListPage(f ListFilter) (list []types.SessionHeader, hasMore bool, err error) {
 	const limit = 100
+	list, err = s.listSessions(f, sessionListOrder, limit+1)
+	if len(list) > limit {
+		return list[:limit], true, err
+	}
+	return list, false, err
+}
+
+// listSessions lists the matching sessions in the given order; a negative limit
+// means all of them.
+func (s *Service) listSessions(f ListFilter, order string, limit int) ([]types.SessionHeader, error) {
 	whereClauses := []string{"1=1"}
 	var args []any
 
@@ -259,7 +276,7 @@ func (s *Service) ListFiltered(f ListFilter) ([]types.SessionHeader, error) {
 		FROM sessions WHERE %s %s LIMIT ?`,
 		sessionListColumns,
 		strings.Join(whereClauses, " AND "),
-		sessionListOrder,
+		order,
 	)
 	rows, err := s.manager.Global().Query(query, args...)
 	if err != nil {

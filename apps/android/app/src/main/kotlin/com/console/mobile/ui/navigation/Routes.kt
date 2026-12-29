@@ -33,6 +33,13 @@ import kotlinx.serialization.Serializable
     val number: Int,
 )
 
+@Serializable data class RoutePullRequestFiles(
+    val serverId: String,
+    val owner: String,
+    val repo: String,
+    val number: Int,
+)
+
 @Serializable object RouteChanges
 
 @Serializable data class RouteHtmlPreview(
@@ -47,6 +54,10 @@ import kotlinx.serialization.Serializable
 // Settings, opened straight on Providers — where the GitHub token row lives.
 // The project pickers' "Connect GitHub…" hands off here.
 @Serializable object RouteSettingsProviders
+
+@Serializable data class RouteNewProject(
+    val serverId: String? = null,
+)
 
 /** [serverId] is the server the folder is added to; null falls back to the first saved server. */
 @Serializable data class RouteAddProject(

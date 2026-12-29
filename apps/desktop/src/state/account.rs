@@ -7,8 +7,8 @@
 
 use super::ConsoleDesktopApp;
 use console_core::account::{
-    self, AccountApi, AccountDevice, AccountServer, AccountSession, EnrollCode, PendingEnrollment,
-    ServerAddress,
+    self, AccountApi, AccountDevice, AccountServer, AccountSession, AccountSkills, EnrollCode,
+    PendingEnrollment, ServerAddress,
 };
 use console_ui::input::ComposerInput;
 use gpui::{AppContext, Context, Entity, Window};
@@ -56,6 +56,10 @@ pub struct AccountState {
     pub rename_server: Option<ServerRename>,
     /// The server whose page is showing.
     pub open_server: Option<String>,
+    pub skills: AccountSkills,
+    /// The skills list is showing; the key is the one selected.
+    pub skills_open: bool,
+    pub skill_selected: Option<String>,
     pub updates: HashMap<String, console_ui::settings::ServerUpdateState>,
     pub internet: HashMap<String, console_ui::settings::InternetSettings>,
     pub busy: bool,
@@ -177,13 +181,9 @@ fn mint_lock(server_id: &str) -> std::sync::Arc<MintLock> {
 
 /// The token for an account server, fetched when missing or about to end.
 /// Account tokens end after 15 minutes, so this runs before every start of a
-/// request, and the connection is rebuilt only when the token changed.
-pub async fn fresh_server_token(session: &AccountSession, server_id: &str) -> Option<String> {
-    fresh_server_token_for_url(session, server_id, None).await
-}
-
-/// As above, also persisting the minted token under `url` when given, so a
-/// warm start can reuse it without a control-plane round trip.
+/// request, and the connection is rebuilt only when the token changed. The
+/// minted token is also persisted under `url` when given, so a warm start can
+/// reuse it without a control-plane round trip.
 pub async fn fresh_server_token_for_url(
     session: &AccountSession,
     server_id: &str,
@@ -224,9 +224,11 @@ pub async fn fresh_server_token_for_url(
         .insert(server_id.to_string(), (token.clone(), ends));
     if let Some(url) = url {
         let directory = crate::persistence::store::storage_directory();
-        let _ = console_core::utils::server_auth_store::save_account_token(
+        if let Err(error) = console_core::utils::server_auth_store::save_account_token(
             &directory, url, &token, ends,
-        );
+        ) {
+            log::warn!("Could not save a server token: {error}");
+        }
     }
     Some(token)
 }
@@ -244,10 +246,12 @@ pub fn cached_token_for_env(env_id: &str) -> Option<String> {
 /// missing or spent. A warm start rebuilds connections before the account
 /// refresh has run, so without this the first requests go out with no token
 /// and the session list reads unauthenticated until the Account page is opened.
-pub async fn token_for_env(env_id: &str, url: &str, fallback: Option<String>) -> Option<String> {
-    if let Some(token) = fallback {
-        return Some(token);
-    }
+pub async fn token_for_env(env_id: &str, url: &str) -> Option<String> {
+    // Only an account server has another source to turn to, so any other keeps
+    // its stored credential whatever its recorded end.
+    let Some(server_id) = env_id.strip_prefix("acct-") else {
+        return crate::persistence::server_auth_token(url);
+    };
     if let Some(token) = cached_token_for_env(env_id) {
         return Some(token);
     }
@@ -260,22 +264,8 @@ pub async fn token_for_env(env_id: &str, url: &str, fallback: Option<String>) ->
     ) {
         return Some(token);
     }
-    let server_id = env_id.strip_prefix("acct-")?;
     let session = account::load_session(&directory)?;
     fresh_server_token_for_url(&session, server_id, Some(url)).await
-}
-
-/// The account server at `url` in the startup view, once it has been fetched.
-pub fn startup_server_for_url(startup: &[ServerAddress], url: String) -> Option<String> {
-    let key = url.trim().trim_end_matches('/').to_lowercase();
-    startup
-        .iter()
-        .find(|s| {
-            s.addresses()
-                .iter()
-                .any(|a| a.trim_end_matches('/').to_lowercase() == key)
-        })
-        .map(|s| s.id.clone())
 }
 
 impl ConsoleDesktopApp {
@@ -416,7 +406,9 @@ impl ConsoleDesktopApp {
                 app.update(cx, |this, cx| match result {
                     Ok(session) => {
                         let directory = crate::persistence::store::storage_directory();
-                        let _ = account::save_session(&directory, &session);
+                        if let Err(error) = account::save_session(&directory, &session) {
+                            log::warn!("Could not save the account sign-in: {error}");
+                        }
                         this.account.update(cx, |state, cx| {
                             state.session = Some(session);
                             state.busy = false;
@@ -485,10 +477,11 @@ impl ConsoleDesktopApp {
         });
         cx.spawn(async move |entity, cx| {
             let api = AccountApi::default();
-            let (servers, devices_now, pending) = futures::join!(
+            let (servers, devices_now, pending, skills_now) = futures::join!(
                 api.servers(&session.token),
                 api.devices(&session.token),
-                api.pending(&session.token)
+                api.pending(&session.token),
+                api.skills(&session.token)
             );
             let _ = cx.update(|cx| {
                 let Some(app) = entity.upgrade() else { return };
@@ -512,6 +505,9 @@ impl ConsoleDesktopApp {
                             }
                             if let Ok(pending) = pending {
                                 state.pending = pending;
+                            }
+                            if let Ok(skills) = skills_now {
+                                state.skills = skills;
                             }
                             state.loading = false;
                             cx.notify();
@@ -691,6 +687,44 @@ impl ConsoleDesktopApp {
                         }
                     });
                 });
+            }
+        })
+        .detach();
+    }
+
+    /// While this window is focused, keep account servers from buzzing the
+    /// phone. Stops a few minutes after the last mouse or focus change, so a
+    /// window left focused on an empty desk does not mute it.
+    pub(crate) fn start_presence_loop(&mut self, cx: &mut Context<Self>) {
+        cx.spawn(async move |entity, cx| {
+            let mut last_mouse = gpui::Point::default();
+            let mut moved_at = std::time::Instant::now();
+            loop {
+                let clients = cx.update(|cx| {
+                    let app = entity.upgrade()?;
+                    let handle = cx.active_window()?;
+                    let mouse = handle
+                        .update(cx, |_, window, _| window.mouse_position())
+                        .ok()?;
+                    if mouse != last_mouse {
+                        last_mouse = mouse;
+                        moved_at = std::time::Instant::now();
+                    }
+                    let this = app.read(cx);
+                    (this.is_window_active && moved_at.elapsed().as_secs() < 180).then(|| {
+                        this.environments
+                            .iter()
+                            .filter(|e| e.id.starts_with("acct-"))
+                            .filter_map(|e| console_core::connections::shared().get(&e.id))
+                            .collect::<Vec<_>>()
+                    })
+                });
+                for client in clients.into_iter().flatten() {
+                    console_core::services::report_presence(client.transport()).await;
+                }
+                cx.background_executor()
+                    .timer(std::time::Duration::from_secs(30))
+                    .await;
             }
         })
         .detach();
@@ -915,12 +949,15 @@ impl ConsoleDesktopApp {
         let Some(client) = console_core::connections::shared().get(&format!("acct-{id}")) else {
             return;
         };
-        self.account.update(cx, |state, cx| {
+        let opening = action.is_none();
+        let revision = self.account.update(cx, |state, cx| {
             let entry = state.internet.entry(id.clone()).or_default();
+            entry.revision += 1;
             entry.busy = true;
             entry.error = None;
             entry.test = matches!(action, Some(InternetAction::Test)).then(|| "Testing…".into());
             cx.notify();
+            entry.revision
         });
         cx.spawn(async move |app, cx| {
             let transport = client.transport();
@@ -937,6 +974,11 @@ impl ConsoleDesktopApp {
                         .await
                         .map(Some)
                 }
+                Some(InternetAction::Fallback(on)) => {
+                    update_egress(transport, serde_json::json!({ "fallback": on }))
+                        .await
+                        .map(Some)
+                }
                 Some(InternetAction::Test) => test_egress(transport).await.map(|ip| {
                     test = Some(format!("Websites see {ip}"));
                     None
@@ -944,7 +986,7 @@ impl ConsoleDesktopApp {
             };
             let _ = app.update(cx, |this, cx| {
                 this.account.update(cx, |state, cx| {
-                    let entry = state.internet.entry(id).or_default();
+                    let entry = state.internet.entry(id.clone()).or_default();
                     entry.busy = false;
                     entry.test = test;
                     match result {
@@ -956,6 +998,86 @@ impl ConsoleDesktopApp {
                 });
                 this.refresh_browser_route(cx);
             });
+            if !opening {
+                return;
+            }
+            // The server answers from its last check-in while it fetches a
+            // newer one.
+            cx.background_executor()
+                .timer(std::time::Duration::from_secs(3))
+                .await;
+            if let Ok(status) = egress_status(transport).await {
+                let _ = app.update(cx, |this, cx| {
+                    this.account.update(cx, |state, cx| {
+                        if let Some(entry) = state.internet.get_mut(&id)
+                            && entry.revision == revision
+                        {
+                            entry.status = Some(status);
+                            cx.notify();
+                        }
+                    });
+                });
+            }
+        })
+        .detach();
+    }
+
+    pub fn show_skills_page(&mut self, open: bool, cx: &mut Context<Self>) {
+        self.account.update(cx, |state, cx| {
+            state.skills_open = open;
+            state.skill_selected = None;
+            cx.notify();
+        });
+        if open {
+            self.refresh_account_forced(cx);
+        }
+    }
+
+    pub fn select_skill(&mut self, key: Option<String>, cx: &mut Context<Self>) {
+        self.account.update(cx, |state, cx| {
+            state.skill_selected = key;
+            cx.notify();
+        });
+    }
+
+    /// `action` is `delete` or `restore`.
+    pub fn delete_skill(&mut self, key: String, cx: &mut Context<Self>) {
+        let Some(session) = self.account.read(cx).session.clone() else {
+            return;
+        };
+        cx.spawn(async move |entity, cx| {
+            let result = AccountApi::default()
+                .delete_skill(&session.token, &key)
+                .await;
+            let _ = cx.update(|cx| {
+                if let Some(app) = entity.upgrade() {
+                    app.update(cx, |this, cx| {
+                        if let Err(error) = result {
+                            this.account_failed(error, cx);
+                        } else {
+                            this.account
+                                .update(cx, |state, _| state.skill_selected = None);
+                        }
+                        this.refresh_account_forced(cx);
+                    });
+                }
+            });
+        })
+        .detach();
+    }
+
+    pub fn dismiss_skill_import(&mut self, cx: &mut Context<Self>) {
+        let Some(session) = self.account.read(cx).session.clone() else {
+            return;
+        };
+        self.account.update(cx, |state, cx| {
+            state.skills.import = None;
+            cx.notify();
+        });
+        cx.spawn(async move |_, _| {
+            let _ = AccountApi::default()
+                .dismiss_skill_import(&session.token)
+                .await;
         })
         .detach();
     }

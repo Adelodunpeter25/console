@@ -13,6 +13,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strings"
 	"sync"
@@ -583,15 +584,19 @@ func (s *AuthService) DeleteAccount(provider, id string) (ProviderAuthStatus, er
 	// thing left referencing a login; keeping it would bring a deleted
 	// account back to life as "the provider's credential".
 	if any, err := accounts.HasAny(provider); err == nil && !any {
+		var clearErr error
 		switch provider {
 		case "claude":
-			_ = claude.ClearLegacyCredentialFile()
+			clearErr = claude.ClearLegacyCredentialFile()
 		case "codex":
-			_ = codex.ClearLegacyCredentialFile()
+			clearErr = codex.ClearLegacyCredentialFile()
 		case "antigravity":
-			_ = antigravity.ClearLegacyCredentialFile()
+			clearErr = antigravity.ClearLegacyCredentialFile()
 		case "devin":
-			_ = devin.ClearLegacyCredentialFile()
+			clearErr = devin.ClearLegacyCredentialFile()
+		}
+		if clearErr != nil {
+			slog.Warn("remove legacy credential failed", "provider", provider, "error", clearErr)
 		}
 	}
 	s.invalidateProviderCaches(provider)

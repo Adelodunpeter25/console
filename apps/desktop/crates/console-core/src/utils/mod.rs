@@ -49,11 +49,14 @@ pub mod diff {
 pub mod pairing_url {
     pub use console_shared::pairing::*;
 }
+pub mod bootstrap_delta;
 pub mod desktop_paths;
 pub mod http_transport;
 mod page_title;
 pub mod server_auth_store;
 pub mod sse_reader;
+pub mod step_text;
+pub mod wake;
 
 pub use desktop_paths::{
     downloads_dir, home_dir, log_directory, storage_directory, unix_folder_name,
@@ -87,6 +90,5 @@ pub use http_transport::{
     reply_was_lost,
 };
 pub use page_title::{extract_html_title, fetch_page_title};
-pub use pairing_url::{PairingUrl, host_port, parse_pairing_url, split_pairing_line};
 pub use server_auth_store::StoredServerAuth;
 pub use sse_reader::{NamedEvent, SseStreamReader};

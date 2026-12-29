@@ -24,9 +24,17 @@ func (v VisionSettings) DescribeImagesEnabled() bool {
 	return v.DescribeImages == nil || *v.DescribeImages
 }
 
+// DeviceSettings controls simulators and emulators.
+type DeviceSettings struct {
+	// ShutdownAfterMinutes shuts down a device that Console started while this
+	// was set, once it was unused for this long. Zero, the default, is never.
+	ShutdownAfterMinutes int `json:"shutdownAfterMinutes,omitempty"`
+}
+
 type Settings struct {
 	ModelRoles map[string]string `json:"modelRoles"`
 	Vision     VisionSettings    `json:"vision"`
+	Devices    DeviceSettings    `json:"devices"`
 }
 
 type Service struct{}
@@ -59,7 +67,7 @@ func (s *Service) Load() Settings {
 			clean[role] = v
 		}
 	}
-	return Settings{ModelRoles: clean, Vision: parsed.Vision}
+	return Settings{ModelRoles: clean, Vision: parsed.Vision, Devices: parsed.Devices}
 }
 
 // IsModelRole reports whether the role is a known console model role.
@@ -91,7 +99,7 @@ func (s *Service) Patch(patch map[string]*string) (Settings, error) {
 		}
 		merged[role] = strings.TrimSpace(*value)
 	}
-	result := Settings{ModelRoles: merged, Vision: current.Vision}
+	result := Settings{ModelRoles: merged, Vision: current.Vision, Devices: current.Devices}
 	data, err := json.MarshalIndent(result, "", "  ")
 	if err != nil {
 		return current, err

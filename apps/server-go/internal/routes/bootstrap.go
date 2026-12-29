@@ -1,8 +1,11 @@
 package routes
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	draft "github.com/Adelodunpeter25/console/apps/server-go/internal/services/draft"
 	"github.com/MoeForge/moego/json"
+	"slices"
 	"strings"
 
 	"github.com/gofiber/fiber/v3"
@@ -13,6 +16,7 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/background"
 	sessionSvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/session"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/types"
 )
 
 const protoContentType = "application/x-protobuf"
@@ -27,6 +31,34 @@ func wantsBinary(c fiber.Ctx) bool {
 		}
 	}
 	return true
+}
+
+// isLazy reports whether the client asked for part of a chat to be left out
+// (`lazy`, comma-separated: "scripts", "changes") and can load it later. Apps
+// that do not know the parameter get everything.
+func isLazy(c fiber.Ctx, part string) bool {
+	return slices.Contains(strings.Split(c.Query("lazy"), ","), part)
+}
+
+// changesOnPage keeps the file changes made in the given turns. Rows from before
+// changes were tied to a prompt are kept, since they cannot be placed.
+func changesOnPage(changes []types.SessionFileChange, turns []*consolev1.TranscriptTurn) []types.SessionFileChange {
+	shown := map[string]bool{"": true}
+	for _, turn := range turns {
+		shown[turn.GetId()] = true
+		for _, event := range turn.GetRun().GetEvents() {
+			if call := event.GetToolCall().GetCall(); call != nil {
+				shown[call.GetId()] = true
+			}
+		}
+	}
+	kept := make([]types.SessionFileChange, 0, len(changes))
+	for _, change := range changes {
+		if shown[change.UserMessageID] || change.ToolCallID != nil && shown[*change.ToolCallID] {
+			kept = append(kept, change)
+		}
+	}
+	return kept
 }
 
 func backgroundWorkToProto(w background.Work) *consolev1.BackgroundWork {
@@ -45,6 +77,47 @@ func backgroundWorkToProto(w background.Work) *consolev1.BackgroundWork {
 	}
 }
 
+// omitKnown fingerprints the heavy parts of a bootstrap and drops the ones the
+// client says it already holds. Content is compared rather than a cursor, so a
+// turn edited, compacted or settled since is always sent again.
+func omitKnown(body *consolev1.SessionBootstrapResponse, have, haveChanges string) error {
+	known := map[string]bool{}
+	for _, hash := range strings.Split(have, ",") {
+		known[hash] = true
+	}
+	missing := make([]*consolev1.TranscriptTurn, 0, len(body.Turns))
+	for _, turn := range body.Turns {
+		hash, err := fingerprint(turn)
+		if err != nil {
+			return err
+		}
+		body.TurnHashes = append(body.TurnHashes, hash)
+		if !known[hash] {
+			missing = append(missing, turn)
+		}
+	}
+	body.Turns = missing
+
+	hash, err := fingerprint(&consolev1.SessionBootstrapResponse{Changes: body.Changes})
+	if err != nil {
+		return err
+	}
+	body.ChangesHash = hash
+	if hash == haveChanges {
+		body.Changes = nil
+	}
+	return nil
+}
+
+func fingerprint(m proto.Message) (string, error) {
+	raw, err := proto.MarshalOptions{Deterministic: true}.Marshal(m)
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:8]), nil
+}
+
 // RegisterBootstrapRoutes serves the single request a client makes when it
 // opens a chat: header, first message page, and every side panel in one
 // response, so opening a session is one round trip instead of six.
@@ -53,7 +126,7 @@ func RegisterBootstrapRoutes(app *fiber.App, sessions *services.SessionService, 
 		id := c.Params("id")
 
 		active := runs.IsActive(id)
-		result, err := sessions.LoadTurns(id, 5, 0, active)
+		result, err := sessions.LoadTurns(id, 5, 0, active, isLazy(c, "scripts"))
 		if err != nil {
 			return sessionError(c, fiber.StatusInternalServerError, err.Error())
 		}
@@ -75,7 +148,12 @@ func RegisterBootstrapRoutes(app *fiber.App, sessions *services.SessionService, 
 		if err != nil {
 			return sessionError(c, fiber.StatusInternalServerError, err.Error())
 		}
-		changeRows := sessionFileChangesToProto(changes)
+		listed, partial := changes, false
+		if isLazy(c, "changes") {
+			listed = changesOnPage(changes, result.Turns)
+			partial = len(listed) < len(changes)
+		}
+		changeRows := sessionFileChangesToProto(listed)
 
 		suggestions, err := sessions.GetSessionSuggestions(id)
 		if err != nil {
@@ -119,7 +197,10 @@ func RegisterBootstrapRoutes(app *fiber.App, sessions *services.SessionService, 
 				NextCursor: result.NextCursor, Changes: changeRows,
 				Suggestions: suggestions, QueuedPrompts: queued, BackgroundWork: rows,
 				Draft: stored, PendingQuestions: pendingQuestions,
-				FileChangeSummary: summary,
+				FileChangeSummary: summary, ChangesPartial: partial,
+			}
+			if err := omitKnown(body, c.Query("have"), c.Query("haveChanges")); err != nil {
+				return sessionError(c, fiber.StatusInternalServerError, "encode failed")
 			}
 			raw, err := proto.Marshal(body)
 			if err != nil {
@@ -175,6 +256,7 @@ func RegisterBootstrapRoutes(app *fiber.App, sessions *services.SessionService, 
 			"backgroundWork":   work,
 			"draft":            draft,
 			"pendingQuestions": pendingData,
+			"changesPartial":   partial,
 		}
 		if summary != nil {
 			summaryRaw, err := protoMarshal.Marshal(summary)

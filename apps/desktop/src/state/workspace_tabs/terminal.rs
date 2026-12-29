@@ -15,7 +15,7 @@ impl ConsoleDesktopApp {
         self.open_terminal_tab_for_pane_project(&pane_id, window, cx);
     }
 
-    /// Open a Terminal tab in `pane_id`, at that pane's selected project.
+    /// Open a Terminal tab in `pane_id`, at that pane's folder.
     pub fn open_terminal_tab_for_pane_project(
         &mut self,
         pane_id: &str,
@@ -23,10 +23,7 @@ impl ConsoleDesktopApp {
         cx: &mut Context<Self>,
     ) {
         let pane_id = pane_id.to_string();
-        let Some(cwd) = self
-            .selected_project_for_pane(&pane_id)
-            .map(|project| project.path)
-        else {
+        let Some(cwd) = self.pane_folder(&pane_id) else {
             self.set_project_required_error("Select a project before opening a terminal.", cx);
             return;
         };

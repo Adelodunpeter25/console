@@ -18,6 +18,8 @@
   protobuf decoding tests that read a fixture from `proto/testdata/`. Anything else is
   verified by building. The behaviour tests that used to sit next to the fixture tests were
   removed, so only fixture decoding tests remain; do not bring behaviour tests back.
+- Scratch tests are fine: write a temporary test to check your own work, then delete it
+  before committing. Never commit one.
 - Everything else is verified by building:
   - `make check` (Go vet) and `make build-server`
   - `make desktop-check` (`cargo check --locked`)

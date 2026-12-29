@@ -1,6 +1,5 @@
 import { randomToken } from "../../crypto.ts";
 import { fail, ok, readJson, readName, str } from "../../http.ts";
-import { releaseName } from "../../relay/tunnels.ts";
 import { serverCredentialsRequired, serverToken } from "../server_auth.ts";
 import { sessionToken, signInRequired } from "../session.ts";
 import { account, directory } from "../stubs.ts";
@@ -10,7 +9,7 @@ import { invalidName, notFound } from "./shared.ts";
 const TOKEN_TTL_S = 15 * 60;
 const NODE_ID_RE = /^[0-9a-f]{64}$/;
 
-/** What a client connects to: iroh when the server has a node id, its relay address otherwise. */
+/** What a client connects to: iroh when the server has a node id, its public address otherwise. */
 function addresses(s: { node_id: string; public_url: string }) {
 	const iroh = NODE_ID_RE.test(s.node_id) ? `console-iroh://${s.node_id}` : "";
 	return { base_url: iroh || s.public_url, iroh_url: iroh, relay_url: s.public_url };
@@ -28,7 +27,6 @@ export async function heartbeat(request: Request): Promise<Response> {
 		share_internet: b.share_internet === true,
 	});
 	if (!r) return serverCredentialsRequired();
-	if (r.staleRelayName) await releaseName(token.accountId, token.serverId, r.staleRelayName);
 	return ok({ ...r.reply, account_id: token.accountId });
 }
 
@@ -37,8 +35,13 @@ export async function serverAccessToken(request: Request): Promise<Response> {
 	const session = sessionToken(request);
 	if (!session) return signInRequired();
 	const serverId = str((await readJson(request)).server_id);
-	const grant = await account(session.accountId).authorizeToken(session.sessionId, session.secret, serverId);
-	if ("error" in grant) return grant.error === "unauthorized" ? signInRequired() : notFound("server");
+	const grant = await account(session.accountId).authorizeToken(
+		session.sessionId,
+		session.secret,
+		serverId,
+	);
+	if ("error" in grant)
+		return grant.error === "unauthorized" ? signInRequired() : notFound("server");
 	const now = Math.floor(Date.now() / 1000);
 	const token = await sign({
 		typ: "server_access",
@@ -65,7 +68,12 @@ export async function listServerAddresses(accountId: string): Promise<Response> 
 	return ok({ servers: servers.map((s) => ({ id: s.id, ...addresses(s) })) });
 }
 
-export async function serverRoute(request: Request, accountId: string, id: string, action: string | undefined): Promise<Response | undefined> {
+export async function serverRoute(
+	request: Request,
+	accountId: string,
+	id: string,
+	action: string | undefined,
+): Promise<Response | undefined> {
 	const acct = account(accountId);
 	if (!action && request.method === "GET") {
 		const s = await acct.getServer(id);
@@ -77,20 +85,30 @@ export async function serverRoute(request: Request, accountId: string, id: strin
 		return (await acct.renameServer(id, name)) ? ok({ ok: true }) : notFound("server");
 	}
 	if (action === "revoke" && request.method === "POST") {
-		const revoked = await acct.revokeServer(id);
-		if (!revoked) return notFound("server");
-		if (revoked.relayName) await releaseName(accountId, id, revoked.relayName);
+		if (!(await acct.revokeServer(id))) return notFound("server");
 		return ok({ ok: true });
 	}
 	return undefined;
 }
 
-export async function enrollments(request: Request, accountId: string, id?: string, action?: string): Promise<Response | undefined> {
+export async function enrollments(
+	request: Request,
+	accountId: string,
+	id?: string,
+	action?: string,
+): Promise<Response | undefined> {
 	const acct = account(accountId);
-	if (!id) return request.method === "GET" ? ok({ enrollments: await acct.pendingEnrollments() }) : undefined;
+	if (!id)
+		return request.method === "GET"
+			? ok({ enrollments: await acct.pendingEnrollments() })
+			: undefined;
 	if (request.method !== "POST") return undefined;
 	const approve = action === "approve";
-	const name = approve ? str((await readJson(request)).name).trim().slice(0, 80) : "";
+	const name = approve
+		? str((await readJson(request)).name)
+				.trim()
+				.slice(0, 80)
+		: "";
 	const res = await acct.resolveEnrollment(id, approve, name);
 	if (!res) return fail(404, "not_found", "That request is gone or expired.");
 	if ("server_id" in res) await directory().indexServer(res.server_id, accountId);

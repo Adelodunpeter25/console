@@ -21,16 +21,40 @@ use console_shared::realtime::{
     accept_version, is_own_origin, message_session_id, next_retry_delay_ms,
 };
 use futures_util::StreamExt;
-use gpui::{Context, Task};
+use gpui::{AsyncApp, Context, Task};
 use std::rc::Rc;
 
 use super::ConsoleDesktopApp;
 
-/// The desktop can afford a lazier first retry than the phone; the doubling
-/// and ceiling come from `console_shared::realtime`.
-const BUS_RECONNECT_BASE: Duration = Duration::from_secs(3);
+/// Most drops are over at once, so the first retry is nearly immediate; the
+/// doubling comes from `console_shared::realtime`.
+const BUS_RECONNECT_BASE: Duration = Duration::from_millis(250);
+/// Nothing tells the desktop that the network is back, so it keeps asking.
+const BUS_RECONNECT_MAX: Duration = Duration::from_secs(10);
+/// A stream that ends sooner than this does not reset the delay, or a server
+/// that accepts and then hangs up would be asked several times a second.
+const BUS_STABLE_AFTER: Duration = Duration::from_secs(10);
 /// A run touches its chat many times a second; one fetch covers the burst.
 const HEADER_REFRESH_DELAY: Duration = Duration::from_millis(400);
+const QUESTION_SYNC_GRACE: Duration = Duration::from_secs(2);
+
+/// Everything replayed arrives right after the stream opens.
+const REPLAY_WINDOW: Duration = Duration::from_secs(10);
+
+/// Wait before the next connection attempt, but not past the computer waking.
+/// True when it woke.
+pub(crate) async fn retry_delay(
+    delay: Duration,
+    wakes: &mut tokio::sync::watch::Receiver<u64>,
+    cx: &AsyncApp,
+) -> bool {
+    let timer = cx.background_executor().timer(delay);
+    let woke = std::pin::pin!(wakes.changed());
+    matches!(
+        futures::future::select(woke, timer).await,
+        futures::future::Either::Left(_)
+    )
+}
 
 impl ConsoleDesktopApp {
     /// Keep one bus stream open per saved server. A stream starts as soon as
@@ -81,6 +105,7 @@ impl ConsoleDesktopApp {
     fn spawn_bus_stream(&self, env_id: String, url: String, cx: &mut Context<Self>) -> Task<()> {
         cx.spawn(async move |entity, cx| {
             let mut backoff = BUS_RECONNECT_BASE;
+            let mut wakes = console_core::utils::wake::subscribe();
             loop {
                 // Re-read the device id each attempt: a server that was
                 // unpaired when its stream started must not keep skipping (or
@@ -93,11 +118,11 @@ impl ConsoleDesktopApp {
                         .upgrade()
                         .and_then(|app| app.read(cx).bus_cursors.get(&env_id).copied())
                 });
-                // Frames at or below the cursor this connection resumed from
-                // are replay, not live: an own-origin replay must still be
-                // applied, because the local state it would have echoed may
-                // never have seen it (the stream died while disconnected).
-                let replay_cutoff = since;
+                // Replay looks like live frames, but an own-origin replay must
+                // still be applied, because the local state it would have
+                // echoed may never have seen it (the stream died while
+                // disconnected).
+                let resumed = since.is_some();
                 let client = super::environments::client_for_env(&env_id, &url).await;
                 let connections = console_core::connections::shared();
 
@@ -105,7 +130,7 @@ impl ConsoleDesktopApp {
                 match client.events.stream(since).await {
                     Ok(mut stream) => {
                         connected = true;
-                        backoff = BUS_RECONNECT_BASE;
+                        let opened_at = std::time::Instant::now();
                         let _ = cx.update(|cx| {
                             if let Some(app) = entity.upgrade() {
                                 app.update(cx, |this, cx| {
@@ -118,7 +143,10 @@ impl ConsoleDesktopApp {
                                     // and suggestions the bus does not replay.
                                     this.sync_probe_state(&env_id);
                                     this.refresh_server_extras(&env_id, cx);
+                                    this.ensure_catalog(&env_id, cx);
                                     this.reload_open_suggestions(cx);
+                                    this.retry_missed_refreshes(&env_id, cx);
+                                    this.push_unsynced_drafts(&env_id, cx);
                                     // No cursor means no list has landed for
                                     // this server yet (it was down at launch).
                                     // Fetch it now; the stream is already open
@@ -153,8 +181,7 @@ impl ConsoleDesktopApp {
                                     // reconnect does not replay it. Replayed
                                     // own-origin events were missed while
                                     // disconnected and must be applied.
-                                    let replayed =
-                                        replay_cutoff.is_some_and(|cutoff| event.seq <= cutoff);
+                                    let replayed = resumed && opened_at.elapsed() < REPLAY_WINDOW;
                                     if !replayed
                                         && is_own_origin(
                                             event.origin.as_deref(),
@@ -193,6 +220,9 @@ impl ConsoleDesktopApp {
                                 }
                             }
                         }
+                        if opened_at.elapsed() >= BUS_STABLE_AFTER {
+                            backoff = BUS_RECONNECT_BASE;
+                        }
                     }
                     Err(err) => {
                         log::debug!("Event stream for {env_id} reconnecting: {err:#}");
@@ -230,8 +260,12 @@ impl ConsoleDesktopApp {
                         });
                     }
                 });
-                cx.background_executor().timer(backoff).await;
-                backoff = Duration::from_millis(next_retry_delay_ms(backoff.as_millis() as u64));
+                if retry_delay(backoff, &mut wakes, cx).await {
+                    backoff = BUS_RECONNECT_BASE;
+                    continue;
+                }
+                backoff = Duration::from_millis(next_retry_delay_ms(backoff.as_millis() as u64))
+                    .min(BUS_RECONNECT_MAX);
             }
         })
     }
@@ -391,6 +425,30 @@ impl ConsoleDesktopApp {
             .retain(|(server, _, _), _| server != env_id);
         self.load_environment_sessions(env_id.to_string(), cx);
         self.refresh_server_extras(env_id, cx);
+        // The missed events are not coming, and the lists do not say that a
+        // chat on screen has new messages.
+        for session_id in self.shown_sessions(env_id) {
+            self.refresh_open_session_transcript(&session_id, cx);
+            self.refresh_session_file_changes(&session_id, cx);
+        }
+    }
+
+    /// The chats on screen in any pane that live on this server.
+    fn shown_sessions(&self, env_id: &str) -> HashSet<String> {
+        self.workspace_root
+            .leaves()
+            .into_iter()
+            .filter_map(|leaf| self.active_session_for_pane(&leaf.id))
+            .filter(|id| self.env_id_for_session(id).as_deref() == Some(env_id))
+            .collect()
+    }
+
+    fn retry_missed_refreshes(&mut self, env_id: &str, cx: &mut Context<Self>) {
+        for session_id in self.shown_sessions(env_id) {
+            if self.transcript_refresh_missed.remove(&session_id) {
+                self.refresh_open_session_transcript(&session_id, cx);
+            }
+        }
     }
 
     /// Refetch the per-server state the bus does not carry as entities: the
@@ -438,7 +496,11 @@ impl ConsoleDesktopApp {
     /// Refetch one session's recorded file changes into whichever pane shows
     /// it, so turn chips and the pill totals land while the run is still going.
     /// A pane that is not showing the chat has nothing on screen to update.
-    fn refresh_session_file_changes(&mut self, session_id: &str, cx: &mut Context<Self>) {
+    pub(crate) fn refresh_session_file_changes(
+        &mut self,
+        session_id: &str,
+        cx: &mut Context<Self>,
+    ) {
         if self.pane_showing_session(session_id).is_none() {
             return;
         }
@@ -533,7 +595,8 @@ impl ConsoleDesktopApp {
                         match detail {
                             Ok(detail) => this.apply_refreshed_session(&session_id, detail, cx),
                             Err(err) => {
-                                log::debug!("Failed to refresh open session {session_id}: {err:#}")
+                                log::debug!("Failed to refresh open session {session_id}: {err:#}");
+                                this.transcript_refresh_missed.insert(session_id.clone());
                             }
                         }
                         this.transcript_refresh_inflight.remove(&session_id);
@@ -575,6 +638,7 @@ impl ConsoleDesktopApp {
             crate::state::pagination::SessionPaginationState {
                 has_more,
                 next_cursor,
+                changes_partial: false,
             },
             cx,
         );
@@ -704,20 +768,85 @@ impl ConsoleDesktopApp {
         }
         self.refresh_dock_badge();
         self.schedule_list_save(env_id, cx);
-        // A question answered from another device resolves on a run stream
-        // this client may not be attached to, so the header leaving
-        // needs_attention is the only signal that the card is stale.
-        if header.status != "needs_attention" && self.pending_questions.contains_key(&header.id) {
-            self.set_pending_question_for_session(&header.id, None);
-            self.clear_question_selected_for_session(&header.id);
-            self.clear_question_inputs_for_session(&header.id, cx);
-        }
+        self.sync_pending_question(&header.id, header.status == "needs_attention", cx);
         // A chat already on screen that just started working elsewhere should
         // (re)attach to the run stream, not wait for a reopen.
         if header.status == "working" {
             self.refresh_open_session_transcript(&header.id, cx);
         } else if self.is_session_running(&header.id) {
             self.reconcile_stale_running(&header.id, cx);
+        }
+        cx.notify();
+    }
+
+    /// A header and a question card disagreeing is not proof either way:
+    /// headers travel apart from the run stream and can arrive out of order,
+    /// and a question answered on another device may only show up here. Ask
+    /// the server which questions are still open.
+    fn sync_pending_question(&mut self, session_id: &str, open: bool, cx: &mut Context<Self>) {
+        let has_card = self.pending_questions.contains_key(session_id);
+        if has_card == open || (!has_card && self.pane_showing_session(session_id).is_none()) {
+            return;
+        }
+        let client = self.client_for_session(session_id);
+        let session_id = session_id.to_string();
+        cx.spawn(async move |entity, cx| {
+            // The run stream usually brings the same news within a moment.
+            cx.background_executor().timer(QUESTION_SYNC_GRACE).await;
+            let settled = cx.update(|cx| {
+                entity.upgrade().is_none_or(|app| {
+                    app.read(cx).pending_questions.contains_key(&session_id) == open
+                })
+            });
+            if settled {
+                return;
+            }
+            let bootstrap = match client.sessions.get_bootstrap(&session_id, None).await {
+                Ok((bootstrap, _)) => bootstrap,
+                Err(err) => {
+                    log::debug!("Failed to check questions of {session_id}: {err:#}");
+                    return;
+                }
+            };
+            cx.update(|cx| {
+                if let Some(app) = entity.upgrade() {
+                    app.update(cx, |this, cx| {
+                        this.apply_server_questions(&session_id, &bootstrap.pending_questions, cx);
+                    });
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn apply_server_questions(
+        &mut self,
+        session_id: &str,
+        questions: &[console_proto::AskQuestionRequest],
+        cx: &mut Context<Self>,
+    ) {
+        let unanswered = || {
+            questions
+                .iter()
+                .filter(|q| !self.answered_question_ids.contains(&q.request_id))
+        };
+        let current = self.pending_questions.get(session_id);
+        if current.is_some_and(|card| unanswered().any(|q| q.request_id == card.request_id)) {
+            return;
+        }
+        let next = unanswered()
+            .next()
+            .map(console_core::AskQuestionRequest::from_proto);
+        if current.is_none() && next.is_none() {
+            return;
+        }
+        let restored = next.is_some();
+        self.set_pending_question_for_session(session_id, next);
+        self.clear_question_selected_for_session(session_id);
+        self.clear_question_inputs_for_session(session_id, cx);
+        if restored && let Some(pane_id) = self.pane_showing_session(session_id) {
+            self.transcript_for_pane(&pane_id)
+                .update(cx, |t, cx| t.pause_run_for_question(cx));
         }
         cx.notify();
     }
@@ -781,7 +910,9 @@ impl ConsoleDesktopApp {
                         let Some(detail) = detail else {
                             return;
                         };
+                        // A run waiting on a question is paused, not over.
                         if detail.header.status == "working"
+                            || this.pending_questions.contains_key(&session_id)
                             || !this.is_session_running(&session_id)
                             || this.current_run_token_for_session(&session_id) != run_token
                         {
@@ -804,11 +935,30 @@ impl ConsoleDesktopApp {
         session_id: &str,
         cx: &mut Context<Self>,
     ) {
+        // Same handoff as a local delete: capture the neighbour before the
+        // chat leaves the lists, so being shown it does not blank the pane.
+        let was_selected = self.selected_session_id.as_deref() == Some(session_id);
+        let replacement = (was_selected
+            || self.focused_session_id().as_deref() == Some(session_id))
+        .then(|| self.neighbour_session_id(session_id))
+        .flatten();
+        let closed = self.closed_chat(session_id);
         self.edit_server_sessions(env_id, |list| list.retain(|s| s.id != session_id));
         self.forget_session_caches(env_id, session_id);
         self.schedule_list_save(env_id, cx);
-        self.sweep_dead_workspaces(cx);
+        self.sweep_dead_workspaces(Some(closed), cx);
         self.refresh_dock_badge();
+        if was_selected
+            && let Some(next_id) = replacement
+            && self.selected_session_id.as_deref() != Some(next_id.as_str())
+            && self
+                .selected_session_id
+                .as_deref()
+                .is_none_or(|selected| selected == session_id)
+            && self.sessions_iter().any(|session| session.id == next_id)
+        {
+            self.select_and_open_session(next_id, cx);
+        }
         cx.notify();
     }
 }

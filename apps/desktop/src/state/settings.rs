@@ -21,15 +21,12 @@ impl ConsoleDesktopApp {
         self.selected_server_id = Some(server_id);
         self.save_persisted_environments();
         // Emptied rather than left showing the previous server's under the new
-        // name. Holding each server's copy side by side is not done.
-        self.providers = Rc::from([]);
+        // name. Only the model catalogs are held per server.
         self.usage_reports = None;
         self.usage_last_fetched = None;
         self.usage_loading = false;
         self.usage_stats = None;
         self.usage_stats_loading = false;
-        self.models_by_provider = Rc::new(std::collections::HashMap::new());
-        self.loading_models.clear();
         self.provider_credentials.update(cx, |creds, _| {
             creds.statuses.clear();
             creds.error = None;
@@ -185,7 +182,6 @@ impl ConsoleDesktopApp {
             integrations: self.integrations.clone(),
             chrome: self.chrome.clone(),
             update: self.update.clone(),
-            server_auth: self.server_auth.clone(),
             auth: self.auth.clone(),
             account: self.account.clone(),
         };
@@ -232,10 +228,11 @@ impl ConsoleDesktopApp {
         self.refresh_auth_status(cx);
         self.refresh_deleted_sessions(cx);
 
+        let server = self.settings_server_id();
         let client = self.client_for_selected_server();
         let settings_view = self.get_or_create_settings_view(tab, window, cx);
         settings_view.update(cx, |view, cx| {
-            view.set_tab(tab, client, cx);
+            view.set_tab(tab, server, client, cx);
         });
 
         self.settings_open = true;
@@ -293,7 +290,7 @@ impl ConsoleDesktopApp {
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(gpui::Bounds {
                 origin: point(px(180.0), px(160.0)),
-                size: size(px(620.0), px(490.0)),
+                size: size(px(620.0), px(560.0)),
             })),
             titlebar: Some(crate::window::titlebar_options(Some("New Project".into()))),
             ..Default::default()
@@ -303,24 +300,22 @@ impl ConsoleDesktopApp {
         let app_entity = cx.entity().downgrade();
 
         cx.defer(move |cx| {
-            let dialog_ref = std::cell::RefCell::new(None);
-            let handle = cx
-                .open_window(options, |window, cx| {
-                    let view = cx.new(|cx| NewProjectDialog::new(app_entity, window, cx));
-                    *dialog_ref.borrow_mut() = Some(view.downgrade());
-                    view
-                })
-                .ok();
+            let window_task = cx.open_window(options, |window, cx| {
+                cx.new(|cx| NewProjectDialog::new(app_entity, window, cx))
+            });
 
-            if let Some(h) = handle {
-                // The weak view lets the folder chooser report its choice back
-                // without the dialog having to hold a window handle.
-                let dialog_view = dialog_ref.borrow().clone();
-                entity.update(cx, |this, _cx| {
-                    this.new_project_dialog_handle = Some(h.into());
-                    this.new_project_dialog_view = dialog_view;
-                });
-            }
+            cx.spawn(async move |cx| {
+                if let Ok(h) = window_task.await {
+                    // The weak view lets the folder chooser report its choice back
+                    // without the dialog having to hold a window handle.
+                    let dialog_view = h.entity(cx).ok().map(|view| view.downgrade());
+                    entity.update(cx, |this, _cx| {
+                        this.new_project_dialog_handle = Some(h.into());
+                        this.new_project_dialog_view = dialog_view;
+                    });
+                }
+            })
+            .detach();
         });
     }
 
@@ -369,7 +364,7 @@ impl ConsoleDesktopApp {
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(gpui::Bounds {
                 origin: point(px(280.0), px(240.0)),
-                size: size(px(520.0), px(540.0)),
+                size: size(px(620.0), px(560.0)),
             })),
             titlebar: Some(crate::window::titlebar_options(Some(
                 "Choose a folder".into(),
@@ -380,69 +375,70 @@ impl ConsoleDesktopApp {
         let this_entity = cx.entity();
 
         cx.defer(move |cx| {
-            let handle = cx
-                .open_window(options, |window, cx| {
-                    let on_choose: Rc<dyn Fn(String, &mut Window, &mut App)> = {
-                        let dialog = dialog.clone();
-                        let app = app_entity.clone();
-                        Rc::new(move |path, window, cx| {
-                            if let Some(dialog) = dialog.upgrade() {
-                                dialog.update(cx, |this, cx| this.set_parent_dir(path, cx));
+            let window_task = cx.open_window(options, move |window, cx| {
+                let on_choose: Rc<dyn Fn(String, &mut Window, &mut App)> = {
+                    let dialog = dialog.clone();
+                    let app = app_entity.clone();
+                    Rc::new(move |path, window, cx| {
+                        if let Some(dialog) = dialog.upgrade() {
+                            dialog.update(cx, |this, cx| this.set_parent_dir(path, cx));
+                        }
+                        let dialog_handle = app.upgrade().and_then(|app| {
+                            app.update(cx, |this, _cx| {
+                                this.file_browser_window_handle = None;
+                                this.new_project_dialog_handle
+                            })
+                        });
+                        // Hand focus back to the dialog before removing this
+                        // window, and defer teardown out of event dispatch so
+                        // AppKit never invalidates TouchBar KVO on a dead key window.
+                        window.defer(cx, move |window, cx| {
+                            if let Some(handle) = dialog_handle {
+                                let _ = cx.update_window(handle, |_r, dialog_win, _c| {
+                                    dialog_win.activate_window()
+                                });
                             }
-                            let dialog_handle = app.upgrade().and_then(|app| {
-                                app.update(cx, |this, _cx| {
-                                    this.file_browser_window_handle = None;
-                                    this.new_project_dialog_handle
-                                })
-                            });
-                            // Hand focus back to the dialog before removing this
-                            // window, and defer teardown out of event dispatch so
-                            // AppKit never invalidates TouchBar KVO on a dead key window.
-                            window.defer(cx, move |window, cx| {
-                                if let Some(handle) = dialog_handle {
-                                    let _ = cx.update_window(handle, |_r, dialog_win, _c| {
-                                        dialog_win.activate_window()
-                                    });
-                                }
-                                window.remove_window();
-                            });
-                        })
-                    };
-
-                    let on_cancel: Rc<dyn Fn(&mut Window, &mut App)> = {
-                        let app = app_entity.clone();
-                        Rc::new(move |window, cx| {
-                            let dialog_handle = app.upgrade().and_then(|app| {
-                                app.update(cx, |this, _cx| {
-                                    this.file_browser_window_handle = None;
-                                    this.new_project_dialog_handle
-                                })
-                            });
-                            window.defer(cx, move |window, cx| {
-                                if let Some(handle) = dialog_handle {
-                                    let _ = cx.update_window(handle, |_r, dialog_win, _c| {
-                                        dialog_win.activate_window()
-                                    });
-                                }
-                                window.remove_window();
-                            });
-                        })
-                    };
-
-                    cx.new(|cx| {
-                        let mut browser =
-                            FileBrowser::new(client.clone(), on_choose, on_cancel, window, cx);
-                        browser.open(start_path.clone(), cx);
-                        browser
+                            window.remove_window();
+                        });
                     })
-                })
-                .ok();
+                };
 
-            if let Some(h) = handle {
-                this_entity.update(cx, |this, _cx| {
-                    this.file_browser_window_handle = Some(h.into());
-                });
-            }
+                let on_cancel: Rc<dyn Fn(&mut Window, &mut App)> = {
+                    let app = app_entity.clone();
+                    Rc::new(move |window, cx| {
+                        let dialog_handle = app.upgrade().and_then(|app| {
+                            app.update(cx, |this, _cx| {
+                                this.file_browser_window_handle = None;
+                                this.new_project_dialog_handle
+                            })
+                        });
+                        window.defer(cx, move |window, cx| {
+                            if let Some(handle) = dialog_handle {
+                                let _ = cx.update_window(handle, |_r, dialog_win, _c| {
+                                    dialog_win.activate_window()
+                                });
+                            }
+                            window.remove_window();
+                        });
+                    })
+                };
+
+                cx.new(|cx| {
+                    let mut browser =
+                        FileBrowser::new(client.clone(), on_choose, on_cancel, window, cx);
+                    browser.open(start_path.clone(), cx);
+                    browser
+                })
+            });
+
+            cx.spawn(async move |cx| {
+                if let Ok(h) = window_task.await {
+                    this_entity.update(cx, |this, _cx| {
+                        this.file_browser_window_handle = Some(h.into());
+                    });
+                }
+            })
+            .detach();
         });
     }
 

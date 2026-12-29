@@ -3,7 +3,8 @@ import { authed, signInRequired } from "../session.ts";
 import { account, directory } from "../stubs.ts";
 import { clientIp, EMAIL_RE, HOUR, limited, normEmail } from "./shared.ts";
 
-const invalidDisplayName = () => fail(400, "invalid_display_name", "Enter a display name (up to 80 characters).");
+const invalidDisplayName = () =>
+	fail(400, "invalid_display_name", "Enter a display name (up to 80 characters).");
 
 export async function signup(request: Request): Promise<Response> {
 	if (!(await directory().hit(`signup:${clientIp(request)}`, 10, HOUR))) return limited("sign-ups");
@@ -11,13 +12,16 @@ export async function signup(request: Request): Promise<Response> {
 	const email = normEmail(str(b.email));
 	const password = str(b.password);
 	const name = str(b.display_name).trim();
-	if (!EMAIL_RE.test(email) || email.length > 254) return fail(400, "invalid_email", "Enter a valid email address.");
-	if (password.length < 8 || password.length > 256) return fail(400, "invalid_password", "Password must be 8 to 256 characters.");
+	if (!EMAIL_RE.test(email) || email.length > 254)
+		return fail(400, "invalid_email", "Enter a valid email address.");
+	if (password.length < 8 || password.length > 256)
+		return fail(400, "invalid_password", "Password must be 8 to 256 characters.");
 	if (!name || name.length > 80) return invalidDisplayName();
 
 	const id = crypto.randomUUID();
 	const dir = directory();
-	if (!(await dir.claimEmail(email, id))) return fail(409, "email_taken", "An account with this email already exists.");
+	if (!(await dir.claimEmail(email, id)))
+		return fail(409, "email_taken", "An account with this email already exists.");
 	try {
 		return ok({ account: await account(id).create(id, email, password, name) }, 201);
 	} catch (e) {
@@ -51,6 +55,13 @@ export async function logout(request: Request): Promise<Response> {
 export async function me(request: Request): Promise<Response> {
 	const a = await authed(request);
 	if (!a) return signInRequired();
+	if (request.method === "DELETE") {
+		if (!(await directory().hit(`erase:${a.accountId}`, 10, HOUR))) return limited("attempts");
+		if (!(await account(a.accountId).erase(str((await readJson(request)).password))))
+			return fail(401, "invalid_credentials", "Password is incorrect.");
+		await directory().forget(a.accountId);
+		return ok({ ok: true });
+	}
 	if (request.method === "GET") return ok({ account: a.profile });
 	const name = await readName(request, "display_name");
 	return name ? ok({ account: await account(a.accountId).rename(name) }) : invalidDisplayName();

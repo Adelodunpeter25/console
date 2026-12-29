@@ -13,7 +13,7 @@ use std::rc::Rc;
 
 #[cfg(target_os = "macos")]
 use crate::browser::host::{HostCallbacks, HostContent, SystemWebviewHost as WebviewHost};
-use crate::chat::html::resolve_media_url_for_session;
+use crate::chat::html::{WheelHandler, resolve_media_url_for_session};
 use crate::markdown::file_links;
 use crate::markdown::render::TranscriptSelection;
 use crate::theme::Theme;
@@ -137,7 +137,9 @@ fn ensure_media_host(
     kind: MediaFileKind,
     url: &str,
     pages: u32,
+    on_wheel: Option<WheelHandler>,
     window: &mut Window,
+    cx: &mut App,
 ) -> Option<Rc<WebviewHost>> {
     if let Some(host) = MEDIA_HOSTS.with(|hosts| hosts.borrow().get(key).cloned()) {
         return Some(host);
@@ -157,7 +159,13 @@ fn ensure_media_host(
         on_nav_finish: Box::new(|| {}),
         on_nav_error: Box::new(|_| {}),
     };
-    let host = Rc::new(WebviewHost::create(window, content, callbacks).ok()?);
+    let mut native = WebviewHost::create(window, content, callbacks).ok()?;
+    // The webview consumes wheel events natively, so a local event monitor is
+    // the only way to hand them to the transcript.
+    if let Some(handler) = on_wheel {
+        native.install_wheel_forwarder(handler, cx.to_async());
+    }
+    let host = Rc::new(native);
     MEDIA_HOSTS.with(|hosts| {
         hosts.borrow_mut().insert(key.to_owned(), host.clone());
     });
@@ -170,6 +178,7 @@ fn inline_player(
     _pages: u32,
     path: &str,
     session_id: Option<&str>,
+    on_wheel: Option<WheelHandler>,
     theme: Theme,
     window: &mut Window,
     cx: &mut App,
@@ -195,7 +204,9 @@ fn inline_player(
     };
     #[cfg(target_os = "macos")]
     {
-        if let Some(host) = ensure_media_host(key, player_kind(kind), &url, _pages, window) {
+        if let Some(host) =
+            ensure_media_host(key, player_kind(kind), &url, _pages, on_wheel, window, cx)
+        {
             let guarded = host.clone();
             let paint_host = host.clone();
             let guard_key = key.to_owned();
@@ -253,7 +264,7 @@ fn inline_player(
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = (window, kind, url);
+        let _ = (window, kind, url, on_wheel);
         div()
             .w_full()
             .px(px(12.0))
@@ -270,6 +281,7 @@ fn inline_player(
 pub struct VisualCard {
     artifact: VisualArtifact,
     session_id: Option<String>,
+    on_wheel: Option<WheelHandler>,
     #[allow(dead_code)]
     row: String,
     #[allow(dead_code)]
@@ -284,6 +296,13 @@ impl VisualCard {
         self
     }
 
+    /// Called with vertical wheel deltas an inline media player could not use,
+    /// in pixels (positive scrolls down), so the transcript scrolls with it.
+    pub fn on_wheel(mut self, on_wheel: Option<WheelHandler>) -> Self {
+        self.on_wheel = on_wheel;
+        self
+    }
+
     pub fn new(
         row: impl Into<String>,
         artifact: VisualArtifact,
@@ -292,6 +311,7 @@ impl VisualCard {
         Self {
             artifact,
             session_id: None,
+            on_wheel: None,
             row: row.into(),
             selection,
         }
@@ -359,6 +379,7 @@ impl RenderOnce for VisualCard {
                                     pages.unwrap_or(1),
                                     &media_path,
                                     self.session_id.as_deref(),
+                                    self.on_wheel.clone(),
                                     theme,
                                     window,
                                     cx,

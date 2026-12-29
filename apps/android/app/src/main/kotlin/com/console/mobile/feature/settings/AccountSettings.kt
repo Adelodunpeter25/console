@@ -25,6 +25,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -104,6 +106,7 @@ fun AccountSettings(onBack: () -> Unit) {
     var refreshing by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var detail by remember { mutableStateOf<String?>(null) }
+    var showSkills by remember { mutableStateOf(false) }
     var job by remember { mutableStateOf<Job?>(null) }
     val scope = rememberCoroutineScope()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -123,10 +126,12 @@ fun AccountSettings(onBack: () -> Unit) {
                     runCatching { AppContainer.accountSync.sync() }
                     val newPending = runCatching { repo.pendingEnrollments() }.getOrNull()
                     val newDevices = runCatching { repo.devices() }.getOrNull()
+                    val newSkills = runCatching { repo.skills() }.getOrNull()
                     repo.overview.update { o ->
                         o.copy(
                             pending = newPending ?: o.pending,
                             devices = newDevices ?: o.devices,
+                            skills = newSkills ?: o.skills,
                             online = list.associate { it.id to o.online[it.id] },
                         )
                     }
@@ -171,6 +176,18 @@ fun AccountSettings(onBack: () -> Unit) {
         }
     }
     // A change on the details page needs a fresh list, past the window above.
+
+    if (showSkills) {
+        BackHandler { showSkills = false }
+        SkillsPage(
+            skills = overview.skills,
+            refreshing = refreshing,
+            onRefresh = { refresh(force = true, showSpinner = true) },
+            onBack = { showSkills = false },
+            onChanged = { refresh(force = true) },
+        )
+        return
+    }
 
     val open = servers.firstOrNull { it.id == detail }
     if (open != null) {
@@ -221,7 +238,20 @@ fun AccountSettings(onBack: () -> Unit) {
 
     ProvideHazeState { hazeState ->
         Box(modifier = Modifier.fillMaxSize().background(NewTheme.Background)) {
-            PullToRefreshBox(isRefreshing = refreshing, onRefresh = { refresh(force = true, showSpinner = true) }, modifier = Modifier.fillMaxSize()) {
+            val pullState = rememberPullToRefreshState()
+            PullToRefreshBox(
+                isRefreshing = refreshing,
+                onRefresh = { refresh(force = true, showSpinner = true) },
+                state = pullState,
+                indicator = {
+                    PullToRefreshDefaults.Indicator(
+                        state = pullState,
+                        isRefreshing = refreshing,
+                        modifier = Modifier.align(Alignment.TopCenter).padding(top = PageHeaderHeight),
+                    )
+                },
+                modifier = Modifier.fillMaxSize(),
+            ) {
                 Column(
                     modifier =
                         Modifier
@@ -249,6 +279,21 @@ fun AccountSettings(onBack: () -> Unit) {
                         servers.forEachIndexed { i, s ->
                             if (i > 0) SectionDivider()
                             ServerRow(server = s, online = online[s.id], onClick = { detail = s.id })
+                        }
+                    }
+
+                    val skillCount = overview.skills.skills.size
+                    Section("Skills") {
+                        Row(
+                            Modifier.fillMaxWidth().clickable { showSkills = true }.padding(horizontal = 18.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RowText(
+                                "Account skills",
+                                "$skillCount ${if (skillCount == 1) "skill" else "skills"} · on ${overview.skills.serversTotal} ${if (overview.skills.serversTotal == 1) "server" else "servers"}",
+                                modifier = Modifier.weight(1f),
+                            )
+                            Icon(TablerIcons.Outline.ChevronRight, contentDescription = null, tint = NewTheme.TextMuted, modifier = Modifier.size(20.dp))
                         }
                     }
 

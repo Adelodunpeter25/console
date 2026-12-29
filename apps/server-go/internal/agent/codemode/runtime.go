@@ -187,6 +187,17 @@ func (r *Runtime) SetCaller(caller Caller) {
 	r.caller = caller
 }
 
+// ReleaseCaller lets go of a finished run, whose tools, hub and replay frames
+// the runtime would otherwise keep alive until the session's next run. The
+// runtime and its variables stay, and a newer run's caller is left alone.
+func (r *Runtime) ReleaseCaller(caller Caller) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.caller == caller {
+		r.caller = nil
+	}
+}
+
 // WarnIfNew tells the model on its next call that earlier variables are gone.
 // The caller uses it when the conversation holds earlier scripts: their REPL
 // was then dropped by a server restart or to make room for other sessions.
@@ -196,6 +207,16 @@ func (r *Runtime) WarnIfNew() {
 	if r.evals == 0 {
 		r.notice = "[The REPL was restarted since your last script: variables and store() values from earlier calls are gone.]"
 	}
+}
+
+// Fresh reports whether no script has run in this REPL yet, so the caller can
+// warn the model in the request tail, before it writes a script that assumes
+// state from an earlier REPL. The caller uses it when the conversation holds
+// earlier scripts.
+func (r *Runtime) Fresh() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.evals == 0
 }
 
 // Reset clears session-scoped store variables and rebuilds the kernel.
@@ -245,6 +266,9 @@ func (r *Runtime) Eval(ctx context.Context, code string, timeout time.Duration) 
 		var kernelErr *jskernel.Error
 		if errors.As(evalErr, &kernelErr) {
 			msg = kernelErr.Report()
+		}
+		if strings.Contains(msg, " is not defined") && strings.Contains(msg, "ReferenceError") {
+			msg += "\n[Variables exist only if the script that declared them ran to its first error: a script that failed to parse defined nothing. Declare it again, or inline the value.]"
 		}
 		if notice != "" {
 			msg = notice + "\n\n" + msg

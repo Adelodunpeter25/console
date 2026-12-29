@@ -28,6 +28,12 @@ type contextCache struct {
 // model window) yields a zero snapshot, never an error for missing rows —
 // callers map unknown sessions to 404 themselves.
 func (s *Service) ContextUsage(ctx context.Context, sessionID string) (loop.ContextSnapshot, error) {
+	return s.contextUsage(ctx, sessionID, nil)
+}
+
+// contextUsage measures history, the agent-facing conversation, when the caller
+// holds it, and reads the stored one otherwise.
+func (s *Service) contextUsage(ctx context.Context, sessionID string, history []any) (loop.ContextSnapshot, error) {
 	header, err := s.sessions.Header(sessionID)
 	if err != nil {
 		return loop.ContextSnapshot{}, err
@@ -49,19 +55,23 @@ func (s *Service) ContextUsage(ctx context.Context, sessionID string) (loop.Cont
 		Cwd:   header.Cwd,
 		Model: header.ModelID,
 	})
-	history, err := s.LoadHistory(sessionID)
-	if err != nil {
-		return loop.ContextSnapshot{}, err
+	if history == nil {
+		stored, err := s.LoadHistory(sessionID, withoutImages)
+		if err != nil {
+			return loop.ContextSnapshot{}, err
+		}
+		// Materialize so the estimate sees what the provider gets and shares the
+		// checkpoint's representation (PreTurn runs on materialized history).
+		history = loop.MaterializeHistory(stored)
 	}
-	// Materialize so the estimate sees what the provider gets and shares the
-	// checkpoint's representation (PreTurn runs on materialized history).
 	// Resolve — not Apply — because a read-only meter must never drop the
 	// checkpoint: doing so re-compacted the full history every turn.
-	history = loop.MaterializeHistory(history)
 	trustFrom := 0
 	cp := s.checkpoint(sessionID)
 	if compacted, ok := cp.Resolve(history); ok {
 		history, trustFrom = compacted, cp.PrefixLen()
+	} else {
+		history = compaction.Expand(history)
 	}
 	defs := tools.NewRegistry(tools.DefaultTools()...).Definitions()
 	est := compaction.ContextTokens(history, trustFrom, prompt.SystemPrompt, defs)
@@ -98,9 +108,10 @@ func (s *Service) invalidateContextCache(sessionID string) {
 }
 
 // broadcastContextUsage recomputes (or reuses) the snapshot and pushes it to
-// subscribers. Best-effort: a context frame must never fail a turn.
-func (s *Service) broadcastContextUsage(ctx context.Context, sessionID string, hub *Hub) {
-	snap, err := s.ContextUsage(ctx, sessionID)
+// subscribers. history is the run's own conversation, so the chat is not read
+// back from storage. Best-effort: a context frame must never fail a turn.
+func (s *Service) broadcastContextUsage(ctx context.Context, sessionID string, hub *Hub, history []any) {
+	snap, err := s.contextUsage(ctx, sessionID, history)
 	if err != nil {
 		return
 	}

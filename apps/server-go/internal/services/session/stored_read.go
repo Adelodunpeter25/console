@@ -3,6 +3,7 @@ package session
 
 import (
 	"database/sql"
+	"errors"
 	"log/slog"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/msgparts"
@@ -20,9 +21,24 @@ type StoredSplit struct {
 	Parts     []msgparts.Part
 }
 
+// SplitQuery narrows what LoadSplit reads. The zero value is the whole chat.
+type SplitQuery struct {
+	// AfterID skips everything up to and including this message.
+	AfterID string
+	// RecentPrompts reads only from the nth newest user row on.
+	RecentPrompts int64
+	// Images reads the image files. Without it an image's data is only its
+	// reference, enough to count images but not to send them.
+	Images bool
+}
+
+// ErrMessageGone is returned when the message a read should start after is no
+// longer stored.
+var ErrMessageGone = errors.New("message is no longer stored")
+
 // LoadSplit reads messages in chronological order (oldest first) with their parts
-// hydrated from the database and image store, bypassing JSON reconstruction.
-func (s *Service) LoadSplit(sessionID string) ([]StoredSplit, error) {
+// from the database and image store, bypassing JSON reconstruction.
+func (s *Service) LoadSplit(sessionID string, q SplitQuery) ([]StoredSplit, error) {
 	rows, err := s.manager.Global().Query(`
 		SELECT id, project_id, deleted_at FROM sessions WHERE id = ?`, sessionID)
 	if err != nil {
@@ -53,9 +69,24 @@ func (s *Service) LoadSplit(sessionID string) ([]StoredSplit, error) {
 		return nil, err
 	}
 
+	var from int64
+	if q.AfterID != "" {
+		err := conn.QueryRow(`SELECT rowid + 1 FROM messages WHERE id = ?`, q.AfterID).Scan(&from)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrMessageGone
+		}
+		if err != nil {
+			return nil, err
+		}
+	} else if q.RecentPrompts > 0 {
+		if from, _, err = turnLowerBound(conn, q.RecentPrompts, 0); err != nil {
+			return nil, err
+		}
+	}
+
 	// Read chronological order (oldest first) for history replay.
 	msgRows, err := conn.Query(
-		`SELECT COALESCE(skeleton, ''), split_state, created_at, rowid, id, role FROM messages ORDER BY rowid ASC`)
+		`SELECT COALESCE(skeleton, ''), split_state, created_at, rowid, id, role FROM messages WHERE rowid >= ? ORDER BY rowid ASC`, from)
 	if err != nil {
 		return nil, err
 	}
@@ -103,7 +134,9 @@ func (s *Service) LoadSplit(sessionID string) ([]StoredSplit, error) {
 	out := make([]StoredSplit, len(fetched))
 	for i, r := range fetched {
 		pList := partsByID[r.id]
-		if len(pList) > 0 {
+		if !q.Images {
+			refOnlyImages(pList)
+		} else if len(pList) > 0 {
 			if err := images.hydrate(pList); err != nil {
 				slog.Error("load split: hydrating image files failed", "session", sessionID, "message", r.id, "error", err)
 			}

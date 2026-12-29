@@ -283,6 +283,8 @@ internal fun RunActivityGroupItem(
     }
 }
 
+private const val RECONNECTING_LABEL_DELAY_MS = 2_000L
+
 @Composable
 fun WorkingFooterRow(
     startedAt: Long?,
@@ -294,6 +296,15 @@ fun WorkingFooterRow(
         while (true) {
             delay(1000)
             now = System.currentTimeMillis()
+        }
+    }
+    // Most drops are over at once; naming those would only flicker.
+    var longDrop by remember { mutableStateOf(false) }
+    LaunchedEffect(reconnecting) {
+        longDrop = false
+        if (reconnecting) {
+            delay(RECONNECTING_LABEL_DELAY_MS)
+            longDrop = true
         }
     }
     val elapsed = if (startedAt != null) (now - startedAt).coerceAtLeast(0L) else 0L
@@ -321,7 +332,7 @@ fun WorkingFooterRow(
         )
         Spacer(Modifier.width(8.dp))
         Text(
-            if (reconnecting) "Reconnecting… still working" else "Working for ${formatDurationMs(elapsed)}",
+            if (reconnecting && longDrop) "Reconnecting… still working" else "Working for ${formatDurationMs(elapsed)}",
             color = NewTheme.TextPrimary,
             fontSize = 12.5.sp,
             fontWeight = FontWeight.SemiBold,

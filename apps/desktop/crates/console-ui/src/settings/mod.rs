@@ -7,6 +7,7 @@ pub mod deleted_chats_page;
 pub mod github_section;
 pub mod integrations_page;
 pub mod keybindings_page;
+pub mod kit;
 pub mod mcp_modal;
 pub mod mcp_page;
 pub mod modal;

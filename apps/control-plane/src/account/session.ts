@@ -10,7 +10,9 @@ export function sessionToken(request: Request) {
 	return accountId && sessionId && secret ? { accountId, sessionId, secret } : undefined;
 }
 
-export async function authed(request: Request): Promise<{ profile: Profile; accountId: string; sessionId: string } | undefined> {
+export async function authed(
+	request: Request,
+): Promise<{ profile: Profile; accountId: string; sessionId: string } | undefined> {
 	const token = sessionToken(request);
 	if (!token) return undefined;
 	const profile = await account(token.accountId).authenticate(token.sessionId, token.secret);

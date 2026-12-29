@@ -13,6 +13,7 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/automations"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/background"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/jskernel"
+	promptsvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/prompt"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/webhooks"
 )
 
@@ -26,6 +27,7 @@ type Manager struct {
 	sessions       *services.SessionService
 	projects       *projectssvc.ProjectService
 	automations    *automations.Service
+	savedPrompts   *promptsvc.Service
 	webhooks       *webhooks.Service
 	webhookBaseURL func() string
 	active         func(string) bool
@@ -84,6 +86,20 @@ func (m *Manager) automationStore() *automations.Service {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.automations
+}
+
+// SetSavedPrompts attaches the store behind console.savedPrompt.*. Nil (never
+// set, or tests) leaves the methods reporting unavailable.
+func (m *Manager) SetSavedPrompts(store *promptsvc.Service) {
+	m.mu.Lock()
+	m.savedPrompts = store
+	m.mu.Unlock()
+}
+
+func (m *Manager) savedPromptStore() *promptsvc.Service {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.savedPrompts
 }
 
 // SetWebhooks attaches the store behind console.webhooks.*.
@@ -183,6 +199,7 @@ func (m *Manager) sessionRuntime(sessionID, projectID, cwd string) (*Runtime, er
 		runtime.work = m.backgroundWork()
 		runtime.settled = m.settledFn()
 		runtime.automations = m.automationStore()
+		runtime.savedPrompts = m.savedPromptStore()
 		runtime.webhooks = m.webhookStore()
 		runtime.webhookBaseURL = m.webhookBaseURLFn()
 		runtime.SetCancel(m.Stopped)

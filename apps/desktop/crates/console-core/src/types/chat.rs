@@ -62,7 +62,10 @@ impl Turn {
                     Event::Thinking(text) => Some(ActivityEvent::Thinking { id: event.id, text }),
                     Event::Text(text) => Some(ActivityEvent::Text { id: event.id, text }),
                     Event::ToolCall(rc) => {
-                        let call = ToolCall::from_proto(rc.call.as_ref()?);
+                        let mut call = ToolCall::from_proto(rc.call.as_ref()?);
+                        if rc.arguments_size > 0 {
+                            call.arguments_message_id = Some(rc.call_message_id.clone());
+                        }
                         let result = rc.result.as_ref().map(|r| {
                             let mut result = ToolResult::from_proto(r);
                             result.omitted_size = rc.result_size;

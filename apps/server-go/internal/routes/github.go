@@ -21,7 +21,7 @@ func RegisterGitHubRoutes(app *fiber.App) {
 	h.Get("/repos", func(c fiber.Ctx) error {
 		// A nil client lets ListRepos apply its default timeout; tests point
 		// APIBase at an httptest server, so no injection is needed here.
-		repos, err := github.ListRepos(c.Context(), nil)
+		repos, err := github.ListRepos(c.Context(), nil, fiber.Query[int](c, "page"))
 		switch {
 		case err == nil:
 		case errors.Is(err, github.ErrNotConnected), errors.Is(err, github.ErrInvalidToken):

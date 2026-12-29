@@ -3,24 +3,45 @@ package pullrequest
 import (
 	"context"
 	"database/sql"
+	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/providers/github"
 )
 
 // watchInterval is how often the watcher re-reads every PR linked to a
 // session. Merges made outside this server (GitHub's UI, gh, other agents)
 // change no server state, so polling is the only way the linked-session
-// events behind the chat chips can fire. Each read rides the shared 30s
-// cache, so the cost is at most one GitHub round trip per linked PR per
-// interval.
+// events behind the chat chips can fire. Only open PRs are read every time, and
+// github.PRStatesMax of them share one request.
 const watchInterval = time.Minute
+
+// watchIdleInterval is how often a PR that is closed, or that GitHub does not
+// show us, is read again. A merged one never changes back.
+const watchIdleInterval = 10 * time.Minute
 
 // prWatchKey identifies one linked PR.
 type prWatchKey struct {
 	owner, repo string
 	number      uint32
+}
+
+type prWatchState struct {
+	state string
+	at    time.Time
+}
+
+func (w prWatchState) due() bool {
+	switch w.state {
+	case "merged":
+		return false
+	case "open":
+		return true
+	}
+	return time.Since(w.at) >= watchIdleInterval
 }
 
 // StartWatcher publishes session_pull_requests events when a linked PR's
@@ -35,7 +56,7 @@ func (s *Service) StartWatcher() func() {
 	go func() {
 		defer crashreport.Recover()
 		defer close(done)
-		seen := map[prWatchKey]string{}
+		seen := map[prWatchKey]prWatchState{}
 		s.watchOnce(seen, false)
 		ticker := time.NewTicker(watchInterval)
 		defer ticker.Stop()
@@ -59,8 +80,9 @@ func (s *Service) StartWatcher() func() {
 
 // watchOnce reads every distinct non-dismissed link and publishes for the PRs
 // whose state moved since the last pass.
-func (s *Service) watchOnce(seen map[prWatchKey]string, first bool) {
-	if _, err := prToken(); err != nil {
+func (s *Service) watchOnce(seen map[prWatchKey]prWatchState, first bool) {
+	token, err := prToken()
+	if err != nil {
 		// Not connected to GitHub: nothing to watch.
 		return
 	}
@@ -82,26 +104,43 @@ func (s *Service) watchOnce(seen map[prWatchKey]string, first bool) {
 			delete(seen, key)
 		}
 	}
-	if len(links) == 0 {
-		return
+	due := links[:0]
+	for _, link := range links {
+		if known, ok := seen[link]; !ok || known.due() {
+			due = append(due, link)
+		}
 	}
+	// Least recently read first, so a pass that runs out of time or hits an
+	// error does not leave the same PRs unread every time.
+	slices.SortStableFunc(due, func(a, b prWatchKey) int { return seen[a].at.Compare(seen[b].at) })
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	for _, link := range links {
-		detail, err := s.Detail(ctx, link.owner, link.repo, link.number)
+	for batch := range slices.Chunk(due, github.PRStatesMax) {
+		refs := make([]github.PRRef, len(batch))
+		for i, link := range batch {
+			refs[i] = github.PRRef{Owner: link.owner, Repo: link.repo, Number: link.number}
+		}
+		states, err := github.FetchPRStates(ctx, token, refs)
 		if err != nil {
-			continue
+			slog.Debug("read linked pull request states", "error", err)
+			return
 		}
-		state := detail.Summary.State
-		key := prWatchKey{link.owner, link.repo, link.number}
-		prior, tracked := seen[key]
-		seen[key] = state
-		if first || !tracked || prior == state {
-			continue
+		for i, link := range batch {
+			prior, tracked := seen[link]
+			state := states[i]
+			if state == "" {
+				// Briefly unreadable; keep the known state to compare against.
+				state = prior.state
+			}
+			seen[link] = prWatchState{state: state, at: time.Now()}
+			if first || !tracked || prior.state == "" || prior.state == state {
+				continue
+			}
+			// Wake every session holding a chip for this PR; the refetch must
+			// not land on a detail cached before the change.
+			s.invalidate(link.owner, link.repo)
+			s.publishLinkedSessions(link.owner, link.repo, link.number)
 		}
-		// Wake every session holding a chip for this PR. The refetch
-		// lands on the detail just cached, so it reads the new state.
-		s.publishLinkedSessions(link.owner, link.repo, link.number)
 	}
 }
 

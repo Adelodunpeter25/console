@@ -39,8 +39,8 @@ func TestMcpRowsProtoMatchFixtures(t *testing.T) {
 		Auth:          &consolev1.McpAuth{Type: "static", TokenRef: &tokenRef},
 		TierOverrides: map[string]string{"read": "write"},
 		Enabled:       &enabled,
-		CreatedAt:     1700000000000, UpdatedAt: 1700000000001,
-		Status: "connected", ToolCount: 2,
+		KeepAlive:     &enabled,
+		Status:        "connected", ToolCount: 2,
 		Tools: []*consolev1.McpTool{
 			{Name: "t1", Description: strPtr("d1")},
 			{Name: "t2"},
@@ -65,11 +65,6 @@ func TestMcpRowsProtoMatchFixtures(t *testing.T) {
 	if !strings.Contains(string(encoded), `"enabled":false`) {
 		t.Fatalf("enabled:false must stay: %s", encoded)
 	}
-	// int64 timestamps encode as protojson strings (accepted wire change;
-	// neither client reads them).
-	if !strings.Contains(string(encoded), `"createdAt":"1700000000000"`) {
-		t.Fatalf("timestamps must be strings: %s", encoded)
-	}
 	var _ proto.Message = full
 }
 
@@ -81,7 +76,7 @@ func TestMcpDetailProtoMatchesFixture(t *testing.T) {
 		Url:     strPtr("https://mcp.example"),
 		Env:     map[string]string{"REGION": "eu"},
 		Auth:    &consolev1.McpAuth{Type: "static", TokenRef: &tokenRef},
-		Enabled: &enabled, CreatedAt: 1700000000000, UpdatedAt: 1700000000001,
+		Enabled: &enabled, KeepAlive: &enabled,
 	}
 	configRaw, err := protojson.Marshal(config)
 	if err != nil {

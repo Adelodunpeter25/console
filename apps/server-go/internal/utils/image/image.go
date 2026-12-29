@@ -130,6 +130,19 @@ func Fit(raw []byte, mime string) (Payload, error) {
 	return Payload{}, fmt.Errorf("image is too large to fit the %d byte base64 budget", MaxBase64)
 }
 
+// Smaller returns data as a JPEG when that takes fewer bytes, else unchanged.
+// Photos shrink a lot; text and flat colors stay smaller as PNG.
+func Smaller(data []byte, mime string) ([]byte, string) {
+	img, _, err := image.Decode(bytes.NewReader(data))
+	if err != nil {
+		return data, mime
+	}
+	if jpg, err := encodeJPEG(img); err == nil && len(jpg) < len(data) {
+		return jpg, "image/jpeg"
+	}
+	return data, mime
+}
+
 func scaleImage(src image.Image, w, h int) *image.RGBA {
 	dst := image.NewRGBA(image.Rect(0, 0, w, h))
 	draw.CatmullRom.Scale(dst, dst.Bounds(), src, src.Bounds(), draw.Over, nil)

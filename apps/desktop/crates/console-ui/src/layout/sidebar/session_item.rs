@@ -293,7 +293,11 @@ impl RenderOnce for SidebarSessionItem {
                 .tooltip(Tooltip::text("Snoozed"))
                 .child(app_icon(IconName::Clock, 15.0, theme.text_tertiary))
                 .into_any_element(),
-            sidebar::RowStatus::Quiet => status_slot().into_any_element(),
+            sidebar::RowStatus::Quiet => status_slot()
+                .id(status_id())
+                .tooltip(Tooltip::text(if settled { "Settled" } else { "Idle" }))
+                .child(div().size(px(8.0)).rounded_full().bg(theme.text_tertiary))
+                .into_any_element(),
         };
 
         let title = if let Some(rename_input) = rename_input {

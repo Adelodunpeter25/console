@@ -318,13 +318,15 @@ func browserCatalog() []browserMethodDef {
 			sample:  `{role: "textbox", name: "Search", text: "pixel", submit: true}`,
 		},
 		{
-			name: "waitFor", description: "Wait until a CSS selector, visible text or URL substring appears; returns {ok, url, title}.",
+			name: "waitFor", description: "Wait until a CSS selector, visible text or URL substring appears (all given conditions must hold); networkIdle waits for requests to settle, response waits for a request whose URL contains the value. Returns {ok, url, title}.",
 			args: map[string]browserArgSpec{
-				"selector":  arg("string", "CSS selector to wait for"),
-				"text":      arg("string", "visible page text to wait for"),
-				"url":       arg("string", "URL substring to wait for"),
-				"timeoutMs": arg("integer", "wait budget, default 10000, max 60000"),
-				"tabId":     arg("string", "target tab id"),
+				"selector":    arg("string", "CSS selector to wait for"),
+				"text":        arg("string", "visible page text to wait for"),
+				"url":         arg("string", "URL substring to wait for"),
+				"networkIdle": arg("boolean", "wait until no requests are in flight for a short quiet window"),
+				"response":    arg("string", "wait for a completed request whose URL contains this (must arrive after the wait starts)"),
+				"timeoutMs":   arg("integer", "wait budget, default 10000, max 60000"),
+				"tabId":       arg("string", "target tab id"),
 			},
 			handler: (*JSRuntime).waitFor,
 			sample:  `{selector: ".result", timeoutMs: 10000}`,
@@ -363,8 +365,45 @@ func browserCatalog() []browserMethodDef {
 			sample:  `{script: "document.title"}`,
 		},
 		{
-			name: "screenshot", description: "Capture the target tab as a PNG; make it the final expression so the image is attached.",
-			args:    map[string]browserArgSpec{"tabId": arg("string", "target tab id")},
+			name: "network", description: "Read completed requests captured since page load: method, url, status, headers (credentials redacted), timing. failed:true means a transport failure (no response); HTTP errors have status>=400 with failed absent. Pass next from a previous read as since to poll incrementally; results are {tabId, items, next, dropped, gap?}.",
+			args: map[string]browserArgSpec{
+				"since":       arg("integer", "cursor from a previous read (its next); omit to read from the start"),
+				"urlContains": arg("string", "only requests whose URL contains this"),
+				"status":      arg("integer", "exact status (404) or hundred class (400 for 400-499)"),
+				"limit":       arg("integer", "maximum entries, default 100, max 500"),
+				"tabId":       arg("string", "target tab id"),
+			},
+			handler: (*JSRuntime).network,
+			sample:  `{status: 404}`,
+		},
+		{
+			name: "console", description: "Read console output and uncaught page errors captured since page load, oldest first. Pass next from a previous read as since to poll incrementally. Returns {tabId, items: [{seq, level, text}], next, dropped, gap?}. Failed actions also surface page errors automatically as Notes.",
+			args: map[string]browserArgSpec{
+				"since": arg("integer", "cursor from a previous read (its next); omit to read from the start"),
+				"level": arg("string", "minimum level: log, info, warning, error"),
+				"limit": arg("integer", "maximum entries, default 100, max 500"),
+				"tabId": arg("string", "target tab id"),
+			},
+			handler: (*JSRuntime).consoleLog,
+			sample:  `{level: "error"}`,
+		},
+		{
+			name: "performance", description: "Read navigation timing, Web Vitals (LCP/CLS/INP/long tasks, buffered from page load) and resources sorted slowest-first. Returns {timing, vitals, resources, bufferErrors}.",
+			args: map[string]browserArgSpec{
+				"urlContains": arg("string", "only resources whose URL contains this"),
+				"minStatus":   arg("integer", "only resources with status at least this (404 shows failures; 0 = any)"),
+				"limit":       arg("integer", "maximum resources, default 100, max 500"),
+				"tabId":       arg("string", "target tab id"),
+			},
+			handler: (*JSRuntime).performance,
+			sample:  `{minStatus: 404}`,
+		},
+		{
+			name: "screenshot", description: "Capture the target tab as an image; fullPage captures beyond the viewport. Make it the final expression so the image is attached.",
+			args: map[string]browserArgSpec{
+				"fullPage": arg("boolean", "capture the full page height, not just the viewport"),
+				"tabId":    arg("string", "target tab id"),
+			},
 			handler: (*JSRuntime).screenshot,
 		},
 		{
@@ -530,8 +569,6 @@ func browserScore(def browserMethodDef, query string) int {
 			score += 3
 		case strings.Contains(desc, word) || strings.Contains(args, word):
 			score++
-		default:
-			return 0
 		}
 	}
 	return score
@@ -1012,7 +1049,7 @@ func (r *JSRuntime) query(ctx context.Context, args map[string]any) (any, error)
 	return decoded, nil
 }
 
-// screenshot captures the target tab's visible viewport and returns the PNG
+// screenshot captures the target tab's visible viewport and returns it
 // as an image object. jskernel promotes image-shaped objects in the completion
 // to provider image parts, so the model receives the picture, not base64 text.
 func (r *JSRuntime) screenshot(ctx context.Context, args map[string]any) (any, error) {
@@ -1020,7 +1057,7 @@ func (r *JSRuntime) screenshot(ctx context.Context, args map[string]any) (any, e
 	if err != nil {
 		return nil, err
 	}
-	res, err := r.callAction(ctx, tools.BrowserActionRequest{Action: "screenshot", TabID: row.ID})
+	res, err := r.callAction(ctx, tools.BrowserActionRequest{Action: "screenshot", TabID: row.ID, FullPage: argBoolOr(args, "fullPage", false)})
 	if err != nil {
 		return nil, err
 	}
@@ -1041,9 +1078,85 @@ func (r *JSRuntime) screenshot(ctx context.Context, args map[string]any) (any, e
 		"image": map[string]any{
 			"type":     "image",
 			"data":     res.ImageBase64,
-			"mimeType": "image/png",
+			"mimeType": res.ImageMime,
 		},
 	}, nil
+}
+
+// network reads completed requests from the tab buffer. Args are validated
+// here; the buffer logic lives in the browser manager.
+func (r *JSRuntime) network(ctx context.Context, args map[string]any) (any, error) {
+	row, err := r.resolveTarget(ctx, argStringOr(args, "tabId", ""))
+	if err != nil {
+		return nil, err
+	}
+	res, err := r.callAction(ctx, tools.BrowserActionRequest{
+		Action: "network", TabID: row.ID,
+		Since:       argIntOr(args, "since", 0),
+		URLContains: argStringOr(args, "urlContains", ""),
+		Status:      int(argIntOr(args, "status", 0)),
+		Limit:       int(argIntOr(args, "limit", 0)),
+	})
+	if err != nil {
+		return nil, err
+	}
+	return parseDebugJSON(res.Result)
+}
+
+// consoleLog reads console output and uncaught page errors from the tab buffer.
+func (r *JSRuntime) consoleLog(ctx context.Context, args map[string]any) (any, error) {
+	row, err := r.resolveTarget(ctx, argStringOr(args, "tabId", ""))
+	if err != nil {
+		return nil, err
+	}
+	level, err := argStringStrict(args, "level", "")
+	if err != nil {
+		return nil, jskernel.Errorf("browser.console %v", err)
+	}
+	switch strings.ToLower(strings.TrimSpace(level)) {
+	case "", "log", "debug", "trace", "info", "warning", "warn", "error", "exception":
+	default:
+		return nil, jskernel.Errorf("browser.console {level} must be one of log, info, warning, error; got %q", level)
+	}
+	res, err := r.callAction(ctx, tools.BrowserActionRequest{
+		Action: "console", TabID: row.ID,
+		Since: argIntOr(args, "since", 0),
+		Level: level,
+		Limit: int(argIntOr(args, "limit", 0)),
+	})
+	if err != nil {
+		return nil, err
+	}
+	return parseDebugJSON(res.Result)
+}
+
+// parseDebugJSON decodes a network/console payload. On bad JSON it returns
+// the raw text so the model still sees something useful.
+// performance reads timing/vitals/resources via the manager, which
+// filters resources itself so raw entries never cross evaluate.
+func (r *JSRuntime) performance(ctx context.Context, args map[string]any) (any, error) {
+	row, err := r.resolveTarget(ctx, argStringOr(args, "tabId", ""))
+	if err != nil {
+		return nil, err
+	}
+	res, err := r.callAction(ctx, tools.BrowserActionRequest{
+		Action: "performance", TabID: row.ID,
+		URLContains: argStringOr(args, "urlContains", ""),
+		Status:      int(argIntOr(args, "minStatus", 0)),
+		Limit:       int(argIntOr(args, "limit", 0)),
+	})
+	if err != nil {
+		return nil, err
+	}
+	return parseDebugJSON(res.Result)
+}
+
+func parseDebugJSON(raw string) (any, error) {
+	var out map[string]any
+	if err := json.Unmarshal([]byte(raw), &out); err != nil {
+		return raw, nil
+	}
+	return out, nil
 }
 
 // evaluate runs JavaScript in the target page through the low-level
@@ -1061,7 +1174,12 @@ func (r *JSRuntime) evaluate(ctx context.Context, args map[string]any) (any, err
 	}
 	res, err := r.callAction(ctx, tools.BrowserActionRequest{Action: "run_js", TabID: row.ID, Script: script})
 	if err != nil {
-		return nil, err
+		// callAction wraps as "browser.run_js failed: ..."; the page message
+		// is already cleaned manager-side, so unwrap it and drop any host
+		// remnant that survived (agent-browser glyph, eval frames).
+		msg := strings.TrimPrefix(err.Error(), "browser.run_js failed: ")
+		msg = cleanEvalMessage(msg)
+		return nil, jskernel.Errorf("%s", msg)
 	}
 	return res.Result, nil
 }
@@ -1229,8 +1347,16 @@ func (r *JSRuntime) waitFor(ctx context.Context, args map[string]any) (any, erro
 	selector := argStringOr(args, "selector", "")
 	text := argStringOr(args, "text", "")
 	url := argStringOr(args, "url", "")
-	if selector == "" && text == "" && url == "" {
-		return nil, jskernel.Errorf("browser.waitFor needs at least one of {selector}, {text} or {url}")
+	networkIdle, err := argBoolStrict(args, "networkIdle", false)
+	if err != nil {
+		return nil, jskernel.Errorf("browser.waitFor %v", err)
+	}
+	response, err := argStringStrict(args, "response", "")
+	if err != nil {
+		return nil, jskernel.Errorf("browser.waitFor %v", err)
+	}
+	if selector == "" && text == "" && url == "" && !networkIdle && response == "" {
+		return nil, jskernel.Errorf("browser.waitFor needs at least one of {selector}, {text}, {url}, {networkIdle} or {response}")
 	}
 	timeoutMs := int(argIntOr(args, "timeoutMs", defaultWaitTimeoutMs))
 	if timeoutMs <= 0 {
@@ -1241,7 +1367,7 @@ func (r *JSRuntime) waitFor(ctx context.Context, args map[string]any) (any, erro
 	}
 	if _, err := r.callAction(ctx, tools.BrowserActionRequest{
 		Action: "wait_for", TabID: row.ID, Selector: selector, Text: text,
-		URLContains: url, TimeoutMs: timeoutMs,
+		URLContains: url, TimeoutMs: timeoutMs, WaitNetworkIdle: networkIdle, WaitResponse: response,
 	}); err != nil {
 		return nil, err
 	}
@@ -1774,6 +1900,71 @@ func argStringOr(args map[string]any, key, fallback string) string {
 		}
 	}
 	return fallback
+}
+
+// cleanEvalMessage reduces an evaluate failure to its first meaningful
+// line: host prefixes and stack frames stripped, page text kept.
+func cleanEvalMessage(msg string) string {
+	for _, line := range strings.Split(msg, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		if strings.HasPrefix(line, "at ") && (strings.Contains(line, "eval") || strings.Contains(line, "init") || strings.Contains(line, ".js") || strings.Contains(line, "<anonymous>")) {
+			continue
+		}
+		for {
+			stripped := false
+			for _, p := range []string{"✗ Evaluation error: ", "Evaluation error: ", "✗ ", "Error: ", "SyntaxError: ", "TypeError: ", "ReferenceError: "} {
+				if strings.HasPrefix(line, p) {
+					line = strings.TrimSpace(strings.TrimPrefix(line, p))
+					stripped = true
+				}
+			}
+			if !stripped {
+				break
+			}
+		}
+		if line != "" {
+			if len(line) > 500 {
+				line = line[:500]
+			}
+			return line
+		}
+	}
+	msg = strings.TrimSpace(msg)
+	if len(msg) > 500 {
+		msg = msg[:500]
+	}
+	return msg
+}
+
+// argBoolStrict requires a real boolean when the key is present, so a
+// mistyped value ("yes", 1) names the argument instead of silently
+// degrading to the fallback.
+func argBoolStrict(args map[string]any, key string, fallback bool) (bool, error) {
+	value, ok := args[key]
+	if !ok {
+		return fallback, nil
+	}
+	b, ok := value.(bool)
+	if !ok {
+		return false, fmt.Errorf("%q must be a boolean", key)
+	}
+	return b, nil
+}
+
+// argStringStrict requires a string when the key is present.
+func argStringStrict(args map[string]any, key string, fallback string) (string, error) {
+	value, ok := args[key]
+	if !ok {
+		return fallback, nil
+	}
+	s, ok := value.(string)
+	if !ok {
+		return "", fmt.Errorf("%q must be a string", key)
+	}
+	return s, nil
 }
 
 func argBoolOr(args map[string]any, key string, fallback bool) bool {

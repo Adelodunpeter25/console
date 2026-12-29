@@ -10,8 +10,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -27,12 +29,14 @@ import androidx.compose.ui.unit.sp
 import com.console.mobile.data.model.displayName
 import com.console.mobile.data.model.isConnected
 import com.console.mobile.data.model.needsAuth
+import com.console.mobile.data.model.toolTotal
 import com.console.mobile.ui.components.ConfirmButton
 import com.console.mobile.ui.components.common.new.ActionButton
 import com.console.mobile.ui.components.common.new.TonalIconButton
 import com.console.mobile.ui.components.confirmAlert
 import com.console.mobile.ui.theme.ConsoleMonoFamily
 import com.console.mobile.ui.theme.NewTheme
+import console.v1.McpTool
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.ChevronDown
 import io.github.lyxnx.compose.ui.tablericons.outline.ChevronRight
@@ -50,7 +54,7 @@ private fun mcpStatusColor(status: String): Color =
 
 private fun mcpStatusLabel(server: McpServerEntry): String =
     when (server.status) {
-        "connected" -> "Connected · ${server.tools.size} tools"
+        "connected" -> "Connected · ${server.toolTotal} tools"
         "connecting" -> "Connecting…"
         "needs_auth" -> "Needs authorization"
         "error" -> "Error: ${server.error ?: "connect failed"}"
@@ -62,12 +66,22 @@ private fun mcpStatusLabel(server: McpServerEntry): String =
 internal fun McpServerCard(
     server: McpServerEntry,
     busy: Boolean,
+    loadTools: suspend () -> List<McpTool>?,
     onConnect: () -> Unit,
     onDisconnect: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
     var expanded by remember(server.id) { mutableStateOf(false) }
+    // An older server sends its tools with the row.
+    var loadedTools by remember(server.id) { mutableStateOf<List<McpTool>?>(null) }
+    val tools = server.tools.ifEmpty { loadedTools }
+    LaunchedEffect(server.id, expanded, server.toolTotal) {
+        if (expanded && server.tools.isEmpty() && server.toolTotal > 0) {
+            loadedTools = loadTools()
+            if (loadedTools == null) expanded = false
+        }
+    }
     val target =
         when (server.transport) {
             "http" -> server.url.orEmpty()
@@ -99,7 +113,7 @@ internal fun McpServerCard(
                                 start = 8.dp,
                             ).clip(
                                 RoundedCornerShape(6.dp),
-                            ).background(Color.White.copy(alpha = 0.07f))
+                            ).background(MaterialTheme.colorScheme.surfaceContainerHigh)
                             .padding(horizontal = 8.dp, vertical = 3.dp),
                 )
             }
@@ -115,7 +129,7 @@ internal fun McpServerCard(
                 modifier = Modifier.padding(top = 6.dp),
             )
         }
-        if (server.tools.isNotEmpty()) {
+        if (server.toolTotal > 0) {
             Row(
                 modifier = Modifier.fillMaxWidth().clickable { expanded = !expanded }.padding(top = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -127,7 +141,7 @@ internal fun McpServerCard(
                     modifier = Modifier.size(16.dp),
                 )
                 Text(
-                    "${server.tools.size} advertised tools",
+                    "${server.toolTotal} advertised tools",
                     color = NewTheme.TextSecondary,
                     fontSize = 13.sp,
                     modifier = Modifier.padding(start = 4.dp),
@@ -143,7 +157,10 @@ internal fun McpServerCard(
                             .background(NewTheme.Background)
                             .padding(12.dp),
                 ) {
-                    server.tools.forEach { tool ->
+                    if (tools == null) {
+                        Text("Loading tools…", color = NewTheme.TextSecondary, fontSize = 12.sp)
+                    }
+                    tools?.forEach { tool ->
                         Text(
                             tool.name,
                             color = NewTheme.TextPrimary,

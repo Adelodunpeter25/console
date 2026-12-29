@@ -926,11 +926,11 @@ impl RenderOnce for SidebarView {
 
         let filter_button = filter
             .as_ref()
-            .filter(|f| !self.search_active && (environments.len() > 1 || !f.projects.is_empty()))
+            .filter(|f| {
+                !self.search_active
+                    && (f.is_active() || environments.len() > 1 || !f.projects.is_empty())
+            })
             .map(|f| filter::filter_button(theme, f, &environments));
-        let filter_chips = filter
-            .as_ref()
-            .and_then(|f| filter::filter_chips(theme, f, &environments));
 
         let content = div()
             .id("console-sidebar")
@@ -1123,7 +1123,6 @@ impl RenderOnce for SidebarView {
                     )
                 },
             )
-            .children(filter_chips)
             .when(!unreachable.is_empty(), |el| {
                 let retry_label = if unreachable.len() > 1 {
                     "Retry all"

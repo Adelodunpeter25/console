@@ -4,8 +4,6 @@ import android.content.Context
 import com.console.mobile.core.notification.LocalNotificationPresenter
 import com.console.mobile.core.notification.NotificationCoordinator
 import com.console.mobile.core.util.LaunchOptions
-import com.console.mobile.data.api.HttpTransport
-import com.console.mobile.data.api.OkHttpConsoleApi
 import com.console.mobile.data.api.ServerConnections
 import com.console.mobile.data.local.PreferencesStore
 import com.console.mobile.data.local.TokenStore
@@ -101,7 +99,13 @@ object AppContainer {
         private set
     val accountSync by lazy {
         com.console.mobile.data.repo
-            .AccountSync(accountRepository, environmentsRepository, environmentsStateHolder)
+            .AccountSync(accountRepository, environmentsRepository, environmentsStateHolder, onSynced = { pushRegistration.register() })
+    }
+
+    private lateinit var accountStore: com.console.mobile.data.local.AccountStore
+    val pushRegistration by lazy {
+        com.console.mobile.data.repo
+            .PushRegistration(accountRepository, accountStore, settingsServers, environmentsStateHolder)
     }
 
     /** Saved lists, chats and unsynced drafts, shown before the network answers. */
@@ -398,14 +402,15 @@ object AppContainer {
 
         preferencesStore = PreferencesStore(app)
         tokenStore = TokenStore(app)
+        accountStore =
+            com.console.mobile.data.local
+                .AccountStore(app)
         accountRepository =
             com.console.mobile.data.repo.AccountRepository(
                 api =
                     com.console.mobile.data.account
                         .AccountApi(httpCallClient),
-                store =
-                    com.console.mobile.data.local
-                        .AccountStore(app),
+                store = accountStore,
                 probeClient = httpCallClient,
                 tokenStore = tokenStore,
                 onSignedOut = {
@@ -417,17 +422,6 @@ object AppContainer {
             com.console.mobile.data.store.SettingsSelectionHolder(
                 initial = preferencesStore.settingsServerId,
                 persist = { preferencesStore.settingsServerId = it },
-            )
-
-        // Pairing posts to the address it is given, so it needs no saved server and
-        // no credential. Every other call goes through a saved server's own connection.
-        val pairingApi =
-            OkHttpConsoleApi(
-                HttpTransport(
-                    callClient = httpCallClient,
-                    baseUrl = { error("Pairing names its own address") },
-                    authToken = { null },
-                ),
             )
 
         appStateHolder = AppStateHolder()
@@ -576,10 +570,9 @@ object AppContainer {
             )
         authRepository =
             AuthRepository(
-                pairingApi = pairingApi,
                 servers = settingsServers,
                 authState = authStateHolder,
-                tokenStore = tokenStore,
+                onCredentialsChanged = { serverId, provider -> providerRepository.onCredentialsChanged(serverId, provider) },
             )
         dictationRepository = DictationRepository(authRepository, chatRepository, chatStateHolder)
         deviceRepository =
@@ -637,14 +630,13 @@ object AppContainer {
 
         LocalNotificationPresenter.ensureChannelCreated(app)
 
-        // Pairing, diffs, tool labels and file icons come from the shared Rust
-        // library. Without it pairing is refused (never parsed leniently) and
-        // diffs render empty, so say so loudly rather than look like a bug.
+        // Diffs, tool labels and file icons come from the shared Rust library.
+        // Without it diffs render empty, so say so loudly rather than look like a bug.
         if (!SharedNative.available) {
             android.util.Log.e(
                 "ConsoleApp",
                 "console-shared unavailable (libconsole_shared_android.so missing or built for a different ABI): " +
-                    "pairing, diffs, labels and file icons are disabled",
+                    "diffs, labels and file icons are disabled",
             )
         }
 

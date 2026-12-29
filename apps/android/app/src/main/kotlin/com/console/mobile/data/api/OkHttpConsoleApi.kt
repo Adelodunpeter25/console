@@ -1,5 +1,6 @@
 package com.console.mobile.data.api
 
+import com.console.mobile.data.local.SavedReply
 import com.console.mobile.data.model.AgentBrowserTab
 import com.console.mobile.data.model.AnswerQuestionDto
 import com.console.mobile.data.model.ApprovalModeOption
@@ -7,16 +8,11 @@ import com.console.mobile.data.model.Automation
 import com.console.mobile.data.model.BackgroundWork
 import com.console.mobile.data.model.BackgroundWorkOutput
 import com.console.mobile.data.model.CreateSessionDto
-import com.console.mobile.data.model.DeviceInfo
 import com.console.mobile.data.model.GitHubTokenDto
 import com.console.mobile.data.model.McpOAuthCallbackPayload
 import com.console.mobile.data.model.McpSavePayload
 import com.console.mobile.data.model.OAuthCallbackDto
 import com.console.mobile.data.model.OAuthLoginUrlDto
-import com.console.mobile.data.model.PairingData
-import com.console.mobile.data.model.PairingGrantData
-import com.console.mobile.data.model.PairingGrantRequest
-import com.console.mobile.data.model.PairingRequest
 import com.console.mobile.data.model.PromptUpdate
 import com.console.mobile.data.model.ProviderCredentialRequest
 import com.console.mobile.data.model.RunPromptDto
@@ -50,6 +46,7 @@ import console.v1.GitCommitsResponse
 import console.v1.GitDiffResponse
 import console.v1.GitStatusSummary
 import console.v1.McpServerStatus
+import console.v1.McpTool
 import console.v1.Model
 import console.v1.ModelFavorite
 import console.v1.OAuthLoginUrlResponse
@@ -70,7 +67,6 @@ import console.v1.SessionSnoozeResponse
 import console.v1.SetFavoriteRequest
 import console.v1.SetProviderCredentialResponse
 import console.v1.SlashCommandInfo
-import console.v1.SubagentInfo
 import console.v1.UsageReport
 import console.v1.UsageStats
 import kotlinx.coroutines.Dispatchers
@@ -119,7 +115,6 @@ class OkHttpConsoleApi(
     private val sessionChangeAdapter by lazy { wireMoshi.adapter(SessionFileChange::class.java) }
     private val sessionChangeDiffAdapter by lazy { wireMoshi.adapter(console.v1.SessionFileChangeDiff::class.java) }
     private val queuedPromptAdapter by lazy { wireMoshi.adapter(QueuedPrompt::class.java) }
-    private val subagentAdapter by lazy { wireMoshi.adapter(SubagentInfo::class.java) }
     private val turnMoshi by lazy { wireMoshi.adapter(console.v1.TranscriptTurn::class.java) }
     private val toolResultMoshi by lazy { wireMoshi.adapter(console.v1.ToolResult::class.java) }
     private val gitDiffAdapter by lazy { wireMoshi.adapter(GitDiffResponse::class.java) }
@@ -165,9 +160,6 @@ class OkHttpConsoleApi(
     private val createDirAdapter by lazy { wireMoshi.adapter(CreateDirRequest::class.java) }
     private val pairDeviceAdapter by lazy { wireMoshi.adapter(console.v1.PairDeviceRequest::class.java) }
     private val pairDeviceResponseAdapter by lazy { wireMoshi.adapter(console.v1.PairDeviceResponse::class.java) }
-    private val pairingGrantAdapter by lazy { wireMoshi.adapter(console.v1.PairingGrantRequest::class.java) }
-    private val pairingGrantResponseAdapter by lazy { wireMoshi.adapter(console.v1.PairingGrantResponse::class.java) }
-    private val serverDevicesAdapter by lazy { wireMoshi.adapter(console.v1.ServerDevicesResponse::class.java) }
 
     private fun enc(v: String): String = URLEncoder.encode(v, "UTF-8")
 
@@ -237,7 +229,7 @@ class OkHttpConsoleApi(
         limit: Int?,
         before: Long?,
     ): SessionDetailResponse {
-        val params = mutableMapOf<String, String?>()
+        val params = mutableMapOf<String, String?>("lazy" to "scripts")
         if (limit != null) params["limit"] = limit.toString()
         if (before != null) params["before"] = before.toString()
         val (contentType, bytes) = http.getRaw("/api/sessions/${enc(id)}", "application/x-protobuf", params)
@@ -292,6 +284,17 @@ class OkHttpConsoleApi(
             ?: throw ApiException("Failed to decode tool result")
     }
 
+    override suspend fun getToolCall(
+        sessionId: String,
+        messageId: String,
+        callId: String,
+    ): com.console.mobile.data.model.ToolCall {
+        val raw = http.get("/api/sessions/${enc(sessionId)}/messages/${enc(messageId)}/calls/${enc(callId)}")
+        val obj = http.unwrap(raw, JsonObject.serializer(), "load tool call")
+        return wireMoshi.adapter(console.v1.ToolCall::class.java).fromJson(obj.toString())?.toUi()
+            ?: throw ApiException("Failed to decode tool call")
+    }
+
     private fun decodeSessionDetail(
         obj: JsonObject,
         allowMissingHeader: Boolean = false,
@@ -329,16 +332,31 @@ class OkHttpConsoleApi(
         return ServerUpdate(state = field("state"), latest = field("latest"))
     }
 
+    override suspend fun registerPush(
+        deviceId: String,
+        publicKey: String,
+    ) {
+        http.post(
+            "/api/push/register",
+            buildJsonObject {
+                put("device_id", deviceId)
+                put("public_key", publicKey)
+            }.toString(),
+        )
+    }
+
     override suspend fun egressStatus(): EgressStatus = parseEgress(http.get("/api/egress"))
 
     override suspend fun updateEgress(
         share: Boolean?,
         via: String?,
+        fallback: Boolean?,
     ): EgressStatus {
         val body =
             buildJsonObject {
                 share?.let { put("share", it) }
                 via?.let { put("via", it) }
+                fallback?.let { put("fallback", it) }
             }
         return parseEgress(http.put("/api/egress", body.toString()))
     }
@@ -358,17 +376,73 @@ class OkHttpConsoleApi(
             (root["peers"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>().map {
                 EgressPeer(id = it.text("id"), name = it.text("name"), share = it.flag("share"))
             }
-        return EgressStatus(share = root.flag("share"), via = root.text("via"), peers = peers)
+        return EgressStatus(
+            share = root.flag("share"),
+            via = root.text("via"),
+            peers = peers,
+            fallback = (root["fallback"] as? JsonPrimitive)?.booleanOrNull,
+            offline = root.flag("offline"),
+        )
     }
 
     override suspend fun getSessionBootstrap(
         id: String,
+        saved: SavedReply?,
         onRaw: (String, ByteArray) -> Unit,
     ): SessionBootstrapResponse {
-        val (contentType, bytes) = http.getRaw("/api/sessions/${enc(id)}/bootstrap", "application/x-protobuf")
+        val path = "/api/sessions/${enc(id)}/bootstrap"
+        val proto = "application/x-protobuf"
+        val lazy = mapOf("lazy" to "scripts,changes")
+        val base = saved?.let(::bootstrapBase)
+        val known =
+            base?.let { mapOf("have" to it.turn_hashes.joinToString(","), "haveChanges" to it.changes_hash) }.orEmpty()
+        var (contentType, bytes) = http.getRaw(path, proto, lazy + known)
+        if (base != null && contentType.startsWith(proto)) {
+            val merged =
+                mergeBootstrap(
+                    base,
+                    console.v1.SessionBootstrapResponse.ADAPTER
+                        .decode(bytes.toByteString()),
+                )
+            if (merged != null) {
+                bytes = merged.encode()
+            } else {
+                val whole = http.getRaw(path, proto, lazy)
+                contentType = whole.first
+                bytes = whole.second
+            }
+        }
         val decoded = decodeSessionBootstrap(contentType, bytes)
         onRaw(contentType, bytes)
         return decoded
+    }
+
+    /** The saved copy, when it can be built on: an older server's reply carries no fingerprints. */
+    private fun bootstrapBase(saved: SavedReply): console.v1.SessionBootstrapResponse? {
+        if (!saved.contentType.startsWith("application/x-protobuf")) return null
+        return runCatching {
+            console.v1.SessionBootstrapResponse.ADAPTER
+                .decode(saved.bytes.toByteString())
+        }.getOrNull()
+            ?.takeIf { it.turns.isNotEmpty() && it.turns.size == it.turn_hashes.size }
+    }
+
+    /** [reply] with what it left out taken from [base], or null when the two do not add up. */
+    private fun mergeBootstrap(
+        base: console.v1.SessionBootstrapResponse,
+        reply: console.v1.SessionBootstrapResponse,
+    ): console.v1.SessionBootstrapResponse? {
+        // An older server ignored the query and sent everything.
+        if (reply.turn_hashes.isEmpty()) return reply
+        val known = base.turn_hashes.zip(base.turns).toMap()
+        val sent = reply.turns.iterator()
+        val turns =
+            reply.turn_hashes.map { hash ->
+                known[hash] ?: if (sent.hasNext()) sent.next() else return null
+            }
+        if (sent.hasNext()) return null
+        val changes = if (reply.changes_hash == base.changes_hash) base.changes else reply.changes
+        return reply.copy(turns = turns, changes = changes)
     }
 
     override fun decodeSessionBootstrap(
@@ -394,6 +468,7 @@ class OkHttpConsoleApi(
                 backgroundWork = wire.background_work.map { it.toUi() },
                 draft = wire.draft,
                 pendingQuestions = wire.pending_questions,
+                changesPartial = wire.changes_partial,
             )
         }
         val raw = bytes.toString(Charsets.UTF_8)
@@ -421,6 +496,7 @@ class OkHttpConsoleApi(
                 list("pendingQuestions") {
                     wireMoshi.adapter(console.v1.AskQuestionRequest::class.java).fromJson(it.toString())
                 },
+            changesPartial = obj["changesPartial"]?.jsonPrimitive?.booleanOrNull ?: false,
         )
     }
 
@@ -646,16 +722,6 @@ class OkHttpConsoleApi(
         return array.map { it.jsonPrimitive.content }
     }
 
-    override suspend fun getSubagents(id: String): List<SubagentInfo> {
-        val raw = http.get("/api/sessions/${enc(id)}/subagents")
-        val element = http.unwrap(raw, JsonElement.serializer(), "get session subagents")
-        val array = element as? JsonArray ?: throw ApiException("Failed to get session subagents")
-        return array.map { item ->
-            subagentAdapter.fromJson(item.toString())
-                ?: throw ApiException("Failed to get session subagents")
-        }
-    }
-
     override suspend fun getBackgroundWork(id: String): List<BackgroundWork> {
         val raw = http.get("/api/sessions/${enc(id)}/background-work")
         return http.unwrap(raw, ListSerializer(BackgroundWork.serializer()), "get background work")
@@ -859,6 +925,19 @@ class OkHttpConsoleApi(
         val element = http.unwrapOrRaw(raw, JsonElement.serializer(), "add project")
         return projectAdapter.fromJson(element.toString())
             ?: throw ApiException("Failed to add project")
+    }
+
+    override suspend fun initProject(
+        name: String,
+        parentDir: String,
+    ): ProjectInfo {
+        val body =
+            buildJsonObject {
+                put("name", name)
+                put("parentDir", parentDir)
+            }.toString()
+        val raw = http.post("/api/projects/init", body)
+        return http.unwrapOrRawAdapter(raw, projectAdapter, "create project")
     }
 
     override suspend fun deleteProject(projectId: String) {
@@ -1098,35 +1177,13 @@ class OkHttpConsoleApi(
         return http.unwrap(raw, ListSerializer(ApprovalModeOption.serializer()), "list approval modes")
     }
 
-    override suspend fun pair(request: PairingRequest): PairingData {
-        val body = pairDeviceAdapter.toJson(request)
-        val raw = http.post("/api/auth/pair", body)
-        return http.unwrapOrRawAdapter(raw, pairDeviceResponseAdapter, "pair with server")
-    }
-
     override suspend fun pairWithUrl(
         baseUrl: String,
-        request: PairingRequest,
-    ): PairingData {
+        request: console.v1.PairDeviceRequest,
+    ): console.v1.PairDeviceResponse {
         val body = pairDeviceAdapter.toJson(request)
         val raw = http.postAbsolute(baseUrl, "/api/auth/pair", body)
         return http.unwrapOrRawAdapter(raw, pairDeviceResponseAdapter, "pair with server")
-    }
-
-    override suspend fun createPairingGrant(request: PairingGrantRequest): PairingGrantData {
-        val body = pairingGrantAdapter.toJson(request)
-        val raw = http.post("/api/auth/pairing-grants", body)
-        return http.unwrapOrRawAdapter(raw, pairingGrantResponseAdapter, "create pairing grant")
-    }
-
-    override suspend fun listAuthDevices(): List<DeviceInfo> {
-        val raw = http.get("/api/auth/devices")
-        return http.unwrapOrRawAdapter(raw, serverDevicesAdapter, "list devices").devices
-    }
-
-    override suspend fun revokeAuthDevice(id: String) {
-        val raw = http.delete("/api/auth/devices/$id")
-        http.unwrap(raw, JsonElement.serializer(), "revoke device")
     }
 
     override suspend fun getAuthStatus(): AuthStatusResponse {
@@ -1186,8 +1243,8 @@ class OkHttpConsoleApi(
         http.unwrapOrRaw(raw, JsonElement.serializer(), "disconnect GitHub")
     }
 
-    override suspend fun getGithubRepos(): List<com.console.mobile.data.model.GithubRepo> {
-        val raw = http.get("/api/github/repos")
+    override suspend fun getGithubRepos(page: Int): List<com.console.mobile.data.model.GithubRepo> {
+        val raw = http.get("/api/github/repos?page=$page")
         return http.unwrapOrRaw(
             raw,
             ListSerializer(
@@ -1478,15 +1535,25 @@ class OkHttpConsoleApi(
     }
 
     private val mcpServerAdapter = wireMoshi.adapter(McpServerStatus::class.java)
+    private val mcpToolAdapter = wireMoshi.adapter(McpTool::class.java)
 
     override suspend fun listMcpServers(): List<McpServerStatus> {
-        val raw = http.get("/api/mcp/servers")
+        val raw = http.get("/api/mcp/servers", mapOf("tools" to "0"))
         // Envelope stays kotlinx; the rows are Wire types.
         val element = http.unwrap(raw, JsonElement.serializer(), "list MCP servers")
         val array = element as? JsonArray ?: throw ApiException("Failed to list MCP servers")
         return array.map { item ->
             mcpServerAdapter.fromJson(item.toString())
                 ?: throw ApiException("Failed to list MCP servers")
+        }
+    }
+
+    override suspend fun getMcpServerTools(id: String): List<McpTool> {
+        val raw = http.get("/api/mcp/servers/${enc(id)}")
+        val detail = http.unwrap(raw, JsonObject.serializer(), "load MCP tools")
+        return (detail["tools"] as? JsonArray).orEmpty().map { item ->
+            mcpToolAdapter.fromJson(item.toString())
+                ?: throw ApiException("Failed to load MCP tools")
         }
     }
 

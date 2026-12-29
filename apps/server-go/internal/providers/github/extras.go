@@ -8,6 +8,7 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"path"
 	"strconv"
 	"strings"
 )
@@ -23,6 +24,21 @@ type WorkflowRun struct {
 	HTMLURL    string `json:"html_url"`
 	CreatedAt  string `json:"created_at"`
 	UpdatedAt  string `json:"updated_at"`
+	RunAttempt int    `json:"run_attempt"`
+}
+
+// Workflow is one GitHub Actions workflow definition.
+type Workflow struct {
+	ID    int64  `json:"id"`
+	Name  string `json:"name"`
+	Path  string `json:"path"`
+	State string `json:"state"`
+}
+
+// WorkflowsPage is one page of workflow definitions.
+type WorkflowsPage struct {
+	Workflows  []Workflow `json:"workflows"`
+	TotalCount int        `json:"total_count"`
 }
 
 // WorkflowRunsPage is one page of workflow runs; TotalCount lets callers
@@ -40,17 +56,51 @@ func ListWorkflowRuns(ctx context.Context, token, owner, repo, branch, workflow,
 	if branch != "" {
 		q.Set("branch", branch)
 	}
-	if workflow != "" {
-		q.Set("workflow_id", workflow)
-	}
 	if status != "" {
 		q.Set("status", status)
 	}
+	endpoint := fmt.Sprintf("/repos/%s/%s/actions/runs", owner, repo)
+	if workflow != "" {
+		endpoint = fmt.Sprintf("/repos/%s/%s/actions/workflows/%s/runs", owner, repo, url.PathEscape(path.Base(workflow)))
+	}
 	var out WorkflowRunsPage
-	if err := restGet(ctx, token, fmt.Sprintf("/repos/%s/%s/actions/runs", owner, repo), q, &out); err != nil {
+	if err := restGet(ctx, token, endpoint, q, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil
+}
+
+const workflowListPageSize = 100
+
+// ListWorkflows reads one page of a repository's Actions workflows. Each
+// workflow carries its id, name, path and state (active, disabled_*).
+func ListWorkflows(ctx context.Context, token, owner, repo string, page int) (*WorkflowsPage, error) {
+	q := url.Values{"per_page": {strconv.Itoa(workflowListPageSize)}, "page": {strconv.Itoa(page)}}
+	var out WorkflowsPage
+	if err := restGet(ctx, token, fmt.Sprintf("/repos/%s/%s/actions/workflows", owner, repo), q, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// HasActiveWorkflow reports whether a repository has at least one active
+// Actions workflow. It pages until it finds one, so a repo whose first page
+// is all disabled workflows still gets the right answer.
+func HasActiveWorkflow(ctx context.Context, token, owner, repo string) (bool, error) {
+	for page := 1; ; page++ {
+		out, err := ListWorkflows(ctx, token, owner, repo, page)
+		if err != nil {
+			return false, err
+		}
+		for _, w := range out.Workflows {
+			if w.State == "active" {
+				return true, nil
+			}
+		}
+		if len(out.Workflows) < workflowListPageSize {
+			return false, nil
+		}
+	}
 }
 
 // ListWorkflowRunsForSHA reads every Actions run attached to one commit.
@@ -95,6 +145,7 @@ type WorkflowStep struct {
 // WorkflowJob is one job of a workflow run.
 type WorkflowJob struct {
 	ID          int64          `json:"id"`
+	RunID       int64          `json:"run_id"`
 	Name        string         `json:"name"`
 	Status      string         `json:"status"`
 	Conclusion  string         `json:"conclusion"`
@@ -104,20 +155,30 @@ type WorkflowJob struct {
 	Steps       []WorkflowStep `json:"steps"`
 }
 
-// ListWorkflowJobs reads a run's jobs. filter is "latest" or "failed";
-// an empty filter returns every job.
+// ListWorkflowJobs reads a run's jobs. filter is "latest" or "failed"; an
+// empty filter means latest.
 func ListWorkflowJobs(ctx context.Context, token, owner, repo string, runID int64, filter string) ([]WorkflowJob, error) {
 	q := url.Values{"per_page": {"100"}}
-	if filter != "" {
-		q.Set("filter", filter)
-	}
+	// GitHub only knows "latest" and "all" and silently ignores anything else,
+	// so "failed" is filtered here.
 	var out struct {
 		Jobs []WorkflowJob `json:"jobs"`
 	}
 	if err := restGet(ctx, token, fmt.Sprintf("/repos/%s/%s/actions/runs/%d/jobs", owner, repo, runID), q, &out); err != nil {
 		return nil, err
 	}
-	return out.Jobs, nil
+	if filter != "failed" {
+		return out.Jobs, nil
+	}
+	failed := out.Jobs[:0]
+	for _, job := range out.Jobs {
+		switch job.Conclusion {
+		case "success", "skipped", "neutral", "":
+		default:
+			failed = append(failed, job)
+		}
+	}
+	return failed, nil
 }
 
 // Issue is one issue row. PullRequest is set by GitHub on PRs returned from
@@ -133,6 +194,9 @@ type Issue struct {
 	Labels []struct {
 		Name string `json:"name"`
 	} `json:"labels"`
+	Assignees []struct {
+		Login string `json:"login"`
+	} `json:"assignees"`
 	HTMLURL     string    `json:"html_url"`
 	Comments    int       `json:"comments"`
 	CreatedAt   string    `json:"created_at"`

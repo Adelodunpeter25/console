@@ -53,8 +53,6 @@ impl ConsoleDesktopApp {
                 cx,
             ),
         };
-        let title = view.read(cx).active_tab().title().to_string();
-
         div()
             .size_full()
             .bg(theme.canvas)
@@ -75,7 +73,7 @@ impl ConsoleDesktopApp {
                 }
             }))
             .child(
-                TitleBar::new(Some(title), SETTINGS_NAV_WIDTH, false, on_toggle_sidebar)
+                TitleBar::new(None, SETTINGS_NAV_WIDTH, false, on_toggle_sidebar)
                     .with_back_action(on_back),
             )
             .child(div().flex_1().min_h_0().child(view))

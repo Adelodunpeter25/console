@@ -2,6 +2,7 @@
 package projects
 
 import (
+	"log/slog"
 	"os"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/db"
@@ -170,8 +171,12 @@ func (s *ProjectService) Delete(projectID string) (bool, error) {
 
 	os.RemoveAll(utils.ProjectStorageDir(s.manager.StorageDir(), projectID))
 
-	_, _ = s.manager.Global().Exec(`DELETE FROM session_layouts WHERE session_id IN (SELECT id FROM sessions WHERE project_id = ?)`, projectID)
-	_, _ = s.manager.Global().Exec(`DELETE FROM saved_prompts WHERE project_id = ?`, projectID)
+	if _, err := s.manager.Global().Exec(`DELETE FROM session_layouts WHERE session_id IN (SELECT id FROM sessions WHERE project_id = ?)`, projectID); err != nil {
+		slog.Warn("delete project layouts failed", "project", projectID, "error", err)
+	}
+	if _, err := s.manager.Global().Exec(`DELETE FROM saved_prompts WHERE project_id = ?`, projectID); err != nil {
+		slog.Warn("delete project prompts failed", "project", projectID, "error", err)
+	}
 	if _, err := s.manager.Global().Exec(`DELETE FROM sessions WHERE project_id = ?`, projectID); err != nil {
 		return false, err
 	}

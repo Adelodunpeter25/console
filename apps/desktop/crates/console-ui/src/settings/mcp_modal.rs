@@ -22,6 +22,9 @@ pub struct McpModal {
     pub modal_mode: McpModalMode,
     pub selected_transport: McpTransportType,
     pub selected_auth: McpAuthType,
+    /// Whether a local server is exempt from the idle stop. `None` hides the
+    /// choice: the server is too old to have it.
+    pub selected_keep_alive: Option<bool>,
     pub name_input: Option<Entity<ComposerInput>>,
     pub url_input: Option<Entity<ComposerInput>>,
     pub command_input: Option<Entity<ComposerInput>>,
@@ -35,6 +38,7 @@ pub struct McpModal {
     pub on_close_modal: Rc<dyn Fn(&mut Window, &mut App) + 'static>,
     pub on_select_transport: Rc<dyn Fn(McpTransportType, &mut Window, &mut App) + 'static>,
     pub on_select_auth: Rc<dyn Fn(McpAuthType, &mut Window, &mut App) + 'static>,
+    pub on_select_keep_alive: Rc<dyn Fn(bool, &mut Window, &mut App) + 'static>,
     pub on_save: Rc<dyn Fn(&mut Window, &mut App) + 'static>,
 }
 
@@ -223,7 +227,61 @@ impl RenderOnce for McpModal {
                                             .child(input),
                                     )
                                 }),
-                        ),
+                        )
+                        .when_some(self.selected_keep_alive, |el, keep_alive| {
+                            el.child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .gap(px(4.0))
+                                    .child(
+                                        div()
+                                            .text_size(px(12.0))
+                                            .font_weight(gpui::FontWeight::MEDIUM)
+                                            .text_color(theme.text)
+                                            .child("When idle"),
+                                    )
+                                    .child(
+                                        div().flex().gap(px(8.0)).children(
+                                            [
+                                                (false, "Stop after 15 minutes"),
+                                                (true, "Keep running"),
+                                            ]
+                                            .map(
+                                                |(choice, label)| {
+                                                    let on_sel = self.on_select_keep_alive.clone();
+                                                    let is_sel = keep_alive == choice;
+                                                    div()
+                                                        .px(px(10.0))
+                                                        .py(px(5.0))
+                                                        .rounded(px(6.0))
+                                                        .cursor_pointer()
+                                                        .bg(if is_sel {
+                                                            theme.accent
+                                                        } else {
+                                                            theme.overlay
+                                                        })
+                                                        .text_color(if is_sel {
+                                                            theme.on_inverse
+                                                        } else {
+                                                            theme.text
+                                                        })
+                                                        .text_size(px(12.0))
+                                                        .font_weight(gpui::FontWeight::MEDIUM)
+                                                        .on_mouse_down(
+                                                            MouseButton::Left,
+                                                            move |_event, window, cx| {
+                                                                cx.stop_propagation();
+                                                                (on_sel)(choice, window, cx);
+                                                            },
+                                                        )
+                                                        .child(label)
+                                                },
+                                            ),
+                                        ),
+                                    ),
+                            )
+                        }),
                 )
             })
             .when(self.selected_transport == McpTransportType::Http, |el| {

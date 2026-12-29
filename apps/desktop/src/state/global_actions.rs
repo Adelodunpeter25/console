@@ -458,16 +458,14 @@ impl ConsoleDesktopApp {
     }
 
     /// ⌘P — open the quick file search palette scoped to the active pane's
-    /// project root. `None` when no project is selected so the palette shows
-    /// an empty state instead of falling back to the app's cwd.
+    /// folder. `None` when it has none so the palette shows an empty state
+    /// instead of falling back to the app's cwd.
     pub fn open_quick_open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let pane_id = self
             .active_pane_id
             .clone()
             .unwrap_or_else(|| "pane-main".to_string());
-        let root = self
-            .selected_project_for_pane(&pane_id)
-            .map(|project| project.path);
+        let root = self.pane_folder(&pane_id);
         let client = self.client_for_pane(&pane_id);
         self.quick_open_palette.update(cx, |palette, cx| {
             palette.set_client(client);
@@ -477,8 +475,8 @@ impl ConsoleDesktopApp {
     }
 
     /// ⌘⇧F — open the global content search panel scoped to the active
-    /// pane's project root. No-op (does nothing visible) when no project is
-    /// selected, since there is no root to search.
+    /// pane's folder. No-op (does nothing visible) when it has none, since
+    /// there is no root to search.
     pub fn toggle_global_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.global_search_panel.read(cx).is_open() {
             self.global_search_panel
@@ -490,9 +488,7 @@ impl ConsoleDesktopApp {
             .active_pane_id
             .clone()
             .unwrap_or_else(|| "pane-main".to_string());
-        let root = self
-            .selected_project_for_pane(&pane_id)
-            .map(|project| project.path);
+        let root = self.pane_folder(&pane_id);
         if root.is_none() {
             return;
         }

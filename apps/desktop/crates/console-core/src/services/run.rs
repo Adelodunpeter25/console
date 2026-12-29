@@ -1,5 +1,7 @@
 use crate::types::*;
 use crate::utils::http_transport::HttpStatusError;
+use crate::utils::sse_reader::{PING_HEADER, WANTED_PING_SECS};
+use crate::utils::step_text::TEXT_ONCE_HEADER;
 use crate::utils::{HttpTransport, SseStreamReader};
 use anyhow::{Context, Result, anyhow};
 use futures_util::StreamExt;
@@ -35,7 +37,7 @@ impl RunService {
 
     /// Inline pictures can take minutes to upload; a text prompt is answered
     /// at once and goes out on the connection already open.
-    fn prompt_client(&self, payload: &RunPromptDto) -> &reqwest::Client {
+    fn prompt_client(&self, payload: &RunPromptDto) -> reqwest::Client {
         if payload.attachments.is_some() || payload.annotations.is_some() {
             self.transport.slow_client()
         } else {
@@ -309,6 +311,8 @@ impl RunService {
             .prompt_client(&payload)
             .post(&url)
             .headers(self.transport.build_headers().await)
+            .header(PING_HEADER, WANTED_PING_SECS)
+            .header(TEXT_ONCE_HEADER, "1")
             .json(&payload)
             .send()
             .await
@@ -344,6 +348,8 @@ impl RunService {
             .client()
             .get(&url)
             .headers(self.transport.build_headers().await)
+            .header(PING_HEADER, WANTED_PING_SECS)
+            .header(TEXT_ONCE_HEADER, "1")
             .send()
             .await
             .context("Failed to attach to agent run stream")?;

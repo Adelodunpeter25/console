@@ -213,7 +213,9 @@ pub fn settled_group_header(
     collapsed: bool,
     on_toggle: ToggleFn,
 ) -> impl IntoElement {
-    section_header(
+    // Settled chats read as archived (rows are dimmed to match), so their
+    // header is dimmed too.
+    div().opacity(0.7).child(section_header(
         theme,
         "sidebar-group-header-settled",
         ElementId::Name("sidebar-group-toggle-settled".into()),
@@ -221,7 +223,7 @@ pub fn settled_group_header(
         count,
         collapsed,
         on_toggle,
-    )
+    ))
 }
 
 pub fn snoozed_group_header(

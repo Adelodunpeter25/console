@@ -6,6 +6,8 @@ package serve
 import (
 	"context"
 	notification "github.com/Adelodunpeter25/console/apps/server-go/internal/services/notification"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/push"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/skillsync"
 	"log/slog"
 	"net"
 	"net/http"
@@ -30,6 +32,7 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/routes"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/run"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/browser"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/egress"
 	fssvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/fs"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/terminal"
@@ -194,6 +197,14 @@ func Run() error {
 	}))
 	slog.SetDefault(logger)
 
+	// Read once and removed: everything the server spawns inherits its env.
+	var crashedAt time.Time
+	if ms, err := strconv.ParseInt(os.Getenv(utils.CrashedAtEnv), 10, 64); err == nil {
+		crashedAt = time.UnixMilli(ms)
+		slog.Warn("restarted after a crash", "crashed_at", crashedAt)
+	}
+	_ = os.Unsetenv(utils.CrashedAtEnv)
+
 	// The per-machine env file holds provider keys and harness flags.
 	// `console start` merges it into the daemon environment, but a server
 	// started any other way (go run ./cmd/server, make dev-server) would
@@ -258,8 +269,7 @@ func Run() error {
 	authManager.Identity = identity
 	// No pairing grant is minted here, and none is printed. A grant is a
 	// credential, and the daemon's output is a log file — a place credentials
-	// leak from. The operator gets one on the terminal instead, where
-	// `console pair` and `console status` print it.
+	// leak from. `console pair` prints one on the terminal instead.
 	//
 	// Spent grants are purged here instead: the table would otherwise grow
 	// without bound, one row per pairing attempt.
@@ -282,15 +292,23 @@ func Run() error {
 			slog.Warn("could not save the peer list", "error", err)
 		}
 	}
+	home, _ := os.UserHomeDir()
+	skillSync := &skillsync.Service{Account: account, Home: home, StateDir: utils.ConsoleStorageDir()}
+	account.OnSkills = skillSync.Notify
+	skillSync.Start()
+	defer skillSync.Close()
 	account.Start()
 	defer account.Close()
+	pushes := push.NewService(utils.ConsoleStorageDir(), account)
+	notifications.OnPush = pushes.Handle
 	app, runs, shutdownAll := routes.New(routes.Config{
 		DB: manager, Watch: watch, Ports: ports, Notifications: notifications,
 		TokenIssuer: tokenIssuer, Identity: identity,
 		Account: account, StorageDir: utils.ConsoleStorageDir(),
-		Egress: egressService,
+		Egress: egressService, CrashedAt: crashedAt,
 	})
 	runs.BrowserManager().Proxy = egressService.ProxyURL
+	go browser.CleanLeftovers()
 	egressService.Start()
 	// Keeps the server on the latest release, restarting only while idle.
 	// Its routes must exist before the listener starts.
@@ -299,6 +317,7 @@ func Run() error {
 		Announce: func(commit string) { notifications.Push(run.ServerUpdatingNotification(commit)) },
 	})
 	routes.RegisterUpdateRoutes(app, updater.Status, updater.Update)
+	routes.RegisterPushRoutes(app, pushes)
 	sessionSvc := services.NewSessionService(manager)
 
 	// Chats settled for 7 days are soft-deleted; deleted chats stay

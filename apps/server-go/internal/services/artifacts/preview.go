@@ -122,7 +122,7 @@ func executePreview(ctx context.Context, opts Options, browser tools.BrowserHand
 		parts = append(parts, map[string]any{
 			"type":     "image",
 			"data":     shotRes.ImageBase64,
-			"mimeType": "image/png",
+			"mimeType": shotRes.ImageMime,
 		})
 	}
 	return parts, nil

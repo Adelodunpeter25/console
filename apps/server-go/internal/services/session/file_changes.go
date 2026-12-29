@@ -48,20 +48,10 @@ func (s *Service) RecordFileChange(sessionID string, change types.SessionFileCha
 	return nil
 }
 
-// GetSessionFileChanges retrieves file changes for a session.
+// GetSessionFileChangesWithoutDiff retrieves a session's file changes, newest
+// first. DiffText is left unset: clients fetch a diff when they expand a row.
 // If turnIndex is >= 0, filters to that turn only; otherwise returns all changes.
-func (s *Service) GetSessionFileChanges(sessionID string, turnIndex int) ([]types.SessionFileChange, error) {
-	return s.getSessionFileChanges(sessionID, turnIndex, true)
-}
-
-// GetSessionFileChangesWithoutDiff returns the same rows and order as
-// GetSessionFileChanges, leaving DiffText unset for clients that fetch a diff
-// only when they expand a row.
 func (s *Service) GetSessionFileChangesWithoutDiff(sessionID string, turnIndex int) ([]types.SessionFileChange, error) {
-	return s.getSessionFileChanges(sessionID, turnIndex, false)
-}
-
-func (s *Service) getSessionFileChanges(sessionID string, turnIndex int, withDiff bool) ([]types.SessionFileChange, error) {
 	projectID, ok, err := s.projectIDBySession(sessionID)
 	if err != nil {
 		return nil, err
@@ -74,12 +64,8 @@ func (s *Service) getSessionFileChanges(sessionID string, turnIndex int, withDif
 		return nil, err
 	}
 
-	cols := `path, turn_index, user_message_id, tool_call_id, status, additions, deletions, `
-	if withDiff {
-		cols += `diff_text, `
-	}
-	cols += `reviewed, updated_at`
-	query := `SELECT ` + cols + ` FROM session_file_changes`
+	query := `SELECT path, turn_index, user_message_id, tool_call_id, status, additions, deletions, reviewed, updated_at
+		FROM session_file_changes`
 	var args []any
 	if turnIndex >= 0 {
 		query += ` WHERE turn_index = ?`
@@ -96,20 +82,11 @@ func (s *Service) getSessionFileChanges(sessionID string, turnIndex int, withDif
 	changes := make([]types.SessionFileChange, 0)
 	for rows.Next() {
 		var change types.SessionFileChange
-		var diffText sql.NullString
 		var reviewed int
 		var toolCallID string
-		targets := []any{&change.Path, &change.TurnIndex, &change.UserMessageID, &toolCallID, &change.Status,
-			&change.Additions, &change.Deletions}
-		if withDiff {
-			targets = append(targets, &diffText)
-		}
-		targets = append(targets, &reviewed, &change.UpdatedAt)
-		if err := rows.Scan(targets...); err != nil {
+		if err := rows.Scan(&change.Path, &change.TurnIndex, &change.UserMessageID, &toolCallID, &change.Status,
+			&change.Additions, &change.Deletions, &reviewed, &change.UpdatedAt); err != nil {
 			return nil, err
-		}
-		if diffText.Valid {
-			change.DiffText = &diffText.String
 		}
 		if toolCallID != "" {
 			change.ToolCallID = &toolCallID
@@ -118,38 +95,6 @@ func (s *Service) getSessionFileChanges(sessionID string, turnIndex int, withDif
 		changes = append(changes, change)
 	}
 	return changes, rows.Err()
-}
-
-// FileChangeSummary holds the aggregate totals shown in the bootstrap and
-// summary responses.
-type FileChangeSummary struct {
-	Files     int64
-	Additions int64
-	Deletions int64
-}
-
-// GetFileChangeSummary totals the same rows as the changes list in one query.
-// An empty (or unknown) session reports zero totals.
-func (s *Service) GetFileChangeSummary(sessionID string, turnIndex int) (*FileChangeSummary, error) {
-	summary := &FileChangeSummary{}
-	projectID, ok, err := s.projectIDBySession(sessionID)
-	if err != nil || !ok {
-		return summary, err
-	}
-	conn, err := s.manager.Session(sessionID, projectID)
-	if err != nil {
-		return nil, err
-	}
-	query := `SELECT COUNT(DISTINCT path), COALESCE(SUM(additions), 0), COALESCE(SUM(deletions), 0) FROM session_file_changes`
-	var args []any
-	if turnIndex >= 0 {
-		query += ` WHERE turn_index = ?`
-		args = append(args, turnIndex)
-	}
-	if err := conn.QueryRow(query, args...).Scan(&summary.Files, &summary.Additions, &summary.Deletions); err != nil {
-		return nil, err
-	}
-	return summary, nil
 }
 
 // GetFileChangeDiff returns the diff of one (path, turnIndex) row, or the

@@ -7,6 +7,7 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
     id("com.squareup.wire")
     id("io.sentry.android.gradle")
+    id("com.google.gms.google-services")
 }
 
 val localEnvFile = rootProject.file("../../.env.local")
@@ -203,14 +204,6 @@ dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2026.02.01")
     implementation(composeBom)
 
-    // QR scanning for the "Add Environment" sheet: the pairing code is
-    // printed by the server, and a camera beats transcribing it.
-    //
-    // zxing-android-embedded is one dependency with its own capture activity
-    // and permission handling, which is a lot less code than wiring CameraX
-    // and an image analyser by hand.
-    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
-
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("com.google.android.material:material:1.12.0")
@@ -254,6 +247,7 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("androidx.security:security-crypto:1.1.0")
+    implementation("com.google.firebase:firebase-messaging:25.0.1")
 
     // Wire protobuf runtime + Moshi JSON layer for wire types (see wire{} above).
     // kotlinx.serialization stays for persisted and non-wire types.

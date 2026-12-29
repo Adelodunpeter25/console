@@ -103,18 +103,6 @@ func renderEvalLines(parts []map[string]any) []string {
 	return lines
 }
 
-// RunEvalForTest exposes runEval so the no-driver failure path is pinned
-// without a chat session or a native library.
-func RunEvalForTest(code string, timeout time.Duration) ([]string, error) {
-	return runEval(code, timeout)
-}
-
-// RenderEvalLinesForTest exposes the terminal rendering so the base64
-// discipline is pinned: megabytes must never reach stdout.
-func RenderEvalLinesForTest(parts []map[string]any) []string {
-	return renderEvalLines(parts)
-}
-
 // writeEvalOutput prints the lines, or writes them to --out when the process
 // has no terminal to print to.
 func writeEvalOutput(lines []string) error {

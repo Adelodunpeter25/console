@@ -1184,6 +1184,7 @@ class SessionRepository(
                 withContext(Dispatchers.IO) {
                     router.apiFor(sessionId).getSessionBootstrap(
                         sessionId,
+                        saved = serverId?.let { savedCopies?.readChat(it, sessionId) },
                         onRaw = { type, bytes ->
                             // Not for a server removed (or signed out of) while this was on its way.
                             if (serverId != null && environments().any { it.id == serverId }) {
@@ -1196,6 +1197,9 @@ class SessionRepository(
             chatRepo.applyBootstrap(sessionId, b)
             sessions.setSessionChanges(sessionId, b.changes)
             sessions.setChangeSummary(sessionId, b.fileChangeSummary ?: fallbackSummary(b.changes))
+            if (b.changesPartial) partialChanges.add(sessionId) else partialChanges.remove(sessionId)
+            // Older pages that stayed loaded need their changes too.
+            if (chats.get(sessionId).turns.size > b.detail.turns.size) completeChanges(sessionId)
             b.detail.header
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
@@ -1235,6 +1239,7 @@ class SessionRepository(
                 val detail = withContext(Dispatchers.IO) { router.apiFor(sessionId).getSession(sessionId, limit, before) }
                 chatRepo.prependTurns(sessionId, detail.turns)
                 chatRepo.setPagination(sessionId, detail.hasMore, detail.nextCursor)
+                completeChanges(sessionId)
             } catch (e: Exception) {
                 android.util.Log.w("SessionRepository", "loadOlder($sessionId, before=$before) failed", e)
             } finally {
@@ -1258,17 +1263,21 @@ class SessionRepository(
     private val _promptLists = MutableStateFlow<Map<String, PromptList>>(emptyMap())
     val promptLists: StateFlow<Map<String, PromptList>> = _promptLists.asStateFlow()
 
-    /** Fetch the prompt list unless the cached one already covers [latestUserId]. Fails soft. */
+    /** Fetch the prompt list unless the cached one already covers [latestUserId]. Returns false if the fetch failed. */
     suspend fun ensurePrompts(
         sessionId: String,
         latestUserId: String?,
-    ) {
-        if (_promptLists.value[sessionId]?.forLatestUserId == latestUserId) return
-        try {
+    ): Boolean {
+        if (_promptLists.value[sessionId]?.forLatestUserId == latestUserId) return true
+        return try {
             val prompts = withContext(Dispatchers.IO) { router.apiFor(sessionId).getSessionPrompts(sessionId) }
             _promptLists.update { it + (sessionId to PromptList(prompts, latestUserId)) }
+            true
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             android.util.Log.w("SessionRepository", "ensurePrompts($sessionId) failed", e)
+            false
         }
     }
 
@@ -1297,6 +1306,7 @@ class SessionRepository(
                 val detail = withContext(Dispatchers.IO) { router.apiFor(sessionId).getSession(sessionId, OLDER_PAGE, before) }
                 chatRepo.prependTurns(sessionId, detail.turns)
                 chatRepo.setPagination(sessionId, detail.hasMore, detail.nextCursor)
+                completeChanges(sessionId)
             } catch (e: Exception) {
                 android.util.Log.w("SessionRepository", "loadUntilUserMessages($sessionId, $count) failed", e)
                 return false
@@ -1320,6 +1330,13 @@ class SessionRepository(
     /** One file-change refetch at a time per chat; a burst adds one more. */
     private val fileChangesInFlight = mutableSetOf<String>()
     private val fileChangesQueued = mutableSetOf<String>()
+
+    /** Chats whose loaded file changes cover only the newest page. */
+    private val partialChanges = mutableSetOf<String>()
+
+    private fun completeChanges(sessionId: String) {
+        if (partialChanges.remove(sessionId)) loadSessionChanges(sessionId)
+    }
 
     /** Load a session's file changes into state. Empty when none. */
     fun loadSessionChanges(sessionId: String) {
@@ -1427,7 +1444,11 @@ class SessionRepository(
             if (header.status == "working") {
                 if (chatRepo.isRunning(sessionId)) chatRepo.reattachRun(sessionId) else chatRepo.attachServerRun(sessionId)
             } else if (chatRepo.isRunning(sessionId)) {
-                if (chatRepo.settleStaleRun(sessionId)) loadRecent(sessionId)
+                if (chatRepo.hasPendingQuestions(sessionId)) {
+                    chatRepo.reattachRun(sessionId)
+                } else if (chatRepo.settleStaleRun(sessionId)) {
+                    loadRecent(sessionId)
+                }
             }
         }
     }
@@ -1452,7 +1473,8 @@ class SessionRepository(
                 delay(STREAM_END_GRACE_MS)
                 if (!chatRepo.isRunning(sessionId)) return@launch
                 val header = withContext(Dispatchers.IO) { router.apiFor(sessionId).getSessionHeader(sessionId) }
-                if (header.status == "working") return@launch
+                // A run waiting on a question is paused, not over.
+                if (header.status == "working" || chatRepo.hasPendingQuestions(sessionId)) return@launch
                 if (chatRepo.settleStaleRun(sessionId)) loadRecent(sessionId)
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e

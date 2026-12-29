@@ -10,11 +10,20 @@ import (
 	"github.com/Adelodunpeter25/sim-go/sdk"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/jskernel"
+	imageutil "github.com/Adelodunpeter25/console/apps/server-go/internal/utils/image"
 )
 
 var (
 	screenLimit = 80
 )
+
+// screenshotEdge is the longest side the vision models look at; they scale
+// anything larger down themselves.
+const screenshotEdge = 1568
+
+// maxDiffLines is how many new or changed elements an action lists on their
+// own, beside the whole new screen.
+const maxDiffLines = 12
 
 var deviceArgs = map[string]ArgSpec{
 	"platform": str(false, "ios or android; inferred from id, or from the only booted device"),
@@ -37,11 +46,12 @@ func simCatalog() []methodDef {
 		{name: "help", description: "List sim methods, or search them by query.", args: map[string]ArgSpec{"query": str(false, "words to search names, descriptions and argument docs")}, handler: helpHandler},
 		{name: "describe", description: "Full argument docs for one method.", args: map[string]ArgSpec{"name": str(true, "method name, e.g. tap or sim.tap")}, handler: describeHandler},
 		{name: "doctor", description: "Which toolchains this machine has (Xcode/simctl, adb, emulator) and free disk space.", args: map[string]ArgSpec{}, handler: (*Runtime).Doctor},
-		{name: "devices", description: "Every simulator and emulator with platform, id, name and state (booted, booting, shutdown).", args: map[string]ArgSpec{}, handler: (*Runtime).Devices},
+		{name: "devices", description: "Every simulator and emulator with platform, id, name and state (booted, booting, shutdown). Returns {devices: [...]}; the list is the devices property.", args: map[string]ArgSpec{}, handler: (*Runtime).Devices},
 		{name: "boot", description: "Boot a device and wait until it is ready (Android can take minutes). Returns immediately when already booted, with the live id and name. Slim by default; pass slim:false for everything enabled.", args: map[string]ArgSpec{
-			"platform": str(true, "ios or android"),
-			"id":       str(true, "device id or name from sim.devices()"),
+			"platform": str(false, "ios or android; looked up from id when omitted"),
+			"id":       str(true, "device id or name from sim.devices().devices"),
 			"slim":     boolean(false, "default true; disables ~45 bloat packages incl. Chrome/Play Store (Android) — sim.restore() re-enables them"),
+			"env":      {"object", false, "per-boot env overrides for this boot only (Android): SIM_GO_ANDROID_GPU (host, lavapipe, swiftshader_indirect; default host on macOS, lavapipe on Linux when supported), SIM_GO_ANDROID_RAM_MB, SIM_GO_ANDROID_COLD (set to force cold boot), SIM_GO_ANDROID_BOOT_TIMEOUT (Go duration), ANDROID_HOME. Values are strings."},
 		}, handler: (*Runtime).Boot},
 		{name: "restore", description: "Re-enable the packages a slim boot disabled. Call this when launch or open_url fails on a disabled package.", args: withDevice(nil), handler: (*Runtime).Restore},
 		{name: "shutdown", description: "Power a device off.", args: withDevice(nil), handler: (*Runtime).Shutdown},
@@ -177,13 +187,32 @@ func (r *Runtime) sdkClient() (*sdk.Client, error) {
 	return c, nil
 }
 
-// resolve picks the device an action targets: explicit, or the only booted one.
+// resolve picks the device an action targets: explicit, or the only booted
+// one. A recent device list will do unless it has no answer.
 func (r *Runtime) resolve(ctx context.Context, args map[string]any) (target, error) {
-	devs, err := r.listDevices(ctx)
+	svc := r.manager.deviceService()
+	if svc == nil {
+		return target{}, fmt.Errorf("device simulators are unavailable")
+	}
+	devs, cached, err := svc.RecentDevices(ctx)
 	if err != nil {
 		return target{}, err
 	}
 	platform, id := strArg(args, "platform"), strArg(args, "id")
+	t, err := pickDevice(devs, platform, id)
+	if err != nil && cached {
+		if devs, err = svc.Devices(ctx); err != nil {
+			return target{}, err
+		}
+		t, err = pickDevice(devs, platform, id)
+	}
+	if err == nil {
+		svc.Used(t.id)
+	}
+	return t, err
+}
+
+func pickDevice(devs []sdk.Device, platform, id string) (target, error) {
 	if id != "" {
 		return resolveByIDOrName(devs, platform, id)
 	}
@@ -204,17 +233,6 @@ func (r *Runtime) resolve(ctx context.Context, args map[string]any) (target, err
 		names[i] = fmt.Sprintf("%s (%s %s)", d.Name, d.Platform, d.ID)
 	}
 	return target{}, fmt.Errorf("%d devices are booted; pass id: %s", len(booted), strings.Join(names, ", "))
-}
-
-func (r *Runtime) listDevices(ctx context.Context) ([]sdk.Device, error) {
-	if r.listFn != nil {
-		return r.listFn(ctx)
-	}
-	c, err := r.sdkClient()
-	if err != nil {
-		return nil, err
-	}
-	return c.ListAll(ctx)
 }
 
 func isBootedDevice(d sdk.Device) bool { return d.State == "Booted" || d.State == "device" }
@@ -256,11 +274,11 @@ func (r *Runtime) Doctor(ctx context.Context, _ map[string]any) (*jskernel.Resul
 }
 
 func (r *Runtime) Devices(ctx context.Context, _ map[string]any) (*jskernel.Result, error) {
-	c, err := r.sdkClient()
-	if err != nil {
-		return nil, err
+	svc := r.manager.deviceService()
+	if svc == nil {
+		return nil, fmt.Errorf("device simulators are unavailable")
 	}
-	devs, err := c.ListAll(ctx)
+	devs, err := svc.Devices(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -283,10 +301,9 @@ func (r *Runtime) Shutdown(ctx context.Context, args map[string]any) (*jskernel.
 	if err != nil {
 		return nil, err
 	}
-	c, _ := r.sdkClient()
 	unlock := r.manager.lock(t.key())
 	defer unlock()
-	if err := c.Shutdown(ctx, t.platform, t.id); err != nil {
+	if err := r.manager.deviceService().Shutdown(ctx, t.platform, t.id); err != nil {
 		return nil, err
 	}
 	r.forget(t.platform, t.id)
@@ -340,10 +357,14 @@ func (r *Runtime) Screenshot(ctx context.Context, args map[string]any) (*jskerne
 	if format == "" {
 		format = "png"
 	}
-	return &jskernel.Result{
-		Content:           []jskernel.Part{{Type: "image", Data: data, MIMEType: "image/" + format}},
-		StructuredContent: []byte(`{"device":"` + t.id + `"}`),
-	}, nil
+	shot := imageutil.Shrink(data, "image/"+format, screenshotEdge)
+	parts := []jskernel.Part{{Type: "image", Data: shot.Data, MIMEType: shot.Mime}}
+	if shot.Resized {
+		parts = append(parts, jskernel.Part{Type: "text", Text: fmt.Sprintf(
+			"The screen is %dx%d device pixels; the image is scaled to %dx%d. Points for tap are 0..1 and need no scaling, swipe takes device pixels.",
+			shot.FromWidth, shot.FromHeight, shot.Width, shot.Height)})
+	}
+	return &jskernel.Result{Content: parts, StructuredContent: []byte(`{"device":"` + t.id + `"}`)}, nil
 }
 
 func actionTarget(args map[string]any) (sdk.Target, error) {
@@ -388,6 +409,13 @@ func actionResult(res *sdk.ActionResult, err error) (*jskernel.Result, error) {
 		}
 	}
 	if res.Diff != nil {
+		added, changed, removed := len(res.Diff.Added), len(res.Diff.Changed), len(res.Diff.Removed)
+		out["changed"] = added + changed + removed
+		if res.Observation != nil && added+changed > maxDiffLines {
+			// The new screen above already lists them, with the same refs.
+			out["diff"] = fmt.Sprintf("not listed: %d added, %d changed, %d removed", added, changed, removed)
+			return marshalResult(out)
+		}
 		diff := map[string]any{}
 		if len(res.Diff.Added) > 0 {
 			diff["added"] = nodeLines(res.Diff.Added)
@@ -399,7 +427,6 @@ func actionResult(res *sdk.ActionResult, err error) (*jskernel.Result, error) {
 			diff["removed"] = res.Diff.Removed
 		}
 		out["diff"] = diff
-		out["changed"] = len(res.Diff.Added) + len(res.Diff.Changed) + len(res.Diff.Removed)
 	}
 	return marshalResult(out)
 }
@@ -804,18 +831,12 @@ func (r *Runtime) Restore(ctx context.Context, args map[string]any) (*jskernel.R
 	}
 	unlock := r.manager.lock(t.key())
 	defer unlock()
-	if r.restoreFn != nil {
-		if err := r.restoreFn(ctx, t.platform, t.id); err != nil {
-			return nil, err
-		}
-	} else {
-		c, err := r.sdkClient()
-		if err != nil {
-			return nil, err
-		}
-		if err := c.Restore(ctx, t.platform, t.id); err != nil {
-			return nil, err
-		}
+	c, err := r.sdkClient()
+	if err != nil {
+		return nil, err
+	}
+	if err := c.Restore(ctx, t.platform, t.id); err != nil {
+		return nil, err
 	}
 	return marshalResult(map[string]any{"restored": true, "id": t.id})
 }

@@ -9,9 +9,11 @@ package session
 
 import (
 	"cmp"
+	"context"
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -24,8 +26,9 @@ const (
 	MaxSearchLimit     = 100
 	// DefaultPerSession keeps one chatty session from filling the whole result.
 	DefaultPerSession = 3
-	// MaxSearchSessions bounds how many sessions one search will open.
-	MaxSearchSessions = 200
+	// searchTime bounds one search. A query that matches little has to open
+	// every session in scope; the caller can carry on from NextCursor.
+	searchTime = 10 * time.Second
 	// MaxQueryWords bounds how many words a query may contain.
 	MaxQueryWords = 8
 	// searchMessageWindow bounds the newest matching messages read per
@@ -54,6 +57,8 @@ type SearchOptions struct {
 	// Limit caps total hits; PerSession caps hits from one session.
 	Limit      int
 	PerSession int
+	// Cursor carries on from an earlier result's NextCursor.
+	Cursor string
 }
 
 // Match locates one occurrence of the query inside a message's text, in
@@ -86,12 +91,15 @@ type SearchHit struct {
 type SearchResult struct {
 	Query string      `json:"query"`
 	Hits  []SearchHit `json:"hits"`
-	// SessionsSearched counts sessions actually read.
+	// SessionsSearched counts sessions actually read, out of SessionsInScope.
 	SessionsSearched int `json:"sessions_searched"`
-	// Truncated is true when the search stopped early (the hit limit, or more
-	// sessions in scope than one search will open), so "no more results" is not
-	// the same as "nothing more exists".
+	SessionsInScope  int `json:"sessions_in_scope"`
+	// Truncated is true when the search stopped early (the hit limit or the
+	// time limit) or left out older messages, so "no more results" is not the
+	// same as "nothing more exists".
 	Truncated bool `json:"truncated"`
+	// NextCursor is set when sessions are left to search.
+	NextCursor string `json:"next_cursor,omitempty"`
 	// Note explains a truncation in words.
 	Note string `json:"note,omitempty"`
 }
@@ -110,7 +118,7 @@ func ParseQuery(q string) ([]string, error) {
 }
 
 // Search finds messages whose words contain every word of query.
-func (s *Service) Search(scope SearchScope, query string, opts SearchOptions) (*SearchResult, error) {
+func (s *Service) Search(ctx context.Context, scope SearchScope, query string, opts SearchOptions) (*SearchResult, error) {
 	words, err := ParseQuery(query)
 	if err != nil {
 		return nil, err
@@ -131,6 +139,11 @@ func (s *Service) Search(scope SearchScope, query string, opts SearchOptions) (*
 		return nil, err
 	}
 
+	from, err := parseSearchCursor(opts.Cursor)
+	if err != nil {
+		return nil, err
+	}
+	started := time.Now()
 	headers, err := s.searchScope(scope)
 	if err != nil {
 		return nil, err
@@ -143,49 +156,81 @@ func (s *Service) Search(scope SearchScope, query string, opts SearchOptions) (*
 	res := &SearchResult{Query: strings.Join(words, " ")}
 	var candidates []types.SessionHeader
 	for _, h := range headers {
-		if !skip[h.ID] {
+		if !skip[h.ID] && from.leftToSearch(h) {
 			candidates = append(candidates, h)
 		}
 	}
-	if len(candidates) > MaxSearchSessions {
-		candidates = candidates[:MaxSearchSessions]
-		res.Truncated = true
-		res.Note = fmt.Sprintf("only the %d most recent sessions in scope were searched", MaxSearchSessions)
-	}
+	res.SessionsInScope = len(candidates)
 
-	for _, h := range candidates {
+	stopped, olderLeft := "", false
+	for i, h := range candidates {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		if len(res.Hits) >= limit {
-			res.Truncated = true
-			res.Note = "stopped at the result limit; narrow the query or raise limit to see more"
+			stopped = "stopped at the result limit"
+		} else if i > 0 && time.Since(started) > searchTime {
+			stopped = "ran out of time"
+		}
+		if stopped != "" {
+			last := candidates[i-1]
+			res.NextCursor = searchCursor{at: last.UpdatedAt, id: last.ID, since: started.UnixMilli()}.String()
 			break
 		}
-		hits, older, err := s.searchSession(h, words, roles, perSession)
+		// One unreadable session must not hide the others.
+		hits, older, err := s.searchSession(ctx, h, words, roles, min(perSession, limit-len(res.Hits)))
 		if err != nil {
-			// One unreadable session must not hide the others.
 			continue
 		}
-		if older {
-			res.Truncated = true
-			if res.Note == "" {
-				res.Note = fmt.Sprintf("only the newest %d messages per session were searched", searchMessageWindow)
-			}
-		}
+		olderLeft = olderLeft || older
 		res.SessionsSearched++
 		for _, hit := range hits {
 			hit.SessionDeleted = h.DeletedAt != nil
-			if len(res.Hits) >= limit {
-				res.Truncated = true
-				res.Note = "stopped at the result limit; narrow the query or raise limit to see more"
-				break
-			}
 			res.Hits = append(res.Hits, hit)
 		}
 	}
+	var notes []string
+	if stopped != "" {
+		notes = append(notes, fmt.Sprintf("%s after the %d most recent of %d sessions; pass next_cursor as cursor to search the rest",
+			stopped, res.SessionsSearched, res.SessionsInScope))
+	}
+	if olderLeft {
+		notes = append(notes, fmt.Sprintf("only the newest %d messages per session were searched", searchMessageWindow))
+	}
+	res.Truncated = len(notes) > 0
+	res.Note = strings.Join(notes, "; ")
 	// Newest message first across sessions.
 	slices.SortStableFunc(res.Hits, func(a, b SearchHit) int {
 		return cmp.Compare(b.CreatedAt, a.CreatedAt)
 	})
 	return res, nil
+}
+
+// searchCursor is the last session an earlier search looked at, and when that
+// search began: a session used since then has moved to the front, so it is
+// searched again rather than missed.
+type searchCursor struct {
+	at    int64
+	id    string
+	since int64
+}
+
+func (c searchCursor) String() string {
+	return fmt.Sprintf("%d.%d.%s", c.at, c.since, c.id)
+}
+
+func parseSearchCursor(raw string) (c searchCursor, err error) {
+	if raw == "" {
+		return c, nil
+	}
+	if n, err := fmt.Sscanf(raw, "%d.%d.%s", &c.at, &c.since, &c.id); err != nil || n != 3 {
+		return c, fmt.Errorf("cursor %q is not a next_cursor from an earlier search", raw)
+	}
+	return c, nil
+}
+
+func (c searchCursor) leftToSearch(h types.SessionHeader) bool {
+	return c.id == "" || h.UpdatedAt < c.at || (h.UpdatedAt == c.at && h.ID < c.id) || h.UpdatedAt >= c.since
 }
 
 func normalizeRoles(roles []string) ([]string, error) {
@@ -218,17 +263,19 @@ func (s *Service) searchScope(scope SearchScope) ([]types.SessionHeader, error) 
 		}
 		return []types.SessionHeader{*h}, nil
 	}
-	return s.ListFiltered(ListFilter{Cwd: scope.Cwd, ProjectID: scope.ProjectID, IncludeDeleted: scope.IncludeDeleted})
+	filter := ListFilter{Cwd: scope.Cwd, ProjectID: scope.ProjectID, IncludeDeleted: scope.IncludeDeleted}
+	return s.listSessions(filter, "ORDER BY updated_at DESC, id DESC", -1)
 }
 
 // searchSession finds up to perSession hits in one session, newest first.
 // older is true when the session has more matching rows than the window read.
-func (s *Service) searchSession(h types.SessionHeader, words, roles []string, perSession int) ([]SearchHit, bool, error) {
+func (s *Service) searchSession(ctx context.Context, h types.SessionHeader, words, roles []string, perSession int) ([]SearchHit, bool, error) {
 	projectID := projectIDFrom(h.ProjectID)
-	conn, err := s.manager.Session(h.ID, projectID)
+	conn, release, err := s.manager.SessionOnce(h.ID, projectID)
 	if err != nil {
 		return nil, false, err
 	}
+	defer release()
 
 	roleMarks := strings.TrimSuffix(strings.Repeat("?,", len(roles)), ",")
 	args := make([]any, 0, len(roles)+1)
@@ -240,7 +287,7 @@ func (s *Service) searchSession(h types.SessionHeader, words, roles []string, pe
 	// SQL filter would discard "ÉCOLE" before a search for "école" ever saw it.
 	// Read a bounded newest window so no-hit searches do not stream a whole
 	// history; the extra row reports whether older messages were left out.
-	rows, err := conn.Query(
+	rows, err := conn.QueryContext(ctx,
 		`SELECT id, role, created_at, text FROM (
 			SELECT id, role, created_at, text, rowid AS rid FROM messages
 			 WHERE role IN (`+roleMarks+`) AND text IS NOT NULL AND text != ''

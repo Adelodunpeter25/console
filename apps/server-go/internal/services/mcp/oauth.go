@@ -1,6 +1,6 @@
 // OAuth 2.1 for HTTP MCP servers: discovery, dynamic client registration and
 // PKCE are done by the SDK's AuthorizationCodeHandler; this file supplies the
-// loopback redirect listener, browser opening and token persistence.
+// loopback redirect listener and token persistence. Clients open the browser.
 package mcp
 
 import (
@@ -38,9 +38,6 @@ type waiterEntry struct {
 
 // OAuthCoordinator owns the loopback callback listener shared by all servers.
 type OAuthCoordinator struct {
-	// OpenBrowser opens the authorization URL; defaults to OpenBrowser.
-	OpenBrowser func(string) error
-
 	mu      sync.Mutex
 	ln      net.Listener
 	srv     *http.Server
@@ -48,7 +45,7 @@ type OAuthCoordinator struct {
 }
 
 func NewOAuthCoordinator() *OAuthCoordinator {
-	return &OAuthCoordinator{OpenBrowser: OpenBrowser, waiters: map[string]*waiterEntry{}}
+	return &OAuthCoordinator{waiters: map[string]*waiterEntry{}}
 }
 
 // redirectURI lazily starts the loopback listener and returns its callback URL.
@@ -140,7 +137,7 @@ func (o *OAuthCoordinator) Close() {
 	}
 }
 
-func (o *OAuthCoordinator) fetcherForRedirect(onURL func(string), redirectURL string) auth.AuthorizationCodeFetcher {
+func (o *OAuthCoordinator) codeFetcher(onURL func(string)) auth.AuthorizationCodeFetcher {
 	return func(ctx context.Context, args *auth.AuthorizationArgs) (*auth.AuthorizationResult, error) {
 		u, err := url.Parse(args.URL)
 		if err != nil {
@@ -159,13 +156,6 @@ func (o *OAuthCoordinator) fetcherForRedirect(onURL func(string), redirectURL st
 
 		if onURL != nil {
 			onURL(args.URL)
-		}
-		if redirectURL == "" {
-			if err := o.OpenBrowser(args.URL); err != nil {
-				// Not fatal: the URL is exposed through the server status so the
-				// user can open it by hand.
-				slog.Warn("mcp oauth: could not open browser", "error", err)
-			}
 		}
 		select {
 		case res := <-ch:
@@ -207,7 +197,7 @@ func (o *OAuthCoordinator) NewHandler(cfg ServerConfig, creds *CredentialStore, 
 		},
 		RedirectURL:              redirect,
 		RequestRefreshToken:      true,
-		AuthorizationCodeFetcher: o.fetcherForRedirect(onURL, redirectURL),
+		AuthorizationCodeFetcher: o.codeFetcher(onURL),
 		NewTokenSource: func(ctx context.Context, c *oauth2.Config, tok *oauth2.Token) (oauth2.TokenSource, error) {
 			persist := &persistingSource{inner: c.TokenSource(ctx, tok), ref: ref, creds: creds,
 				clientID: c.ClientID, clientSecret: c.ClientSecret, tokenURL: c.Endpoint.TokenURL}

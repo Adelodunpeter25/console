@@ -54,10 +54,17 @@ class MentionState internal constructor(
      * External text wins; keep the cursor where it was, clamped. The IME's
      * composing range belonged to the old text, so it is dropped: kept, the
      * keyboard can commit the old word back into a field a send just cleared.
+     * Complete mentions in it (restored drafts, uploads) draw as chips, so they
+     * are confirmed here and delete as chips too.
      */
     fun syncExternal(value: String) {
         if (fieldValue.text != value) {
             fieldValue = TextFieldValue(text = value, selection = TextRange(minOf(fieldValue.selection.start, value.length)))
+            confirmedPaths =
+                confirmedPaths +
+                parseFileMentions(value)
+                    .filter { value.getOrNull(it.range.last + 1)?.isWhitespace() == true }
+                    .map { it.path }
         }
     }
 
@@ -242,6 +249,7 @@ internal fun handleFieldChange(
         val token = "@$placeholder "
         val collapsed = state.fieldValue.text.substring(0, at) + token + state.fieldValue.text.substring(at)
         state.fieldValue = TextFieldValue(text = collapsed, selection = TextRange(at + token.length))
+        state.confirmPath(placeholder)
         state.onChange(collapsed)
         AppContainer.chatRepository.uploadLargePaste(state.sessionId, placeholder, text) { path ->
             state.confirmedPaths = state.confirmedPaths + path
@@ -372,6 +380,9 @@ internal fun handleFieldChange(
             if (targetModel != null) state.confirmedModelRefs = state.confirmedModelRefs - targetModel.modelId
             if (targetModel != null) state.confirmedModelProviders = state.confirmedModelProviders - targetModel.modelId
             if (targetStart != null && targetEnd != null) {
+                // Don't leave a doubled or leading space where the chip was.
+                val boundaryBefore = targetStart == 0 || old.text[targetStart - 1].isWhitespace()
+                if (boundaryBefore && old.text.getOrNull(targetEnd) == ' ') targetEnd += 1
                 nextText = old.text.removeRange(targetStart, targetEnd)
                 nextSelection = TextRange(targetStart)
             }

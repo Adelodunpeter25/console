@@ -23,20 +23,38 @@ export class Directory extends DurableObject {
 	}
 
 	claimEmail(email: string, accountId: string): boolean {
-		return this.sql.exec("INSERT OR IGNORE INTO emails (email, account_id) VALUES (?, ?)", email, accountId).rowsWritten > 0;
+		return (
+			this.sql.exec("INSERT OR IGNORE INTO emails (email, account_id) VALUES (?, ?)", email, accountId)
+				.rowsWritten > 0
+		);
 	}
 
 	releaseEmail(email: string, accountId: string): void {
 		this.sql.exec("DELETE FROM emails WHERE email = ? AND account_id = ?", email, accountId);
 	}
 
+	/** Drops every index entry of a deleted account. */
+	forget(accountId: string): void {
+		this.sql.exec("DELETE FROM emails WHERE account_id = ?", accountId);
+		this.sql.exec("DELETE FROM servers WHERE account_id = ?", accountId);
+		this.sql.exec("DELETE FROM codes WHERE account_id = ?", accountId);
+	}
+
 	lookupEmail(email: string): string | null {
-		return this.sql.exec<{ account_id: string }>("SELECT account_id FROM emails WHERE email = ?", email).toArray()[0]?.account_id ?? null;
+		return (
+			this.sql
+				.exec<{ account_id: string }>("SELECT account_id FROM emails WHERE email = ?", email)
+				.toArray()[0]?.account_id ?? null
+		);
 	}
 
 	/** Rate limit and email lookup in one call. The per-email limit slows guessing spread over many IPs. */
-	lookupLogin(ip: string, email: string): { limited: true } | { limited: false; accountId: string | null } {
-		if (!this.hit(`login:${ip}`, 20, 10 * 60_000) || !this.hit(`login-email:${email}`, 50, SWEEP_MS)) return { limited: true };
+	lookupLogin(
+		ip: string,
+		email: string,
+	): { limited: true } | { limited: false; accountId: string | null } {
+		if (!this.hit(`login:${ip}`, 20, 10 * 60_000) || !this.hit(`login-email:${email}`, 50, SWEEP_MS))
+			return { limited: true };
 		return { limited: false, accountId: this.lookupEmail(email) };
 	}
 
@@ -47,9 +65,18 @@ export class Directory extends DurableObject {
 			this.sweptAt = now;
 			this.sql.exec("DELETE FROM rate WHERE window_start <= ?", now - SWEEP_MS);
 		}
-		const row = this.sql.exec<{ window_start: number; count: number }>("SELECT window_start, count FROM rate WHERE key = ?", key).toArray()[0];
+		const row = this.sql
+			.exec<{ window_start: number; count: number }>(
+				"SELECT window_start, count FROM rate WHERE key = ?",
+				key,
+			)
+			.toArray()[0];
 		if (!row || now - row.window_start >= windowMs) {
-			this.sql.exec("INSERT OR REPLACE INTO rate (key, window_start, count) VALUES (?, ?, 1)", key, now);
+			this.sql.exec(
+				"INSERT OR REPLACE INTO rate (key, window_start, count) VALUES (?, ?, 1)",
+				key,
+				now,
+			);
 			return true;
 		}
 		if (row.count >= limit) return false;
@@ -59,12 +86,22 @@ export class Directory extends DurableObject {
 
 	addCode(codeHash: string, accountId: string, expiresAt: number): void {
 		this.sql.exec("DELETE FROM codes WHERE expires_at < ?", Date.now());
-		this.sql.exec("INSERT INTO codes (code_hash, account_id, expires_at) VALUES (?, ?, ?)", codeHash, accountId, expiresAt);
+		this.sql.exec(
+			"INSERT INTO codes (code_hash, account_id, expires_at) VALUES (?, ?, ?)",
+			codeHash,
+			accountId,
+			expiresAt,
+		);
 	}
 
 	/** Single use: the code is gone after this call, whether or not it was still valid. */
 	takeCode(codeHash: string): string | null {
-		const row = this.sql.exec<{ account_id: string; expires_at: number }>("SELECT account_id, expires_at FROM codes WHERE code_hash = ?", codeHash).toArray()[0];
+		const row = this.sql
+			.exec<{ account_id: string; expires_at: number }>(
+				"SELECT account_id, expires_at FROM codes WHERE code_hash = ?",
+				codeHash,
+			)
+			.toArray()[0];
 		if (!row) return null;
 		this.sql.exec("DELETE FROM codes WHERE code_hash = ?", codeHash);
 		return row.expires_at > Date.now() ? row.account_id : null;
@@ -73,29 +110,52 @@ export class Directory extends DurableObject {
 	/** An enrollment request for an unknown email, remembered so polling it looks like a real one. */
 	addDecoy(requestHash: string, expiresAt: number): void {
 		this.sql.exec("DELETE FROM decoys WHERE expires_at < ?", Date.now() - 10 * 60_000);
-		this.sql.exec("INSERT INTO decoys (request_hash, expires_at) VALUES (?, ?)", requestHash, expiresAt);
+		this.sql.exec(
+			"INSERT INTO decoys (request_hash, expires_at) VALUES (?, ?)",
+			requestHash,
+			expiresAt,
+		);
 	}
 
 	decoyStatus(requestHash: string): { status: string } | null {
-		const row = this.sql.exec<{ expires_at: number }>("SELECT expires_at FROM decoys WHERE request_hash = ?", requestHash).toArray()[0];
+		const row = this.sql
+			.exec<{ expires_at: number }>(
+				"SELECT expires_at FROM decoys WHERE request_hash = ?",
+				requestHash,
+			)
+			.toArray()[0];
 		return row ? { status: row.expires_at < Date.now() ? "expired" : "pending" } : null;
 	}
 
 	indexServer(serverId: string, accountId: string): void {
-		this.sql.exec("INSERT OR REPLACE INTO servers (server_id, account_id) VALUES (?, ?)", serverId, accountId);
+		this.sql.exec(
+			"INSERT OR REPLACE INTO servers (server_id, account_id) VALUES (?, ?)",
+			serverId,
+			accountId,
+		);
 	}
 
 	lookupServer(serverId: string): string | null {
-		return this.sql.exec<{ account_id: string }>("SELECT account_id FROM servers WHERE server_id = ?", serverId).toArray()[0]?.account_id ?? null;
+		return (
+			this.sql
+				.exec<{ account_id: string }>("SELECT account_id FROM servers WHERE server_id = ?", serverId)
+				.toArray()[0]?.account_id ?? null
+		);
 	}
 
 	async signingKeys(): Promise<{ pub: PublicKey; priv: JsonWebKey }> {
 		let pub = await this.ctx.storage.get<PublicKey>("signing_public");
 		let priv = await this.ctx.storage.get<JsonWebKey>("signing_private");
 		if (!pub || !priv) {
-			const pair = (await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"])) as CryptoKeyPair;
+			const pair = (await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, [
+				"sign",
+				"verify",
+			])) as CryptoKeyPair;
 			const jwk = (await crypto.subtle.exportKey("jwk", pair.publicKey)) as JsonWebKey;
-			const fresh = { pub: { ...jwk, kid: crypto.randomUUID().slice(0, 8), alg: "ES256", use: "sig" }, priv: (await crypto.subtle.exportKey("jwk", pair.privateKey)) as JsonWebKey };
+			const fresh = {
+				pub: { ...jwk, kid: crypto.randomUUID().slice(0, 8), alg: "ES256", use: "sig" },
+				priv: (await crypto.subtle.exportKey("jwk", pair.privateKey)) as JsonWebKey,
+			};
 			// Key generation is not covered by the input gate, so another call may have stored a pair meanwhile.
 			pub = await this.ctx.storage.get<PublicKey>("signing_public");
 			priv = await this.ctx.storage.get<JsonWebKey>("signing_private");

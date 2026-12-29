@@ -49,6 +49,7 @@ func providerEntryToProto(e types.ProviderEntry) *consolev1.ProviderCatalogEntry
 	return &consolev1.ProviderCatalogEntry{
 		Name: e.Name, DisplayName: e.DisplayName, Description: e.Description,
 		Models: modelsToProto(e.Models), AuthMethod: e.AuthMethod,
+		Connected: proto.Bool(e.Connected),
 	}
 }
 

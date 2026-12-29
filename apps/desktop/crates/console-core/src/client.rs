@@ -44,16 +44,6 @@ impl ConsoleClient {
         Self::from_transport(HttpTransport::new_with_auth(base_url, auth_token))
     }
 
-    /// A client that sends through a shared HTTP client (one connection pool
-    /// for many servers).
-    pub fn with_http(
-        base_url: Option<String>,
-        auth_token: Option<String>,
-        http: reqwest::Client,
-    ) -> Self {
-        Self::from_transport(HttpTransport::with_http(base_url, auth_token, http))
-    }
-
     fn from_transport(transport: HttpTransport) -> Self {
         Self {
             sessions: SessionService::new(transport.clone()),
