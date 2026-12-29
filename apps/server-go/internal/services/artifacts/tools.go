@@ -72,7 +72,7 @@ func NewUpdateArtifactTool(root, sessionID string, sharer Sharer) tools.Tool {
 func NewReadArtifactTool(root string) tools.Tool {
 	return tools.NewTool(
 		"readArtifact",
-		"Read an artifact's current HTML document, title, and revision history. Use this before editing to see exactly what you are changing.",
+		"Read an artifact's current document (HTML or Markdown), title, and revision history. Use this before editing to see exactly what you are changing.",
 		tools.TierRead,
 		func(_ context.Context, in readInput) (any, error) {
 			return executeRead(root, in)
@@ -139,7 +139,11 @@ func executeCreate(root, sessionID string, in createInput) (any, error) {
 		return nil, err
 	}
 	meta := Meta{Title: title, Kind: kind, Session: sessionID, Created: time.Now().UTC()}
+	// Picking a free slug and writing it must be one step, or two creates
+	// with the same title would both take the same slug.
+	storeMu.Lock()
 	slug, err := storeArtifact(root, slugify(title, root), doc, &meta, in.Note)
+	storeMu.Unlock()
 	if err != nil {
 		return nil, tools.NewToolError("%v", err)
 	}
@@ -177,7 +181,16 @@ func createContent(in createInput) (string, string, error) {
 	}
 }
 
+// executeUpdate holds the store lock from reading the revision to writing the
+// next one, so parallel updates cannot both build on the same revision and
+// lose one.
 func executeUpdate(ctx context.Context, root, sessionID string, sharer Sharer, in updateInput) (any, error) {
+	storeMu.Lock()
+	defer storeMu.Unlock()
+	return updateLocked(ctx, root, sessionID, sharer, in)
+}
+
+func updateLocked(ctx context.Context, root, sessionID string, sharer Sharer, in updateInput) (any, error) {
 	slug := strings.TrimSpace(in.Slug)
 	if slug == "" {
 		return nil, tools.NewToolError("slug is required")
@@ -229,14 +242,19 @@ func executeUpdate(ctx context.Context, root, sessionID string, sharer Sharer, i
 	default:
 		return nil, tools.NewToolError("pass html or edits")
 	}
-	// A shared artifact's public snapshot is refreshed with the update; a
-	// refresh failure notes itself instead of failing the update.
-	note := in.Note
-	if suffix := refreshShare(ctx, sharer, slug, meta.Kind, doc, &meta); suffix != "" {
-		note = strings.TrimSpace(note) + suffix
-	}
-	if err := writeArtifact(root, slug, doc, &meta, note); err != nil {
+	if err := writeArtifact(root, slug, doc, &meta, in.Note); err != nil {
 		return nil, tools.NewToolError("%v", err)
+	}
+	// The public snapshot follows the local write, never leads it. A refresh
+	// failure is noted on the revision instead of failing the update.
+	if meta.Share != nil {
+		if suffix := refreshShare(ctx, sharer, slug, meta.Kind, doc, &meta); suffix != "" {
+			last := &meta.Revisions[len(meta.Revisions)-1]
+			last.Note = strings.TrimSpace(last.Note + suffix)
+		}
+		if err := writeArtifactFiles(root, slug, doc, meta); err != nil {
+			return nil, tools.NewToolError("%v", err)
+		}
 	}
 	return artifactEnvelope(root, slug, meta, fmt.Sprintf("Updated artifact %q to revision %d.", meta.Title, meta.Revision()))
 }
@@ -296,12 +314,8 @@ func validatedMarkdown(md string) (string, error) {
 
 // artifactEnvelope is the tool result: model-facing text plus, for html
 // artifacts, the card the client renders (Height 0 means auto-fit). Markdown
-// artifacts carry no card until clients render the markdown kind.
+// artifacts carry no card; the agent links them in its reply instead.
 func artifactEnvelope(root, slug string, meta Meta, text string) (any, error) {
-	meta, err := readMeta(root, slug)
-	if err != nil {
-		return nil, err
-	}
 	env := tools.Envelope{Content: []map[string]any{{"type": "text", "text": text}}}
 	if meta.Kind != KindMarkdown {
 		env.Html = &tools.HtmlArtifact{
@@ -311,4 +325,3 @@ func artifactEnvelope(root, slug string, meta Meta, text string) (any, error) {
 	}
 	return env, nil
 }
-

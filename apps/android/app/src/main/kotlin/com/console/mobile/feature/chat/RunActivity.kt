@@ -86,6 +86,9 @@ internal fun groupEvents(events: List<ActivityEvent>): List<RenderGroup> {
     var calls: MutableList<ToolCall>? = null
     var results: MutableList<ToolResult>? = null
     var toolsId = ""
+    // One card per artifact: an update re-renders the same page, so a second
+    // card for the same path would only repeat the first.
+    val shownHtml = mutableSetOf<String>()
 
     fun flushTools() {
         val c = calls ?: return
@@ -115,7 +118,10 @@ internal fun groupEvents(events: List<ActivityEvent>): List<RenderGroup> {
                 }
                 calls!!.add(e.call)
                 if (e.result != null) results!!.add(e.result)
-                val result = e.result
+                var result = e.result
+                if (result?.html != null && !shownHtml.add(result.html.path)) {
+                    result = result.copy(html = null)
+                }
                 if (result != null && (result.visual != null || result.html != null || result.mcpApp != null)) {
                     flushTools()
                     groups.add(RenderGroup.ResultCards("cards-${e.call.id}", e.call.id, result))

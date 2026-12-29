@@ -42,11 +42,16 @@
 			return visual ? [{ id: event.id, visual }] : [];
 		}),
 	);
-	const embeds = $derived(
-		(turn.run?.events ?? []).flatMap((event) =>
-			event.type === "toolCall" && (event.result?.html || event.result?.mcpApp) ? [event] : [],
-		),
-	);
+	const embeds = $derived.by(() => {
+		// One card per artifact: an update re-renders the same page.
+		const shown = new Set<string>();
+		return (turn.run?.events ?? []).flatMap((event) => {
+			if (event.type !== "toolCall") return [];
+			const html = event.result?.html;
+			if (html) return shown.has(html.path) ? [] : (shown.add(html.path), [event]);
+			return event.result?.mcpApp ? [event] : [];
+		});
+	});
 	const working = $derived(last && turn.run?.status === "working");
 	const showing = $derived(
 		showAllChips || turn.changes.length <= CHIPS_FOLDED + 1 ? turn.changes.length : CHIPS_FOLDED,

@@ -45,26 +45,37 @@ fun WorkspaceImage(
             isData
     val absPath = if (isDirectModel) trimmed else (chatImagePath(trimmed) ?: trimmed)
     val chatId = LocalChatSessionId.current
+    val byRef = ref != null && chatId != null
     val key =
         when {
-            ref != null && chatId != null -> ChatImageLoader.sessionRefKey(ref)
+            byRef -> ChatImageLoader.sessionRefKey(ref!!)
             !isDirectModel -> ChatImageLoader.workspaceKey(chatId, absPath)
             isData -> ChatImageLoader.dataUriKey(trimmed)
             else -> trimmed
         }
     var attempt by remember(absPath, chatId, ref) { mutableIntStateOf(0) }
-    val load by produceState<ImageLoad>(ImageLoad.Loading, absPath, chatId, isDirectModel, ref, attempt) {
+    val load by produceState<ImageLoad>(ImageLoad.Loading, absPath, chatId, isDirectModel, isData, ref, attempt) {
         value =
             when {
-                isDirectModel -> {
-                    ImageLoad.Ready(trimmed)
+                ref != null && chatId != null -> {
+                    val stored = ChatImageLoader.loadSessionRef(chatId, ref, forceRefresh = attempt > 0)
+                    // The path is the fallback when the ref cannot be served.
+                    val bytes =
+                        stored ?: when {
+                            isData -> ChatImageLoader.loadDataUri(trimmed)
+                            isDirectModel -> null
+                            else -> ChatImageLoader.loadWorkspace(chatId, absPath, forceRefresh = attempt > 0)
+                        }
+                    bytes?.let { ImageLoad.Ready(it) } ?: ImageLoad.Failed
                 }
 
-                ref != null && chatId != null -> {
-                    val byRef = ChatImageLoader.loadSessionRef(chatId, ref, forceRefresh = attempt > 0)
-                    // The workspace path is the fallback when the ref cannot be served.
-                    val bytes = byRef ?: ChatImageLoader.loadWorkspace(chatId, absPath, forceRefresh = attempt > 0)
-                    bytes?.let { ImageLoad.Ready(it) } ?: ImageLoad.Failed
+                // Coil has no data: fetcher, so decode the bytes ourselves.
+                isData -> {
+                    ChatImageLoader.loadDataUri(trimmed)?.let { ImageLoad.Ready(it) } ?: ImageLoad.Failed
+                }
+
+                isDirectModel -> {
+                    ImageLoad.Ready(trimmed)
                 }
 
                 else -> {
@@ -75,7 +86,7 @@ fun WorkspaceImage(
     }
     val caption = alt?.takeIf { it.isNotBlank() }.orEmpty()
     var preview by remember { mutableStateOf<Any?>(null) }
-    val fileName = absPath.substringAfterLast('/').takeIf { it.isNotBlank() } ?: "Image"
+    val fileName = if (isData) "Image" else absPath.substringAfterLast('/').takeIf { it.isNotBlank() } ?: "Image"
     val failedLabel = "$fileName couldn't load — tap to retry"
 
     Column(modifier = modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {

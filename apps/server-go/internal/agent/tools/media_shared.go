@@ -139,12 +139,18 @@ func mediaMimeForPath(path string) string {
 }
 
 func mediaVisualBlock(t mediaTarget, ref string) map[string]any {
-	block := map[string]any{"type": mediaKindImage, "path": t.target}
+	path := t.target
+	// A stored image is served by its ref, so an inline data URI would only
+	// bloat every transcript page that carries the card.
+	if ref != "" && strings.HasPrefix(strings.ToLower(path), "data:") {
+		path = "inline-image"
+	}
+	block := map[string]any{"type": mediaKindImage, "path": path}
 	if t.kind != mediaKindImage {
 		block = map[string]any{
 			"type":  "media",
 			"kind":  t.kind,
-			"path":  t.target,
+			"path":  path,
 			"label": t.label,
 		}
 	}

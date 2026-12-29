@@ -364,6 +364,8 @@ fn render_run_block(
         media_wheel_list.scroll_by(px(dy));
     });
     let mut inline_cards: HashMap<String, Vec<AnyElement>> = HashMap::new();
+    // One card per artifact: an update re-renders the same page.
+    let mut shown_html = std::collections::HashSet::new();
     for event in &block.events {
         let ActivityEvent::ToolCall(entry) = event else {
             continue;
@@ -385,7 +387,11 @@ fn render_run_block(
                 .into_any_element(),
             );
         }
-        if let Some(html) = result.html.clone() {
+        if let Some(html) = result
+            .html
+            .clone()
+            .filter(|html| shown_html.insert(html.path.clone()))
+        {
             cards.push(
                 crate::chat::html::HtmlCard::new(
                     format!(
