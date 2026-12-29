@@ -5,6 +5,7 @@ package irohbackend
 import (
 	"errors"
 	"net"
+	"sync"
 	"time"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
@@ -18,8 +19,10 @@ const connectTimeout = 15 * time.Second
 func (m *Manager) Open(nodeID, alpn string) (net.Conn, error) {
 	key := alpn + "/" + nodeID
 	// A page load asks for many streams at once; they should share one dial.
-	m.dialMu.Lock()
-	defer m.dialMu.Unlock()
+	// The lock is per server, so one that is asleep does not hold up the rest.
+	lock, _ := m.dialMu.LoadOrStore(key, &sync.Mutex{})
+	lock.(*sync.Mutex).Lock()
+	defer lock.(*sync.Mutex).Unlock()
 	m.mu.Lock()
 	conn, endpoint := m.dialed[key], m.endpoint
 	closed := m.closed

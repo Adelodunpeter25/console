@@ -14,14 +14,18 @@ import (
 const IrohAvailable = true
 
 // StartIroh serves target over an iroh endpoint and returns its closer.
-func StartIroh(dir, target string, peer Protocol, onReady func(nodeID string, open Opener)) (func(), error) {
-	m := &irohbackend.Manager{Dir: dir, Target: target, Protocols: map[string]func(string, net.Conn){peer.ALPN: peer.Serve}}
+func StartIroh(dir, target string, peers []Protocol, onReady func(nodeID string, open Opener)) (func(), error) {
+	protocols := make(map[string]func(string, net.Conn), len(peers))
+	for _, p := range peers {
+		protocols[p.ALPN] = p.Serve
+	}
+	m := &irohbackend.Manager{Dir: dir, Target: target, Protocols: protocols}
 	errc := make(chan error, 1)
 	ready := make(chan struct{})
 	m.OnReady = func(id string) {
 		close(ready)
 		if onReady != nil {
-			onReady(id, func(nodeID string) (net.Conn, error) { return m.Open(nodeID, peer.ALPN) })
+			onReady(id, m.Open)
 		}
 	}
 	go func() {

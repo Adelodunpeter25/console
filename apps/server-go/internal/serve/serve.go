@@ -440,8 +440,8 @@ func startRemoteAccess(listenAddr string, ports *terminal.PortRegistry) func() {
 	dir := filepath.Join(utils.ConsoleStorageDir(), "tunnel")
 	webhooks, portLinks := webhookTunnelEnabled(), portLinksEnabled()
 	if tunnel.IrohSelected() {
-		stopIroh, err := tunnel.StartIroh(dir, target, tunnel.Protocol{ALPN: egress.ALPN, Serve: egressService.ServeStream}, func(id string, open tunnel.Opener) {
-			egressService.SetOpener(open)
+		stopIroh, err := tunnel.StartIroh(dir, target, []tunnel.Protocol{{ALPN: egress.ALPN, Serve: egressService.ServeStream}}, func(id string, open tunnel.Opener) {
+			egressService.SetOpener(open.For(egress.ALPN))
 			// Record the backend before announcing readiness, so a pairing
 			// process reads iroh rather than a fallback's stale address.
 			_ = tunnel.SetBackend(dir, tunnel.BackendIroh)
