@@ -349,7 +349,7 @@
 		isolation: isolate;
 		width: 680px;
 		max-width: calc(100% - 24px);
-		border: 1px solid var(--border-strong);
+		border: 1px solid transparent;
 		border-radius: 13px;
 		background: var(--composer);
 		box-shadow: 0 24px 64px rgba(0, 0, 0, 0.6);

@@ -1,8 +1,8 @@
 <script lang="ts" module>
 	import "./icons.css";
 
-	// The desktop's own icon folder, so an icon added or changed there shows here too.
-	const files = import.meta.glob<string>("../../../../desktop/assets/icons/*.svg", {
+	// A copy of the desktop's icons; `bun run icons` refreshes it, and dev and build do that first.
+	const files = import.meta.glob<string>("../../assets/icons/*.svg", {
 		query: "?url",
 		import: "default",
 		eager: true,

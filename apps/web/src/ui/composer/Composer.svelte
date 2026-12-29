@@ -369,7 +369,8 @@
 		isolation: isolate;
 		overflow: hidden;
 		padding: 10px 0;
-		border: 1px solid var(--border-strong);
+		/* The border is there for the accent states; at rest it is clear, so the card reads as a flat surface. */
+		border: 1px solid transparent;
 		border-radius: 13px;
 		background: var(--composer);
 		box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);

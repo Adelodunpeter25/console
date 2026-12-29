@@ -7,11 +7,12 @@
 	},
 	"scripts": {
 		"proto": "buf generate --template ../../proto/buf.gen.web.yaml ../../proto",
-		"predev": "bun run proto",
+		"icons": "node scripts/sync-icons.mjs",
+		"predev": "bun run proto && bun run icons",
 		"dev": "vite",
 		"precheck": "bun run proto",
 		"check": "svelte-check --tsconfig ./tsconfig.json",
-		"prebuild": "bun run proto",
+		"prebuild": "bun run proto && bun run icons",
 		"build": "vite build",
 		"pretest": "bun run proto",
 		"test": "vitest run"
