@@ -341,7 +341,6 @@ func (s *Service) startTask(ctx context.Context, peer cloudauth.Peer, in taskSta
 	if err != nil {
 		return taskReply{}, err
 	}
-	s.touch(peer, in.Chat)
 	key := peer.ID + "/" + in.ID
 	taskCtx, cancel := context.WithCancelCause(context.Background())
 	t := &task{peer: peer, chat: in.Chat, kind: in.Kind, summary: summary, started: time.Now(), cancel: cancel, done: make(chan struct{})}
@@ -353,6 +352,7 @@ func (s *Service) startTask(ctx context.Context, peer cloudauth.Peer, in taskSta
 	}
 	s.tasks[key] = t
 	s.mu.Unlock()
+	s.touch(peer, in.Chat)
 
 	// Checked again now that the task is listed: a switch turned off before
 	// this point is seen here, and one turned off later finds the task.
@@ -533,14 +533,17 @@ func (s *Service) Enforce() {
 			stops = append(stops, stop{owner, "that server lost contact with this one"})
 		}
 	}
+	// Forgotten before the work is stopped, not after: a chat that is let back
+	// in meanwhile would otherwise run without being listed, and turning access
+	// off again would miss it.
+	for _, x := range stops {
+		delete(s.guests, x.owner)
+	}
 	s.mu.Unlock()
 	for _, x := range stops {
 		s.stopGuest(x.owner, x.why)
 	}
 	s.mu.Lock()
-	for _, x := range stops {
-		delete(s.guests, x.owner)
-	}
 	for key, t := range s.tasks {
 		if !t.finished.IsZero() && time.Since(t.finished) > resultKept {
 			delete(s.tasks, key)
