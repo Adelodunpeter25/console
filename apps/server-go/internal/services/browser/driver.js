@@ -550,16 +550,23 @@
     const wanted = norm(wantedRaw);
     if (!wanted) return null;
     let substring = null;
+    let first = null;
+    let exact = 0;
     for (const el of allElements()) {
       if (isStale(el) || !isVisible(el) || isA11yHiddenDeep(el)) continue;
       const role = roleOf(el) || '';
       const name = norm(accessibleName(el, role));
       const text = norm(textOf(el));
-      if (name === wanted || text === wanted) return el;
+      if (name === wanted || text === wanted) {
+        if (!first) first = el;
+        exact++;
+      }
       if (!substring && (name.includes(wanted) || text.includes(wanted))) substring = el;
     }
-    return substring;
+    textMatchCount = exact;
+    return first || substring;
   };
+  let textMatchCount = 0;
 
   // Find by ARIA role and optional name (exact first, then substring).
   const findByRole = (role, nameRaw) => {
@@ -586,7 +593,8 @@
       const el = findByText(loc.value);
       if (!el) return { error: 'No visible match for text: ' + loc.value };
       const role = roleOf(el) || 'element';
-      return { el, label: describe(el, role, accessibleName(el, role)) + ' (text ' + quote(loc.value) + ')' };
+      const many = textMatchCount > 1 ? ' [' + textMatchCount + ' elements match this text; used the first]' : '';
+      return { el, label: describe(el, role, accessibleName(el, role)) + ' (text ' + quote(loc.value) + ')' + many };
     }
     const el = findByRole(loc.role, loc.name);
     if (!el) {
@@ -1098,6 +1106,11 @@
         atTop: y <= 0,
         atBottom: y + viewport >= scroller.scrollHeight - 2,
       });
+    }
+
+    if (req.op === 'domsig') {
+      const body = document.body;
+      return body ? body.childElementCount + ':' + body.innerHTML.length + ':' + location.href : '';
     }
 
     if (req.op === 'wait') {

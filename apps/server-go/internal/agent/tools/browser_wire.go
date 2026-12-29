@@ -31,6 +31,7 @@ type BrowserActionRequest struct {
 	// returned, so a cursor from an earlier read resumes where it left off.
 	Since           int64  `json:"since,omitempty"`
 	WaitNetworkIdle bool   `json:"waitNetworkIdle,omitempty"`
+	WaitStable      bool   `json:"waitStable,omitempty"`
 	WaitResponse    string `json:"waitResponse,omitempty"`
 	Status          int    `json:"status,omitempty"`
 	Level           string `json:"level,omitempty"`

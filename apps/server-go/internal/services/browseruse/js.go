@@ -392,12 +392,13 @@ func browserCatalog() []browserMethodDef {
 			sample:  `{role: "textbox", name: "Search", text: "pixel", submit: true}`,
 		},
 		{
-			name: "waitFor", description: "Wait until a CSS selector, visible text or URL substring appears (all given conditions must hold); networkIdle waits for requests to settle, response waits for a request whose URL contains the value. Returns {ok, url, title}.",
+			name: "waitFor", description: "Wait until a CSS selector, visible text or URL substring appears (all given conditions must hold); networkIdle waits for requests to settle, stable waits for the DOM to stop changing (replaces fixed sleeps; for load timing use browser.performance), response waits for a request whose URL contains the value. Returns {ok, url, title}.",
 			args: map[string]browserArgSpec{
 				"selector":    arg("string", "CSS selector to wait for"),
 				"text":        arg("string", "visible page text to wait for"),
 				"url":         arg("string", "URL substring to wait for"),
 				"networkIdle": arg("boolean", "wait until no requests are in flight for a short quiet window"),
+				"stable":      arg("boolean", "wait until the page markup and URL stop changing for half a second; use after a click instead of a fixed sleep"),
 				"response":    arg("string", "wait for a completed request whose URL contains this (must arrive after the wait starts)"),
 				"timeoutMs":   arg("integer", "wait budget, default 10000, max 60000"),
 				"tabId":       arg("string", "target tab id"),
@@ -1609,8 +1610,20 @@ func (r *JSRuntime) act(ctx context.Context, action string, args map[string]any)
 		AcceptDialog: argBoolOr(args, "acceptDialog", false),
 	}
 	r.takeNewTabs()
-	if _, err := r.callAction(ctx, req); err != nil {
+	clicking := action == "click"
+	before := ""
+	if clicking {
+		before = r.domSig(ctx, row.ID)
+	}
+	res, err := r.callAction(ctx, req)
+	if err != nil {
 		return nil, err
+	}
+	if i := strings.Index(res.Result, " ["); i >= 0 && strings.Contains(res.Result[i:], "elements match this text") {
+		end := strings.Index(res.Result[i:], "]")
+		if end > 0 {
+			r.addNote("click target is ambiguous:" + res.Result[i+1:i+end])
+		}
 	}
 	// The click may have navigated; read the live identity rather than
 	// trusting the tab's pre-action URL.
@@ -1623,10 +1636,45 @@ func (r *JSRuntime) act(ctx context.Context, action string, args map[string]any)
 		}
 	}
 	out := withStatus(map[string]any{"tabId": row.ID, "url": row.URL, "title": row.Title}, row.Status)
-	if opened := r.takeNewTabs(); len(opened) > 0 {
+	opened := r.takeNewTabs()
+	if len(opened) > 0 {
 		out["newTabs"] = opened
 	}
+	if clicking && before != "" {
+		changed := before != r.domSig(ctx, row.ID)
+		out["pageChanged"] = changed
+		if !changed && len(opened) == 0 {
+			r.addNote("the click did not change the page (no markup, URL or new tab change yet); it may be async, so try browser.waitFor({stable: true}) before concluding nothing happened")
+		}
+	}
 	return out, nil
+}
+
+var mutatingCall = regexp.MustCompile(`\.(click|type|press|paste|drag|rightClick|hover|evaluate|paginate|scroll)\s*\(`)
+
+// ReadOnlyCode reports whether a browser call's code only observes pages, so
+// it is safe to run before the agent has read the skill.
+func ReadOnlyCode(arguments json.RawMessage) bool {
+	var in browserInput
+	if err := json.Unmarshal(arguments, &in); err != nil || strings.TrimSpace(in.Code) == "" {
+		return false
+	}
+	return !mutatingCall.MatchString(in.Code)
+}
+
+// domSig is a cheap fingerprint of the page, "" when it cannot be read.
+func (r *JSRuntime) domSig(ctx context.Context, tabID string) string {
+	res, err := r.callAction(ctx, tools.BrowserActionRequest{Action: "domsig", TabID: tabID})
+	if err != nil {
+		return ""
+	}
+	return res.Result
+}
+
+func (r *JSRuntime) addNote(note string) {
+	r.mu.Lock()
+	r.notes = append(r.notes, note)
+	r.mu.Unlock()
 }
 
 func (r *JSRuntime) waitFor(ctx context.Context, args map[string]any) (any, error) {
@@ -1641,12 +1689,16 @@ func (r *JSRuntime) waitFor(ctx context.Context, args map[string]any) (any, erro
 	if err != nil {
 		return nil, jskernel.Errorf("browser.waitFor %v", err)
 	}
+	stable, err := argBoolStrict(args, "stable", false)
+	if err != nil {
+		return nil, jskernel.Errorf("browser.waitFor %v", err)
+	}
 	response, err := argStringStrict(args, "response", "")
 	if err != nil {
 		return nil, jskernel.Errorf("browser.waitFor %v", err)
 	}
-	if selector == "" && text == "" && url == "" && !networkIdle && response == "" {
-		return nil, jskernel.Errorf("browser.waitFor needs at least one of {selector}, {text}, {url}, {networkIdle} or {response}")
+	if selector == "" && text == "" && url == "" && !networkIdle && !stable && response == "" {
+		return nil, jskernel.Errorf("browser.waitFor needs at least one of {selector}, {text}, {url}, {networkIdle}, {stable} or {response}")
 	}
 	timeoutMs := int(argIntOr(args, "timeoutMs", defaultWaitTimeoutMs))
 	if timeoutMs <= 0 {
@@ -1657,7 +1709,7 @@ func (r *JSRuntime) waitFor(ctx context.Context, args map[string]any) (any, erro
 	}
 	if _, err := r.callAction(ctx, tools.BrowserActionRequest{
 		Action: "wait_for", TabID: row.ID, Selector: selector, Text: text,
-		URLContains: url, TimeoutMs: timeoutMs, WaitNetworkIdle: networkIdle, WaitResponse: response,
+		URLContains: url, TimeoutMs: timeoutMs, WaitNetworkIdle: networkIdle, WaitStable: stable, WaitResponse: response,
 	}); err != nil {
 		return nil, err
 	}

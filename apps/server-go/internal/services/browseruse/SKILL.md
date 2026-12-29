@@ -30,6 +30,7 @@ actions too, since every low-level operation is a method here.
   `screenshot({selector})` (or `{ref}`, `{text}`, `{role, name}`, `{handle}`) captures
   just that element, scrolling it into view first. The capture modes (locator,
   `clip`, `fullPage`) are mutually exclusive.
+- After a click, `browser.waitFor({stable: true})` waits for the page markup to stop changing; use it instead of fixed sleeps. `click` reports `pageChanged` and notes when nothing changed yet.
 - `browser.waitFor({networkIdle: true})` waits for in-flight requests to
   settle; `{response: "/api/"}` waits for a matching request to complete.
   Both combine with the selector/text/url conditions (all must hold), and
@@ -40,7 +41,7 @@ actions too, since every low-level operation is a method here.
   the user asked for exactly what the dialog confirms; otherwise ask first.
 - `open` and `goto` return the HTTP `status`. A missing page still opens, so
   check for 404 or 500 before trusting what it says.
-- `browser.performance()` reads timing, Web Vitals and slowest resources;
+- To measure load time, call `browser.performance()` rather than timing with `evaluate`; it reads timing, Web Vitals and slowest resources;
   `browser.screenshot({fullPage: true})` captures beyond the viewport.
   A screenshot returns ONE object `{tabId, url, title, width, height, clip?, image}`
   where `image` is `{type: "image", data, mimeType}` — make the call the final

@@ -22,6 +22,9 @@ const (
 	// networkIdleQuiet is how long no request may be in flight before
 	// networkIdle counts as settled. Two poll intervals absorbs event lag.
 	networkIdleQuiet = 300 * time.Millisecond
+	// domStableQuiet is how long the page markup must stay unchanged for a
+	// stable wait to be satisfied.
+	domStableQuiet = 500 * time.Millisecond
 )
 
 // handle runs one action under its own time budget, so a stuck page fails that
@@ -186,6 +189,17 @@ func (m *Manager) dispatch(ctx context.Context, sessionID string, req tools.Brow
 		}
 		if !out.OK {
 			return tools.BrowserActionResult{Error: fmt.Sprintf("[tab %s] %s", entry.id, out.Error)}, nil
+		}
+		return tools.BrowserActionResult{Result: out.Value}, nil
+
+	case "domsig":
+		entry, err := m.pickTab(sessionID, req.TabID)
+		if err != nil {
+			return tools.BrowserActionResult{Error: err.Error()}, nil
+		}
+		out, err := m.callDriver(ctx, entry, map[string]any{"op": "domsig"})
+		if err != nil || !out.OK {
+			return tools.BrowserActionResult{}, nil
 		}
 		return tools.BrowserActionResult{Result: out.Value}, nil
 
@@ -536,8 +550,8 @@ func (m *Manager) handleHover(ctx context.Context, sessionID string, req tools.B
 
 func (m *Manager) handleWaitFor(ctx context.Context, sessionID string, req tools.BrowserActionRequest) (tools.BrowserActionResult, error) {
 	hasDOM := strings.TrimSpace(req.Selector) != "" || req.URLContains != "" || req.Text != ""
-	if !hasDOM && !req.WaitNetworkIdle && strings.TrimSpace(req.WaitResponse) == "" {
-		return tools.BrowserActionResult{Error: "wait_for needs at least one of selector, urlContains, text, networkIdle, or response"}, nil
+	if !hasDOM && !req.WaitNetworkIdle && !req.WaitStable && strings.TrimSpace(req.WaitResponse) == "" {
+		return tools.BrowserActionResult{Error: "wait_for needs at least one of selector, urlContains, text, networkIdle, stable, or response"}, nil
 	}
 	entry, err := m.pickTab(sessionID, req.TabID)
 	if err != nil {
@@ -562,6 +576,7 @@ func (m *Manager) handleWaitFor(ctx context.Context, sessionID string, req tools
 	var matched netEntry
 	matchedFound := false
 	quietSince := started
+	lastSig, sigSince := "", time.Now()
 	for {
 		value := ""
 		var title, url string
@@ -605,7 +620,19 @@ func (m *Manager) handleWaitFor(ctx context.Context, sessionID string, req tools
 			}
 		}
 		respOK := strings.TrimSpace(req.WaitResponse) == "" || matchedFound
-		if domOK && idleOK && respOK {
+		stableOK := !req.WaitStable
+		if req.WaitStable {
+			if out, err := m.callDriver(ctx, entry, map[string]any{"op": "domsig"}); err == nil && out.OK {
+				if out.Value != lastSig {
+					lastSig, sigSince = out.Value, time.Now()
+				}
+				stableOK = time.Since(sigSince) >= domStableQuiet
+				if title == "" {
+					title, url = out.Title, out.URL
+				}
+			}
+		}
+		if domOK && idleOK && respOK && stableOK {
 			result := fmt.Sprintf("Condition met after %dms\n%s", time.Since(started).Milliseconds(), formatTabHeader(entry.id, title, url))
 			if strings.TrimSpace(req.WaitResponse) != "" {
 				result += fmt.Sprintf("\nResponse: %s %s -> %d %s", matched.Method, matched.URL, matched.Status, matched.StatusText)
