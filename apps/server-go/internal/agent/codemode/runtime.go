@@ -63,6 +63,9 @@ type Runtime struct {
 	evals  int
 	// running numbers the evaluation that holds the kernel.
 	running int
+	// untracked is set once a script had an await that cannot be followed, whose
+	// functions later scripts may call.
+	untracked bool
 	// notice is prepended to the next result.
 	notice string
 }
@@ -112,6 +115,7 @@ func (r *Runtime) newKernel() (*jskernel.Runtime, error) {
 		},
 		{Name: "callAll", Call: r.callAll},
 		{Name: "evalID", Call: r.evalNumber},
+		{Name: "canFollow", Call: r.canFollow},
 		{
 			Name: "searchTools",
 			Call: func(ctx context.Context, args map[string]any) (*jskernel.Result, error) {
@@ -166,7 +170,12 @@ func (r *Runtime) newKernel() (*jskernel.Runtime, error) {
 		},
 	}
 	if remote.Enabled() {
-		kernelOpts.Awaited = "__awaited"
+		kernelOpts.TrackAwaits = true
+		kernelOpts.Untracked = func() {
+			r.mu.Lock()
+			r.untracked = true
+			r.mu.Unlock()
+		}
 	}
 
 	kernel, err := jskernel.New(kernelOpts, methods)
@@ -259,6 +268,7 @@ func (r *Runtime) Reset() error {
 	r.store = make(map[string]any)
 	r.traces = nil
 	r.notice = ""
+	r.untracked = false
 	r.kernel = kernel
 	return nil
 }
@@ -354,6 +364,14 @@ func mergeVisualArtifacts(existing, next *tools.VisualArtifact) *tools.VisualArt
 func (r *Runtime) evalNumber(context.Context, map[string]any) (*jskernel.Result, error) {
 	r.mu.Lock()
 	raw, _ := json.Marshal(r.running)
+	r.mu.Unlock()
+	return &jskernel.Result{StructuredContent: raw}, nil
+}
+
+// canFollow reports whether server blocks can tell apart the code that runs.
+func (r *Runtime) canFollow(context.Context, map[string]any) (*jskernel.Result, error) {
+	r.mu.Lock()
+	raw, _ := json.Marshal(!r.untracked)
 	r.mu.Unlock()
 	return &jskernel.Result{StructuredContent: raw}, nil
 }

@@ -180,9 +180,11 @@ type Options struct {
 	Spill func(text string) (path string, err error)
 	// RawStrings renders a string result as plain text instead of JSON.
 	RawStrings bool
-	// Awaited names a global function that everything scripts await is passed
-	// through. Empty leaves scripts as they are.
-	Awaited string
+	// TrackAwaits compiles scripts so that the globals __awaited, __resumed and
+	// __eachOf, which the caller installs, see every await. Untracked runs when
+	// a script holds one they will not see.
+	TrackAwaits bool
+	Untracked   func()
 	// OnEval runs as an evaluation begins, once those before it have ended.
 	OnEval func()
 }
@@ -695,12 +697,20 @@ func relaxTopLevelDecls(code string) string {
 }
 
 func (r *Runtime) compile(code string) (*moejs.Script, error) {
-	if r.opts.Awaited != "" && strings.Contains(code, "await") {
-		if s, err := wrapTopLevelAwait(wrapAwaits(code, r.opts.Awaited)); err == nil {
-			return s, nil
-		}
+	if !r.opts.TrackAwaits || !strings.Contains(code, "await") {
+		return wrapTopLevelAwait(code)
 	}
-	return wrapTopLevelAwait(code)
+	tracked, complete := trackAwaits(code)
+	s, err := wrapTopLevelAwait(tracked)
+	if err != nil {
+		// The error to report is the one in the script as it was written.
+		complete = false
+		s, err = wrapTopLevelAwait(code)
+	}
+	if err == nil && !complete && r.opts.Untracked != nil {
+		r.opts.Untracked()
+	}
+	return s, err
 }
 
 // wrapTopLevelAwait compiles code directly as a script, or wraps top-level

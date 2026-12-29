@@ -60,79 +60,96 @@ const bootstrapScript = `
         if (at === ROOT || !remoteTools) return call;
         if (at !== LOST) call.server = at;
         else if (remoteTools[call.tool] || call.tool === "console" && /^ports?\./.test(call.method)) {
-            throw new Error("Not run: it is unclear which server this " + call.tool + " call is meant for. That happens in a script with server blocks after awaiting something that is not a promise, in a function from an earlier script. Put server(\"name\") or server(\"local\") in front of the call.");
+            throw new Error("Not run: it is unclear which server this " + call.tool + " call is meant for. That happens in a script with server blocks when Console cannot follow the code across an await. Put server(\"name\") or server(\"local\") in front of the call.");
         }
         return call;
     }
 
     // An await inside a block hands control to other code, and what follows it
-    // has to find its own block again. These wrappers remember the place where a
-    // promise was awaited: an await reads .then at once, and Promise is made to
-    // look foreign so that it does so for its own promises too. A plain value has
-    // no .then to read, so scripts are compiled with __awaited around what they
-    // await. The wrapped callback only queues the awaiting code, so the place is
-    // set again just before that code runs and dropped right after it.
-    function carry(at, fn) {
-        if (typeof fn !== "function") return fn;
-        return function(value) {
-            const before = here();
-            place = at;
-            soon(() => { place = at; });
-            try {
-                return fn(value);
-            } finally {
-                place = before;
-                soon(() => { place = LOST; });
+    // has to find its own block again. Scripts are compiled so that "await x"
+    // reads __resumed(await __awaited(x)): the first call notes the place where
+    // the await stands, and the second returns to it before anything else in that
+    // code runs. Neither depends on the order in which waiting code continues.
+    function noted(value) {
+        const at = here();
+        if (value === null || (typeof value !== "object" && typeof value !== "function")) return { at: at, value: value };
+        return nativeThen.call(value instanceof nativePromise ? value : nativePromise.resolve(value),
+            got => ({ at: at, value: got }), error => ({ at: at, failed: true, error: error }));
+    }
+
+    function goTo(at) {
+        here();
+        place = at;
+        if (typeof at === "string") blockUsed = true;
+        // Once this code hands over again, nobody else may inherit its place.
+        soon(() => { place = LOST; });
+    }
+
+    function resumed(note) {
+        goTo(note.at);
+        if (note.failed) throw note.error;
+        return note.value;
+    }
+
+    // for await (x of __eachOf(y)): the loop reads "done" first when it goes on,
+    // so that is where its place comes back. It looks "return" up when it is left
+    // early; answering with nothing keeps it from waiting there.
+    function eachOf(source) {
+        const own = source[Symbol.asyncIterator];
+        const items = own ? own.call(source) : source[Symbol.iterator]();
+        let started = here();
+        return {
+            [Symbol.asyncIterator]() { return this; },
+            next() {
+                const at = started = here();
+                let answer;
+                try {
+                    answer = nativePromise.resolve(onServer(at, () => items.next()));
+                } catch (error) {
+                    answer = nativePromise.reject(error);
+                }
+                if (!own) {
+                    answer = nativeThen.call(answer, got => nativeThen.call(nativePromise.resolve(got.value), value => ({ done: got.done, value: value })));
+                }
+                return nativeThen.call(answer,
+                    got => ({ get done() { goTo(at); return got.done; }, get value() { return got.value; } }),
+                    error => ({ get done() { goTo(at); throw error; } }));
+            },
+            get return() {
+                if (typeof items.return === "function") {
+                    // A generator only runs its finally part in a moment.
+                    soon(() => { place = started; });
+                    const ended = onServer(started, () => items.return());
+                    soon(() => { place = LOST; });
+                    nativeThen.call(nativePromise.resolve(ended), undefined, error => globalThis.log("The clean-up after a loop failed: " + (error && error.message || error)));
+                }
+                return undefined;
             }
         };
     }
 
-    function trackAwaits() {
-        const foreign = function() {};
-        Object.defineProperty(foreign, Symbol.species, { value: nativePromise });
+    // Callbacks run in the place where they were handed over.
+    function carry(at, fn) {
+        if (typeof fn !== "function") return fn;
+        return function(...args) { return onServer(at, () => fn.apply(this, args)); };
+    }
+
+    function trackCallbacks() {
         const proto = nativePromise.prototype;
-        Object.defineProperty(proto, "constructor", { value: foreign, writable: true, configurable: true });
-        Object.defineProperty(proto, "then", {
-            configurable: true,
-            get() {
-                const at = here();
-                return function(ok, bad) { return nativeThen.call(this, carry(at, ok), carry(at, bad)); };
-            },
-            set(value) { Object.defineProperty(this, "then", { value: value, writable: true, configurable: true, enumerable: true }); }
+        const nativeFinally = proto.finally;
+        const define = (name, value) => Object.defineProperty(proto, name, { value: value, writable: true, configurable: true, enumerable: false });
+        define("then", function(ok, bad) {
+            const at = here();
+            return nativeThen.call(this, carry(at, ok), carry(at, bad));
         });
+        define("catch", function(bad) { return this.then(undefined, bad); });
+        define("finally", function(fn) { return nativeFinally.call(this, carry(here(), fn)); });
         for (const name of ["setTimeout", "setInterval", "setImmediate", "queueMicrotask"]) {
             const start = globalThis[name];
             if (typeof start === "function") {
                 globalThis[name] = (fn, ...rest) => start(carry(here(), fn), ...rest);
             }
         }
-    }
-
-    // Blocks are worth nothing if they can mix servers up, so the first one
-    // checks that this interpreter waits the way trackAwaits relies on.
-    let trackingWorks = null;
-    function checkTracking() {
-        if (trackingWorks === null) {
-            const wrong = [];
-            const at = name => { if (here() !== name) wrong.push(name); };
-            const nested = async name => { await null; await undefined; return name; };
-            const run = async name => {
-                at(name);
-                await new nativePromise(resolve => resolve());
-                at(name);
-                const got = await nativePromise.all([nested(name), (async () => { await nativePromise.resolve(1); at(name); return name; })()]);
-                if (got[1] !== name) wrong.push(name);
-                at(name);
-                try { await nativePromise.reject(new Error("x")); } catch (_) { at(name); }
-                for (const p of [nativePromise.resolve(1), nested(name)]) { await p; at(name); }
-                await 1;
-                at(LOST);
-            };
-            trackingWorks = nativeThen.call(
-                nativePromise.all(["a", "b", "c"].map(name => onServer(name, () => run(name)))),
-                () => wrong.length === 0, () => false);
-        }
-        return trackingWorks;
     }
 
     function flushQueue() {
@@ -696,9 +713,8 @@ const bootstrapScript = `
             return this._promise;
         }
 
-        get then() {
-            const at = here();
-            return (onFulfilled, onRejected) => onServer(at, () => this._exec().then(onFulfilled, onRejected));
+        then(onFulfilled, onRejected) {
+            return this._exec().then(onFulfilled, onRejected);
         }
 
         catch(onRejected) {
@@ -743,12 +759,9 @@ const bootstrapScript = `
 
     // server(name): the builtins above, run on another of the user's servers.
     if (remoteTools) {
-        Object.defineProperty(globalThis, "__awaited", { value: value => value instanceof nativePromise ? value : nativePromise.resolve(value) });
-        try {
-            trackAwaits();
-        } catch (_) {
-            trackingWorks = false;
-        }
+        const install = { __awaited: noted, __resumed: resumed, __eachOf: eachOf };
+        for (const name in install) Object.defineProperty(globalThis, name, { value: install[name] });
+        trackCallbacks();
         const names = ["file", "readFile", "fileRaw", "readRaw", "write", "writeFile", "edit", "editFile", "batchWrite",
             "glob", "grep", "list", "listDir", "viewMedia", "bashJob", "computer", "fetch", "webFetch", "webSearch",
             "showMedia", "showImage", "renderImage", "render", "renderPreview", "spawnContext"];
@@ -792,10 +805,6 @@ const bootstrapScript = `
         }
 
         async function runBlock(server, block) {
-            if (!await checkTracking()) {
-                blockUsed = false;
-                throw new Error("server(name, block) does not work in this version of Console: its script engine cannot keep blocks apart. Use server(" + JSON.stringify(server) + ") in front of each call, or console.server.use(" + JSON.stringify(server) + ").");
-            }
             return await onServer(server, () => block(makeServer(server)));
         }
 
@@ -805,9 +814,11 @@ const bootstrapScript = `
             if (typeof block !== "function") {
                 throw new TypeError("server(name, block) takes a function: await server(" + JSON.stringify(server) + ", async () => { ... })");
             }
-            place = here();
+            if (!bridge.canFollow({})) {
+                throw new Error("server(name, block) cannot be used here: this session has a script with an await that Console cannot follow, so blocks could mix servers up. Use server(" + JSON.stringify(server) + ") in front of each call, or rewrite that await and call codeReset.");
+            }
+            goTo(here());
             blockUsed = true;
-            soon(() => { place = LOST; });
             return runBlock(server, block);
         };
     }

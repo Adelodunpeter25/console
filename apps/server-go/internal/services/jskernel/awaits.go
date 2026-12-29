@@ -6,12 +6,18 @@ import "strings"
 // that compiles.
 const literalFill = 0x01
 
-// wrapAwaits puts fn(...) around everything the code awaits, so that fn also
-// sees awaited values that are not promises. An operand it cannot make out is
-// left alone. No line moves.
-func wrapAwaits(code, fn string) string {
+// trackAwaits compiles in what a script needs to be followed across its awaits:
+// "await x" becomes "__resumed(await __awaited(x))", and "for await (a of b)"
+// loops over "__eachOf(b)". No line moves. complete is false when it could not
+// make out one of them, which then stays as it was.
+func trackAwaits(code string) (tracked string, complete bool) {
 	s := operandScanner{code: code, masked: maskCode(code, literalFill)}
-	opens, closes := map[int]int{}, map[int]int{}
+	opens, closes := map[int]string{}, map[int]string{}
+	wrap := func(start, end int, name string) {
+		opens[start] += name + "("
+		closes[end] += ")"
+	}
+	complete = true
 	for at := 0; at < len(code); at++ {
 		if !strings.HasPrefix(s.masked[at:], "await") || at > 0 && identByte(s.masked[at-1]) {
 			continue
@@ -21,27 +27,42 @@ func wrapAwaits(code, fn string) string {
 			continue
 		}
 		before := strings.TrimRight(s.masked[:at], " \t\r\n")
-		if strings.HasSuffix(before, ".") && !strings.HasSuffix(before, "...") || strings.HasSuffix(before, "for") {
+		if strings.HasSuffix(before, ".") && !strings.HasSuffix(before, "...") {
 			continue
 		}
 		start := s.space(after)
-		if end := s.operand(start); end > start {
-			opens[start]++
-			closes[end]++
+		if start < len(code) && (s.masked[start] == ':' || s.masked[start] == '=') {
+			continue // a name, not an await
 		}
+		if word := strings.TrimSuffix(before, "for"); word != before && (word == "" || !identByte(word[len(word)-1])) {
+			from, to := s.loopSource(start)
+			if from == 0 {
+				complete = false
+				continue
+			}
+			wrap(from, to, "__eachOf")
+			continue
+		}
+		end := s.operand(start)
+		if end <= start {
+			complete = false
+			continue
+		}
+		wrap(at, end, "__resumed")
+		wrap(start, end, "__awaited")
 	}
 	if len(opens) == 0 {
-		return code
+		return code, complete
 	}
 	var b strings.Builder
 	for at := 0; at <= len(code); at++ {
-		b.WriteString(strings.Repeat(")", closes[at]))
-		b.WriteString(strings.Repeat(fn+"(", opens[at]))
+		b.WriteString(closes[at])
+		b.WriteString(opens[at])
 		if at < len(code) {
 			b.WriteByte(code[at])
 		}
 	}
-	return b.String()
+	return b.String(), complete
 }
 
 func identByte(c byte) bool {
@@ -62,6 +83,35 @@ func (s operandScanner) word(at int) int {
 		at++
 	}
 	return at
+}
+
+// loopSource finds what the for await loop with its parentheses at at runs over.
+func (s operandScanner) loopSource(at int) (from, to int) {
+	end := s.brackets(at)
+	if end == 0 {
+		return 0, 0
+	}
+	for at++; at < end-1; {
+		switch c := s.masked[at]; {
+		case c == literalFill:
+			if at = s.literal(at); at == 0 {
+				return 0, 0
+			}
+		case c == '(' || c == '[' || c == '{':
+			if at = s.brackets(at); at == 0 {
+				return 0, 0
+			}
+		case identByte(c):
+			next := s.word(at)
+			if s.masked[at:next] == "of" {
+				return s.space(next), end - 1
+			}
+			at = next
+		default:
+			at++
+		}
+	}
+	return 0, 0
 }
 
 // operand returns the end of the unary expression at at, or 0.
