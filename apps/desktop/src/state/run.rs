@@ -835,7 +835,11 @@ async fn follow_run(
                     return;
                 }
                 log::debug!("Run stream of {} reconnecting: {error:#}", run.session_id);
-                console_core::utils::sync_log::note(format!("run {}: could not reconnect, retrying in {}ms: {error:#}", run.session_id, delay.as_millis()));
+                console_core::utils::sync_log::note(format!(
+                    "run {}: could not reconnect, retrying in {}ms: {error:#}",
+                    run.session_id,
+                    delay.as_millis()
+                ));
                 delay = if retry_delay(delay, &mut wakes, cx).await {
                     FIRST_DELAY
                 } else {
@@ -863,7 +867,10 @@ async fn follow_run(
                 }
                 Err(error) => {
                     log::debug!("Reloading {} failed: {error:#}", run.session_id);
-                    console_core::utils::sync_log::note(format!("run {}: reload failed: {error:#}", run.session_id));
+                    console_core::utils::sync_log::note(format!(
+                        "run {}: reload failed: {error:#}",
+                        run.session_id
+                    ));
                     delay = if retry_delay(delay, &mut wakes, cx).await {
                         FIRST_DELAY
                     } else {
@@ -884,7 +891,10 @@ async fn follow_run(
                     match step {
                         RunStep::Continue => {}
                         RunStep::Reset => {
-                            console_core::utils::sync_log::note(format!("run {}: missed frames; reloading the chat", run.session_id));
+                            console_core::utils::sync_log::note(format!(
+                                "run {}: missed frames; reloading the chat",
+                                run.session_id
+                            ));
                             reload = true;
                             break;
                         }
@@ -893,7 +903,10 @@ async fn follow_run(
                 }
                 Some(Err(error)) => {
                     log::debug!("Run stream of {} dropped: {error:#}", run.session_id);
-                    console_core::utils::sync_log::note(format!("run {}: dropped: {error:#}", run.session_id));
+                    console_core::utils::sync_log::note(format!(
+                        "run {}: dropped: {error:#}",
+                        run.session_id
+                    ));
                     break;
                 }
                 None => break,

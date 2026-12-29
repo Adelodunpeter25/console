@@ -223,6 +223,7 @@ impl ConsoleDesktopApp {
                                 }
                             }
                         }
+                        console_core::utils::sync_log::note(format!("events {env_id}: stream closed after {}s", opened_at.elapsed().as_secs()));
                         if opened_at.elapsed() >= BUS_STABLE_AFTER {
                             backoff = BUS_RECONNECT_BASE;
                         }

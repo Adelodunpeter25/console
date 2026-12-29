@@ -193,10 +193,35 @@ pub fn parse_node_id(node_id: &str) -> Result<EndpointId> {
     EndpointId::from_str(node_id).map_err(|e| anyhow::anyhow!("invalid iroh node id: {e}"))
 }
 
+/// Where the tunnel reports what went wrong, so the app can keep a record.
+static NOTE: std::sync::OnceLock<fn(String)> = std::sync::OnceLock::new();
+
+pub fn set_note_hook(hook: fn(String)) {
+    let _ = NOTE.set(hook);
+}
+
+fn note(line: String) {
+    log::warn!("{line}");
+    if let Some(hook) = NOTE.get() {
+        hook(line);
+    }
+}
+
 async fn accept_loop(listener: TcpListener, shared: Arc<Shared>) {
+    let port = listener.local_addr().map(|a| a.port()).unwrap_or_default();
     loop {
-        let Ok((tcp, _)) = listener.accept().await else {
-            return;
+        // An accept error is about one connection (aborted while queued, or
+        // too many open files for a moment), not the listener: stopping here
+        // left the port refusing every request until the app restarted.
+        let tcp = match listener.accept().await {
+            Ok((tcp, _)) => tcp,
+            Err(error) => {
+                note(format!(
+                    "iroh port {port}: accept failed, retrying: {error}"
+                ));
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                continue;
+            }
         };
         let shared = shared.clone();
         tokio::spawn(async move {

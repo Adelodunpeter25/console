@@ -79,7 +79,10 @@ impl ConsoleDesktopApp {
                 }
                 None => None,
             };
-            let mut bootstrap = client.sessions.get_bootstrap(&session_id, saved.clone()).await;
+            let mut bootstrap = client
+                .sessions
+                .get_bootstrap(&session_id, saved.clone())
+                .await;
             // After a sleep the token may have ended and the old socket died;
             // both are fixed by the time a second try goes out.
             if let Err(error) = &bootstrap
@@ -246,7 +249,9 @@ impl ConsoleDesktopApp {
                     });
                 }
                 Err(error) => {
-                    console_core::utils::sync_log::note(format!("chat {session_id}: open failed: {error:#}"));
+                    console_core::utils::sync_log::note(format!(
+                        "chat {session_id}: open failed: {error:#}"
+                    ));
                     let message = format!("Unable to load session: {error:#}");
                     cx.update(|cx| {
                         if let Some(app) = entity.upgrade() {

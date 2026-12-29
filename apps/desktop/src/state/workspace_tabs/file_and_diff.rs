@@ -59,8 +59,12 @@ impl ConsoleDesktopApp {
                 this.open_file_tab_in_pane(&target_pane, path, cx);
             }
         };
-        match links::plan_file_link(&link, cwd.as_deref(), project_path.as_deref(), expand_link_home)
-        {
+        match links::plan_file_link(
+            &link,
+            cwd.as_deref(),
+            project_path.as_deref(),
+            expand_link_home,
+        ) {
             links::FileLinkPlan::Open { path, line } => open(self, path, line, cx),
             links::FileLinkPlan::Search {
                 name,

@@ -25,6 +25,7 @@ pub fn subscribe() -> watch::Receiver<u64> {
 
 /// Watch for sleep for the life of the process. Call inside the runtime.
 pub fn start() {
+    console_iroh::set_note_hook(|line| super::sync_log::note(line));
     tokio::spawn(async {
         loop {
             let before = SystemTime::now();

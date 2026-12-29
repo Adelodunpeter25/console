@@ -126,8 +126,9 @@ impl ConsoleDesktopApp {
         // view (no toolbar), keyed by the tab's stable id. The URL is resolved
         // once at open time and cached; a rehydrated tab resolves it on
         // demand.
-        if let Some(console_core::WorkspaceTabConfig::Artifact { path, session_id, .. }) =
-            active_tab
+        if let Some(console_core::WorkspaceTabConfig::Artifact {
+            path, session_id, ..
+        }) = active_tab
         {
             let tab_id = active_tab.map(|t| t.id()).unwrap_or_default();
             if let Some(view) = self.browser_views.get(&tab_id).cloned() {

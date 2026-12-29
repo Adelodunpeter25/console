@@ -19,7 +19,7 @@ mod imp {
     use objc2::runtime::{Bool, NSObject, NSObjectProtocol};
     use objc2::{ClassType, define_class};
     use objc2_app_kit::NSApplication;
-    use objc2_foundation::{MainThreadMarker, NSBundle, NSArray, NSDictionary, NSError, NSString};
+    use objc2_foundation::{MainThreadMarker, NSArray, NSBundle, NSDictionary, NSError, NSString};
     use objc2_user_notifications::{
         UNAuthorizationOptions, UNMutableNotificationContent, UNNotificationRequest,
         UNNotificationResponse, UNNotificationSound, UNUserNotificationCenter,
