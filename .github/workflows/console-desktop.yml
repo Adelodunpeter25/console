@@ -202,6 +202,11 @@ jobs:
       - name: Write update manifests
         id: manifests
         run: |
+          if [[ ! -d dist ]]; then
+            echo "No packages to publish (upstream build cancelled or failed)"
+            echo "has_packages=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           manifest='{"build":${{ github.run_number }}}'
           cd dist
           shopt -s nullglob

@@ -312,6 +312,11 @@ jobs:
         env:
           RELEASE_URL: https://github.com/${{ github.repository }}/releases/download/console-server
         run: |
+          if [[ ! -d dist ]]; then
+            echo "No binaries to publish (upstream build cancelled or failed)"
+            echo "has_packages=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           cd dist
           shopt -s nullglob
           bins=(console-linux-* console-macos-* console-windows-*)
