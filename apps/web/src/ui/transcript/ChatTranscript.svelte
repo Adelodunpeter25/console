@@ -159,7 +159,8 @@
 		flex: 1;
 		min-height: 0;
 		overflow-y: auto;
-		padding: 26px 24px 24px;
+		/* The bottom clears the floating pill row (31px, 10px up), as the desktop's 44px does. */
+		padding: 26px 24px 44px;
 	}
 
 	.column {
