@@ -104,7 +104,15 @@ func (s *Service) List(ctx context.Context, scope, state, projectID, draft, head
 	default:
 		return nil, errors.New("scope must be one of mine, review, repo.")
 	}
+	return s.list(ctx, scope, state, projectID, draft, head, base, author, owner, repo, cursor)
+}
 
+// ListRepo is List for a repository that is not one of the projects here.
+func (s *Service) ListRepo(ctx context.Context, owner, repo, state, draft, head, base, author, cursor string) (*consolev1.PullRequestListResponse, error) {
+	return s.list(ctx, "repo", state, "", draft, head, base, author, owner, repo, cursor)
+}
+
+func (s *Service) list(ctx context.Context, scope, state, projectID, draft, head, base, author, owner, repo, cursor string) (*consolev1.PullRequestListResponse, error) {
 	value, err := s.cachedAny(prListKey(scope, state, draft, head, base, author, projectID, owner+"/"+repo, cursor), func() (any, error) {
 		return s.listUncached(ctx, scope, state, draft, head, base, author, owner, repo, cursor)
 	})

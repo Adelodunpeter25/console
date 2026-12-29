@@ -26,6 +26,7 @@ type Manager struct {
 	scripts        *projectssvc.ProjectScriptsService
 	sessions       *services.SessionService
 	projects       *projectssvc.ProjectService
+	servers        ServersFunc
 	automations    *automations.Service
 	savedPrompts   *promptsvc.Service
 	webhooks       *webhooks.Service
@@ -156,6 +157,19 @@ func (m *Manager) boxProvisionFn() func(sessionID, source string, prompt service
 	return m.boxProvision
 }
 
+// SetServers attaches the account's other servers.
+func (m *Manager) SetServers(fn ServersFunc) {
+	m.mu.Lock()
+	m.servers = fn
+	m.mu.Unlock()
+}
+
+func (m *Manager) serversFn() ServersFunc {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.servers
+}
+
 // SetSettled attaches the cleanup that follows console.session.settle.
 func (m *Manager) SetSettled(fn func(string)) {
 	m.mu.Lock()
@@ -198,6 +212,7 @@ func (m *Manager) sessionRuntime(sessionID, projectID, cwd string) (*Runtime, er
 		runtime.boxProvision = m.boxProvisionFn()
 		runtime.work = m.backgroundWork()
 		runtime.settled = m.settledFn()
+		runtime.servers = m.serversFn()
 		runtime.automations = m.automationStore()
 		runtime.savedPrompts = m.savedPromptStore()
 		runtime.webhooks = m.webhookStore()

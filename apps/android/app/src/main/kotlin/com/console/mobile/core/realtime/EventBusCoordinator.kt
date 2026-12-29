@@ -12,6 +12,7 @@ import com.console.mobile.data.api.ServerStatus
 import com.console.mobile.data.model.AutomationEvent
 import com.console.mobile.data.model.WebhookEvent
 import com.console.mobile.data.repo.AutomationsRepository
+import com.console.mobile.data.repo.ChatMoveRepository
 import com.console.mobile.data.repo.ChatRepository
 import com.console.mobile.data.repo.ChatServerRouter
 import com.console.mobile.data.repo.PortsRepository
@@ -99,6 +100,7 @@ class EventBusCoordinator(
     private val notificationCoordinator: NotificationCoordinator,
     private val appStateHolder: AppStateHolder,
     private val router: ChatServerRouter,
+    private val chatMoves: ChatMoveRepository,
     private val deviceIdFor: (String) -> String?,
     private val httpClient: OkHttpClient,
 ) {
@@ -390,6 +392,7 @@ class EventBusCoordinator(
         // from here on, so nothing after this is missed.
         if (cursors.get(serverId) == null || sessionRepository.needsLists(serverId)) sessionRepository.loadServer(serverId)
         chatRepository.noteServerFeatures(serverId)
+        chatMoves.refresh(serverId)
         if (automationsLoaded.add(serverId) || !resumed) automationsRepository.loadServer(serverId)
         if (resumed) return
         val selected = appStateHolder.state.value.selectedSessionId
@@ -426,6 +429,7 @@ class EventBusCoordinator(
                         // An older server only says that something changed.
                         refreshSessionHeader(serverId, id)
                     }
+                    chatMoves.check(serverId, id, working = chatRepository.isRunning(id))
                 }
             }
 

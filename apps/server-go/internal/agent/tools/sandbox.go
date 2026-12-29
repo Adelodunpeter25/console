@@ -11,6 +11,7 @@
 package tools
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -33,10 +34,24 @@ const (
 )
 
 // sandboxArgv is the platform's wrapper: given the command's argv it returns
-// the argv to run instead. ok is false when this machine cannot sandbox. It is
-// set per platform (sandbox_darwin.go, sandbox_linux.go); the default reports
-// unsupported.
-var sandboxArgv = func(argv []string) (wrapped []string, ok bool) { return argv, false }
+// the argv to run instead, with the paths in hide unreachable. ok is false when
+// this machine cannot sandbox. It is set per platform (sandbox_darwin.go,
+// sandbox_linux.go); the default reports unsupported.
+var sandboxArgv = func(argv, hide []string) (wrapped []string, ok bool) { return argv, false }
+
+type hiddenKey struct{}
+
+// WithHiddenPaths marks commands run under ctx as ones that may not use
+// Console's sign-ins, which paths hold. Read-only commands are kept away from
+// paths here; for others that is up to the job manager.
+func WithHiddenPaths(ctx context.Context, paths []string) context.Context {
+	return context.WithValue(ctx, hiddenKey{}, paths)
+}
+
+func hiddenPaths(ctx context.Context) []string {
+	paths, _ := ctx.Value(hiddenKey{}).([]string)
+	return paths
+}
 
 var (
 	probeOnce   sync.Once
@@ -64,14 +79,14 @@ func probeSandbox() bool {
 	// phrased in the resolved shell's syntax: on Windows without a POSIX shell
 	// it is PowerShell, where /etc/hosts and single-quote escaping do not exist.
 	readCmd, writeCmd := probeCommands(target)
-	read, ok := sandboxArgv(utils.ShellArgv(readCmd))
+	read, ok := sandboxArgv(utils.ShellArgv(readCmd), nil)
 	if !ok {
 		return false
 	}
 	if err := exec.Command(read[0], read[1:]...).Run(); err != nil {
 		return false
 	}
-	write, _ := sandboxArgv(utils.ShellArgv(writeCmd))
+	write, _ := sandboxArgv(utils.ShellArgv(writeCmd), nil)
 	_ = exec.Command(write[0], write[1:]...).Run()
 	if _, err := os.Stat(target); err == nil {
 		return false // the write landed: this is not a working sandbox
@@ -104,12 +119,12 @@ func shellQuote(s string) string {
 }
 
 // sandboxedShellArgv is shellArgv for a bash tool in the given mode.
-func sandboxedShellArgv(command string, mode SandboxMode) []string {
+func sandboxedShellArgv(ctx context.Context, command string, mode SandboxMode) []string {
 	argv := shellArgv(command)
 	if mode != SandboxReadOnly || !SandboxAvailable() {
 		return argv
 	}
-	if wrapped, ok := sandboxArgv(argv); ok {
+	if wrapped, ok := sandboxArgv(argv, hiddenPaths(ctx)); ok {
 		return wrapped
 	}
 	return argv

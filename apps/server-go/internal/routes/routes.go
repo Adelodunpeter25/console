@@ -41,6 +41,7 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/fs"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/mcp"
 	projectssvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/projects"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/remote"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/stt"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/terminal"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/webhooks"
@@ -51,6 +52,7 @@ type Config struct {
 	Watch         *fs.FsWatchService
 	Ports         *terminal.PortRegistry
 	Egress        *egress.Service
+	Remote        *remote.Service
 	Notifications *notification.Service
 	// TokenIssuer mints the device tokens the pairing flow hands out.
 	// Nil builds one internally (persistent secret, ephemeral fallback).
@@ -145,6 +147,9 @@ func New(cfg Config) (*fiber.App, *run.Service, func()) {
 	app.Use(RequireDeviceToken(authManager))
 	RegisterAccountRoutes(app, cfg.Account, func() string { return cfg.Identity.Name }, cfg.StorageDir)
 	RegisterEgressRoutes(app, cfg.Egress, cfg.Account)
+	RegisterRemoteServerRoutes(app, cfg.Remote)
+	RegisterMoveRoutes(app, cfg.Remote)
+	RegisterFeatureRoutes(app, cfg.Remote)
 
 	RegisterFavoriteRoutes(app, favorite.NewService(cfg.DB))
 	promptStore := prompt.NewService(cfg.DB)
@@ -211,6 +216,11 @@ func New(cfg Config) (*fiber.App, *run.Service, func()) {
 	runSvc.SetWebhookBaseURL(defaultWebhookBaseURL)
 	runSvc.SetConsoleServices(projects)
 	runSvc.SetPullRequests(prSvc)
+	if cfg.Remote != nil {
+		cfg.Remote.Runner, cfg.Remote.Facts = runSvc.RemoteRunner(), runSvc.RemoteFacts
+		cfg.Remote.Chats = runSvc.MovableChats(projects)
+		runSvc.SetRemote(cfg.Remote)
+	}
 	RegisterAutomationRoutes(app, autoStore)
 	RegisterWebhookManagementRoutes(app, webhookStore, defaultWebhookBaseURL)
 	stopAutomationScanner := runSvc.StartAutomationScanner()

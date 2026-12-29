@@ -101,21 +101,26 @@ func cleanCommandOutput(output string) string {
 	return out
 }
 
-func mergedEnv(overrides map[string]string) []string {
+func mergedEnv(ctx context.Context, overrides map[string]string) []string {
 	env := utils.WithoutDaemonEnv(os.Environ())
+	withToken := github.AppendToEnv
+	if hiddenPaths(ctx) != nil {
+		// A command kept out of Console's sign-ins must not be handed one.
+		withToken = func(env []string) []string { return env }
+	}
 	if len(overrides) == 0 {
 		// GH_TOKEN lets the model drive `gh` with the stored PAT instead of
 		// an interactive browser login, which a headless box cannot do. The
 		// user bin dir lets a server-installed `gh` (~/.local/bin) resolve
 		// even when the daemon runs with a thin PATH.
-		return github.AppendToEnv(integrations.EnsureUserBinDir(env))
+		return withToken(integrations.EnsureUserBinDir(env))
 	}
 	out := make([]string, 0, len(env)+len(overrides))
 	out = append(out, env...)
 	for k, v := range overrides {
 		out = append(out, k+"="+v)
 	}
-	return github.AppendToEnv(integrations.EnsureUserBinDir(out))
+	return withToken(integrations.EnsureUserBinDir(out))
 }
 
 func shellArgv(command string) []string {
@@ -176,7 +181,7 @@ func NewSandboxedBashToolWithCwd(mode SandboxMode, jobs *terminal.BashJobManager
 					return nil, NewToolError("Background jobs are not available in this context.")
 				}
 				snap, err := jobs.Start(terminal.StartBashJobOptions{
-					Command: in.Command, Cwd: cwd, Env: mergedEnv(in.Env),
+					Command: in.Command, Cwd: cwd, Env: mergedEnv(ctx, in.Env),
 					TimeoutMs: in.TimeoutMs, OwnerSessionID: ownerSessionID,
 					ParentRunID: parentRunID, ParentCallID: parentCallID,
 				})
@@ -187,7 +192,7 @@ func NewSandboxedBashToolWithCwd(mode SandboxMode, jobs *terminal.BashJobManager
 				if snap.WorkID != "" {
 					workLine = fmt.Sprintf("\nBackground work: %s", snap.WorkID)
 				}
-				return textResult(backgroundStartedText(snap.JobID, workLine, in.TimeoutMs, "")), nil
+				return Envelope{Content: textResult(backgroundStartedText(snap.JobID, workLine, in.TimeoutMs, "")), Data: bashData{Backgrounded: true, JobID: snap.JobID}}, nil
 			}
 
 			timeoutMs := in.TimeoutMs
@@ -214,8 +219,8 @@ func NewSandboxedBashToolWithCwd(mode SandboxMode, jobs *terminal.BashJobManager
 				}
 				res = runRes
 			} else {
-				res = terminal.SpawnCapture(ctx, sandboxedShellArgv(in.Command, mode), terminal.SpawnCaptureOptions{
-					Cwd: cwd, Env: mergedEnv(in.Env), TimeoutMs: timeoutMs,
+				res = terminal.SpawnCapture(ctx, sandboxedShellArgv(ctx, in.Command, mode), terminal.SpawnCaptureOptions{
+					Cwd: cwd, Env: mergedEnv(ctx, in.Env), TimeoutMs: timeoutMs,
 				})
 			}
 
@@ -304,7 +309,7 @@ func backgroundStartedText(jobID, workLine string, timeoutMs int, prefix string)
 func runForeground(ctx context.Context, jobs *terminal.BashJobManager, in bashInput, cwd, owner, runID, callID string, timeoutMs int) (terminal.BashJobSnapshot, bool, terminal.SpawnCaptureResult, error) {
 	var none terminal.SpawnCaptureResult
 	snap, err := jobs.Start(terminal.StartBashJobOptions{
-		Command: in.Command, Cwd: cwd, Env: mergedEnv(in.Env), OwnerSessionID: owner, Foreground: true,
+		Command: in.Command, Cwd: cwd, Env: mergedEnv(ctx, in.Env), OwnerSessionID: owner, Foreground: true,
 	})
 	if err != nil {
 		return snap, false, none, err

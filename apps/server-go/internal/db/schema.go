@@ -43,7 +43,10 @@ func InitGlobalDB(db *sql.DB) error {
 			worktree_repo TEXT,
 			box_path TEXT,
 			box_source TEXT,
-			box_name TEXT
+			box_name TEXT,
+			-- Where a chat went to another server, and where it came from, as JSON.
+			moved_to TEXT,
+			moved_from TEXT
 		);
 
 		CREATE INDEX IF NOT EXISTS idx_sessions_cwd ON sessions(cwd);
@@ -288,6 +291,7 @@ func InitGlobalDB(db *sql.DB) error {
 		"box_path TEXT", "box_source TEXT", "box_name TEXT",
 		"thinking_level TEXT",
 		"capabilities TEXT",
+		"moved_to TEXT", "moved_from TEXT",
 		"pinned_at INTEGER",
 		"settled_at INTEGER",
 		"snoozed_until INTEGER",

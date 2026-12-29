@@ -46,6 +46,7 @@ import com.console.mobile.feature.computer.ComputerScreen
 import com.console.mobile.feature.devices.DevicesScreen
 import com.console.mobile.feature.files.FilesScreen
 import com.console.mobile.feature.home.HomeScreen
+import com.console.mobile.feature.home.MoveChatSheet
 import com.console.mobile.feature.onboarding.LoginScreen
 import com.console.mobile.feature.onboarding.NoServersScreen
 import com.console.mobile.feature.ports.PortsScreen
@@ -534,6 +535,7 @@ fun AppNavGraph() {
                     }
                 }
             }
+            MoveChatSheet()
             ConfirmPromptHost()
         }
     }

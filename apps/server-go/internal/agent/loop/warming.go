@@ -10,6 +10,7 @@ import (
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/stream"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/utils"
 )
 
 // CacheTTLProvider is implemented by providers whose prompt cache expires
@@ -25,9 +26,10 @@ type CacheTTLProvider interface {
 // answering, which is after it has read (and so refreshed) the cached prompt.
 // Warming stops after warmMaxIdle without a real request.
 //
-// Off by default because it sends requests while you are away; set
-// CACHE_WARMING=on to enable it. CACHE_WARMING_TTL=<seconds> overrides the
-// provider's cache lifetime (used by the harness to test warming quickly).
+// Off by default because it sends requests while you are away. It is turned on
+// in the apps' Experimental settings; until that is used, CACHE_WARMING=on
+// decides. CACHE_WARMING_TTL=<seconds> overrides the provider's cache lifetime
+// (used by the harness to test warming quickly).
 var (
 	warmMinPromptTokens = 20_000
 	warmMaxTracked      = 32
@@ -46,7 +48,28 @@ var (
 	warmEntries = map[string]*warmEntry{}
 )
 
-func cacheWarmingEnabled() bool { return os.Getenv("CACHE_WARMING") == "on" }
+// WarmingFeature is the name the choice is saved under.
+const WarmingFeature = "cacheWarming"
+
+// CacheWarmingEnabled reports whether chats of these providers are kept warm.
+func CacheWarmingEnabled() bool {
+	return utils.FeatureOr(utils.ConsoleStorageDir(), WarmingFeature, os.Getenv("CACHE_WARMING") == "on")
+}
+
+// SetCacheWarming turns warming on or off. Off also cancels every pending warm.
+func SetCacheWarming(on bool) error {
+	if err := utils.SetFeature(utils.ConsoleStorageDir(), WarmingFeature, on); err != nil {
+		return err
+	}
+	if !on {
+		warmMu.Lock()
+		defer warmMu.Unlock()
+		for id := range warmEntries {
+			dropWarmLocked(id)
+		}
+	}
+	return nil
+}
 
 func cancelCacheWarm(conversationID string) {
 	warmMu.Lock()
@@ -67,7 +90,7 @@ func dropWarmLocked(id string) {
 // scheduleCacheWarm arms a warm after a real turn finished.
 func scheduleCacheWarm(provider Provider, req TurnRequest, usage *TurnUsage) {
 	tp, ok := provider.(CacheTTLProvider)
-	if !ok || !cacheWarmingEnabled() || req.ConversationID == "" || req.CacheRetention == CacheNone {
+	if !ok || !CacheWarmingEnabled() || req.ConversationID == "" || req.CacheRetention == CacheNone {
 		return
 	}
 	if usage == nil || usage.PromptTokens() < warmMinPromptTokens {
@@ -114,6 +137,15 @@ func fireCacheWarm(provider Provider, req TurnRequest, delay time.Duration, gen 
 	current := ok && e.gen == gen
 	warmMu.Unlock()
 	if !current {
+		return
+	}
+	// features.json may have been changed outside SetCacheWarming.
+	if !CacheWarmingEnabled() {
+		warmMu.Lock()
+		defer warmMu.Unlock()
+		if e, ok := warmEntries[id]; ok && e.gen == gen {
+			dropWarmLocked(id)
+		}
 		return
 	}
 

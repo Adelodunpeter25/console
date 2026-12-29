@@ -214,6 +214,49 @@ func ignoredFiles(ctx context.Context, top string) ([]string, error) {
 	return files, nil
 }
 
+const (
+	carryNothing = iota
+	carryCopy
+	carryLink
+)
+
+// carryOp says what the patterns do with an ignored file; the last match wins.
+func carryOp(patterns []includePattern, rel string) int {
+	op := carryNothing
+	for _, p := range patterns {
+		if !p.matches(rel) {
+			continue
+		}
+		switch {
+		case p.negate:
+			op = carryNothing
+		case p.link:
+			op = carryLink
+		default:
+			op = carryCopy
+		}
+	}
+	return op
+}
+
+// CopiedIgnoredFiles lists the ignored files that a new worktree of the
+// checkout at top gets a copy of. Files that would only be linked are left out:
+// they are meant to stay on this machine.
+func CopiedIgnoredFiles(ctx context.Context, top string) ([]string, error) {
+	patterns := resolveWorktreePatterns(top)
+	files, err := ignoredFiles(ctx, top)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, rel := range files {
+		if rel != "" && !utils.IsPathIgnored(rel) && carryOp(patterns, rel) == carryCopy {
+			out = append(out, rel)
+		}
+	}
+	return out, nil
+}
+
 // copyWorktreeFile snapshots the source-checkout file rel into the new
 // worktree, preserving mode bits. Never overwrites an existing dest.
 func copyWorktreeFile(top, wtPath, rel string) error {
@@ -306,26 +349,12 @@ func carryWorktreeFiles(ctx context.Context, repoDir, wtPath string) (copied, li
 		if rel == "" || utils.IsPathIgnored(rel) {
 			continue
 		}
-		op := 0 // 1 = copy, 2 = link
-		for _, p := range patterns {
-			if !p.matches(rel) {
-				continue
-			}
-			switch {
-			case p.negate:
-				op = 0
-			case p.link:
-				op = 2
-			default:
-				op = 1
-			}
-		}
-		switch op {
-		case 1:
+		switch carryOp(patterns, rel) {
+		case carryCopy:
 			if err := copyWorktreeFile(top, wtPath, rel); err == nil {
 				copied++
 			}
-		case 2:
+		case carryLink:
 			if err := linkWorktreePath(top, wtPath, rel); err == nil {
 				linked++
 			}

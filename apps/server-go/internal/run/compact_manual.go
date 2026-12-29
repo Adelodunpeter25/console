@@ -34,6 +34,9 @@ func (s *Service) Compact(ctx context.Context, sessionID string) error {
 		return ErrCompacting
 	}
 	defer compacting.Delete(sessionID)
+	if err := s.moveLock(sessionID); err != nil {
+		return err
+	}
 	if s.IsActive(sessionID) {
 		return ErrActive
 	}

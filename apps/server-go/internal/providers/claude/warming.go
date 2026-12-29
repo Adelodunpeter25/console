@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/loop"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/utils"
 )
 
 // Cache warming: Anthropic drops a cached prefix after its lifetime (one hour
@@ -21,8 +22,11 @@ import (
 // almost no output is generated.
 //
 // Off by default: it sends requests while you are away, which a subscription
-// account may not expect. Set CLAUDE_CACHE_WARMING=on to enable it.
+// account may not expect. It is turned on in the apps' Experimental settings;
+// until that is used, CLAUDE_CACHE_WARMING=on decides.
 const (
+	// WarmingFeature is the name the choice is saved under.
+	WarmingFeature      = "claudeCacheWarming"
 	warmingEnv          = "CLAUDE_CACHE_WARMING"
 	warmMinPromptTokens = 20_000
 	warmMaxTracked      = 32
@@ -50,7 +54,21 @@ var (
 	warmEntries = map[string]*warmEntry{}
 )
 
-func warmingEnabled() bool { return os.Getenv(warmingEnv) == "on" }
+// WarmingEnabled reports whether Claude chats are kept warm.
+func WarmingEnabled() bool {
+	return utils.FeatureOr(utils.ConsoleStorageDir(), WarmingFeature, os.Getenv(warmingEnv) == "on")
+}
+
+// SetWarming turns warming on or off. Off also cancels every pending warm.
+func SetWarming(on bool) error {
+	if err := utils.SetFeature(utils.ConsoleStorageDir(), WarmingFeature, on); err != nil {
+		return err
+	}
+	if !on {
+		StopAllWarming()
+	}
+	return nil
+}
 
 // SetWarmTiming overrides the warming delays and returns a restore function
 // (tests).
@@ -66,7 +84,7 @@ func SetWarmTiming(delay, maxIdle time.Duration) func() {
 	}
 }
 
-// StopAllWarming cancels every pending warm (tests, shutdown).
+// StopAllWarming cancels every pending warm.
 func StopAllWarming() {
 	warmMu.Lock()
 	defer warmMu.Unlock()
@@ -100,7 +118,7 @@ func cancelWarm(conversationID string) {
 // retention is warmed (subagents and helper calls are not worth it), and only
 // prompts large enough that a rewrite costs real money.
 func (p *Provider) scheduleWarm(req loop.TurnRequest, body map[string]any, usage *loop.TurnUsage) {
-	if !warmingEnabled() || req.ConversationID == "" || req.CacheRetention != loop.CacheLong {
+	if !WarmingEnabled() || req.ConversationID == "" || req.CacheRetention != loop.CacheLong {
 		return
 	}
 	if usage == nil || usage.PromptTokens() < warmMinPromptTokens {
@@ -147,6 +165,11 @@ func (p *Provider) fireWarm(conversationID, accountID string, gen int, body map[
 	current := ok && e.gen == gen
 	warmMu.Unlock()
 	if !current {
+		return
+	}
+	// features.json may have been changed outside SetWarming.
+	if !WarmingEnabled() {
+		cancelWarmIfCurrent(conversationID, gen)
 		return
 	}
 

@@ -9,9 +9,14 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"net/url"
 	"slices"
+	"strings"
 	"sync"
 	"time"
+
+	"github.com/MoeForge/moego/json"
+	"github.com/MoeForge/moego/regexp"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/events"
@@ -502,6 +507,68 @@ func (m *Manager) useForView(ctx context.Context, id string) (*serverState, *Cli
 		m.mu.Unlock()
 	}
 	return st, client, release, err
+}
+
+// EnsureSignedIn is Ensure for a server whose user is not at hand: it fails when
+// someone would have to sign in.
+func (m *Manager) EnsureSignedIn(ctx context.Context, cfg ServerConfig) error {
+	return m.ensureSignedIn(ctx, cfg)
+}
+
+// Redact removes the stored sign-ins of MCP servers from text, also where text
+// is JSON.
+func (m *Manager) Redact(text string) string {
+	for _, secret := range m.secrets() {
+		text = strings.ReplaceAll(text, secret, "[redacted]")
+		if quoted, err := json.Marshal(secret); err == nil {
+			text = strings.ReplaceAll(text, string(quoted[1:len(quoted)-1]), "[redacted]")
+		}
+	}
+	return text
+}
+
+// secretName matches settings that hold a secret by the look of their name.
+var secretName = regexp.MustCompile(`(?i)token|key|secret|passw|auth|credential`)
+
+func (m *Manager) secrets() []string {
+	var out []string
+	add := func(values ...string) {
+		for _, v := range values {
+			// Short values would blank out ordinary text.
+			if len(v) >= 8 {
+				out = append(out, v)
+			}
+		}
+	}
+	for _, c := range m.Credentials.all() {
+		add(c.Header, c.AccessToken, c.RefreshToken, c.ClientSecret)
+		if _, value, ok := strings.Cut(c.Header, " "); ok {
+			add(value)
+		}
+	}
+	if m.Config == nil {
+		return out
+	}
+	configs, err := m.Config.List()
+	if err != nil {
+		return out
+	}
+	for _, cfg := range configs {
+		for name, value := range cfg.Env {
+			if secretName.MatchString(name) {
+				add(value)
+			}
+		}
+		if u, err := url.Parse(cfg.URL); err == nil {
+			for _, values := range u.Query() {
+				add(values...)
+			}
+			if password, ok := u.User.Password(); ok {
+				add(password)
+			}
+		}
+	}
+	return out
 }
 
 // ensureSignedIn is Ensure for callers with no user at hand: it returns

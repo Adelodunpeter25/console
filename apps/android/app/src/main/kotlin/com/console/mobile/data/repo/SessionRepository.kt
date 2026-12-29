@@ -65,6 +65,8 @@ class SessionRepository(
     private val eventBusCursors: com.console.mobile.core.realtime.EventBusCursors? = null,
     /** Called once a session is gone for good, so chat state (and its draft) can be dropped. */
     private val onSessionGone: (String) -> Unit = {},
+    /** True when a deleted chat may have moved to another server, and what happens to it is decided there. */
+    private val takeOverDeleted: (String) -> Boolean = { false },
     /** Returns once a request can carry a token, so none goes out without one.
      *  Null (tests, previews) never waits. */
     private val awaitTokens: (suspend () -> Unit)? = null,
@@ -983,6 +985,10 @@ class SessionRepository(
 
     /** The server deleted a chat (another device, or the settled-chat sweep). Main thread only. */
     fun onSessionDeletedRemotely(id: String) {
+        if (!takeOverDeleted(id)) dropDeleted(id)
+    }
+
+    fun dropDeleted(id: String) {
         projectState.removeDeleted(id)
         if (headerOf(id) != null) forgetSession(id)
     }
@@ -1413,6 +1419,16 @@ class SessionRepository(
         } else if (chatRepo.isRunning(header.id)) {
             settleIfStale(header.id)
         }
+    }
+
+    /** Lists a chat that [serverId] has not announced here yet, so it can be opened. Main thread only. */
+    suspend fun adoptChat(
+        serverId: String,
+        id: String,
+    ) {
+        val header = withContext(Dispatchers.IO) { settingsServers.requireApi(serverId).getSessionHeader(id) }
+        projectState.mergeSessions(serverId, listOf(header.toList()))
+        applyRemoteSessionHeader(header)
     }
 
     /** A missed question or resolution is only recoverable from the server's pending list. */

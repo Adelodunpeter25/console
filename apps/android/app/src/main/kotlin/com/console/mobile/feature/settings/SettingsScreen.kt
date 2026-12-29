@@ -33,6 +33,7 @@ import com.console.mobile.ui.theme.NewTheme
 import dev.chrisbanes.haze.hazeSource
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.Adjustments
+import io.github.lyxnx.compose.ui.tablericons.outline.Bolt
 import io.github.lyxnx.compose.ui.tablericons.outline.BrandGithubCopilot
 import io.github.lyxnx.compose.ui.tablericons.outline.Folder
 import io.github.lyxnx.compose.ui.tablericons.outline.MessageChatbot
@@ -42,7 +43,7 @@ import io.github.lyxnx.compose.ui.tablericons.outline.Trash
 import io.github.lyxnx.compose.ui.tablericons.outline.User
 import io.github.lyxnx.compose.ui.tablericons.outline.UserCircle
 
-enum class SettingsSection { Account, Providers, Models, Integrations, Projects, DeletedChats, Mcp, Prompts }
+enum class SettingsSection { Account, Providers, Models, Integrations, Projects, DeletedChats, Mcp, Prompts, Experimental }
 
 /**
  * Port of screens/settings/settings-screen.tsx.
@@ -96,6 +97,10 @@ fun SettingsScreen(
                 PromptsSettings(onBack = { section = null })
             }
 
+            SettingsSection.Experimental -> {
+                ExperimentalSettings(onBack = { section = null })
+            }
+
             SettingsSection.DeletedChats -> {
                 DeletedChatsSettings(onBack = { section = null })
             }
@@ -138,6 +143,7 @@ private fun SettingsLanding(
                     NavRow(icon = TablerIcons.Outline.Package, title = "Integrations") { onOpen(SettingsSection.Integrations) }
                     NavRow(icon = TablerIcons.Outline.PlugConnected, title = "MCP Servers") { onOpen(SettingsSection.Mcp) }
                     NavRow(icon = TablerIcons.Outline.MessageChatbot, title = "Prompts") { onOpen(SettingsSection.Prompts) }
+                    NavRow(icon = TablerIcons.Outline.Bolt, title = "Experimental") { onOpen(SettingsSection.Experimental) }
                 }
                 Section("Projects & chats") {
                     NavRow(icon = TablerIcons.Outline.Folder, title = "Projects") { onOpen(SettingsSection.Projects) }

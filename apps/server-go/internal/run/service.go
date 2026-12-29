@@ -31,6 +31,7 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/mcp"
 	projectssvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/projects"
 	promptsvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/prompt"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/remote"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/simuse"
 	terminalsvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/terminal"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/webhooks"
@@ -157,6 +158,14 @@ type Service struct {
 	snapshots *writeSnapshots
 	// suggestCancel aborts a session's in-flight suggestion generation.
 	suggestCancel map[string]context.CancelFunc
+	// remote reaches the account's other servers, and refuses while that is off.
+	remote *remote.Service
+	// remoteSkills holds the chats that have read a skill for use on another
+	// server, by session and capability.
+	remoteSkills sync.Map
+	// leftServers names, by chat, the server it worked on when working on other
+	// servers was turned off. The agent hears of it until that is on again.
+	leftServers sync.Map
 	// Lookup resolves a provider id to a backend (overridable in tests).
 	Lookup func(id string) (loop.Provider, error)
 	// WatchdogTimeout overrides defaultWatchdogTimeout. Zero uses the
@@ -476,6 +485,9 @@ func (s *Service) unsettleOnSend(sessionID string) {
 // background, returning the hub immediately for streaming. Staged prompts
 // drain as further turns on the same hub (see execute).
 func (s *Service) StartRun(sessionID string, dto Prompt) (*Hub, error) {
+	if err := s.moveLock(sessionID); err != nil {
+		return nil, err
+	}
 	s.mu.Lock()
 	if _, ok := s.active[sessionID]; ok {
 		s.mu.Unlock()
@@ -517,8 +529,18 @@ func (s *Service) StartRun(sessionID string, dto Prompt) (*Hub, error) {
 		cancel(errRunAborted)
 		return nil, ErrActive
 	}
+	// Listed before the lock is looked at again: a move that begins meanwhile
+	// either finds this run or is found here.
 	s.active[sessionID] = &activeRun{runID: runID, hub: hub, cancel: cancel, done: done}
 	s.mu.Unlock()
+	if err := s.moveLock(sessionID); err != nil {
+		s.mu.Lock()
+		delete(s.active, sessionID)
+		s.mu.Unlock()
+		cancel(errRunAborted)
+		close(done)
+		return nil, err
+	}
 	if stop, ok := compacting.Load(sessionID); ok {
 		stop.(context.CancelFunc)()
 	}
@@ -548,6 +570,9 @@ func (s *Service) Abort(sessionID string) bool {
 	}
 	if work := s.BackgroundWorkManager(); work != nil {
 		work.CancelOwnedBy(sessionID)
+	}
+	if s.remote != nil {
+		s.remote.StopChat(sessionID)
 	}
 	if ar == nil {
 		return false

@@ -55,6 +55,8 @@ pub fn session_context_menu<E>(
     on_snooze: impl Fn(i64, &mut Window, &mut App) + 'static,
     on_unsnooze: impl Fn(&mut Window, &mut App) + 'static,
     on_snooze_custom: impl Fn(&mut Window, &mut App) + 'static,
+    // None hides the entry: this chat cannot move to another server.
+    on_move: Option<Rc<dyn Fn(&mut Window, &mut App) + 'static>>,
     on_delete: impl Fn(&mut Window, &mut App) + 'static,
     // None hides the entry; the action decides its label and icon.
     read_action: Option<(ReadAction, impl Fn(&mut Window, &mut App) + 'static)>,
@@ -94,6 +96,7 @@ where
         let on_snooze = on_snooze.clone();
         let on_unsnooze = on_unsnooze.clone();
         let on_snooze_custom = on_snooze_custom.clone();
+        let on_move = on_move.clone();
         let on_delete = on_delete.clone();
         let read_item = read_action.clone().map(|(action, handler)| {
             let (label, icon) = match action {
@@ -144,6 +147,14 @@ where
                 cx.write_to_clipboard(ClipboardItem::new_string(id_for_copy.clone()))
             })
             .icon(IconName::Copy.path()),
+        ]);
+        items.extend(on_move.map(|on_move| {
+            MenuItem::new("Move to another server…", move |window, cx| {
+                on_move(window, cx)
+            })
+            .icon(IconName::Server.path())
+        }));
+        items.extend([
             MenuItem::Separator,
             MenuItem::new("Delete", move |window, cx| on_delete(window, cx))
                 .icon(IconName::TrashBinMinimalistic.path())

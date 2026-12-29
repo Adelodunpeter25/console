@@ -2,11 +2,13 @@ pub mod assist;
 pub mod auth;
 pub mod automation;
 pub mod browser_stream;
+pub mod chat_move;
 pub mod chrome;
 pub mod device;
 pub mod drafts;
 pub mod egress;
 pub mod events;
+pub mod features;
 pub mod file_comments;
 pub mod fs;
 pub mod git;
@@ -21,6 +23,7 @@ pub mod prompts;
 pub mod provider;
 pub mod pull_request;
 pub mod push_presence;
+pub mod remote_servers;
 pub mod run;
 pub mod server_auth;
 pub mod server_update;
@@ -36,6 +39,11 @@ pub use assist::AssistService;
 pub use auth::AuthService;
 pub use automation::{AutomationService, WebhookService};
 pub use browser_stream::{BrowserControl, BrowserStreamState, BrowserStreamStatus, BrowserWatch};
+pub use chat_move::{
+    ChatMove, MoveModel, MoveOptions, MoveProvider, MoveServer, MoveState, MoveStatus, MovedChat,
+    cancel_move, chat_lock_text, move_options, move_status, moved_chats, refusal_code, start_move,
+    unlock_moved_chat,
+};
 pub use chrome::{ChromeImportData, ChromeService};
 pub use device::DeviceService;
 pub use drafts::DraftService;
@@ -43,6 +51,7 @@ pub use egress::{
     EgressPeer, EgressStatus, egress_status, panel_proxy, test_egress, update_egress,
 };
 pub use events::{BusFrame, EventBusService};
+pub use features::{ExperimentalFeature, experimental_features, set_experimental_feature};
 pub use file_comments::FileCommentService;
 pub use fs::{FsService, RawFileError};
 pub use git::GitService;
@@ -60,6 +69,7 @@ pub use prompts::PromptService;
 pub use provider::ProviderService;
 pub use pull_request::PullRequestService;
 pub use push_presence::report_presence;
+pub use remote_servers::{RemoteAccessStatus, remote_access, set_remote_access};
 pub use run::{RunService, RunStreamItem};
 pub use server_auth::{
     DeviceInfo, PairingData, PairingGrantData, PairingGrantRequest, PairingRequest,

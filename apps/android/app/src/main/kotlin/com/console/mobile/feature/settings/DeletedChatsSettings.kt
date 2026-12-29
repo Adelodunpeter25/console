@@ -50,6 +50,7 @@ import console.v1.SessionListItem
 import dev.chrisbanes.haze.hazeSource
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.AlertTriangle
+import io.github.lyxnx.compose.ui.tablericons.outline.ArrowRight
 import io.github.lyxnx.compose.ui.tablericons.outline.Message
 import io.github.lyxnx.compose.ui.tablericons.outline.Restore
 import io.github.lyxnx.compose.ui.tablericons.outline.Trash
@@ -70,7 +71,12 @@ fun DeletedChatsSettings(onBack: () -> Unit) {
     val emptying by AppContainer.sessionRepository.emptyingTrash.collectAsStateWithLifecycle()
     val deleted = projectState.deletedSessions
 
-    LaunchedEffect(serverId) { AppContainer.sessionRepository.loadDeletedSessions(serverId) }
+    val moves by AppContainer.chatMoves.state.collectAsStateWithLifecycle()
+
+    LaunchedEffect(serverId) {
+        AppContainer.sessionRepository.loadDeletedSessions(serverId)
+        serverId?.let(AppContainer.chatMoves::refresh)
+    }
 
     fun restore(id: String) {
         val targetServer = serverId ?: return
@@ -132,7 +138,10 @@ fun DeletedChatsSettings(onBack: () -> Unit) {
                                     bottomEnd = if (index == deleted.lastIndex) radius else 0.dp,
                                 )
                             Column(modifier = Modifier.fillMaxWidth().clip(shape).background(cardColor)) {
-                                DeletedRow(item = item, busy = busyId == item.id || emptying, onRestore = {
+                                val moved = moves.movedFrom(serverId, item.id)?.takeUnless { it.pending }
+                                DeletedRow(item = item, movedTo = moved?.serverName, busy = busyId == item.id || emptying, onOpen = {
+                                    moved?.let(AppContainer.chatMoves::open)
+                                }, onRestore = {
                                     restore(
                                         item.id,
                                     )
@@ -231,7 +240,10 @@ fun DeletedChatsSettings(onBack: () -> Unit) {
 @Composable
 private fun DeletedRow(
     item: SessionListItem,
+    /** The server this chat moved to, if it did. */
+    movedTo: String?,
     busy: Boolean,
+    onOpen: () -> Unit,
     onRestore: () -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -250,7 +262,7 @@ private fun DeletedRow(
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                "${folderName(item.cwd)} · ${formatRelativeTime(ts).ifBlank { "recently" }}",
+                "${movedTo?.let { "Moved to $it" } ?: folderName(item.cwd)} · ${formatRelativeTime(ts).ifBlank { "recently" }}",
                 color = NewTheme.TextMuted,
                 fontSize = 12.sp,
                 fontFamily = ConsoleMonoFamily,
@@ -265,6 +277,16 @@ private fun DeletedRow(
             }
         } else {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (movedTo != null) {
+                    TonalIconButton(onClick = onOpen) {
+                        Icon(
+                            TablerIcons.Outline.ArrowRight,
+                            contentDescription = "Open it on $movedTo",
+                            tint = NewTheme.TextPrimary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
                 TonalIconButton(onClick = onRestore) {
                     Icon(
                         TablerIcons.Outline.Restore,

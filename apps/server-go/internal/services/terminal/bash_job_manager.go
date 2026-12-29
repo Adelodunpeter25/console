@@ -110,6 +110,9 @@ type BashJobManager struct {
 	// owner entry is cleaned up once it settles. Nil disables detection
 	// (e.g. tests).
 	ports *PortRegistry
+
+	// Wrap, when set before the first job, rewrites every command line.
+	Wrap func(argv []string) []string
 }
 
 func NewBashJobManager(ports *PortRegistry) *BashJobManager {
@@ -187,7 +190,11 @@ func (m *BashJobManager) Start(opts StartBashJobOptions) (BashJobSnapshot, error
 	}
 
 	jobID := "job_" + utils.RandomID()[:16]
-	cmd, err := boxsvc.CommandFor(shellArgvFor(opts.Command), opts.Cwd)
+	argv := shellArgvFor(opts.Command)
+	if m.Wrap != nil {
+		argv = m.Wrap(argv)
+	}
+	cmd, err := boxsvc.CommandFor(argv, opts.Cwd)
 	if err != nil {
 		return BashJobSnapshot{}, fmt.Errorf("Failed to start background job: %v", err)
 	}

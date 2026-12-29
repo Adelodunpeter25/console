@@ -83,6 +83,12 @@ func WithRawValue(ctx context.Context) context.Context {
 	return context.WithValue(ctx, rawValueKey{}, true)
 }
 
+// WantsRawValue reports whether ctx came from WithRawValue.
+func WantsRawValue(ctx context.Context) bool {
+	want, _ := ctx.Value(rawValueKey{}).(bool)
+	return want
+}
+
 // Method is one callable installed under the runtime's root object. Name may
 // contain dots ("sessions.read") to build nested objects.
 type Method struct {
@@ -174,6 +180,13 @@ type Options struct {
 	Spill func(text string) (path string, err error)
 	// RawStrings renders a string result as plain text instead of JSON.
 	RawStrings bool
+	// TrackAwaits compiles scripts so that the globals __awaited, __resumed,
+	// __eachOf and __carried, which the caller installs, see every await and
+	// promise callback. Untracked runs when a script holds one they will not see.
+	TrackAwaits bool
+	Untracked   func()
+	// OnEval runs as an evaluation begins, once those before it have ended.
+	OnEval func()
 }
 
 // Defaults applied by New.
@@ -683,6 +696,26 @@ func relaxTopLevelDecls(code string) string {
 	return b.String()
 }
 
+// followedRegex matches scripts that trackAwaits has something to do in.
+var followedRegex = regexp.MustCompile(`await|then|catch|finally`)
+
+func (r *Runtime) compile(code string) (*moejs.Script, error) {
+	if !r.opts.TrackAwaits || !followedRegex.MatchString(code) {
+		return wrapTopLevelAwait(code)
+	}
+	tracked, complete := trackAwaits(code)
+	s, err := wrapTopLevelAwait(tracked)
+	if err != nil {
+		// The error to report is the one in the script as it was written.
+		complete = false
+		s, err = wrapTopLevelAwait(code)
+	}
+	if err == nil && !complete && r.opts.Untracked != nil {
+		r.opts.Untracked()
+	}
+	return s, err
+}
+
 // wrapTopLevelAwait compiles code directly as a script, or wraps top-level
 // await in an async IIFE if top-level await is encountered.
 func wrapTopLevelAwait(code string) (*moejs.Script, error) {
@@ -817,7 +850,11 @@ func (r *Runtime) Eval(ctx context.Context, code string, timeout time.Duration) 
 	r.evalCtx = callCtx
 	defer func() { r.evalCtx = nil }()
 
-	s, compileErr := wrapTopLevelAwait(code)
+	if r.opts.OnEval != nil {
+		r.opts.OnEval()
+	}
+
+	s, compileErr := r.compile(code)
 	if compileErr != nil {
 		return nil, Errorf("JavaScript error: %s\n%s", jsErrorText(compileErr), compileHint(code, compileErr))
 	}

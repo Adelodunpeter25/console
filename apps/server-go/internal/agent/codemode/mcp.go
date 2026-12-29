@@ -27,6 +27,35 @@ type mcpBridge struct {
 	// declared a ui:// view, so the run's envelope renders the same app card
 	// a direct tool call gets. Nil drops it.
 	onApp func(*tools.McpAppArtifact)
+	// guest is set for a chat on another server: nobody can sign in for it
+	// here, and it must not see a sign-in in progress.
+	guest bool
+}
+
+// GuestMCP runs an mcp.* method on this server's MCP servers for a chat that
+// lives on another one.
+func GuestMCP(ctx context.Context, manager func() *mcp.Manager, mode permissions.Mode, method string, args map[string]any) (json.RawMessage, error) {
+	b := &mcpBridge{manager: manager, mode: func() permissions.Mode { return mode }, guest: true}
+	calls := map[string]func(context.Context, map[string]any) (*jskernel.Result, error){
+		"servers": b.servers, "list": b.servers, "tools": b.tools, "call": b.call, "connect": b.connect,
+	}
+	call, ok := calls[method]
+	if !ok {
+		return nil, fmt.Errorf("mcp.%s changes that server's own MCP settings or sign-ins, so it cannot be used from another server; the user can do it there", method)
+	}
+	res, err := aliasArgs(call)(ctx, args)
+	if err != nil {
+		return nil, err
+	}
+	return res.StructuredContent, nil
+}
+
+// ensure makes an MCP server ready for use.
+func (b *mcpBridge) ensure(ctx context.Context, st mcp.ServerStatus) error {
+	if b.guest {
+		return b.mgr().EnsureSignedIn(ctx, st.ServerConfig)
+	}
+	return b.mgr().Ensure(ctx, st.ID)
 }
 
 func (b *mcpBridge) mgr() *mcp.Manager {
@@ -150,7 +179,7 @@ func (b *mcpBridge) servers(_ context.Context, args map[string]any) (*jskernel.R
 			"id": st.ID, "label": st.Label, "status": st.Status,
 			"error": st.Error, "toolCount": len(st.Tools),
 		}
-		if st.Status == mcp.StatusNeedsAuth && st.AuthURL != "" {
+		if st.Status == mcp.StatusNeedsAuth && st.AuthURL != "" && !b.guest {
 			row["authUrl"] = st.AuthURL
 		}
 		out = append(out, row)
@@ -169,11 +198,12 @@ func (b *mcpBridge) tools(ctx context.Context, args map[string]any) (*jskernel.R
 	if err != nil {
 		return nil, err
 	}
-	if _, err := b.status(id); err != nil {
+	st, err := b.status(id)
+	if err != nil {
 		return nil, err
 	}
 	mgr := b.mgr()
-	if err := mgr.Ensure(ctx, id); err != nil {
+	if err := b.ensure(ctx, st); err != nil {
 		return nil, err
 	}
 	remote := mcp.ModelTools(mgr.Tools(id))
@@ -223,7 +253,7 @@ func (b *mcpBridge) call(ctx context.Context, args map[string]any) (*jskernel.Re
 	}
 	cfg := st.ServerConfig
 	mgr := b.mgr()
-	if err := mgr.Ensure(ctx, id); err != nil {
+	if err := b.ensure(ctx, st); err != nil {
 		return nil, err
 	}
 	remote, _ := mgr.Tool(id, name)
@@ -267,6 +297,16 @@ func (b *mcpBridge) connect(ctx context.Context, args map[string]any) (*jskernel
 	id, err := stringArg(args, "id")
 	if err != nil {
 		return nil, err
+	}
+	if b.guest {
+		st, err := b.status(id)
+		if err != nil {
+			return nil, err
+		}
+		if err := b.ensure(ctx, st); err != nil {
+			return nil, err
+		}
+		return marshalResult(map[string]any{"id": id, "connected": true, "toolCount": len(b.mgr().Tools(id))})
 	}
 	if err := b.mgr().Connect(id); err != nil {
 		return nil, err

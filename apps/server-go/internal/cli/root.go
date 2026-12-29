@@ -235,6 +235,7 @@ func Execute() {
 
 	root.AddCommand(commands.ComputerUseCommand())
 	root.AddCommand(commands.EgressCommand())
+	root.AddCommand(commands.ServersCommand())
 
 	// Hidden third role of the multi-call binary. git does NOT reach this:
 	// it invokes `!CONSOLE_GIT_CREDENTIAL_HELPER=1 <console>` with no

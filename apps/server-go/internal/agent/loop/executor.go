@@ -29,6 +29,9 @@ type Executor struct {
 	// against the server's launch directory. It rewrites the arguments it
 	// approves, so the tool acts on the exact path that was checked. Optional.
 	Guard *permissions.Guard
+	// Remote runs calls on the account's other servers, which apply this
+	// executor's mode themselves. Nil when there is none to use. Optional.
+	Remote tools.ServerCalls
 }
 
 func NewExecutor(registry *tools.Registry, mode permissions.Mode) *Executor {
@@ -139,6 +142,10 @@ func (e *Executor) Execute(ctx context.Context, call tools.ToolCall) (tools.Tool
 	}
 	return result, nil
 }
+
+// Servers is how this executor's calls reach the account's other servers, or
+// nil.
+func (e *Executor) Servers() tools.ServerCalls { return e.Remote }
 
 // executeToolCall prefers CallAwareTool.ExecuteCall (full call incl. id)
 // over plain argument execution.

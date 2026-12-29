@@ -106,7 +106,11 @@ class HttpTransport(
                         ""
                     }
                 if (!res.isSuccessful) {
-                    throw ApiException(extractError(raw) ?: "Request failed with status ${res.code}", code = res.code.toString())
+                    throw ApiException(
+                        extractError(raw) ?: "Request failed with status ${res.code}",
+                        code = res.code.toString(),
+                        reason = extractReason(raw),
+                    )
                 }
                 raw
             }
@@ -153,6 +157,9 @@ class HttpTransport(
             }
         throw ApiException(extractError(raw) ?: "Request failed with status ${res.code}", code = res.code.toString())
     }
+
+    private fun extractReason(raw: String): String? =
+        runCatching { ((json.parseToJsonElement(raw) as? JsonObject)?.get("code") as? JsonPrimitive)?.contentOrNull }.getOrNull()
 
     private fun extractError(raw: String): String? {
         if (raw.isBlank()) return null

@@ -133,6 +133,7 @@ impl ConsoleDesktopApp {
                     "integrations" => SettingsTab::Integrations,
                     "mcp" => SettingsTab::Mcp,
                     "prompts" => SettingsTab::Prompts,
+                    "experimental" => SettingsTab::Experimental,
                     "keybindings" => SettingsTab::Keybindings,
                     "browser" => SettingsTab::Browser,
                     "updates" => SettingsTab::Updates,

@@ -26,6 +26,7 @@ type Runtime struct {
 	scripts        *projectssvc.ProjectScriptsService
 	sessions       *services.SessionService
 	projects       *projectssvc.ProjectService
+	servers        ServersFunc
 	automations    *automations.Service
 	savedPrompts   *promptsvc.Service
 	webhooks       *webhooks.Service

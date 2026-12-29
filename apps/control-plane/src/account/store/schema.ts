@@ -1,4 +1,4 @@
-const VERSION = 4;
+const VERSION = 5;
 
 /** Creates and migrates the account tables. Skipped on wake once the version is stored. */
 export function migrate(storage: DurableObjectStorage): void {
@@ -49,6 +49,7 @@ export function migrate(storage: DurableObjectStorage): void {
 	addColumn("auth_sessions", "last_used_at", "INTEGER NOT NULL DEFAULT 0");
 	addColumn("servers", "relay_name", "TEXT NOT NULL DEFAULT ''");
 	addColumn("servers", "share_internet", "INTEGER NOT NULL DEFAULT 0");
+	addColumn("servers", "remote_work", "INTEGER NOT NULL DEFAULT 0");
 	addColumn("devices", "push_token", "TEXT NOT NULL DEFAULT ''");
 	storage.kv.put("schema", VERSION);
 }

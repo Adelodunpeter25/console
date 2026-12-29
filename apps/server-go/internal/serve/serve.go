@@ -35,6 +35,8 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/browser"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/egress"
 	fssvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/fs"
+	projectssvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/projects"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/remote"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/terminal"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/usagestats"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/sysproc"
@@ -286,6 +288,11 @@ func Run() error {
 		if settings, err := egress.LoadSettings(utils.ConsoleStorageDir()); err == nil {
 			info.ShareInternet = settings.Share
 		}
+		if remote.Enabled() {
+			if settings, err := remote.LoadSettings(utils.ConsoleStorageDir()); err == nil {
+				info.RemoteWork = settings.Allow
+			}
+		}
 		return info
 	}}
 	accountService = account
@@ -294,7 +301,9 @@ func Run() error {
 		if err := egress.SavePeers(utils.ConsoleStorageDir(), peers); err != nil {
 			slog.Warn("could not save the peer list", "error", err)
 		}
+		remoteService.Enforce()
 	}
+	remoteService = newRemoteService(manager, account)
 	home, _ := os.UserHomeDir()
 	skillSync := &skillsync.Service{Account: account, Home: home, StateDir: utils.ConsoleStorageDir()}
 	account.OnSkills = skillSync.Notify
@@ -308,16 +317,17 @@ func Run() error {
 		DB: manager, Watch: watch, Ports: ports, Notifications: notifications,
 		TokenIssuer: tokenIssuer, Identity: identity,
 		Account: account, StorageDir: utils.ConsoleStorageDir(),
-		Egress: egressService, CrashedAt: crashedAt,
+		Egress: egressService, Remote: remoteService, CrashedAt: crashedAt,
 	})
 	runs.BrowserManager().Proxy = egressService.ProxyURL
 	runs.SetCloud(account)
+	remoteService.Start()
 	go browser.CleanLeftovers()
 	egressService.Start()
 	// Keeps the server on the latest release, restarting only while idle.
 	// Its routes must exist before the listener starts.
 	updater := commands.StartAutoUpdate(commands.AutoUpdateOptions{
-		Busy:     runs.Busy,
+		Busy:     func() bool { return runs.Busy() || remoteService.Busy() },
 		Announce: func(commit string) { notifications.Push(run.ServerUpdatingNotification(commit)) },
 	})
 	routes.RegisterUpdateRoutes(app, updater.Status, updater.Update)
@@ -403,6 +413,7 @@ func Run() error {
 	<-quit
 	slog.Info("shutting down")
 	stopTunnel()
+	remoteService.Close()
 	// SSE streams never go idle on their own, and fasthttp's graceful
 	// shutdown waits for exactly that. Ending them first turns a shutdown
 	// that would sit out the full timeout into an immediate one.
@@ -436,6 +447,9 @@ func remoteAccessDisabled() bool {
 func startRemoteAccess(listenAddr string, ports *terminal.PortRegistry) func() {
 	if remoteAccessDisabled() {
 		slog.Info("remote access is off (CONSOLE_REMOTE)")
+		if remote.Enabled() {
+			slog.Warn("your other servers cannot be used either: they are reached over remote access")
+		}
 		return func() {}
 	}
 	// The tunnel forwards to this process, so aim it at the loopback port even
@@ -448,8 +462,13 @@ func startRemoteAccess(listenAddr string, ports *terminal.PortRegistry) func() {
 	dir := filepath.Join(utils.ConsoleStorageDir(), "tunnel")
 	webhooks, portLinks := webhookTunnelEnabled(), portLinksEnabled()
 	if tunnel.IrohSelected() {
-		stopIroh, err := tunnel.StartIroh(dir, target, tunnel.Protocol{ALPN: egress.ALPN, Serve: egressService.ServeStream}, func(id string, open tunnel.Opener) {
-			egressService.SetOpener(open)
+		peers := []tunnel.Protocol{
+			{ALPN: egress.ALPN, Serve: egressService.ServeStream},
+			{ALPN: remote.ALPN, Serve: remoteService.ServeStream},
+		}
+		stopIroh, err := tunnel.StartIroh(dir, target, peers, func(id string, open tunnel.Opener) {
+			egressService.SetOpener(open.For(egress.ALPN))
+			remoteService.SetOpener(open.For(remote.ALPN))
 			// Record the backend before announcing readiness, so a pairing
 			// process reads iroh rather than a fallback's stale address.
 			_ = tunnel.SetBackend(dir, tunnel.BackendIroh)
@@ -485,6 +504,32 @@ func startRemoteAccess(listenAddr string, ports *terminal.PortRegistry) func() {
 var accountService *cloudauth.Service
 
 var egressService *egress.Service
+
+// remoteService refuses everything while the feature is off.
+var remoteService *remote.Service
+
+// newRemoteService builds what lets chats work on the account's other servers.
+// The run service attaches the tools it runs for them.
+func newRemoteService(manager *db.DB, account *cloudauth.Service) *remote.Service {
+	projects := projectssvc.NewProjectService(manager)
+	return &remote.Service{
+		Dir: utils.ConsoleStorageDir(), Workspaces: utils.RemoteWorkspacesDir(), Projects: utils.ProjectsDir(),
+		Worktrees: utils.WorktreesDir(), Peers: account.Peers, Refresh: account.Sync, Announce: account.Refresh,
+		ProjectKey: func(origin, dir string) string { return projectssvc.ProjectKey(origin, utils.InstallID(), dir) },
+		ListProjects: func() ([]remote.Project, error) {
+			list, err := projects.List()
+			out := make([]remote.Project, len(list))
+			for i, p := range list {
+				out[i] = remote.Project{Key: p.ProjectKey, Name: p.Name, Path: p.Path}
+			}
+			return out, err
+		},
+		AddProject: func(dir, name string) error {
+			_, err := projects.Create(projectssvc.CreateProjectOptions{Name: name, Dir: dir})
+			return err
+		},
+	}
+}
 
 func webhookTunnelEnabled() bool {
 	switch strings.ToLower(strings.TrimSpace(os.Getenv("CONSOLE_WEBHOOK_TUNNEL"))) {

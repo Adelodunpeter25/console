@@ -4,6 +4,7 @@ pub mod account_page;
 pub mod api_key_section;
 pub mod browser_page;
 pub mod deleted_chats_page;
+pub mod experimental_page;
 pub mod github_section;
 pub mod integrations_page;
 pub mod keybindings_page;
@@ -25,6 +26,7 @@ pub use account_page::*;
 pub use api_key_section::*;
 pub use browser_page::*;
 pub use deleted_chats_page::*;
+pub use experimental_page::*;
 pub use github_section::*;
 pub use integrations_page::*;
 pub use keybindings_page::*;
@@ -54,6 +56,7 @@ pub enum SettingsTab {
     Integrations,
     Mcp,
     Prompts,
+    Experimental,
     DeletedChats,
     Keybindings,
     Browser,
@@ -75,6 +78,7 @@ impl SettingsTab {
             Self::Integrations => "Integrations",
             Self::Mcp => "MCP Servers",
             Self::Prompts => "Prompts",
+            Self::Experimental => "Experimental",
             Self::DeletedChats => "Deleted Chats",
             Self::Keybindings => "Keyboard Shortcuts",
             Self::Browser => "Browser",
@@ -92,6 +96,7 @@ impl SettingsTab {
             Self::Integrations => "integrations",
             Self::Mcp => "mcp",
             Self::Prompts => "prompts",
+            Self::Experimental => "experimental",
             Self::DeletedChats => "deleted-chats",
             Self::Keybindings => "keybindings",
             Self::Browser => "browser",
@@ -109,6 +114,7 @@ impl SettingsTab {
             "integrations" => Some(Self::Integrations),
             "mcp" => Some(Self::Mcp),
             "prompts" => Some(Self::Prompts),
+            "experimental" => Some(Self::Experimental),
             "deleted-chats" | "deletedChats" => Some(Self::DeletedChats),
             "keybindings" => Some(Self::Keybindings),
             "browser" => Some(Self::Browser),

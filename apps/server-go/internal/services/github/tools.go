@@ -20,6 +20,17 @@ type githubTool struct {
 	sessionID string
 	projectID string
 	mode      func() string
+	// guest and repo are set for a chat that lives on another server.
+	guest bool
+	repo  string
+}
+
+// NewGuestGitHubTool is the github tool for a chat that lives on another
+// server and works on repo (owner/name). It uses this server's sign-in.
+func NewGuestGitHubTool(manager *Manager, chat, repo string, mode func() string) tools.Tool {
+	t := NewGitHubTool(manager, "", "", mode).(*githubTool)
+	t.sessionID, t.guest, t.repo = chat, true, repo
+	return t
 }
 
 // NewGitHubTool builds the `github` tool. mode reports the run's approval mode
@@ -49,6 +60,9 @@ func (t *githubTool) Execute(ctx context.Context, arguments json.RawMessage) (an
 		// The mode can change within a turn, when the user approves Full
 		// Access, so it is read on every call.
 		runtime.SetCeiling(t.mode())
+		if t.guest {
+			runtime.sessionID, runtime.guest, runtime.guestRepo = "", true, t.repo
+		}
 	}
 	if err != nil {
 		return nil, tools.NewToolError("github kernel unavailable: %v", err)

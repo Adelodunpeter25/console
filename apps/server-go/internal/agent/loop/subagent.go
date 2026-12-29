@@ -32,8 +32,9 @@ type SubagentContext struct {
 	ToolSource func() []tools.Tool
 	// NestedTools, when set, receives the subagent's own registry and executor
 	// and adds the tools that must be bound to them: loadTools, and the code
-	// REPL, whose calls run on the executor it was built with.
-	NestedTools func(registry *tools.Registry, executor *Executor) error
+	// REPL, whose calls run on the executor it was built with. server is where
+	// the subagent starts working, "" for this server.
+	NestedTools func(registry *tools.Registry, executor *Executor, server string) error
 	// ToolDefs, when set, overrides the provider tool list exposed to the
 	// subagent (used by codemode to expose only the REPL tools).
 	ToolDefs     func() []tools.Definition
@@ -117,6 +118,21 @@ type subagentJob struct {
 	Role    string
 	Model   string
 	Partial bool
+	start   StartServer
+}
+
+// StartServer is the server a subagent works on from its first call.
+type StartServer struct {
+	Server string
+	// Note tells the subagent so.
+	Note string
+}
+
+type startServerKey struct{}
+
+// WithStartServer makes a subagent started under ctx begin on another server.
+func WithStartServer(ctx context.Context, start StartServer) context.Context {
+	return context.WithValue(ctx, startServerKey{}, start)
 }
 
 func newSubagentJob(callID, prompt, name, role, model string) subagentJob {
@@ -193,6 +209,7 @@ func (t *subagentTool) ExecuteCall(ctx context.Context, call tools.ToolCall) (an
 		return textResult(fmt.Sprintf("Subagent [%s] simulated run for: %q\n(No active provider attached to task tool context)", displayName, in.Prompt)), nil
 	}
 	job := newSubagentJob(call.ID, in.Prompt, displayName, role, strings.TrimSpace(in.Model))
+	job.start, _ = ctx.Value(startServerKey{}).(StartServer)
 	if in.Background == nil || *in.Background {
 		return t.context.startBackground(ctx, &job)
 	}
@@ -363,7 +380,7 @@ func (c *SubagentContext) run(ctx context.Context, job *subagentJob) (any, error
 	executor := NewExecutor(registry, mode)
 	executor.Guard = c.Guard
 	if c.NestedTools != nil {
-		if err := c.NestedTools(registry, executor); err != nil {
+		if err := c.NestedTools(registry, executor, job.start.Server); err != nil {
 			emit(EventSubagentEnd, SubagentEndInfo{SubagentID: job.ID, Status: "error", Error: err.Error()})
 			return nil, tools.NewToolError("Subagent [%s] could not start: %v", job.Name, err)
 		}
@@ -386,7 +403,11 @@ func (c *SubagentContext) run(ctx context.Context, job *subagentJob) (any, error
 	if c.ToolDefs != nil {
 		agent.ToolDefs = c.ToolDefs
 	}
-	events, err := agent.Run(runCtx, randomSubSession(), job.Prompt, agent.ToolDefs())
+	prompt := job.Prompt
+	if job.start.Note != "" {
+		prompt += "\n\n" + job.start.Note
+	}
+	events, err := agent.Run(runCtx, randomSubSession(), prompt, agent.ToolDefs())
 	if err != nil {
 		emit(EventSubagentEnd, SubagentEndInfo{SubagentID: job.ID, Status: "error", Error: err.Error()})
 		return nil, err

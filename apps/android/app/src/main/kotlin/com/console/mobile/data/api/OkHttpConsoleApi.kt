@@ -7,10 +7,15 @@ import com.console.mobile.data.model.ApprovalModeOption
 import com.console.mobile.data.model.Automation
 import com.console.mobile.data.model.BackgroundWork
 import com.console.mobile.data.model.BackgroundWorkOutput
+import com.console.mobile.data.model.ChatMove
+import com.console.mobile.data.model.ChatMoveOptions
+import com.console.mobile.data.model.ChatMoveStatus
 import com.console.mobile.data.model.CreateSessionDto
 import com.console.mobile.data.model.GitHubTokenDto
 import com.console.mobile.data.model.McpOAuthCallbackPayload
 import com.console.mobile.data.model.McpSavePayload
+import com.console.mobile.data.model.MoveModel
+import com.console.mobile.data.model.MovedChat
 import com.console.mobile.data.model.OAuthCallbackDto
 import com.console.mobile.data.model.OAuthLoginUrlDto
 import com.console.mobile.data.model.PromptUpdate
@@ -81,6 +86,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
@@ -365,6 +371,104 @@ class OkHttpConsoleApi(
         val root = ConsoleJson.parseToJsonElement(http.post("/api/egress/test", timeoutSeconds = 45)) as? JsonObject
         return (root?.get("ip") as? JsonPrimitive)?.contentOrNull ?: throw ApiException("The check did not return an address.")
     }
+
+    /** Null when the server does not have the route. */
+    private suspend fun replyIfKnown(send: suspend () -> String): JsonObject? {
+        val raw =
+            try {
+                send()
+            } catch (e: ApiException) {
+                if (e.code == "404") return null
+                throw e
+            }
+        return ConsoleJson.parseToJsonElement(raw) as? JsonObject ?: throw ApiException("Unexpected reply from the server.")
+    }
+
+    override suspend fun experimentalFeatures(): List<ExperimentalFeature>? = featureList { http.get("/api/features") }
+
+    override suspend fun setExperimentalFeature(
+        id: String,
+        enabled: Boolean,
+    ): List<ExperimentalFeature>? =
+        featureList {
+            http.put(
+                "/api/features",
+                buildJsonObject {
+                    put("id", id)
+                    put("enabled", enabled)
+                }.toString(),
+            )
+        }
+
+    private suspend fun featureList(send: suspend () -> String): List<ExperimentalFeature>? {
+        val rows = replyIfKnown(send)?.get("features") as? JsonArray ?: return null
+        return rows.filterIsInstance<JsonObject>().map { row ->
+            fun text(name: String) = (row[name] as? JsonPrimitive)?.contentOrNull.orEmpty()
+            ExperimentalFeature(
+                id = text("id"),
+                name = text("name"),
+                description = text("description"),
+                enabled = (row["enabled"] as? JsonPrimitive)?.booleanOrNull ?: false,
+            )
+        }
+    }
+
+    override suspend fun remoteAccess(): RemoteAccessStatus? = remoteAccessReply { http.get("/api/remote-servers") }
+
+    override suspend fun setRemoteAccess(allow: Boolean): RemoteAccessStatus? =
+        remoteAccessReply { http.put("/api/remote-servers", buildJsonObject { put("allow", allow) }.toString()) }
+
+    private suspend fun remoteAccessReply(send: suspend () -> String): RemoteAccessStatus? {
+        val root = replyIfKnown(send) ?: return null
+
+        fun flag(name: String) =
+            (root[name] as? JsonPrimitive)?.booleanOrNull ?: throw ApiException("Unexpected reply from the server.")
+        return RemoteAccessStatus(allow = flag("allow"), protected = flag("protected"))
+    }
+
+    private fun movePath(sessionId: String) = "/api/sessions/${enc(sessionId)}/move"
+
+    private inline fun <reified T> moveData(root: JsonObject): T? =
+        root["data"]?.takeUnless { it is JsonNull }?.let { ConsoleJson.decodeFromJsonElement<T>(it) }
+
+    private inline fun <reified T> moveReply(raw: String): T? =
+        moveData(ConsoleJson.parseToJsonElement(raw) as? JsonObject ?: throw ApiException("Unexpected reply from the server."))
+
+    override suspend fun chatMove(sessionId: String): ChatMoveStatus? = replyIfKnown { http.get(movePath(sessionId)) }?.let { moveData(it) }
+
+    override suspend fun chatMoveOptions(
+        sessionId: String,
+        serverId: String,
+    ): ChatMoveOptions = moveReply(http.get("${movePath(sessionId)}/options", mapOf("serverId" to serverId))) ?: ChatMoveOptions()
+
+    override suspend fun startChatMove(
+        sessionId: String,
+        serverId: String,
+        model: MoveModel?,
+        confirmLarge: Boolean,
+    ): ChatMove {
+        val body =
+            buildJsonObject {
+                put("serverId", serverId)
+                put("confirmLarge", confirmLarge)
+                if (model != null) {
+                    put("provider", model.provider)
+                    put("modelId", model.id)
+                }
+            }
+        return moveReply(http.post(movePath(sessionId), body.toString())) ?: ChatMove()
+    }
+
+    override suspend fun cancelChatMove(sessionId: String): ChatMove? = moveReply(http.delete(movePath(sessionId)))
+
+    override suspend fun unlockMovedChat(
+        sessionId: String,
+        force: Boolean,
+    ) {
+        http.post("${movePath(sessionId)}/unlock", buildJsonObject { put("force", force) }.toString())
+    }
+
+    override suspend fun movedChats(): List<MovedChat>? = replyIfKnown { http.get("/api/sessions/moved") }?.let { moveData<List<MovedChat>>(it).orEmpty() }
 
     private fun parseEgress(raw: String): EgressStatus {
         val root = ConsoleJson.parseToJsonElement(raw) as? JsonObject ?: throw ApiException("Unexpected reply from the server.")

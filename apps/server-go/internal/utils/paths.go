@@ -117,6 +117,17 @@ func WorktreesDir() string {
 	return filepath.Join(home, folder, "worktrees")
 }
 
+// RemoteWorkspacesDir holds the folders that chats of the account's other
+// servers work in ($HOME/console/remote). Commands from those servers are kept
+// out of ConsoleStorageDir, so it cannot live there. CONSOLE_REMOTE_DIR wins
+// when set.
+func RemoteWorkspacesDir() string {
+	if override := os.Getenv("CONSOLE_REMOTE_DIR"); override != "" {
+		return override
+	}
+	return filepath.Join(filepath.Dir(WorktreesDir()), "remote")
+}
+
 // ProjectsDir is the default root for GitHub clones made without an
 // explicit parent folder (the mobile/desktop repo picker).
 // CONSOLE_PROJECTS_DIR wins when set, otherwise ~/console-dev/projects in

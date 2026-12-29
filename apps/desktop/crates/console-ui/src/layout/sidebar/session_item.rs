@@ -151,6 +151,7 @@ pub struct SidebarSessionItem {
     on_unsnooze: Rc<dyn Fn(&mut Window, &mut App) + 'static>,
     on_snooze_custom: Rc<dyn Fn(&mut Window, &mut App) + 'static>,
     on_toggle_read: Rc<dyn Fn(&mut Window, &mut App) + 'static>,
+    on_move: Option<Rc<dyn Fn(&mut Window, &mut App) + 'static>>,
     on_delete: Rc<dyn Fn(&mut Window, &mut App) + 'static>,
 }
 
@@ -201,6 +202,7 @@ impl SidebarSessionItem {
             on_unsnooze: Rc::new(on_unsnooze),
             on_snooze_custom: Rc::new(on_snooze_custom),
             on_toggle_read: Rc::new(on_toggle_read),
+            on_move: None,
             on_delete: Rc::new(on_delete),
         }
     }
@@ -208,6 +210,11 @@ impl SidebarSessionItem {
     pub fn scheduled(mut self, has_automation: bool, has_webhook: bool) -> Self {
         self.has_automation = has_automation;
         self.has_webhook = has_webhook;
+        self
+    }
+
+    pub fn on_move(mut self, on_move: Option<Rc<dyn Fn(&mut Window, &mut App) + 'static>>) -> Self {
+        self.on_move = on_move;
         self
     }
 
@@ -546,6 +553,7 @@ impl RenderOnce for SidebarSessionItem {
                 move |until_ms, window, cx| (self.on_snooze)(until_ms, window, cx),
                 move |window, cx| (self.on_unsnooze)(window, cx),
                 move |window, cx| (self.on_snooze_custom)(window, cx),
+                self.on_move,
                 move |window, cx| (on_delete)(window, cx),
                 toggle_read,
                 pinned,
@@ -579,6 +587,7 @@ pub fn render_sidebar_session_item(
     on_unsnooze: &Rc<dyn Fn(String, &mut Window, &mut App) + 'static>,
     on_snooze_custom: &Rc<dyn Fn(String, &mut Window, &mut App) + 'static>,
     on_toggle_read: &Rc<dyn Fn(String, &mut Window, &mut App) + 'static>,
+    on_move: Option<&Rc<dyn Fn(String, &mut Window, &mut App) + 'static>>,
     on_delete: &Rc<dyn Fn(String, &mut Window, &mut App) + 'static>,
     renaming_session_id: Option<&str>,
     rename_input: Option<Entity<ComposerInput>>,
@@ -607,6 +616,12 @@ pub fn render_sidebar_session_item(
         });
     let session_id = session.id.clone();
     let is_renaming = renaming_session_id == Some(session_id.as_str());
+    let on_move = on_move.map(|on_move| {
+        let session_id = session_id.clone();
+        let on_move = on_move.clone();
+        Rc::new(move |window: &mut Window, cx: &mut App| (on_move)(session_id.clone(), window, cx))
+            as Rc<dyn Fn(&mut Window, &mut App) + 'static>
+    });
     SidebarSessionItem::new(
         session,
         is_active,
@@ -679,6 +694,7 @@ pub fn render_sidebar_session_item(
         },
     )
     .scheduled(has_automation, has_webhook)
+    .on_move(on_move)
     .host_badge(host_badge)
     .into_any_element()
 }

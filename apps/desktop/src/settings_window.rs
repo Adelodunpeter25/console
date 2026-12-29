@@ -26,6 +26,7 @@ pub struct SettingsWindow {
     pub(crate) model_error: Option<String>,
     pub(crate) mcp: crate::settings::mcp::McpTabState,
     pub(crate) prompts: crate::settings::prompts::PromptTabState,
+    pub(crate) experimental: crate::settings::experimental::ExperimentalTabState,
     github_token_input: Entity<ComposerInput>,
     /// Cloudflare account ID for the speech-to-text form. Created up front
     /// like the other settings inputs, so entity identity is stable across
@@ -326,6 +327,7 @@ impl SettingsWindow {
             model_error: None,
             mcp,
             prompts,
+            experimental: Default::default(),
             _subscriptions: subscriptions,
         }
     }
@@ -369,6 +371,8 @@ impl SettingsWindow {
             self.mcp.fetch_mcp_servers_with_client(client, cx);
         } else if tab == SettingsTab::Prompts {
             self.prompts.fetch_for(server, client, cx);
+        } else if tab == SettingsTab::Experimental {
+            self.experimental.fetch(client, cx);
         }
         cx.notify();
     }
@@ -712,6 +716,10 @@ impl SettingsWindow {
         self.prompts.projects.clear();
         self.prompts.is_modal_open = false;
         self.prompts.fetch_for(server.clone(), client.clone(), cx);
+        self.experimental.clear();
+        if self.active_tab == SettingsTab::Experimental {
+            self.experimental.fetch(client.clone(), cx);
+        }
         self.mcp.fetch_mcp_servers_for(server, client, cx);
         cx.notify();
     }
@@ -828,6 +836,12 @@ impl Render for SettingsWindow {
                     entity.update(cx, |this, cx| {
                         this.fetch_prompts(cx);
                     });
+                }
+                if tab == SettingsTab::Experimental
+                    && let Some(app) = app_handle.upgrade()
+                {
+                    let client = app.read(cx).client_for_selected_server();
+                    entity.update(cx, |this, cx| this.experimental.fetch(client, cx));
                 }
                 if tab == SettingsTab::Browser
                     && let Some(app) = app_handle.upgrade()
@@ -1074,6 +1088,11 @@ impl Render for SettingsWindow {
                         row: server_row(s),
                         build: s.version.clone(),
                         internet: account.internet.get(&s.id).cloned().unwrap_or_default(),
+                        remote_access: account
+                            .remote_access
+                            .get(&s.id)
+                            .cloned()
+                            .unwrap_or_default(),
                         update: account.updates.get(&s.id).cloned().unwrap_or_default(),
                     });
                 let skills_summary = {
@@ -1361,6 +1380,16 @@ impl Render for SettingsWindow {
                             if let Some(app) = app_handle.upgrade() {
                                 app.update(cx, |this, cx| {
                                     this.account_internet(id, Some(action), cx)
+                                });
+                            }
+                        })
+                    },
+                    on_remote_access: {
+                        let app_handle = self.app.clone();
+                        Rc::new(move |id, allow, _w, cx| {
+                            if let Some(app) = app_handle.upgrade() {
+                                app.update(cx, |this, cx| {
+                                    this.account_remote_access(id, Some(allow), cx)
                                 });
                             }
                         })
@@ -1677,6 +1706,7 @@ impl Render for SettingsWindow {
             }
             SettingsTab::Mcp => self.mcp.render_mcp_tab(window, cx),
             SettingsTab::Prompts => self.prompts.render_tab(window, cx),
+            SettingsTab::Experimental => self.experimental.render_tab(cx),
             SettingsTab::DeletedChats => {
                 let on_restore: Rc<dyn Fn(String, &mut Window, &mut App) + 'static> = {
                     let app_handle = self.app.clone();
@@ -1733,8 +1763,23 @@ impl Render for SettingsWindow {
                     })
                 };
 
+                let on_open_moved: Rc<dyn Fn(String, &mut Window, &mut App) + 'static> = {
+                    let app_handle = self.app.clone();
+                    Rc::new(
+                        move |session_id: String, window: &mut Window, cx: &mut App| {
+                            if let Some(app) = app_handle.upgrade() {
+                                app.update(cx, |app_state, cx| {
+                                    app_state.open_moved_deleted_chat(&session_id, window, cx);
+                                });
+                            }
+                        },
+                    )
+                };
+
                 DeletedChatsPage {
                     deleted_sessions: app.deleted_sessions.clone(),
+                    moved_to: app.moved_deleted_chats(),
+                    on_open_moved,
                     on_restore,
                     on_permanent_delete,
                     busy: app.emptying_trash,

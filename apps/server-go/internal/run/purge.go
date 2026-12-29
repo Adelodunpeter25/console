@@ -73,6 +73,7 @@ func (s *Service) PurgeExpiredDeletedSessions() []string {
 				// Clients close the chat's browser tabs on this signal; the
 				// session is gone either way.
 				s.NotifySessionDeleted(id)
+				s.ForgetRemote(id)
 				purged = append(purged, id)
 			}
 		}()

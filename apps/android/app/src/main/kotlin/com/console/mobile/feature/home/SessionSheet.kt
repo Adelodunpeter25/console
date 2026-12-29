@@ -12,6 +12,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.console.mobile.AppContainer
 import com.console.mobile.data.model.SessionReadAction
 import com.console.mobile.data.model.UpdateSessionDto
@@ -28,6 +29,7 @@ import com.console.mobile.ui.theme.NewTheme
 import console.v1.SessionListItem
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.filled.Pin
+import io.github.lyxnx.compose.ui.tablericons.outline.ArrowRight
 import io.github.lyxnx.compose.ui.tablericons.outline.Check
 import io.github.lyxnx.compose.ui.tablericons.outline.Clock
 import io.github.lyxnx.compose.ui.tablericons.outline.Edit
@@ -51,7 +53,7 @@ internal fun readAction(session: SessionListItem): ReadAction? =
         null -> null
     }
 
-/** The long-press actions sheet: mark read/unread, rename, pin/unpin, settle/unsettle, delete. */
+/** The long-press actions sheet: mark read/unread, rename, pin/unpin, settle/unsettle, move, delete. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun SessionActionsSheet(
@@ -63,6 +65,10 @@ internal fun SessionActionsSheet(
     val isSnoozed = (session.snoozed_until ?: 0L) > System.currentTimeMillis()
     val isPinned = (session.pinned_at ?: 0L) > 0
     val isSettled = (session.settled_at ?: 0L) > 0
+    val moves by AppContainer.chatMoves.state.collectAsStateWithLifecycle()
+    val serverId = AppContainer.chatServerRouter.serverIdFor(session.id)
+    // The feature can be switched on or off at any time.
+    LaunchedEffect(serverId) { serverId?.let(AppContainer.chatMoves::refresh) }
     BaseSheet(onDismiss = onDismiss) {
         SectionCard {
             when (readAction(session)) {
@@ -151,6 +157,13 @@ internal fun SessionActionsSheet(
                     }
                 } else {
                     ActionRow(icon = TablerIcons.Outline.Clock, title = "Snooze for") { snoozeOpen = true }
+                }
+            }
+            if (moves.canOffer(serverId, session.id)) {
+                SectionDivider()
+                ActionRow(icon = TablerIcons.Outline.ArrowRight, title = "Move to another server") {
+                    onDismiss()
+                    AppContainer.chatMoves.openSheet(session.id)
                 }
             }
             SectionDivider()

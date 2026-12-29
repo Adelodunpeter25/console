@@ -14,6 +14,7 @@ mod background_shells;
 mod bootstrap;
 mod browser_annotations;
 mod browser_route;
+pub mod chat_move;
 mod chrome_import;
 mod deleted_sessions;
 mod draft_sync;
@@ -72,6 +73,7 @@ pub mod types;
 
 pub(crate) use account::AccountState;
 pub(crate) use auth::ProviderAuthSettings;
+pub(crate) use chat_move::{ChatMoves, MoveStep, move_progress};
 pub(crate) use chrome_import::ChromeImportSettings;
 pub(crate) use github::GithubSettings;
 pub(crate) use integrations::IntegrationSettings;

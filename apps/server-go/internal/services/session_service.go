@@ -14,6 +14,7 @@ import (
 	consolev1 "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1"
 	fssvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/fs"
 	gitsvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/git"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/remote"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/session"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/types"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/utils"
@@ -345,6 +346,9 @@ func (s *SessionService) ReadReferencedChat(currentSessionID, ref string, limit 
 // unique commits is likewise kept (safe `-d`). This is best-effort and
 // never blocks or fails the delete itself.
 func (s *SessionService) SoftDelete(sessionID string) (bool, error) {
+	if err := s.inner.MoveOnly(sessionID); err != nil {
+		return false, err
+	}
 	deleted, err := s.inner.SoftDelete(sessionID)
 	if err != nil || !deleted {
 		return deleted, err
@@ -384,6 +388,9 @@ func (s *SessionService) Settle(sessionID string) (bool, error) {
 
 // Unsettle clears the settled mark. Succeeds for any known id.
 func (s *SessionService) Unsettle(sessionID string) (bool, error) {
+	if err := s.inner.MoveLock(sessionID); err != nil {
+		return false, err
+	}
 	return s.inner.Unsettle(sessionID)
 }
 
@@ -401,6 +408,9 @@ func (s *SessionService) ExpiredDeletedSessions(cutoffMillis int64) ([]string, e
 // (uncommitted changes) and its branch is force-deleted even when unmerged.
 // Shared worktrees (forks) stay until the last owner deletes.
 func (s *SessionService) PermanentDelete(sessionID string) (bool, error) {
+	if err := s.inner.MoveOnly(sessionID); err != nil {
+		return false, err
+	}
 	wt, err := s.inner.WorktreeOf(sessionID)
 	if err != nil {
 		return false, err
@@ -437,6 +447,9 @@ func (s *SessionService) OwnedWorktreePaths() ([]string, error) {
 // new idle session. A fork of a box session copies its box too, so the two
 // experiments never share files. See session.Fork for the history copy scope.
 func (s *SessionService) Fork(sourceID, messageID string) (types.SessionHeader, error) {
+	if err := s.inner.MoveLock(sourceID); err != nil {
+		return types.SessionHeader{}, err
+	}
 	source, err := s.inner.HeaderIncludingDeleted(sourceID)
 	if err != nil {
 		return types.SessionHeader{}, err
@@ -467,6 +480,63 @@ func (s *SessionService) Fork(sourceID, messageID string) (types.SessionHeader, 
 		fssvc.PrewarmFff(header.Cwd)
 	}
 	return header, nil
+}
+
+// Moving a chat between servers (see services/session/move.go).
+func (s *SessionService) MoveLock(sessionID string) error {
+	return s.inner.MoveLock(sessionID)
+}
+
+func (s *SessionService) MoveOnly(sessionID string) error {
+	return s.inner.MoveOnly(sessionID)
+}
+
+func (s *SessionService) MoveNote(sessionID string) string {
+	return s.inner.MoveNote(sessionID)
+}
+
+func (s *SessionService) AboutMove(sessionID string) (*remote.ChatInfo, error) {
+	return s.inner.AboutMove(sessionID)
+}
+
+func (s *SessionService) MarkMoved(sessionID string, to *remote.Moved) error {
+	return s.inner.MarkMoved(sessionID, to)
+}
+
+func (s *SessionService) MovedChats() ([]remote.Moved, error) {
+	return s.inner.MovedChats()
+}
+
+func (s *SessionService) RetireMoved(sessionID string, to remote.Moved) error {
+	return s.inner.RetireMoved(sessionID, to)
+}
+
+func (s *SessionService) ReleaseBranch(repo, branch string) error {
+	return s.inner.ReleaseBranch(repo, branch)
+}
+
+func (s *SessionService) PackForMove(ctx context.Context, sessionID, dir string) ([]remote.Item, error) {
+	return s.inner.PackForMove(ctx, sessionID, dir)
+}
+
+func (s *SessionService) PrepareMoved(ctx context.Context, a *remote.Arrival) error {
+	return s.inner.PrepareMoved(ctx, a)
+}
+
+func (s *SessionService) ActivateMoved(a *remote.Arrival, projectID string) error {
+	err := s.inner.ActivateMoved(a, projectID)
+	if err == nil && a.Cwd != "" {
+		fssvc.PrewarmFff(a.Cwd)
+	}
+	return err
+}
+
+func (s *SessionService) DiscardMoved(a *remote.Arrival, projectID string) {
+	s.inner.DiscardMoved(a, projectID)
+}
+
+func (s *SessionService) PublishUpdated(sessionID string) {
+	s.inner.PublishUpdated(sessionID)
 }
 
 func (s *SessionService) UpdateTitle(sessionID, title string) error {

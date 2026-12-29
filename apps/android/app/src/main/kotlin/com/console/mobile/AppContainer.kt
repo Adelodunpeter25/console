@@ -10,6 +10,7 @@ import com.console.mobile.data.local.TokenStore
 import com.console.mobile.data.repo.AssistRepository
 import com.console.mobile.data.repo.AuthRepository
 import com.console.mobile.data.repo.AutomationsRepository
+import com.console.mobile.data.repo.ChatMoveRepository
 import com.console.mobile.data.repo.ChatRepository
 import com.console.mobile.data.repo.ChatServerRouter
 import com.console.mobile.data.repo.DictationRepository
@@ -266,6 +267,21 @@ object AppContainer {
 
     lateinit var sessionRepository: SessionRepository
         private set
+
+    val chatMoves by lazy {
+        ChatMoveRepository(
+            servers = settingsServers,
+            router = chatServerRouter,
+            sessions = sessionRepository,
+            appState = appStateHolder,
+            connectionFor = { id ->
+                val known = accountRepository.servers.value
+                known.ifEmpty { accountRepository.refreshServers() }.firstOrNull { it.id == id }?.let(accountSync::connectionId)
+            },
+            openChat = ::setPendingOpenFromNotification,
+            scope = actionScope,
+        )
+    }
 
     lateinit var eventBusCursors: com.console.mobile.core.realtime.EventBusCursors
         private set
@@ -562,6 +578,7 @@ object AppContainer {
                     chatRepository.discard(it)
                     savedCopies.forgetChat(it)
                 },
+                takeOverDeleted = { chatMoves.takeOverDeleted(it) },
                 // The bare server list only makes tokens mintable. The wait is
                 // bounded, so an unreachable control plane cannot hold the
                 // session list hostage.
@@ -694,6 +711,7 @@ object AppContainer {
                     notificationCoordinator = notificationCoordinator,
                     appStateHolder = appStateHolder,
                     router = chatServerRouter,
+                    chatMoves = chatMoves,
                     // Paired servers know this phone by its device id, account
                     // servers by the sign-in.
                     deviceIdFor = { url -> tokenStore.authFor(url)?.deviceId?.takeIf { it.isNotEmpty() } ?: accountRepository.accountDeviceId() },

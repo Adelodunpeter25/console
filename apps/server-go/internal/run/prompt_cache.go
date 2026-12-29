@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"github.com/MoeForge/moego/json"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -95,9 +96,11 @@ func setupSections(r systemprompt.Result) map[string]string {
 // since the model last saw them, as update text for the next user message. The
 // frozen setup is left alone, so the cached prefix is never rewritten: a
 // changed rule, skill or AGENTS.md reaches the model as an addition at the end
-// of the conversation instead.
-func (c *promptCache) diffSetup(sessionID string, opts systemprompt.BuildOptions) string {
+// of the conversation instead. extra holds sections that are not part of the
+// prompt itself and only ever reach the model this way.
+func (c *promptCache) diffSetup(sessionID string, opts systemprompt.BuildOptions, extra map[string]string) string {
 	fresh := setupSections(systemprompt.BuildSystemPrompt(opts))
+	maps.Copy(fresh, extra)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	entry, ok := c.entries[sessionID]

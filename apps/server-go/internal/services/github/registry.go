@@ -3,6 +3,7 @@ package github
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -184,6 +185,9 @@ func githubCatalog() []methodDef {
 	}
 }
 
+// sessionMethods act on the chat that calls them.
+var sessionMethods = []string{"pr.link", "pr.unlink", "ci.watch", "ci.watches", "ci.unwatch"}
+
 func kernelMethods(r *Runtime) []jskernel.Method {
 	catalog := githubCatalog()
 	methods := make([]jskernel.Method, 0, len(catalog))
@@ -209,6 +213,9 @@ func kernelMethods(r *Runtime) []jskernel.Method {
 				}
 				if def.requiresFullAccess && permissions.Normalize(r.ceiling) != permissions.FullAccess {
 					return nil, fmt.Errorf("github.%s requires full-access (plan mode is read-only); request full-access to make GitHub changes", def.name)
+				}
+				if r.guest && slices.Contains(sessionMethods, def.name) {
+					return nil, fmt.Errorf("github.%s wakes a chat on the server the chat is on, which is not this one; call it as server(\"local\").github.%s", def.name, def.name)
 				}
 				return def.handler(r, ctx, args)
 			},

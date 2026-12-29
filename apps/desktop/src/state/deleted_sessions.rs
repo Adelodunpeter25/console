@@ -7,6 +7,9 @@ impl ConsoleDesktopApp {
     /// another server's chats under the current one's name.
     pub fn refresh_deleted_sessions(&mut self, cx: &mut Context<Self>) {
         let server = self.settings_server_id();
+        if let Some(server) = &server {
+            self.refresh_chat_moves(server, cx);
+        }
         let client = self.client_for_selected_server();
         cx.spawn(async move |entity, cx| {
             let Ok(list) = client.sessions.list_deleted(None).await else {
@@ -24,6 +27,28 @@ impl ConsoleDesktopApp {
             });
         })
         .detach();
+    }
+
+    /// Which of the listed chats moved to another server, and to which one.
+    pub(crate) fn moved_deleted_chats(&self) -> std::collections::HashMap<String, String> {
+        self.settings_server_id()
+            .map(|server| self.chat_moves.moved_names(&server))
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn open_moved_deleted_chat(
+        &mut self,
+        session_id: &str,
+        window: &mut gpui::Window,
+        cx: &mut Context<Self>,
+    ) {
+        let moved = self
+            .settings_server_id()
+            .and_then(|server| self.chat_moves.moved_on(&server, session_id).cloned());
+        if let Some(moved) = moved {
+            self.close_settings(window, cx);
+            self.open_moved_chat(moved, cx);
+        }
     }
 
     pub fn restore_deleted_session(&mut self, session_id: String, cx: &mut Context<Self>) {

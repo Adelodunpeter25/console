@@ -6,9 +6,14 @@ import com.console.mobile.data.model.ApprovalModeOption
 import com.console.mobile.data.model.Automation
 import com.console.mobile.data.model.BackgroundWork
 import com.console.mobile.data.model.BackgroundWorkOutput
+import com.console.mobile.data.model.ChatMove
+import com.console.mobile.data.model.ChatMoveOptions
+import com.console.mobile.data.model.ChatMoveStatus
 import com.console.mobile.data.model.CreateSessionDto
 import com.console.mobile.data.model.McpOAuthCallbackPayload
 import com.console.mobile.data.model.McpSavePayload
+import com.console.mobile.data.model.MoveModel
+import com.console.mobile.data.model.MovedChat
 import com.console.mobile.data.model.OAuthCallbackDto
 import com.console.mobile.data.model.OAuthLoginUrlDto
 import com.console.mobile.data.model.PromptUpdate
@@ -77,6 +82,21 @@ data class EgressStatus(
     val fallback: Boolean?,
     /** True while that is happening. */
     val offline: Boolean,
+)
+
+/** Whether the account's other servers may work on a server. */
+data class RemoteAccessStatus(
+    val allow: Boolean,
+    /** Whether commands from other servers are kept out of its login files. */
+    val protected: Boolean,
+)
+
+/** A feature still being tried out, as its server describes it. */
+data class ExperimentalFeature(
+    val id: String,
+    val name: String,
+    val description: String,
+    val enabled: Boolean,
 )
 
 interface ConsoleApi {
@@ -160,6 +180,47 @@ interface ConsoleApi {
 
     /** The address websites see from this server's agent browser. */
     suspend fun testEgress(): String
+
+    /** Null while the server has the feature off, or is too old for it. */
+    suspend fun remoteAccess(): RemoteAccessStatus?
+
+    suspend fun setRemoteAccess(allow: Boolean): RemoteAccessStatus?
+
+    /** Null when the server is too old to move chats, or does not have this one. */
+    suspend fun chatMove(sessionId: String): ChatMoveStatus?
+
+    suspend fun chatMoveOptions(
+        sessionId: String,
+        serverId: String,
+    ): ChatMoveOptions
+
+    /** [model] only when the user picked another one for the new server. */
+    suspend fun startChatMove(
+        sessionId: String,
+        serverId: String,
+        model: MoveModel?,
+        confirmLarge: Boolean,
+    ): ChatMove
+
+    /** Cancels a move, or clears a failed one. The answer is done when it had already happened. */
+    suspend fun cancelChatMove(sessionId: String): ChatMove?
+
+    /** Makes an old, moved chat usable again. [force] skips asking the other server. */
+    suspend fun unlockMovedChat(
+        sessionId: String,
+        force: Boolean,
+    )
+
+    /** This server's old chats that moved, deleted ones included. Null when it is too old to move any. */
+    suspend fun movedChats(): List<MovedChat>?
+
+    /** Null when the server is too old to list them. */
+    suspend fun experimentalFeatures(): List<ExperimentalFeature>?
+
+    suspend fun setExperimentalFeature(
+        id: String,
+        enabled: Boolean,
+    ): List<ExperimentalFeature>?
 
     /** Bytes for a transcript image whose inline data was replaced by a ref marker. */
     suspend fun getSessionImage(

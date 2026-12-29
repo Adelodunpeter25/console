@@ -67,7 +67,7 @@ type Manager struct {
 	closed   bool
 	endpoint *iroh.Endpoint
 	dialed   map[string]*iroh.Connection
-	dialMu   sync.Mutex
+	dialMu   sync.Map // alpn/node -> *sync.Mutex
 }
 
 func (m *Manager) log() *slog.Logger {

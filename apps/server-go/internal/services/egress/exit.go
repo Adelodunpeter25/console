@@ -78,5 +78,5 @@ func (s *Service) ServeStream(nodeID string, conn net.Conn) {
 		_ = upstream.Close()
 		return
 	}
-	pipe(conn, upstream)
+	Pipe(conn, upstream)
 }

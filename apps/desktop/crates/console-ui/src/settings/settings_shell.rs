@@ -37,6 +37,7 @@ const SETTINGS_GROUPS: &[SettingsGroup] = &[
             (SettingsTab::Integrations, IconName::Package, "Integrations"),
             (SettingsTab::Mcp, IconName::Cpu, "MCP Servers"),
             (SettingsTab::Prompts, IconName::Compose, "Prompts"),
+            (SettingsTab::Experimental, IconName::Zap, "Experimental"),
         ],
     },
     SettingsGroup {

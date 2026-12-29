@@ -19,6 +19,7 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/tools"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/jskernel"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/mcp"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/remote"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/utils"
 )
 
@@ -28,10 +29,18 @@ type Caller interface {
 	Registry() *tools.Registry
 }
 
+// serverCaller is a Caller whose calls can also run on other servers. Servers
+// is nil when there are none.
+type serverCaller interface {
+	Servers() tools.ServerCalls
+}
+
 // CallTrace records one tool execution inside a script.
 type CallTrace struct {
-	Tool     string
-	Summary  string
+	Tool    string
+	Summary string
+	// Server names where it ran, when that was not here.
+	Server   string
 	Duration time.Duration
 	IsError  bool
 	ErrMsg   string
@@ -52,6 +61,13 @@ type Runtime struct {
 	mcpApp *tools.McpAppArtifact
 	media  []map[string]any
 	evals  int
+	// running numbers the evaluation that holds the kernel.
+	running int
+	// untracked is set once a script had an await that cannot be followed, whose
+	// functions later scripts may call.
+	untracked bool
+	// withServers is set when the kernel was built with other servers in it.
+	withServers bool
 	// notice is prepended to the next result.
 	notice string
 }
@@ -75,19 +91,25 @@ func NewRuntime(caller Caller, opts Options) (*Runtime, error) {
 		opts:   opts,
 		store:  make(map[string]any),
 	}
-	kernel, err := r.newKernel()
+	withServers := remote.Enabled()
+	kernel, err := r.newKernel(withServers)
 	if err != nil {
 		return nil, err
 	}
-	r.kernel = kernel
+	r.kernel, r.withServers = kernel, withServers
 	return r, nil
 }
 
 // newKernel builds an interpreter whose methods are bound to r. Reset must go
 // through it too: a kernel bound to any other Runtime would never see r's
 // later SetCaller calls and would keep running with a past turn's permissions.
-func (r *Runtime) newKernel() (*jskernel.Runtime, error) {
+func (r *Runtime) newKernel(withServers bool) (*jskernel.Runtime, error) {
 	methods := (&mcpBridge{manager: r.opts.MCP, mode: r.mcpMode, onApp: r.setMcpApp}).methods()
+	if withServers {
+		for i := range methods {
+			methods[i].Call = r.mcpAnywhere(methods[i])
+		}
+	}
 	methods = append(methods, []jskernel.Method{
 		{Name: "call",
 			Call: func(ctx context.Context, args map[string]any) (*jskernel.Result, error) {
@@ -96,6 +118,7 @@ func (r *Runtime) newKernel() (*jskernel.Runtime, error) {
 		},
 		{Name: "callAll", Call: r.callAll},
 		{Name: "evalID", Call: r.evalNumber},
+		{Name: "canFollow", Call: r.canFollow},
 		{
 			Name: "searchTools",
 			Call: func(ctx context.Context, args map[string]any) (*jskernel.Result, error) {
@@ -111,7 +134,7 @@ func (r *Runtime) newKernel() (*jskernel.Runtime, error) {
 		{
 			Name: "help",
 			Call: func(ctx context.Context, args map[string]any) (*jskernel.Result, error) {
-				return helpHandler(args, r.registeredTools())
+				return helpHandler(args, r.registeredTools(), r.builtins())
 			},
 		},
 		{
@@ -143,11 +166,29 @@ func (r *Runtime) newKernel() (*jskernel.Runtime, error) {
 		Spill: func(text string) (string, error) {
 			return utils.SpillFile(utils.SpillDir(r.opts.SessionID), "code", ".result.log", text)
 		},
+		OnEval: func() {
+			r.mu.Lock()
+			r.running++
+			r.mu.Unlock()
+		},
+	}
+	if withServers {
+		kernelOpts.TrackAwaits = true
+		kernelOpts.Untracked = func() {
+			r.mu.Lock()
+			r.untracked = true
+			r.mu.Unlock()
+		}
 	}
 
 	kernel, err := jskernel.New(kernelOpts, methods)
 	if err != nil {
 		return nil, err
+	}
+	if withServers {
+		if err := kernel.RunInitScript(remoteToolsScript()); err != nil {
+			return nil, fmt.Errorf("codemode bootstrap failed: %w", err)
+		}
 	}
 	if err := kernel.RunInitScript(bootstrapScript); err != nil {
 		return nil, fmt.Errorf("codemode bootstrap failed: %w", err)
@@ -221,7 +262,8 @@ func (r *Runtime) Fresh() bool {
 
 // Reset clears session-scoped store variables and rebuilds the kernel.
 func (r *Runtime) Reset() error {
-	kernel, err := r.newKernel()
+	withServers := remote.Enabled()
+	kernel, err := r.newKernel(withServers)
 	if err != nil {
 		return err
 	}
@@ -230,12 +272,45 @@ func (r *Runtime) Reset() error {
 	r.store = make(map[string]any)
 	r.traces = nil
 	r.notice = ""
-	r.kernel = kernel
+	r.untracked = false
+	r.kernel, r.withServers = kernel, withServers
 	return nil
+}
+
+// followFeature rebuilds a kernel that holds nothing yet when working on other
+// servers was turned on or off since. One in use stays as it is, since a new one
+// would lose its variables.
+func (r *Runtime) followFeature() {
+	r.mu.Lock()
+	stale := r.evals == 0 && r.withServers != remote.Enabled()
+	r.mu.Unlock()
+	if !stale {
+		return
+	}
+	withServers := remote.Enabled()
+	kernel, err := r.newKernel(withServers)
+	if err != nil {
+		slog.Error("failed to rebuild codemode runtime", "error", err)
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.evals == 0 {
+		r.kernel, r.withServers = kernel, withServers
+	}
+}
+
+// LacksServers reports whether working on other servers was turned on too late
+// for this REPL, which needs a reset to have it.
+func (r *Runtime) LacksServers() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.evals > 0 && !r.withServers && remote.Enabled()
 }
 
 // Eval executes JavaScript code against the persistent session kernel.
 func (r *Runtime) Eval(ctx context.Context, code string, timeout time.Duration) (any, error) {
+	r.followFeature()
 	r.mu.Lock()
 	r.traces = nil
 	r.visual = nil
@@ -324,7 +399,18 @@ func mergeVisualArtifacts(existing, next *tools.VisualArtifact) *tools.VisualArt
 // drops calls that an interrupted one left queued.
 func (r *Runtime) evalNumber(context.Context, map[string]any) (*jskernel.Result, error) {
 	r.mu.Lock()
-	raw, _ := json.Marshal(r.evals)
+	raw, _ := json.Marshal(r.running)
+	r.mu.Unlock()
+	return &jskernel.Result{StructuredContent: raw}, nil
+}
+
+// canFollow reports whether server blocks can tell apart the code that runs.
+func (r *Runtime) canFollow(context.Context, map[string]any) (*jskernel.Result, error) {
+	if !remote.Enabled() {
+		return nil, remote.ErrOff
+	}
+	r.mu.Lock()
+	raw, _ := json.Marshal(!r.untracked)
 	r.mu.Unlock()
 	return &jskernel.Result{StructuredContent: raw}, nil
 }
@@ -444,6 +530,35 @@ func (r *Runtime) runCall(ctx context.Context, args map[string]any) (result *jsk
 		return nil, nil, errors.New("tool caller not available")
 	}
 
+	servers := serversOf(caller)
+	switch toolName {
+	case "serverUse", "serverCurrent", "serverList":
+		return switchServer(ctx, servers, toolName, input)
+	}
+	asked, _ := args["server"].(string)
+	method, _ := args["method"].(string)
+	if toolName == "bashJob" && asked == "" && servers != nil {
+		id, _ := input["jobId"].(string)
+		asked = servers.JobServer(id)
+	}
+	on, err := placeCall(servers, asked, toolName, method)
+	if err != nil {
+		return nil, nil, err
+	}
+	execute := caller.Execute
+	if on.server != "" {
+		if toolName == "console" {
+			if input, err = portInput(method, args["args"]); err != nil {
+				return nil, nil, err
+			}
+			toolName = "serverPort"
+		}
+		execute = func(ctx context.Context, call tools.ToolCall) (tools.ToolResult, error) {
+			return servers.Run(ctx, on.server, call), nil
+		}
+		summary = on.name + ": " + summary
+	}
+
 	rawArgs, err := json.Marshal(input)
 	if err != nil {
 		return nil, nil, fmt.Errorf("marshal tool input: %w", err)
@@ -451,7 +566,7 @@ func (r *Runtime) runCall(ctx context.Context, args map[string]any) (result *jsk
 
 	// A name that is not in this run's registry cannot be reached by any
 	// spelling, so answer with the tool that was probably meant.
-	if registry := caller.Registry(); registry != nil {
+	if registry := caller.Registry(); registry != nil && on.server == "" {
 		if _, err := registry.Get(toolName); err != nil {
 			err = toolNameError(toolName, registry.Names())
 			return nil, &CallTrace{Tool: toolName, Summary: summary, IsError: true, ErrMsg: err.Error()}, err
@@ -459,7 +574,7 @@ func (r *Runtime) runCall(ctx context.Context, args map[string]any) (result *jsk
 	}
 
 	// A method call on a nested kernel wants the value the method returned.
-	if method, _ := args["method"].(string); method != "" {
+	if method != "" {
 		ctx = jskernel.WithRawValue(ctx)
 	}
 
@@ -471,7 +586,7 @@ func (r *Runtime) runCall(ctx context.Context, args map[string]any) (result *jsk
 
 	id := generateCallID()
 	start := time.Now()
-	res, execErr := caller.Execute(ctx, tools.ToolCall{
+	res, execErr := execute(ctx, tools.ToolCall{
 		ID:        id,
 		Name:      toolName,
 		Arguments: rawArgs,
@@ -482,10 +597,17 @@ func (r *Runtime) runCall(ctx context.Context, args map[string]any) (result *jsk
 		return nil, &CallTrace{
 			Tool:     toolName,
 			Summary:  summary,
+			Server:   on.name,
 			Duration: dur,
 			IsError:  true,
 			ErrMsg:   execErr.Error(),
 		}, execErr
+	}
+
+	if toolName == "bashJob" && input["action"] == "list" && on.server == "" && servers != nil {
+		if elsewhere := servers.JobsElsewhere(); elsewhere != "" {
+			res.Content = formatContentString(res.Content) + "\n\nStarted on other servers: " + elsewhere + ". bashJob(\"output\", id) shows one."
+		}
 	}
 
 	r.mu.Lock()
@@ -506,17 +628,18 @@ func (r *Runtime) runCall(ctx context.Context, args map[string]any) (result *jsk
 	useData := wantsData && res.Data != nil
 
 	if res.IsError && !useData {
-		errMsg := formatContentString(res.Content)
+		errMsg := on.explain(formatContentString(res.Content))
 		return nil, &CallTrace{
 			Tool:     toolName,
 			Summary:  summary,
+			Server:   on.name,
 			Duration: dur,
 			IsError:  true,
 			ErrMsg:   errMsg,
 		}, errors.New(errMsg)
 	}
 
-	trace = &CallTrace{Tool: toolName, Summary: summary, Duration: dur, IsError: res.IsError}
+	trace = &CallTrace{Tool: toolName, Summary: summary, Server: on.name, Duration: dur, IsError: res.IsError}
 	if res.IsError {
 		trace.ErrMsg = formatContentString(res.Content)
 	}
@@ -524,6 +647,9 @@ func (r *Runtime) runCall(ctx context.Context, args map[string]any) (result *jsk
 	var unwrapped any
 	if useData {
 		unwrapped = res.Data
+		if data, ok := res.Data.(map[string]any); ok && on.server != "" {
+			data["server"] = on.name
+		}
 	} else if value, ok := res.Content.(jskernel.RawValue); ok {
 		unwrapped = value.Value
 	} else if raw, _ := input["raw"].(bool); raw && toolName == "readFile" {
@@ -628,7 +754,7 @@ func (r *Runtime) describe(ctx context.Context, args map[string]any) (*jskernel.
 	if name == "" {
 		return nil, fmt.Errorf("describe needs a name, e.g. describe(\"edit\"); call help() to list names")
 	}
-	if d, ok := findBuiltin(name); ok {
+	if d, ok := findBuiltin(name, r.builtins()); ok {
 		return marshalDocs(builtinEntry(d))
 	}
 	registered := r.registeredTools()
@@ -917,10 +1043,14 @@ func formatTraces(traces []CallTrace, failed bool) string {
 	var listed []CallTrace
 	for _, tr := range traces {
 		total += tr.Duration
-		if counts[tr.Tool] == 0 {
-			order = append(order, tr.Tool)
+		kind := tr.Tool
+		if tr.Server != "" {
+			kind += " on " + tr.Server
 		}
-		counts[tr.Tool]++
+		if counts[kind] == 0 {
+			order = append(order, kind)
+		}
+		counts[kind]++
 		if failed || tr.IsError || tr.Duration >= slowCall {
 			listed = append(listed, tr)
 		}

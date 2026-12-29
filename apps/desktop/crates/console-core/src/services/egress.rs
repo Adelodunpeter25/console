@@ -45,12 +45,13 @@ struct Failure {
     error: String,
 }
 
-async fn send<T: DeserializeOwned + Send + 'static>(
+/// None when the server does not have this route.
+pub(super) async fn send_if_known<T: DeserializeOwned + Send + 'static>(
     transport: &HttpTransport,
     method: Method,
     path: &str,
     build: impl FnOnce(RequestBuilder) -> RequestBuilder,
-) -> Result<T> {
+) -> Result<Option<T>> {
     let url = transport.url(path).await;
     let request = transport
         .client()
@@ -62,9 +63,7 @@ async fn send<T: DeserializeOwned + Send + 'static>(
         .await
         .context("Could not reach the server.")?;
     if response.status() == reqwest::StatusCode::NOT_FOUND {
-        return Err(anyhow!(
-            "Update this server to change its internet settings."
-        ));
+        return Ok(None);
     }
     if !response.status().is_success() {
         let status = response.status();
@@ -73,7 +72,18 @@ async fn send<T: DeserializeOwned + Send + 'static>(
             Err(_) => anyhow!("The server answered with {status}."),
         });
     }
-    transport.decode_json(response).await
+    transport.decode_json(response).await.map(Some)
+}
+
+async fn send<T: DeserializeOwned + Send + 'static>(
+    transport: &HttpTransport,
+    method: Method,
+    path: &str,
+    build: impl FnOnce(RequestBuilder) -> RequestBuilder,
+) -> Result<T> {
+    send_if_known(transport, method, path, build)
+        .await?
+        .ok_or_else(|| anyhow!("Update this server to change its internet settings."))
 }
 
 pub async fn egress_status(transport: &HttpTransport) -> Result<EgressStatus> {

@@ -102,7 +102,7 @@ fun ServerInternet(
                 )
                 return@SectionCard
             }
-            InternetRow("Share internet", "Let your other servers browse through ${server.name}") {
+            ServerSettingRow("Share internet", "Let your other servers browse through ${server.name}") {
                 Switch(
                     checked = current.share,
                     onCheckedChange = { on ->
@@ -113,7 +113,7 @@ fun ServerInternet(
                 )
             }
             SectionDivider()
-            InternetRow("Agent browses through", "The browser the agent uses on ${server.name}") {
+            ServerSettingRow("Agent browses through", "The browser the agent uses on ${server.name}") {
                 val chosen = current.peers.firstOrNull { it.id == current.via }
                 ActionButton(
                     chosen?.name ?: if (current.via.isEmpty()) "Direct" else "Removed server",
@@ -126,7 +126,7 @@ fun ServerInternet(
             if (fallback != null && current.via.isNotEmpty()) {
                 val name = current.peers.firstOrNull { it.id == current.via }?.name ?: "that server"
                 SectionDivider()
-                InternetRow(
+                ServerSettingRow(
                     "Use direct when $name is offline",
                     if (current.offline) {
                         "$name is offline, so ${server.name} is going direct for now"
@@ -145,7 +145,7 @@ fun ServerInternet(
                 }
             }
             SectionDivider()
-            InternetRow("Check the connection", test ?: "See which address websites see") {
+            ServerSettingRow("Check the connection", test ?: "See which address websites see") {
                 ActionButton(
                     "Test",
                     {
@@ -184,9 +184,10 @@ fun ServerInternet(
 }
 
 @Composable
-private fun InternetRow(
+internal fun ServerSettingRow(
     title: String,
     line: String,
+    warning: String? = null,
     control: @Composable () -> Unit,
 ) {
     Row(
@@ -197,6 +198,7 @@ private fun InternetRow(
         Column(Modifier.weight(1f)) {
             Text(title, color = NewTheme.TextPrimary, fontSize = 14.sp)
             Text(line, color = NewTheme.TextSecondary, fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp))
+            warning?.let { Text(it, color = NewTheme.Warning, fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp)) }
         }
         control()
     }

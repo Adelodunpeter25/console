@@ -25,6 +25,7 @@ export async function heartbeat(request: Request): Promise<Response> {
 		public_url: str(b.public_url).slice(0, 500),
 		version: str(b.version).slice(0, 40),
 		share_internet: b.share_internet === true,
+		remote_work: b.remote_work === true,
 	});
 	if (!r) return serverCredentialsRequired();
 	return ok({ ...r.reply, account_id: token.accountId });

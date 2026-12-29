@@ -519,6 +519,9 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 			return sessionError(c, fiber.StatusBadRequest, "Invalid request body.")
 		}
 		present := bodyFieldsPresent(c.Body(), "projectId", "cwd")
+		if locked, reply := chatLocked(c, sessions.MoveOnly(id)); locked {
+			return reply
+		}
 
 		header, err := sessions.Header(id)
 		if err != nil {
@@ -630,6 +633,9 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 	// mints a fresh session.
 	h.Post("/:id/worktree", func(c fiber.Ctx) error {
 		id := c.Params("id")
+		if locked, reply := chatLocked(c, sessions.MoveLock(id)); locked {
+			return reply
+		}
 		var spec types.CreateWorktreeSpec
 		if len(c.Body()) > 0 {
 			if err := json.Unmarshal(c.Body(), &spec); err != nil {
@@ -674,6 +680,9 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 			return sessionError(c, fiber.StatusConflict, "Session has an active run.")
 		}
 		header, err := sessionWriter(c).Fork(id, body.MessageID)
+		if locked, reply := chatLocked(c, err); locked {
+			return reply
+		}
 		if err != nil {
 			switch {
 			case errors.Is(err, session.ErrForkSessionNotFound):
@@ -691,6 +700,9 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 	h.Delete("/:id", func(c fiber.Ctx) error {
 		id := c.Params("id")
 		deleted, err := sessionWriter(c).SoftDelete(id)
+		if locked, reply := chatLocked(c, err); locked {
+			return reply
+		}
 		if err != nil {
 			return sessionError(c, fiber.StatusInternalServerError, err.Error())
 		}
@@ -804,6 +816,9 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 	h.Post("/:id/unsettle", func(c fiber.Ctx) error {
 		id := c.Params("id")
 		unsettled, err := sessionWriter(c).Unsettle(id)
+		if locked, reply := chatLocked(c, err); locked {
+			return reply
+		}
 		if err != nil {
 			return sessionError(c, fiber.StatusInternalServerError, err.Error())
 		}
@@ -862,6 +877,9 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 	h.Delete("/:id/permanent", func(c fiber.Ctx) error {
 		id := c.Params("id")
 		deleted, err := sessionWriter(c).PermanentDelete(id)
+		if locked, reply := chatLocked(c, err); locked {
+			return reply
+		}
 		if err != nil {
 			return sessionError(c, fiber.StatusInternalServerError, err.Error())
 		}
@@ -869,6 +887,7 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 			return sessionError(c, fiber.StatusNotFound, "Deleted session '"+id+"' not found.")
 		}
 		runs.NotifySessionDeleted(id)
+		runs.ForgetRemote(id)
 		raw, err := protoMarshal.Marshal(&consolev1.SessionPermanentDeleteResponse{Id: id, PermanentlyDeleted: true})
 		if err != nil {
 			return sessionError(c, fiber.StatusInternalServerError, "encode failed")
@@ -890,6 +909,7 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 			deleted, err := sessions.PermanentDelete(id)
 			if deleted {
 				runs.NotifySessionDeleted(id)
+				runs.ForgetRemote(id)
 			}
 			return deleted, err
 		})

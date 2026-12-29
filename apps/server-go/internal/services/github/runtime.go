@@ -16,6 +16,10 @@ type Runtime struct {
 	projectID string
 	sessionID string
 	ceiling   string
+	// guest marks a chat that lives on another server. guestRepo is the
+	// owner/name its project comes from, if that is on GitHub.
+	guest     bool
+	guestRepo string
 }
 
 func NewRuntime(pulls *pullrequest.Service, projectID, sessionID string) (*Runtime, error) {

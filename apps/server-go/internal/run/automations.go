@@ -11,6 +11,7 @@ import (
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/automations"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/remote"
 )
 
 // AutomationScanInterval is how often due schedules are swept. A fire is at
@@ -91,6 +92,10 @@ func (s *Service) fireDueAutomations(now time.Time, failures map[string]int) {
 		}
 		var fireErr error
 		if _, err := s.promptSessionWithSource(current.SessionID, current.Prompt, "automation", "", "", "", "", ""); err != nil {
+			if errors.As(err, new(*remote.MoveError)) {
+				// It is due again wherever the chat ends up.
+				continue
+			}
 			if errors.Is(err, ErrNoSession) {
 				fireErr = err
 			} else {

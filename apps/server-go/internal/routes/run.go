@@ -78,6 +78,9 @@ func RegisterRunRoutes(app *fiber.App, runs *run.Service) {
 		}
 		hub, repeated, err := runs.SendRun(sessionID, prompt)
 		if err != nil {
+			if locked, reply := chatLocked(c, err); locked {
+				return reply
+			}
 			switch {
 			case errors.Is(err, run.ErrAlreadySent):
 				// The first response was lost and the run is over: tell the
@@ -248,6 +251,9 @@ func RegisterRunRoutes(app *fiber.App, runs *run.Service) {
 	// run is active or a compact is already running, 422 when there is nothing to shrink.
 	app.Post("/api/sessions/:id/compact", func(c fiber.Ctx) error {
 		id := c.Params("id")
+		if locked, reply := chatLocked(c, runs.MoveLock(id)); locked {
+			return reply
+		}
 		return runOrStart(c, "compact", id, func(jobs.Report) jobs.Outcome {
 			err := runs.Compact(context.Background(), id)
 			switch {
@@ -430,6 +436,9 @@ func RegisterRunRoutes(app *fiber.App, runs *run.Service) {
 
 // queueError maps queue storage errors: missing session → 404.
 func queueError(c fiber.Ctx, sessionID string, err error) error {
+	if locked, reply := chatLocked(c, err); locked {
+		return reply
+	}
 	if errors.Is(err, run.ErrNoSession) {
 		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"success": false, "error": "No session found for id '" + sessionID + "'."})
 	}
