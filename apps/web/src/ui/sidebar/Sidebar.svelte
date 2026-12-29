@@ -3,10 +3,10 @@
 	import type { ServerEntry, SidebarModel } from "$lib/index.ts";
 	import type { Sessions } from "$lib/index.ts";
 	import BrandMark from "../components/BrandMark.svelte";
-	import DropdownMenu, { type Choice } from "../components/DropdownMenu.svelte";
 	import IconButton from "../components/IconButton.svelte";
 	import type { createToggles } from "../utils/toggles.svelte.ts";
 	import AccountFooter from "./AccountFooter.svelte";
+	import FilterMenu from "./FilterMenu.svelte";
 	import ServerSwitcher from "./ServerSwitcher.svelte";
 	import SessionSection from "./SessionSection.svelte";
 	import SidebarSkeleton from "./SidebarSkeleton.svelte";
@@ -62,13 +62,7 @@
 	});
 	const rows = $derived((shown?.sections ?? []).flatMap((section) => section.rows));
 
-	const projectChoices = $derived<Choice[]>([
-		{ value: "", label: "All projects" },
-		...(model?.sections.some((s) => s.key === `project:${NO_PROJECT}`) ? [{ value: NO_PROJECT, label: "General" }] : []),
-		...(model?.projects ?? []).map(({ id, name }) => ({ value: id, label: name })),
-	]);
-
-	function filterBy(value: string) {
+	function filterBy(value?: string) {
 		if (!value) only = [];
 		else only = only.includes(value) ? only.filter((id) => id !== value) : [...only, value];
 	}
@@ -121,16 +115,16 @@
 			</div>
 		{:else}
 			<button type="button" class="search" onclick={startSearch}><Search size={16} /><span>Search</span></button>
-			{#if (model?.projects.length ?? 0) > 0 || only.length}
-				<DropdownMenu side="bottom" heading="Project" choices={projectChoices} selected={only.length === 1 ? only[0] : ""} onchoose={filterBy}>
-					{#snippet trigger()}
-						<span class={["filter", only.length && "counted"]} title="Filter">
-							<ListFilter size={16} />
-							{#if only.length}<span class="count">{only.length}</span>{/if}
-						</span>
-					{/snippet}
-				</DropdownMenu>
-			{/if}
+			<FilterMenu
+				{servers}
+				{serverId}
+				projects={model?.projects ?? []}
+				hasGeneral={model?.sections.some((s) => s.key === `project:${NO_PROJECT}`) ?? false}
+				selected={only}
+				generalKey={NO_PROJECT}
+				onserver={onselectserver}
+				onproject={filterBy}
+			/>
 			<IconButton icon={SquarePen} label="New chat" onclick={() => onnew()} />
 		{/if}
 	</div>
@@ -275,30 +269,6 @@
 
 	.clear:hover {
 		background: var(--hover);
-	}
-
-	.filter {
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		gap: 5px;
-		min-width: 32px;
-		height: 32px;
-		border-radius: 7px;
-		color: var(--text-secondary);
-	}
-
-	.filter:hover {
-		background: var(--hover);
-	}
-
-	.counted {
-		padding: 0 9px;
-	}
-
-	.count {
-		font-size: 12px;
-		font-weight: 600;
 	}
 
 	.list {
