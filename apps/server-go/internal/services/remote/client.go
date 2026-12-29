@@ -250,7 +250,7 @@ server("local") is this server, also while a switch is on.
 - Commands and files there use this chat's own copy of the project. Before each call Console sends what changed here since last time, uncommitted work and .env files included; never push or clone for this. Use relative paths: absolute paths from this machine do not exist there.
 - Files you change there stay there until you bring them back: await server("name").changes() shows the diff, await server("name").pull() applies it to this chat's folder. node_modules and build output are not sent, so the first build there starts cold.
 - Commands still running at their timeout, or started with {background: true}, become background jobs there. You are notified when they finish, as with local ones.
-- In plan mode you can only look: read, search, fetch, read GitHub, and run read-only commands where that server can sandbox them. Nothing is sent in plan mode, so read that server's own copy of the project by the full path in project_dir from console.server.list().
+- Plan mode allows the same there as here: read, search, fetch, read GitHub, use the browser and simulators, and run read-only commands where that server can sandbox them. No writes and no screen control (cua). Nothing is sent in plan mode, so read that server's own copy of the project by the full path in project_dir from console.server.list().
 describe("server") and readSkill("console") say more.`
 
 // find resolves the name the agent used.

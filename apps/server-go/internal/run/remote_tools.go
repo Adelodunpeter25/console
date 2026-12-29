@@ -298,10 +298,6 @@ func (s *Service) callServer(ctx context.Context, lc *loadContext, turn turnRef,
 		res.Content = out
 		return res, nil
 	case "browser", "computer", "sim":
-		// Plan mode may not use them there, which that server says itself.
-		if mode == permissions.PlanMode {
-			break
-		}
 		if err := s.readSkillFirst(lc, call.Name); err != nil {
 			return res, err
 		}
@@ -353,14 +349,12 @@ func (s *Service) callServer(ctx context.Context, lc *loadContext, turn turnRef,
 // call could click something, so the first one answers with the instructions.
 func (s *Service) readSkillFirst(lc *loadContext, tool string) error {
 	name := map[string]string{"browser": "browser-use", "computer": "computer-use", "sim": "sim"}[tool]
-	if lc.caps.has(name) {
+	c, ok := CapabilityByName(name)
+	// A tool that the mode does not allow is refused without its instructions.
+	if !ok || !c.allowedIn(lc.mode()) || lc.caps.has(name) {
 		return nil
 	}
 	if _, read := s.remoteSkills.LoadOrStore(lc.sessionID+"/"+name, true); read {
-		return nil
-	}
-	c, ok := CapabilityByName(name)
-	if !ok {
 		return nil
 	}
 	return fmt.Errorf("Not run: you called %s before reading the %s skill. Here it is; read it and call again.\n\n%s", tool, name, c.Text())

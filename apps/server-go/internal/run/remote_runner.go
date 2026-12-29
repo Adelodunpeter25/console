@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strings"
 	"time"
 
@@ -84,10 +83,8 @@ func (s *Service) RemoteFacts() (sandbox, screen, protected bool) {
 	return tools.SandboxAvailable(), err == nil, box.CanHide() && os.Geteuid() != 0
 }
 
-// remotePlanTools is all a Plan mode chat may run on another server.
-// github and mcp refuse what changes something themselves, as they do here.
-var remotePlanTools = []string{"readFile", "listDir", "glob", "grep", "viewMedia", "bash", "webFetch", "webSearch", "github", "githubReset", "mcp"}
-
+// tools returns the tool a call asks for. What Plan mode may use is decided by
+// the tool's own tier, as on this server.
 func (r *remoteRunner) tools(e remote.Exec, mode permissions.Mode) ([]tools.Tool, error) {
 	images := tools.ViewMediaOptions{Cwd: e.Dir, CanSeeImages: true, SupportsPdfInput: true}
 	switch e.Tool {
@@ -108,7 +105,7 @@ func (r *remoteRunner) tools(e remote.Exec, mode permissions.Mode) ([]tools.Tool
 		// On its own server Plan mode runs commands even without a sandbox. A
 		// chat on another machine gets no such benefit of the doubt.
 		if !tools.SandboxAvailable() {
-			return nil, errors.New("that server cannot run commands read-only, so plan mode can only read and search files there")
+			return nil, errors.New("that server cannot run commands read-only, so plan mode has no shell there; the other read-only functions work")
 		}
 		return []tools.Tool{tools.NewPlanModeBashToolWithCwd(r.jobs, e.Dir, e.Owner)}, nil
 	case "bashJob":
@@ -163,9 +160,6 @@ func (r *remoteRunner) redact(text string) string {
 
 func (r *remoteRunner) exec(ctx context.Context, e remote.Exec) (remote.Result, error) {
 	mode := permissions.Normalize(e.Mode)
-	if mode == permissions.PlanMode && !slices.Contains(remotePlanTools, e.Tool) {
-		return remote.Result{}, fmt.Errorf("plan mode is read-only on other servers too, so %s was not run", e.Tool)
-	}
 	if e.Tool == "mcp" {
 		var in struct {
 			Method string         `json:"method"`

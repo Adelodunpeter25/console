@@ -45,4 +45,4 @@ Choose where calls run in one of three ways, in this order of preference:
 - `sim`, `browser` and `cua` drive that machine's simulators, browser and screen. `sim.install` needs a full path there: run `pwd` in the same block to get the project folder.
 - A subagent started in a block or with a switch begins on that server. Its own switch is separate from yours.
 - `ask`, plans, skills, sessions and the rest of `console.*` always belong to this chat.
-- In plan mode you can only look: read and search files, read-only commands, `fetch`, and the reading methods of `github` and `mcp`. The browser, screen and simulators are refused there.
+- Plan mode allows the same there as here: read and search files, `browser`, `sim`, `fetch`, `webSearch`, and the reading methods of `github` and `mcp`. Writing files and screen control (`cua`) are refused. Commands are read-only, and refused on a server that cannot sandbox them. No code is sent in plan mode, so read that server's own copy by the `project_dir` from `console.server.list()`.
