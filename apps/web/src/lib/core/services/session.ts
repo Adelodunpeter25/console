@@ -207,6 +207,30 @@ export class SessionService {
 		}
 	}
 
+	/**
+	 * Starts a chat in its own worktree or box. The server creates the chat now and
+	 * prepares the folder and runs the prompt in the background; the header says so
+	 * until it is done.
+	 */
+	launchProvisioned(
+		session: CreateSession,
+		prompt: RunPrompt,
+		kind: { box: true } | { worktree: { baseBranch?: string } },
+	): Promise<SessionHeader> {
+		const isBox = "box" in kind;
+		const body = {
+			...session,
+			projectId: session.projectId ?? null,
+			...(isBox ? {} : { worktree: { branch: "", baseBranch: kind.worktree.baseBranch ?? "" } }),
+			prompt: { ...prompt, attachments: prompt.attachments?.map(({ data, mimeType }) => ({ data, mimeType })) },
+		};
+		return this.#header(`/api/sessions/with-${isBox ? "box" : "worktree"}`, {
+			method: "POST",
+			body,
+			slow: !!prompt.attachments?.length,
+		});
+	}
+
 	update = (id: string, change: UpdateSession) =>
 		this.#header(path(id), { method: "PATCH", body: change });
 

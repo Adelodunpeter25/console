@@ -2,6 +2,7 @@ import { AssistService } from "./services/assist.ts";
 import { DraftService } from "./services/drafts.ts";
 import { EventsService } from "./services/events.ts";
 import { FsService } from "./services/fs.ts";
+import { GitService } from "./services/git.ts";
 import { ProjectService } from "./services/project.ts";
 import { ProviderService } from "./services/provider.ts";
 import { RunService } from "./services/run.ts";
@@ -21,6 +22,7 @@ export class ServerClient {
 	readonly drafts: DraftService;
 	readonly usage: UsageService;
 	readonly fs: FsService;
+	readonly git: GitService;
 
 	constructor(url: string, tokens: TokenSource) {
 		const http = new Transport(url, tokens);
@@ -34,5 +36,6 @@ export class ServerClient {
 		this.drafts = new DraftService(http);
 		this.usage = new UsageService(http);
 		this.fs = new FsService(http);
+		this.git = new GitService(http);
 	}
 }

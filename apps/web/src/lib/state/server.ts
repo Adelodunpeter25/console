@@ -118,6 +118,13 @@ export class ServerHandle {
 	startChat = (session: CreateSession, prompt: RunPrompt) =>
 		this.#added(this.client.sessions.launch(session, prompt));
 
+	/** Creates a chat in a fresh worktree or a private copy of the project, and starts its prompt there. */
+	startProvisionedChat = (
+		session: CreateSession,
+		prompt: RunPrompt,
+		kind: Parameters<ServerClient["sessions"]["launchProvisioned"]>[2],
+	) => this.#added(this.client.sessions.launchProvisioned(session, prompt, kind));
+
 	/** Creates a chat with another one's history up to and including a message. */
 	forkChat = (sessionId: string, messageId: string) =>
 		this.#added(this.client.sessions.fork(sessionId, messageId));
