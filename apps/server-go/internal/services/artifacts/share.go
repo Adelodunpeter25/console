@@ -18,6 +18,10 @@ type Sharer interface {
 	UnshareArtifact(ctx context.Context, token string) error
 }
 
+// MaxShareBytes matches the control plane's cap, checked locally so an
+// oversized artifact fails before the upload round-trip.
+const MaxShareBytes = 512 * 1024
+
 type shareInput struct {
 	Slug string `json:"slug" jsonschema:"required,description=Artifact slug returned by createArtifact or listArtifact."`
 }
@@ -61,6 +65,9 @@ func executeShare(ctx context.Context, root string, sharer Sharer, in shareInput
 	doc, err := readDoc(root, slug, meta.Kind)
 	if err != nil {
 		return nil, err
+	}
+	if len(doc) > MaxShareBytes {
+		return nil, tools.NewToolError("%q is %d bytes; shares are capped at %d bytes", slug, len(doc), MaxShareBytes)
 	}
 	// A re-share passes its existing token so the URL stays stable.
 	token := ""
