@@ -28,3 +28,21 @@ export function formatModelName(modelId: string): string {
 		})
 		.join(" ");
 }
+
+/** A short name for a CSS selector: its last segment's tag with at most one class and its pseudo-class. */
+export function formatSelectorLabel(selector: string): string {
+	const trimmed = selector.trim();
+	if (!trimmed) return "";
+	const leaf = trimmed.split(/[>+~ ]/).at(-1)?.trim() || trimmed;
+	if (leaf.startsWith("#")) return leaf;
+	const colon = leaf.indexOf(":");
+	const base = colon < 0 ? leaf : leaf.slice(0, colon);
+	const pseudo = colon < 0 ? undefined : leaf.slice(colon + 1);
+	const parts = base.split(".").filter(Boolean);
+	let out = "";
+	if (!base.startsWith(".")) out += parts.shift() ?? "";
+	const first = parts.shift();
+	if (first) out += `.${first}`;
+	if (pseudo !== undefined) out += `:${pseudo}`;
+	return out || leaf;
+}

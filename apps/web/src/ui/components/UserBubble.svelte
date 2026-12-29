@@ -4,6 +4,9 @@
 	import { splitMentions } from "../utils/mentions.ts";
 	import { useChat } from "../utils/chat-context.ts";
 	import { mentionKind } from "$lib/shared/composer/mentions.ts";
+	import { Crosshair } from "@lucide/svelte";
+	import { formatSelectorLabel } from "$lib/shared/format.ts";
+	import { baseName } from "$lib/shared/path.ts";
 	import { previewable } from "$lib/shared/composer/previewable.ts";
 	import { imageNumber } from "$lib/shared/composer/mentions.ts";
 	import { chipHover } from "../utils/chip-hover.svelte.ts";
@@ -39,6 +42,21 @@
 	// Skills, chats and models show only their name; the `/`, `$` or `#` stays in the text sent.
 	const chipName = (path: string, label: string) =>
 		mentionKind(path) === "file" || mentionKind(path) === "image" ? label : label.slice(1);
+
+	// What the message carries besides its text: attached code comments, and elements picked in the browser.
+	const comments = $derived(message.mentions.filter((mention) => mention.kind === "file_comment"));
+	const picked = $derived(
+		message.annotations.map((annotation) => {
+			const { componentName: name, sourceLocation: source } = annotation;
+			const label = name && source ? `<${name} />  •  ${source}` : name ? `<${name} />` : source ? source : formatSelectorLabel(annotation.selector);
+			const comment = annotation.userComment.trim();
+			return {
+				label: comment ? `${label}  "${comment}"` : label,
+				title: comment ? `${label}\n${comment}` : label,
+				picture: annotation.screenshotBase64 ? `data:image/png;base64,${annotation.screenshotBase64}` : undefined,
+			};
+		}),
+	);
 
 	const hover = chipHover();
 	const cardable = (path: string) => imageNumber({ path, label: "" }) !== undefined || previewable(path);
@@ -89,6 +107,14 @@
 			{/each}
 		</div>
 	{/if}
+	{#each picked as pick, index (index)}
+		<div class="annotation">
+			{#if pick.picture}
+				<button type="button" class="thumb" aria-label="Preview the picked element" onclick={() => pick.picture && onpreview?.(pick.picture)}><img src={pick.picture} alt="" /></button>
+			{/if}
+			<span class="chip" title={pick.title}><Crosshair size={11} /><span class="label">{pick.label}</span></span>
+		</div>
+	{/each}
 	{#if from}
 		<div class="from">
 			<span class="from-label">Message from</span>
@@ -98,6 +124,13 @@
 				<Sparkles size={14} />
 			{/if}
 			<span class="from-title">{from}</span>
+		</div>
+	{/if}
+	{#if comments.length}
+		<div class="comments">
+			{#each comments as comment, index (index)}
+				<span class="chip" title={comment.comment}><MentionIcon path={comment.path} size={11} /><span class="label">{baseName(comment.path)} +{(comment.lines ?? "").replace("–", "-")}</span></span>
+			{/each}
 		</div>
 	{/if}
 	{#if message.displayText.trim()}
@@ -114,6 +147,38 @@
 </div>
 
 <style>
+	.annotation {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-end;
+		gap: 4px;
+	}
+
+	.thumb {
+		width: 80px;
+		height: 80px;
+		padding: 0;
+		border: 1px solid var(--user-bubble-border);
+		border-radius: 9px;
+		overflow: hidden;
+		background: var(--overlay);
+		cursor: default;
+	}
+
+	.thumb img {
+		width: 100%;
+		height: 100%;
+		object-fit: contain;
+	}
+
+	.comments {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: flex-end;
+		gap: 6px;
+		max-width: 540px;
+	}
+
 	.from {
 		display: flex;
 		align-items: center;
