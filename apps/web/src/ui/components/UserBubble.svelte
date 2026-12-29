@@ -3,6 +3,7 @@
 	import { splitMentions } from "../utils/mentions.ts";
 	import { useChat } from "../utils/chat-context.ts";
 	import FileIcon from "./FileIcon.svelte";
+	import MessageActions from "./MessageActions.svelte";
 
 	let { message, onpreview }: { message: UserMessage; onpreview?: (url: string) => void } = $props();
 
@@ -34,7 +35,7 @@
 	const shown = $derived([...pictures, ...loaded]);
 </script>
 
-<div class="row">
+<div class="row message">
 	{#if shown.length}
 		<div class="pictures">
 			{#each shown as src, index (index)}
@@ -45,7 +46,7 @@
 		</div>
 	{/if}
 	{#if message.displayText.trim()}
-		<div class="bubble">
+		<div class="bubble" data-selectable>
 			{#each segments as segment, index (index)}
 				{#if segment.type === "chip"}
 					<span class="chip">
@@ -56,6 +57,7 @@
 			{/each}
 		</div>
 	{/if}
+	<MessageActions text={message.content} createdAt={message.createdAt} align="end" />
 </div>
 
 <style>
@@ -63,7 +65,7 @@
 		display: flex;
 		flex-direction: column;
 		align-items: flex-end;
-		gap: 6px;
+		gap: 3px;
 	}
 
 	.pictures {
