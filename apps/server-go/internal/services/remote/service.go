@@ -48,6 +48,10 @@ type Service struct {
 	probes map[string]*probe
 	links  map[string]*link
 	awake  awake
+	// tunnels are both ends of the connections to ports here, with the guest that
+	// uses each. forwards are the ports of other servers open here.
+	tunnels  map[net.Conn]string
+	forwards []*Forward
 
 	switches sync.Map // chat -> Choice
 
@@ -83,6 +87,7 @@ func (s *Service) Close() {
 	for _, owner := range owners {
 		s.stopGuest(owner, "that server is shutting down")
 	}
+	s.closeForwards(func(*Forward) bool { return true })
 	s.awake.set(false)
 }
 

@@ -272,6 +272,14 @@ func (r *remoteRunner) keepOut(e remote.Exec) error {
 	return nil
 }
 
+// Locate finds a file that is about to be sent to the chat's own server.
+func (r *remoteRunner) Locate(owner, dir, path string) (string, error) {
+	if err := r.keepOut(remote.Exec{Tool: "readFile", Owner: owner, Dir: dir, Args: mustJSON(map[string]any{"path": path})}); err != nil {
+		return "", err
+	}
+	return realPath(tools.ResolvePath(path, dir)), nil
+}
+
 // realPath resolves links in the part of path that exists.
 func realPath(path string) string {
 	rest := ""

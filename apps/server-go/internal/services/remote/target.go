@@ -78,6 +78,8 @@ type Runner interface {
 	// Stop ends every command of owner, and Running counts them.
 	Stop(owner string)
 	Running(owner string) int
+	// Locate is the full path of a file the chat may read.
+	Locate(owner, dir, path string) (string, error)
 	// Drop also forgets browser tabs and interpreter state.
 	Drop(owner string)
 }
@@ -183,7 +185,9 @@ func (s *Service) ServeStream(nodeID string, conn net.Conn) {
 	stalled := time.AfterFunc(rpcTimeout, func() { cancel(context.DeadlineExceeded) })
 	defer stalled.Stop()
 	stream := progress{conn, func() { stalled.Reset(rpcTimeout) }}
-	_ = bounded(ctx, conn, func() error {
+	var upstream net.Conn
+	var tunnel func()
+	err := bounded(ctx, conn, func() error {
 		// Decided before anything the caller says is read.
 		peer, denied := s.admit(ctx, nodeID)
 		r := bufio.NewReader(stream)
@@ -193,6 +197,20 @@ func (s *Service) ServeStream(nodeID string, conn net.Conn) {
 		}
 		if denied != nil {
 			return writeHeader(stream, reply{Error: denied.Error()})
+		}
+		if req.Op == "port" {
+			var in portRef
+			_ = json.Unmarshal(req.Payload, &in)
+			var err error
+			if upstream, err = s.openPort(ctx, peer, in); err != nil {
+				return writeHeader(stream, reply{Error: err.Error()})
+			}
+			if in.Check {
+				_ = upstream.Close()
+				return writeHeader(stream, reply{Payload: json.RawMessage("null")})
+			}
+			tunnel = func() { s.serveTunnel(peer, in.Chat, buffered{conn, r}, upstream) }
+			return writeHeader(stream, reply{Payload: json.RawMessage("null")})
 		}
 		out, body, size, err := s.handle(ctx, peer, req, r)
 		if err != nil {
@@ -211,6 +229,12 @@ func (s *Service) ServeStream(nodeID string, conn net.Conn) {
 		_, err = io.CopyN(stream, body, size)
 		return err
 	})
+	// A page may stay open and quiet for long, so the limit above ends here.
+	if err == nil && tunnel != nil && stalled.Stop() {
+		tunnel()
+	} else if tunnel != nil {
+		_ = upstream.Close()
+	}
 }
 
 func (s *Service) handle(ctx context.Context, peer cloudauth.Peer, req request, body io.Reader) (out any, send io.ReadCloser, size int64, err error) {
@@ -398,17 +422,20 @@ func (s *Service) work(peer cloudauth.Peer, in taskStart) (run func(context.Cont
 		return func(ctx context.Context) (any, error) {
 			return nil, s.changesAccepted(ctx, peer, in.Chat, c.Commit)
 		}, "changes brought back", nil
+	case "file":
+		var f fileRequest
+		if json.Unmarshal(in.Payload, &f) != nil {
+			return nil, "", bad
+		}
+		return func(ctx context.Context) (any, error) { return s.packFile(ctx, peer, in.Chat, f) }, "send file " + clip(f.Path, 500), nil
 	}
 	return nil, "", refusedf("that server runs an older version of Console and does not know %q; update it", in.Kind)
 }
 
 func (s *Service) exec(ctx context.Context, peer cloudauth.Peer, e Exec) (Result, error) {
-	e.Dir, e.Synced = s.workspaceDir(e.Owner)
-	if e.Dir == "" {
-		var err error
-		if e.Dir, err = s.scratchDir(e.Owner); err != nil {
-			return Result{}, err
-		}
+	var err error
+	if e.Dir, e.Synced, err = s.guestDir(e.Owner); err != nil {
+		return Result{}, err
 	}
 	out, err := s.Runner.Exec(ctx, e)
 	if err != nil {
@@ -421,6 +448,14 @@ func (s *Service) exec(ctx context.Context, peer cloudauth.Peer, e Exec) (Result
 		}
 	}
 	return out, nil
+}
+
+// guestDir is where a guest chat works.
+func (s *Service) guestDir(owner string) (dir string, synced bool, err error) {
+	if dir, synced = s.workspaceDir(owner); dir == "" {
+		dir, err = s.scratchDir(owner)
+	}
+	return dir, synced, err
 }
 
 func (s *Service) awaitTask(ctx context.Context, peer cloudauth.Peer, id string) (taskReply, error) {
@@ -464,6 +499,7 @@ func (s *Service) stopGuest(owner, why string) {
 			t.cancel(errors.New(why))
 		}
 	}
+	s.closeTunnels(owner)
 	s.mu.Unlock()
 	s.Runner.Stop(owner)
 }

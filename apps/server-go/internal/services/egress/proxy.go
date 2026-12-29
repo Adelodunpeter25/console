@@ -136,6 +136,6 @@ func (s *Service) proxyHandler(r route, pick func(Settings) string) http.Handler
 			early, _ := buf.Reader.Peek(n)
 			_, _ = upstream.Write(early)
 		}
-		pipe(client, upstream)
+		Pipe(client, upstream)
 	})
 }

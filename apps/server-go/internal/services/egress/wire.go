@@ -94,9 +94,9 @@ func closeWrite(c net.Conn) {
 	}
 }
 
-// pipe copies both ways until both directions end, or one ends and the other
+// Pipe copies both ways until both directions end, or one ends and the other
 // does not drain in time.
-func pipe(a, b net.Conn) {
+func Pipe(a, b net.Conn) {
 	done := make(chan struct{}, 2)
 	copyTo := func(dst, src net.Conn) {
 		defer crashreport.Recover()

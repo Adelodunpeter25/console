@@ -450,6 +450,7 @@ func (s *Service) Call(ctx context.Context, server string, e Exec) (Result, clou
 
 // WaitJob waits for a background command on peer to end.
 func (s *Service) WaitJob(ctx context.Context, peer cloudauth.Peer, chat, jobID string) (JobState, error) {
+	defer s.jobEnded(chat, peer)
 	contact := time.Now()
 	for {
 		var state JobState

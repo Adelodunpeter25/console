@@ -342,7 +342,7 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 			// File changes a subagent makes belong to the parent's turn.
 			nestedExecutor.OnBeforeExecute = executor.OnBeforeExecute
 			nestedExecutor.OnAfterExecute = executor.OnAfterExecute
-			nestedExecutor.Remote = s.chatServers(&nestedCtx, turn, runID, &ownSwitch{})
+			nestedExecutor.Remote = s.chatServers(&nestedCtx, turn, runID, nestedExecutor, &ownSwitch{})
 			if mcpManager != nil {
 				if lt := mcp.NewLoadToolsTool(mcpManager, nested); lt != nil {
 					nested.Add(lt)
@@ -431,7 +431,7 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 			slog.Warn("record file change failed", "session", sessionID, "tool", call.Name, "error", err)
 		}
 	}
-	executor.Remote = s.chatServers(loadCtx, turn, runID, nil)
+	executor.Remote = s.chatServers(loadCtx, turn, runID, executor, nil)
 	cmManager := s.CodemodeManager()
 	if cmManager == nil {
 		cmManager = codemode.NewManager(s.mcpManager, executor.Mode)

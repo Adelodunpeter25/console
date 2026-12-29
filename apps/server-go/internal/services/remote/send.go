@@ -554,6 +554,7 @@ func (s *Service) Forget(chat string) {
 		}
 	}
 	s.mu.Unlock()
+	s.closeForwards(func(f *Forward) bool { return f.chat == chat })
 	s.switches.Delete(chat)
 	_ = os.RemoveAll(dir)
 }

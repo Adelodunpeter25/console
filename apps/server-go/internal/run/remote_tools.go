@@ -4,11 +4,13 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 
 	"github.com/MoeForge/moego/json"
 
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/loop"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/permissions"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/tools"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/cloudauth"
@@ -50,6 +52,8 @@ type chatServers struct {
 	lc    *loadContext
 	turn  turnRef
 	runID string
+	// here runs calls on this server.
+	here *loop.Executor
 	// own holds a subagent's switch. A chat's is kept with the chat.
 	own *ownSwitch
 }
@@ -59,15 +63,24 @@ type ownSwitch struct {
 	choice remote.Choice
 }
 
-func (s *Service) chatServers(lc *loadContext, turn turnRef, runID string, own *ownSwitch) tools.ServerCalls {
+func (s *Service) chatServers(lc *loadContext, turn turnRef, runID string, here *loop.Executor, own *ownSwitch) tools.ServerCalls {
 	if s.remote == nil {
 		return nil
 	}
-	return &chatServers{s: s, lc: lc, turn: turn, runID: runID, own: own}
+	return &chatServers{s: s, lc: lc, turn: turn, runID: runID, here: here, own: own}
 }
 
 func (c *chatServers) Run(ctx context.Context, server string, call tools.ToolCall) tools.ToolResult {
-	res, err := c.s.callServer(ctx, c.lc, c.turn, c.runID, server, call)
+	var res tools.ToolResult
+	var err error
+	switch call.Name {
+	case "showMedia", "render", "preview":
+		res, err = c.show(ctx, server, call)
+	case "serverPort":
+		res, err = c.port(ctx, server, call)
+	default:
+		res, err = c.s.callServer(ctx, c.lc, c.turn, c.runID, server, call)
+	}
 	switch {
 	case ctx.Err() != nil && (err != nil || res.IsError):
 		res = tools.ToolResult{Content: "Tool execution cancelled by user abort.", IsError: true}
@@ -76,6 +89,99 @@ func (c *chatServers) Run(ctx context.Context, server string, call tools.ToolCal
 	}
 	res.ToolCallID, res.ToolName, res.Args = call.ID, call.Name, call.Arguments
 	return res
+}
+
+// show runs a tool that shows a file in the chat, which happens here: only the
+// file comes from the other server.
+func (c *chatServers) show(ctx context.Context, server string, call tools.ToolCall) (tools.ToolResult, error) {
+	var in map[string]any
+	if err := json.Unmarshal(call.Arguments, &in); err != nil {
+		return tools.ToolResult{}, err
+	}
+	path, _ := in["path"].(string)
+	path = strings.TrimSpace(path)
+	lower := strings.ToLower(path)
+	inline := path == "" || strings.HasPrefix(lower, "data:")
+	if strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://") {
+		inline = true
+	}
+	if !inline {
+		resume := jskernel.PauseTimeout(ctx)
+		// The file may be one that this chat just wrote here.
+		if permissions.Normalize(c.lc.mode()) != permissions.PlanMode {
+			if _, err := c.s.remote.Sync(ctx, server, c.lc.sessionID, c.lc.cwd, false); err != nil {
+				resume()
+				return tools.ToolResult{}, err
+			}
+		}
+		file, err := c.s.remote.FetchFile(ctx, server, c.lc.sessionID, path)
+		resume()
+		if err != nil {
+			return tools.ToolResult{}, err
+		}
+		in["path"] = file
+		if call.Arguments, err = json.Marshal(in); err != nil {
+			return tools.ToolResult{}, err
+		}
+	}
+	return c.here.Execute(ctx, call)
+}
+
+// port does for a port of another server what console.port does for one here.
+func (c *chatServers) port(ctx context.Context, server string, call tools.ToolCall) (tools.ToolResult, error) {
+	var res tools.ToolResult
+	var in struct {
+		Action string `json:"action"`
+		Port   int    `json:"port"`
+	}
+	if err := json.Unmarshal(call.Arguments, &in); err != nil {
+		return res, fmt.Errorf("port must be a whole number such as 3000")
+	}
+	ports, chat := c.s.ports, c.lc.sessionID
+	if ports == nil {
+		return res, fmt.Errorf("ports service is unavailable")
+	}
+	describe := func(f *remote.Forward, url string) map[string]any {
+		return map[string]any{"server": f.Server, "server_port": f.Port, "port": f.Local, "url": url}
+	}
+	switch in.Action {
+	case "forward":
+		if in.Port < 1 || in.Port > 65535 {
+			return res, fmt.Errorf("port must be between 1 and 65535, got %d", in.Port)
+		}
+		f, err := c.s.remote.ForwardPort(ctx, server, chat, in.Port,
+			func(local int) bool { return slices.Contains(ports.Forwarded(), local) },
+			func(local int) { ports.Remove(local, "") })
+		if err != nil {
+			return res, err
+		}
+		open, err := ports.Forward(f.Local, c.lc.projectID)
+		if err != nil {
+			c.s.remote.CloseForward(server, chat, f.Local)
+			return res, err
+		}
+		res.Content = describe(f, open.URL)
+	case "list":
+		urls := map[int]string{}
+		for _, p := range ports.List(c.lc.projectID) {
+			urls[p.Port] = p.URL
+		}
+		out := []map[string]any{}
+		for _, f := range c.s.remote.Forwards(chat) {
+			if f.Server == c.s.remote.NameOf(server) {
+				out = append(out, describe(f, urls[f.Local]))
+			}
+		}
+		res.Content = out
+	case "unforward":
+		if !c.s.remote.CloseForward(server, chat, in.Port) {
+			return res, fmt.Errorf("port %d is not currently forwarded", in.Port)
+		}
+		res.Content = map[string]any{"success": true}
+	default:
+		return res, fmt.Errorf("console.port.%s does not exist", in.Action)
+	}
+	return res, nil
 }
 
 func (c *chatServers) current() remote.Choice {
@@ -206,7 +312,7 @@ func (s *Service) callServer(ctx context.Context, lc *loadContext, turn turnRef,
 	content := decodeContent(out.Content)
 	if out.JobID != "" {
 		s.watchRemoteJob(peer, lc.sessionID, runID, call, out.JobID)
-		content = appendText(content, fmt.Sprintf("It runs on %s: use server(%q).bashJob to look at it or stop it.", peer.Name, peer.Name))
+		content = appendText(content, fmt.Sprintf("It runs on %s: use server(%q).bashJob to look at it or stop it. If it serves a page, server(%q).console.port.forward({port}) opens that page for the user.", peer.Name, peer.Name, peer.Name))
 	}
 	res.Content = content
 	if out.Value {

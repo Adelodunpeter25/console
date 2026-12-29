@@ -12,6 +12,8 @@ var Tools = []string{
 	"serverSync", "serverChanges", "serverPull",
 	"browser", "browserReset", "computer", "computerReset", "sim", "simReset",
 	"webFetch", "webSearch", "github", "githubReset", "mcp",
+	// Shown here, from a file or a port there.
+	"showMedia", "render", "preview", "serverPort",
 }
 
 // Runs reports whether a call can run on another server.
