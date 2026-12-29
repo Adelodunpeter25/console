@@ -7,6 +7,7 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/roles"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/providers"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/jskernel"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/session"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/types"
 )
 
@@ -192,11 +193,11 @@ func (r *Runtime) sessionsFork(_ context.Context, args map[string]any) (*jskerne
 // run when the session is idle, or stages the prompt to run when the current
 // run settles (queued=true). It lives behind a callback because the run
 // service imports this package.
-type PromptFunc func(sessionID, text, source, sourceProvider, model, provider, approval, thinking string) (queued bool, err error)
+type PromptFunc func(sessionID, text, source, sourceProvider, sender, model, provider, approval, thinking string) (queued bool, err error)
 
 // StartFunc starts a run on a freshly created session, tagging it with the
 // caller identity below.
-type StartFunc func(sessionID, text, source, sourceProvider, model, provider, approval, thinking string) error
+type StartFunc func(sessionID, text, source, sourceProvider, sender, model, provider, approval, thinking string) error
 
 // sessionsPrompt sends a follow-up prompt to an existing session.
 //
@@ -258,13 +259,19 @@ func (r *Runtime) sessionsPrompt(ctx context.Context, args map[string]any) (*jsk
 		return nil, err
 	}
 
-	queued, err := r.prompt(id, text, source, sourceProvider, model, provider, approval, thinking)
+	queued, err := r.prompt(id, text, source, sourceProvider, r.sessionID, model, provider, approval, thinking)
 	if err != nil {
 		return nil, err
 	}
 	out := map[string]any{"session_id": id, "queued": queued, "approval_mode": approval}
 	if queued {
 		out["note"] = "the session is busy; the prompt will run when its current run finishes"
+		if waiting, err := r.sessions.WaitingChildRun(id); err == nil && waiting != nil {
+			out["note"] = "the session is waiting for the user to answer a question; the prompt will run after that"
+		}
+	}
+	if parent := header.ParentSessionID; parent != nil && *parent == r.sessionID && session.ConductorEnabled() {
+		out["report"] = "you will be notified with the result when it finishes; do not wait for it"
 	}
 	if clamped {
 		out["clamped"] = note

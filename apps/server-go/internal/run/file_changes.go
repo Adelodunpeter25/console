@@ -91,6 +91,14 @@ func (t *turnTracker) current() turnRef {
 	return t.ref
 }
 
+// wake moves on to a message the server added, which belongs to the user turn
+// before it.
+func (t *turnTracker) wake(messageID string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.ref.UserMessageID = messageID
+}
+
 func (t *turnTracker) advance(userMessageID string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()

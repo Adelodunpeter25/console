@@ -16,6 +16,7 @@ import (
 	promptsvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/prompt"
 	terminalsvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/terminal"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/webhooks"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/types"
 )
 
 // Runtime is one session's console kernel.
@@ -23,6 +24,7 @@ type Runtime struct {
 	kernel         *jskernel.Runtime
 	ports          *terminalsvc.PortRegistry
 	boxProvision   func(sessionID, source string, prompt services.LaunchPrompt)
+	worktreeLaunch func(sessionID string, spec types.CreateWorktreeSpec, prompt services.LaunchPrompt)
 	scripts        *projectssvc.ProjectScriptsService
 	sessions       *services.SessionService
 	projects       *projectssvc.ProjectService

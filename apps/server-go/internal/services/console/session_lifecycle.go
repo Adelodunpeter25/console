@@ -208,19 +208,36 @@ func (r *Runtime) sessionsCreate(ctx context.Context, args map[string]any) (*jsk
 			return nil, fmt.Errorf("box provisioning is unavailable")
 		}
 	}
-	header, err := r.sessions.Create(types.CreateSessionOptions{Title: "", Cwd: cwd, ProjectID: projectPtr, ModelID: model, Provider: provider, ApprovalMode: approval, ThinkingLevel: thinkingPtr, Worktree: worktree, ResolvedWorktree: sharedWorktree, ParentSessionID: parentID})
+	// Making a worktree can take a while, so with a parent to report to it is made
+	// in the background, as the apps do.
+	launchWorktree := worktree != nil && parentID != nil && r.worktreeLaunch != nil
+	createSpec := worktree
+	if launchWorktree {
+		createSpec = nil
+	}
+	header, err := r.sessions.Create(types.CreateSessionOptions{Title: "", Cwd: cwd, ProjectID: projectPtr, ModelID: model, Provider: provider, ApprovalMode: approval, ThinkingLevel: thinkingPtr, Worktree: createSpec, ResolvedWorktree: sharedWorktree, ParentSessionID: parentID})
 	if err != nil {
 		return nil, err
 	}
-	if boxRequested {
-		// The run service owns the shared box flow: copy in the background,
-		// then run the prompt when the copy lands. Its launch state shows up
-		// on the session header like any UI-launched box.
-		r.boxProvision(header.ID, cwd, services.LaunchPrompt{
-			Text: prompt, ModelID: model, Provider: provider, ApprovalMode: approval, Thinking: thinking,
-		})
+	if boxRequested || launchWorktree {
+		launch := services.LaunchPrompt{Text: prompt, ModelID: model, Provider: provider, ApprovalMode: approval, Thinking: thinking}
 		started := prompt != ""
-		if started && r.sessionID != "" {
+		if started && parentID != nil {
+			launch.Source, launch.SourceProvider = r.callerIdentity()
+			launch.SenderSessionID = r.sessionID
+			if err := r.sessions.StartChildLaunch(header.ID, *parentID); err != nil {
+				return nil, err
+			}
+		}
+		// The run service owns the shared launch flows: make the folder in the
+		// background, then run the prompt when it is there. The launch state
+		// shows up on the session header like any UI-launched one.
+		if launchWorktree {
+			r.worktreeLaunch(header.ID, *worktree, launch)
+		} else {
+			r.boxProvision(header.ID, cwd, launch)
+		}
+		if started && r.sessionID != "" && parentID == nil {
 			_, _ = r.startBackgroundWait(sessionWait{r: r, ids: []string{header.ID}, mode: "all"}, waitBackgroundMax)
 		}
 		return marshalResult(map[string]any{
@@ -230,7 +247,7 @@ func (r *Runtime) sessionsCreate(ctx context.Context, args map[string]any) (*jsk
 	}
 	if prompt != "" && r.start != nil {
 		src, srcProvider := r.callerIdentity()
-		if err := r.start(header.ID, prompt, src, srcProvider, model, provider, approval, thinking); err != nil {
+		if err := r.start(header.ID, prompt, src, srcProvider, r.sessionID, model, provider, approval, thinking); err != nil {
 			return nil, err
 		}
 	}
@@ -241,8 +258,9 @@ func (r *Runtime) sessionsCreate(ctx context.Context, args map[string]any) (*jsk
 	if started {
 		header.Status = "working"
 		// Watch the new run for its creator: the creator's own turn may end
-		// long before this run does, and it should still get the result.
-		if r.sessionID != "" {
+		// long before this run does, and it should still get the result. A run
+		// with a parent reports by itself.
+		if r.sessionID != "" && parentID == nil {
 			_, _ = r.startBackgroundWait(sessionWait{r: r, ids: []string{header.ID}, mode: "all"}, waitBackgroundMax)
 		}
 	}

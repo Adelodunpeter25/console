@@ -50,7 +50,9 @@ func InitGlobalDB(db *sql.DB) error {
 			-- The session that started this one; NULL for a top-level chat.
 			parent_session_id TEXT,
 			temporary INTEGER NOT NULL DEFAULT 0,
-			conductor INTEGER NOT NULL DEFAULT 0
+			conductor INTEGER NOT NULL DEFAULT 0,
+			-- Turns that reports started since the user's last message.
+			auto_wakes INTEGER NOT NULL DEFAULT 0
 		);
 
 		CREATE INDEX IF NOT EXISTS idx_sessions_cwd ON sessions(cwd);
@@ -322,6 +324,7 @@ func InitGlobalDB(db *sql.DB) error {
 		"parent_session_id TEXT",
 		"temporary INTEGER NOT NULL DEFAULT 0",
 		"conductor INTEGER NOT NULL DEFAULT 0",
+		"auto_wakes INTEGER NOT NULL DEFAULT 0",
 	} {
 		name, _, _ := strings.Cut(col, " ")
 		var count int

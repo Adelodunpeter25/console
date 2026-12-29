@@ -223,6 +223,7 @@ func New(cfg Config) (*fiber.App, *run.Service, func()) {
 	}
 	RegisterAutomationRoutes(app, autoStore)
 	RegisterWebhookManagementRoutes(app, webhookStore, defaultWebhookBaseURL)
+	go runSvc.ResumeChildren()()
 	stopAutomationScanner := runSvc.StartAutomationScanner()
 	stopPRWatcher := prSvc.StartWatcher()
 	mcpManager := mcp.NewManager(mcp.NewConfigStore(""), mcp.NewCredentialStore(""), nil)

@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/session"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/types"
 )
 
@@ -23,8 +25,28 @@ func (s *Service) promptSession(sessionID, text, source, sourceProvider, modelID
 }
 
 func (s *Service) promptSessionWithSource(sessionID, text, source, sourceProvider, modelID, provider, approval, thinking string) (queued bool, err error) {
-	dto := Prompt{Text: text, Source: source, SourceProvider: sourceProvider, ModelID: modelID, Provider: provider, ApprovalMode: approval, Thinking: thinking}
+	return s.deliverPrompt(sessionID, Prompt{Text: text, Source: source, SourceProvider: sourceProvider, ModelID: modelID, Provider: provider, ApprovalMode: approval, Thinking: thinking})
+}
 
+func (s *Service) promptFromSession(sessionID, text, source, sourceProvider, sender, modelID, provider, approval, thinking string) (queued bool, err error) {
+	return s.deliverPrompt(sessionID, Prompt{Text: text, Source: source, SourceProvider: sourceProvider, SenderSessionID: sender, ModelID: modelID, Provider: provider, ApprovalMode: approval, Thinking: thinking})
+}
+
+func (s *Service) deliverPrompt(sessionID string, dto Prompt) (queued bool, err error) {
+	if launch := services.WorktreeLaunches.Get(sessionID); launch != nil && session.ConductorEnabled() {
+		if launch.State == services.LaunchFailed {
+			return false, fmt.Errorf("session %q could not start: %s", sessionID, launch.Error)
+		}
+		// Its folder is still being made; the launch starts what is queued.
+		if _, err := s.QueuePrompt(sessionID, dto); err != nil {
+			return false, mapPromptErr(sessionID, err)
+		}
+		if services.WorktreeLaunches.Get(sessionID) != nil {
+			return true, nil
+		}
+		started, err := s.startStagedIfIdle(sessionID)
+		return !started, err
+	}
 	if !s.IsActive(sessionID) {
 		_, err := s.StartRun(sessionID, dto)
 		if err == nil {

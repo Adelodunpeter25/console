@@ -10,7 +10,9 @@ import (
 	pullrequest "github.com/Adelodunpeter25/console/apps/server-go/internal/services/pull_request"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/usagestats"
 	"log/slog"
+	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/codemode"
@@ -36,6 +38,7 @@ import (
 	terminalsvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/terminal"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/webhooks"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/types"
+	"github.com/MoeForge/moego/json"
 )
 
 var (
@@ -77,11 +80,13 @@ type Prompt struct {
 	// SourceProvider is the sending session's provider for inter-session
 	// prompts; rides along with Source, display only.
 	SourceProvider string
+	// SenderSessionID is the session whose agent sent this prompt.
+	SenderSessionID string
 	// ClientMessageID is the sending client's id for this prompt, the same on
 	// every resend, so a retry after a lost response never runs it twice.
 	ClientMessageID string
-	// woken lists the work that triggered a synthetic turn (wire event only).
-	woken []background.Work
+	// queuedIn is the session whose queue holds this prompt.
+	queuedIn string
 }
 
 type activeRun struct {
@@ -169,6 +174,9 @@ type Service struct {
 	// leftServers names, by chat, the server it worked on when working on other
 	// servers was turned off. The agent hears of it until that is on again.
 	leftServers sync.Map
+	// closing is set when the server shuts down. Runs that end from then on were
+	// cut off, and nothing is woken.
+	closing atomic.Bool
 	// Lookup resolves a provider id to a backend (overridable in tests).
 	Lookup func(id string) (loop.Provider, error)
 	// WatchdogTimeout overrides defaultWatchdogTimeout. Zero uses the
@@ -185,6 +193,7 @@ func NewService(sessions *services.SessionService) *Service {
 	// so hand the codemode manager a supplier: REPL runtimes built before
 	// then must still resolve it per call.
 	s.codemodeManager = codemode.NewManager(s.mcpManager, nil)
+	s.codemodeManager.SetBusy(s.IsActive)
 	s.background.SetListener(s.backgroundWorkListener)
 	s.decisions.Notify = func(ctx context.Context, sessionID string, event loop.Event) {
 		s.notifyEvent(ctx, sessionID, event)
@@ -328,8 +337,9 @@ func (s *Service) SetConsoleServices(projects *projectssvc.ProjectService) {
 	manager, sessions := s.consoleManager, s.sessions
 	s.mu.Unlock()
 	if manager != nil {
-		manager.SetSessions(sessions, projects, s.IsActive, s.abortAndClear, s.startConsoleSession, s.promptSessionWithSource, console.QueueControl{Get: s.consoleQueued, Clear: s.ClearQueuedPrompt})
+		manager.SetSessions(sessions, projects, s.IsActive, s.abortAndClear, s.startConsoleSession, s.promptFromSession, console.QueueControl{Get: s.consoleQueued, Clear: s.ClearQueuedPrompt})
 		manager.SetBoxProvision(s.StartBoxProvision)
+		manager.SetWorktreeLaunch(s.StartWorktreeLaunch)
 		manager.SetSettled(s.NotifySessionSettled)
 		manager.SetBackgroundWork(s.BackgroundWorkManager)
 		manager.SetAutomations(s.automationStore())
@@ -337,8 +347,8 @@ func (s *Service) SetConsoleServices(projects *projectssvc.ProjectService) {
 	}
 }
 
-func (s *Service) startConsoleSession(sessionID, text, source, sourceProvider, modelID, provider, approval, thinking string) error {
-	_, err := s.StartRun(sessionID, Prompt{Text: text, Source: source, SourceProvider: sourceProvider, ModelID: modelID, Provider: provider, ApprovalMode: approval, Thinking: thinking})
+func (s *Service) startConsoleSession(sessionID, text, source, sourceProvider, sender, modelID, provider, approval, thinking string) error {
+	_, err := s.StartRun(sessionID, Prompt{Text: text, Source: source, SourceProvider: sourceProvider, SenderSessionID: sender, ModelID: modelID, Provider: provider, ApprovalMode: approval, Thinking: thinking})
 	return err
 }
 
@@ -437,11 +447,21 @@ func (s *Service) IsActive(sessionID string) bool {
 // script. Open terminals deliberately do not count.
 func (s *Service) Busy() bool {
 	s.mu.Lock()
-	busy := len(s.active) > 0 || len(s.pending) > 0
+	busy := len(s.active) > 0
+	queued := map[string]bool{}
+	for _, dto := range s.pending {
+		queued[dto.queuedIn] = true
+	}
 	jobs, scripts, work := s.bashJobs, s.scripts, s.background
 	s.mu.Unlock()
 	if busy {
 		return true
+	}
+	// A prompt behind a question to the user is saved and may stay for days.
+	for sessionID := range queued {
+		if !s.waiting(sessionID) {
+			return true
+		}
 	}
 	return (jobs != nil && jobs.AnyRunning()) ||
 		(scripts != nil && scripts.AnyRunning()) ||
@@ -505,6 +525,10 @@ func (s *Service) StartRun(sessionID string, dto Prompt) (*Hub, error) {
 	if header == nil {
 		return nil, ErrNoSession
 	}
+	// Only the user can answer a question; anyone else's prompt queues behind it.
+	if (dto.Source != "" || dto.Synthetic) && s.needsAnswer(sessionID) {
+		return nil, ErrActive
+	}
 	// The send itself is the un-settle: it happens before the run starts, so
 	// the event stream that follows already reflects the chat as active.
 	s.unsettleOnSend(sessionID)
@@ -547,6 +571,7 @@ func (s *Service) StartRun(sessionID string, dto Prompt) (*Hub, error) {
 	if stop, ok := compacting.Load(sessionID); ok {
 		stop.(context.CancelFunc)()
 	}
+	s.startChildRun(header, runID, dto)
 
 	go func() {
 		defer crashreport.Recover()
@@ -595,6 +620,7 @@ func (s *Service) Abort(sessionID string) bool {
 // AbortAll cancels every active run (server shutdown). It signals cancellation
 // and waits briefly for in-flight runs to settle and persist cancelled tool results.
 func (s *Service) AbortAll() {
+	s.closing.Store(true)
 	s.mu.Lock()
 	ids := make([]string, 0, len(s.active))
 	dones := make([]chan struct{}, 0, len(s.active))
@@ -643,15 +669,26 @@ func (s *Service) resolveDecision(sessionID string) {
 	}
 }
 
-// PendingQuestions returns all currently unanswered ask-questions for a session.
+// PendingQuestions returns all currently unanswered ask-questions for a session,
+// those whose run has ended included.
 func (s *Service) PendingQuestions(sessionID string) []tools.AskQuestionRequest {
-	return s.decisions.PendingQuestionsForSession(sessionID)
+	pending := s.decisions.PendingQuestionsForSession(sessionID)
+	for _, q := range s.savedQuestions(sessionID) {
+		var req tools.AskQuestionRequest
+		if q.Answer != "" || json.Unmarshal([]byte(q.Request), &req) != nil {
+			continue
+		}
+		if !slices.ContainsFunc(pending, func(known tools.AskQuestionRequest) bool { return known.RequestID == q.ID }) {
+			pending = append(pending, req)
+		}
+	}
+	return pending
 }
 
 // AnswerQuestion resolves a pending ask-question for a session.
 func (s *Service) AnswerQuestion(sessionID, requestID string, answer tools.AskAnswer) bool {
 	if !s.decisions.AnswerQuestion(sessionID, requestID, answer) {
-		return false
+		return s.answerSaved(sessionID, requestID, answer)
 	}
 	s.resolveDecision(sessionID)
 	s.Broadcast(sessionID, loop.Event{Kind: loop.EventQuestionResolved, Text: requestID})

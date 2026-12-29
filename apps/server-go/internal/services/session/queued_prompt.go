@@ -11,7 +11,7 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/utils"
 )
 
-const queuedColumns = `queue_id, prompt, context_files, attachments, annotations, model_id, provider, approval_mode, source, source_provider, client_message_id, created_at`
+const queuedColumns = `queue_id, prompt, context_files, attachments, annotations, model_id, provider, approval_mode, source, source_provider, client_message_id, sender_session_id, created_at`
 
 // jsonColumn stores v as JSON text, or NULL when it is empty.
 func jsonColumn(empty bool, v any) (any, error) {
@@ -71,16 +71,16 @@ func (s *Service) saveQueuedPrompt(sessionID string, qp types.QueuedPrompt, fron
 	}
 	_, err = conn.Exec(
 		`INSERT INTO session_queue (seq, `+queuedColumns+`)
-		 VALUES (`+seq+`, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		 VALUES (`+seq+`, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		 ON CONFLICT(queue_id) DO UPDATE SET prompt = excluded.prompt,
 		 context_files = excluded.context_files,
 		 attachments = excluded.attachments, annotations = excluded.annotations, model_id = excluded.model_id,
 		 provider = excluded.provider, approval_mode = excluded.approval_mode,
 		 source = excluded.source, source_provider = excluded.source_provider,
-		 client_message_id = excluded.client_message_id, created_at = excluded.created_at`,
+		 client_message_id = excluded.client_message_id, sender_session_id = excluded.sender_session_id, created_at = excluded.created_at`,
 		qp.ID, qp.Prompt, contextFiles, attachments, annotations, nullString(qp.ModelID), nullString(qp.Provider),
 		nullString(qp.ApprovalMode), nullString(qp.Source), nullString(qp.SourceProvider),
-		nullString(qp.ClientMessageID), createdAt.UnixMilli())
+		nullString(qp.ClientMessageID), nullString(qp.SenderSessionID), createdAt.UnixMilli())
 	return err
 }
 
@@ -127,19 +127,20 @@ func scanQueuedPrompt(rows *sql.Rows, sessionID string) (types.QueuedPrompt, err
 		source          sql.NullString
 		sourceProvider  sql.NullString
 		clientMessageID sql.NullString
+		senderSessionID sql.NullString
 		createdAt       int64
 	}
 	if err := rows.Scan(&row.queueID, &row.prompt, &row.contextFiles, &row.attachments, &row.annotations,
 		&row.modelID, &row.provider, &row.approvalMode, &row.source, &row.sourceProvider,
-		&row.clientMessageID, &row.createdAt); err != nil {
+		&row.clientMessageID, &row.senderSessionID, &row.createdAt); err != nil {
 		return types.QueuedPrompt{}, err
 	}
 	qp := types.QueuedPrompt{
 		ID: row.queueID, SessionID: sessionID, Prompt: row.prompt,
 		ModelID: row.modelID.String, Provider: row.provider.String,
 		ApprovalMode: row.approvalMode.String, Source: row.source.String, SourceProvider: row.sourceProvider.String,
-		ClientMessageID: row.clientMessageID.String,
-		CreatedAt:       time.UnixMilli(row.createdAt).UTC().Format(time.RFC3339),
+		ClientMessageID: row.clientMessageID.String, SenderSessionID: row.senderSessionID.String,
+		CreatedAt: time.UnixMilli(row.createdAt).UTC().Format(time.RFC3339),
 	}
 	if row.attachments.Valid && row.attachments.String != "" {
 		if err := json.Unmarshal([]byte(row.attachments.String), &qp.Attachments); err != nil {

@@ -298,6 +298,55 @@ wait $RP
 curl -sS "$FAKE/__ctl" -X POST --data '{"delay":0}' >/dev/null
 check "switched off: queued as before" "$(how_sent "start switched off" "after switching off")" "own turn"
 
+echo "== conductor: reports and questions that wait"
+gdb() { sdb console-global.db "$1"; }
+logged() { local n; n="$(grep -c -F "$1" "$FAKE_LOG")"; echo "${n:-0}"; }
+answer() { post "/api/sessions/$1/answer" "$(jq -n --arg r "$2" --arg a "$3" '{requestId:$r,answer:$a}')"; }
+feature true >/dev/null
+: > "$FAKE_LOG"
+start_child "$PARENT"; KID="$CHILD"
+sleep 2
+check "child's report wakes its parent" "$(logged "Sessions you started ended while you were idle")" 1
+check "report read" "$(gdb "select state || ' ' || (delivered_at is not null) from session_child_runs where child_session_id='$KID'")" "finished 1"
+check "report is in the parent's history" "$(sdb "$PARENT" "select count(*) from messages where role='user' and text like '%$KID%'")" 1
+check "one automatic wake" "$(gdb "select auto_wakes from sessions where id='$PARENT'")" 1
+run_prompt "$KID" "from the user"
+sleep 1
+check "a run the user started does not wake the parent" "$(gdb "select auto_wakes from sessions where id='$PARENT'")" 1
+run_prompt "$PARENT" "anything new?"
+check "but its report comes with the next message" "$(gdb "select count(*) from session_child_runs where parent_session_id='$PARENT' and delivered_at is null")" 0
+check "which starts the count again" "$(gdb "select auto_wakes from sessions where id='$PARENT'")" 0
+gdb "update sessions set auto_wakes=50 where id='$PARENT'"
+run_code "$PARENT" "await console.session.prompt({session_id: '$KID', prompt: 'again'})"
+gdb "update sessions set auto_wakes=50 where id='$PARENT'"
+sleep 3
+check "follow-up prompt reports back, saved or read" "$(gdb "select started_by || ' ' || state from session_child_runs where child_session_id='$KID' order by started_at desc limit 1")" "session finished"
+run_prompt "$PARENT" "and now?"
+check "nothing left unread" "$(gdb "select count(*) from session_child_runs where parent_session_id='$PARENT' and delivered_at is null")" 0
+
+( run_code "$KID" 'return await ask("Which colour?")' ) & RP=$!
+sleep 3
+check "question saved" "$(sdb "$KID" 'select count(*) from session_questions where answer is null')" 1
+stop_server; wait $RP; start_server; sleep 1
+check "waiting after a restart" "$(gdb "select state from session_child_runs where child_session_id='$KID' and ended_at is null")" waiting
+Q="$(curl -fsS -H "Authorization: Bearer $TOKEN" -H 'Accept: application/json' "$API/api/sessions/$KID/bootstrap" | jq -r '.data.pendingQuestions[0].requestId')"
+run_code "$PARENT" "await console.session.prompt({session_id: '$KID', prompt: 'hurry up'})"
+check "the parent's prompt waits behind it" "$(sdb "$KID" 'select count(*) from session_queue')" 1
+: > "$FAKE_LOG"
+check "answer after the restart" "$(answer "$KID" "$Q" blue)" 200
+sleep 3
+grep -q -F 'The user answered: \"blue\"' "$FAKE_LOG" || grep -q -F 'The user answered: \\\"blue\\\"' "$FAKE_LOG" && ok "child goes on with the answer" || bad "the answer did not reach the child"
+check "then the parent's prompt runs" "$(sdb "$KID" 'select count(*) from session_queue')" 0
+check "answered questions are cleared" "$(sdb "$KID" 'select count(*) from session_questions')" 0
+check "a second answer is refused" "$(answer "$KID" "$Q" red)" 404
+curl -sS "$FAKE/__ctl" -X POST --data '{"delay":20}' >/dev/null
+( run_prompt "$KID" "cut off" ) & RP=$!
+sleep 1; stop_server; wait $RP
+curl -sS "$FAKE/__ctl" -X POST --data '{"delay":0}' >/dev/null
+start_server; sleep 1
+check "cut off by a restart" "$(gdb "select state from session_child_runs where child_session_id='$KID' order by started_at desc limit 1")" interrupted
+feature false >/dev/null
+
 echo "== cache warming"
 stop_server
 CACHE_WARMING=on CACHE_WARMING_TTL=14 start_server

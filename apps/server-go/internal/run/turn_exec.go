@@ -17,6 +17,7 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/tools"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/mcp"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/session"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/stt"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/utils"
 )
@@ -39,13 +40,17 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 	// A synthetic turn is the server waking an idle session for finished
 	// background work. The claimed results become the (hidden) user message;
 	// if another turn already took them there is nothing to do.
+	var woken *wake
 	if dto.Synthetic {
-		text, items, ok := s.wakeContext(sessionID)
-		if !ok {
+		if woken = s.wakeContext(sessionID); woken == nil {
+			if err := s.sessions.DropWakeRun(runID); err != nil {
+				slog.Warn("forget empty wake failed", "session", sessionID, "error", err)
+			}
 			return nil
 		}
-		dto.Text, dto.woken = text, items
+		dto.Text = woken.text
 	}
+	s.resetWakes(header, dto)
 
 	// A typed /command (/computer-use) switches its
 	// capability on for the session. The message itself is never rewritten:
@@ -108,7 +113,7 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 	}
 	var wakeLabel string
 	if dto.Synthetic {
-		wakeLabel = wakeMessage(dto.woken)
+		wakeLabel = woken.label
 	}
 	attachments, err := normalizePromptAttachments(dto.Attachments)
 	if err != nil {
@@ -172,6 +177,10 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 	if stripImages {
 		images = withoutImages
 	}
+	// Before the prompt, so the reply takes them into account.
+	if !dto.Synthetic {
+		s.readReports(sessionID, string(mode))
+	}
 	history, err := s.LoadHistory(sessionID, images)
 	if err != nil {
 		hub.Broadcast(loop.Event{Kind: loop.EventError, Text: err.Error()})
@@ -205,8 +214,24 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 	guard := permissions.NewGuard(header.Cwd)
 
 	askHandler := s.decisions.AskHandlerFor(sessionID, hub)
+	accessHandler := askHandler
+	parent, err := s.sessions.ChildRunParent(runID)
+	if err != nil {
+		slog.Warn("read child run failed", "session", sessionID, "error", err)
+	}
+	var answers string
+	if parent != "" {
+		accessHandler = s.askAndKeep(sessionID, session.QuestionFullAccess, hub, askHandler)
+		askHandler = s.askAndKeep(sessionID, session.QuestionAsk, hub, askHandler)
+		if !dto.Synthetic {
+			if answers = s.answersContext(sessionID, dto.Source == ""); answers != "" {
+				user.PromptUpdate = strings.TrimSpace(user.PromptUpdate + "\n\n" + answers)
+			}
+		}
+	}
 	if header.Conductor {
 		askHandler = s.askUnlessMessaged(sessionID, askHandler)
+		accessHandler = askHandler
 	}
 	// Bound before the tool list: requestFullAccess closes over both.
 	var registry *tools.Registry
@@ -290,7 +315,7 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 		})
 		return nil
 	}
-	toolList = append(toolList, tools.NewRequestFullAccessTool(askHandler, grantFullAccess, func() bool {
+	toolList = append(toolList, tools.NewRequestFullAccessTool(accessHandler, grantFullAccess, func() bool {
 		return executor != nil && executor.IsPlanMode()
 	}))
 	usage := &loop.UsageTracker{}
@@ -344,7 +369,7 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 		NestedTools: func(nested *tools.Registry, nestedExecutor *loop.Executor, server string) error {
 			// These act on the registry or executor they were built with, so
 			// the parent's would change the parent's run instead of this one.
-			nested.Replace(tools.NewRequestFullAccessTool(askHandler, func() error {
+			nested.Replace(tools.NewRequestFullAccessTool(accessHandler, func() error {
 				if err := grantFullAccess(); err != nil {
 					return err
 				}
@@ -471,13 +496,22 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 	agent := loop.New(provider, executor, s.sessions)
 	agent.Usage = usage
 	agent.UserMessageID = turn.UserMessageID
+	if woken != nil {
+		agent.Saved = woken.saved
+	} else if answers != "" {
+		agent.Saved = func() { s.answersRead(sessionID) }
+	}
 	if header.Conductor {
 		joins.thinking = []string{"", dto.Thinking, effectiveThinking}
 		joins.images = !stripImages
 		joins.mode = executor.Mode
-		agent.Join = func(ctx context.Context, push func(loop.Event)) []loop.UserMessage {
-			return s.joinQueued(ctx, sessionID, joins, turns, push)
+	}
+	agent.Join = func(ctx context.Context, push func(loop.Event)) []loop.UserMessage {
+		joined := s.joinReports(ctx, sessionID, string(executor.Mode()), turns, push)
+		if header.Conductor {
+			joined = append(joined, s.joinQueued(ctx, sessionID, joins, turns, push)...)
 		}
+		return joined
 	}
 	agent.ToolDefs = func() []tools.Definition {
 		return registry.DefinitionsOf("code", "codeReset", "code_reset")
@@ -521,14 +555,14 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 	agent.StripImages = stripImages
 
 	if dto.Synthetic {
-		for _, work := range dto.woken {
+		for _, work := range woken.work {
 			if end := subagentEndEvent(work); end != nil {
 				hub.Broadcast(*end)
 			}
 		}
-		hub.Broadcast(loop.Event{Kind: loop.EventBackgroundContinue, Text: wakeMessage(dto.woken), Message: dto.woken})
+		hub.Broadcast(loop.Event{Kind: loop.EventBackgroundContinue, Text: woken.label, Message: woken.work})
 		hub.Broadcast(loop.Event{Kind: loop.EventTurnStart})
-		s.notifyResumed(sessionID, wakeMessage(dto.woken))
+		s.notifyResumed(sessionID, woken.label)
 	} else {
 		wireUser := s.withImageRefs(sessionID, user)
 		hub.Broadcast(loop.Event{Kind: loop.EventTurnStart, Text: dto.Text, Source: dto.Source, SourceProvider: dto.SourceProvider, User: &wireUser, UserMessageID: turn.UserMessageID})

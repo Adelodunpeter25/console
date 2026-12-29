@@ -46,4 +46,6 @@ type QueuedPrompt struct {
 	CreatedAt      string              `json:"createdAt"`
 	// ClientMessageID is the sending client's id for the prompt; server-side only.
 	ClientMessageID string `json:"-"`
+	// SenderSessionID is the session whose agent sent the prompt; server-side only.
+	SenderSessionID string `json:"-"`
 }

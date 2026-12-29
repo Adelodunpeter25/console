@@ -5,6 +5,7 @@ package run
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -15,6 +16,9 @@ import (
 
 // decisionTimeout is how long a decision waits before timing out.
 const decisionTimeout = 10 * time.Minute
+
+// errQuestionTimeout is what a question that nobody answered in time returns.
+var errQuestionTimeout = errors.New("Question timed out waiting for a decision.")
 
 type questionResult struct {
 	answer tools.AskAnswer
@@ -85,7 +89,13 @@ func (d *Decisions) AskHandlerFor(sessionID string, hub *Hub) tools.AskHandler {
 			return tools.AskAnswer{}, ctx.Err()
 		case <-timer.C:
 			d.removeQuestion(req.RequestID)
-			return tools.AskAnswer{}, fmt.Errorf("Question timed out waiting for a decision.")
+			// The answer may have come in at the same moment.
+			select {
+			case res := <-ch:
+				return res.answer, res.err
+			default:
+				return tools.AskAnswer{}, errQuestionTimeout
+			}
 		}
 	}
 }
@@ -107,13 +117,12 @@ func (d *Decisions) PendingQuestionsForSession(sessionID string) []tools.AskQues
 // request exists for the session.
 func (d *Decisions) AnswerQuestion(sessionID, requestID string, answer tools.AskAnswer) bool {
 	d.mu.Lock()
+	defer d.mu.Unlock()
 	pending, ok := d.questions[requestID]
 	if !ok || pending.sessionID != sessionID {
-		d.mu.Unlock()
 		return false
 	}
 	delete(d.questions, requestID)
-	d.mu.Unlock()
 	pending.ch <- questionResult{answer: answer}
 	return true
 }

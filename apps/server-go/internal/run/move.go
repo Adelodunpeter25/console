@@ -3,6 +3,7 @@
 package run
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"path/filepath"
@@ -74,6 +75,9 @@ func (s *Service) runningIn(sessionID string) string {
 	}
 	if queued, err := s.sessions.GetQueuedPrompt(sessionID); err != nil || queued != nil {
 		return "A prompt is still queued in this chat."
+	}
+	if hold, err := s.sessions.ChildRunsHold(sessionID); err != nil || hold != "" {
+		return cmp.Or(hold, "Console could not check the sessions around this chat.")
 	}
 	if launch := services.WorktreeLaunches.Get(sessionID); launch != nil {
 		return "The chat's folder is still being made."

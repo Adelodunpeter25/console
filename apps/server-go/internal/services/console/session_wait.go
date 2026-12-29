@@ -108,6 +108,16 @@ func (r *Runtime) sessionsWait(_ context.Context, args map[string]any) (*jskerne
 			"sessions": wait.entries(replyMaxText),
 		})
 	}
+	// The sessions this one started report by themselves, however long they take.
+	if covered, err := r.sessions.ExpectReports(r.sessionID, ids); err != nil {
+		return nil, err
+	} else if covered {
+		return marshalResult(map[string]any{
+			"background": true,
+			"sessions":   wait.entries(0),
+			"note":       "you will be notified with the result of each session when it finishes, so end your turn or carry on with other work instead of waiting again",
+		})
+	}
 	return r.startBackgroundWait(wait, waitBackgroundMax)
 }
 
@@ -126,7 +136,10 @@ func (w sessionWait) finished(id string) bool {
 	if launch := services.WorktreeLaunches.Get(id); launch != nil && launch.State == services.LaunchProvisioning {
 		return false
 	}
-	return w.r.active == nil || !w.r.active(id)
+	if w.r.active != nil && w.r.active(id) {
+		return false
+	}
+	return !w.r.waitsForUser(id)
 }
 
 func (w sessionWait) satisfied() bool {
@@ -265,10 +278,20 @@ func (w sessionWait) summary() string {
 	return b.String()
 }
 
+// waitsForUser reports whether the session's run ended to wait for the user's
+// answer to a question. It goes on after that, so it is not finished.
+func (r *Runtime) waitsForUser(id string) bool {
+	run, err := r.sessions.WaitingChildRun(id)
+	return err == nil && run != nil
+}
+
 // waitStatus reports a session's status. A session with a live run is working
 // whatever the stored header says (it is written a moment after the run starts).
 func (r *Runtime) waitStatus(id string, done bool) string {
 	if !done {
+		if r.waitsForUser(id) {
+			return "waiting for the user to answer a question"
+		}
 		return "working"
 	}
 	if launch := services.WorktreeLaunches.Get(id); launch != nil && launch.State == services.LaunchFailed {

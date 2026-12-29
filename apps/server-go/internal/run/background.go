@@ -8,6 +8,7 @@ import (
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/loop"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/background"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/session"
 )
 
 // backgroundContext claims completed detached work immediately before a
@@ -111,13 +112,19 @@ func (s *Service) renderBackgroundWork(sessionID string, completed []background.
 	return strings.Join(lines, "\n")
 }
 
-// wakeIfIdle continues an idle session when finished background work is
-// waiting to be delivered. While a run is active nothing is needed: the next
-// provider request claims the completion. A lost race (a user turn started
-// first) is fine for the same reason.
+// wakeIfIdle continues an idle session when finished background work, a report
+// from a session it started, or the answer to its question is waiting to be
+// delivered. While a run is active nothing is needed: the next provider request
+// claims it. A lost race (a user turn started first) is fine for the same reason.
 func (s *Service) wakeIfIdle(sessionID string) {
-	work := s.BackgroundWorkManager()
-	if work == nil || s.sessions == nil || s.IsActive(sessionID) || !work.HasUndelivered(sessionID) {
+	if s.sessions == nil || s.closing.Load() || s.IsActive(sessionID) {
+		return
+	}
+	if s.waiting(sessionID) {
+		if openQuestions(s.savedQuestions(sessionID)) > 0 {
+			return
+		}
+	} else if !s.hasNews(sessionID) {
 		return
 	}
 	if _, err := s.StartRun(sessionID, Prompt{Synthetic: true}); err != nil && !errors.Is(err, ErrActive) {
@@ -125,21 +132,73 @@ func (s *Service) wakeIfIdle(sessionID string) {
 	}
 }
 
-// wakeContext claims the finished work and renders the synthetic user turn.
-// It returns false when nothing is left to deliver.
-func (s *Service) wakeContext(sessionID string) (string, []background.Work, bool) {
-	work := s.BackgroundWorkManager()
-	if work == nil {
-		return "", nil, false
+// hasNews reports whether something should wake the session.
+func (s *Service) hasNews(sessionID string) bool {
+	if work := s.BackgroundWorkManager(); work != nil && work.HasUndelivered(sessionID) {
+		return true
 	}
-	items := work.TakeCompletions(sessionID)
-	if len(items) == 0 {
-		return "", nil, false
+	return s.owesWake(sessionID)
+}
+
+// wake is what a synthetic turn delivers.
+type wake struct {
+	text, label string
+	work        []background.Work
+	// saved runs once the turn's message is stored.
+	saved func()
+}
+
+// wakeContext claims what is waiting and renders the synthetic user turn, or
+// returns nil when nothing is left to deliver.
+func (s *Service) wakeContext(sessionID string) *wake {
+	items := []background.Work{}
+	if work := s.BackgroundWorkManager(); work != nil {
+		items = work.TakeCompletions(sessionID)
 	}
-	if allCancelled(items) {
-		return "Background work was cancelled by the user while you were idle. Do not wait for it to complete.\n\n" + s.renderBackgroundWork(sessionID, items), items, true
+	answers := s.answersContext(sessionID, false)
+	owed := s.owedReports(sessionID)
+	if len(items) == 0 && answers == "" && len(owed.runIDs) == 0 {
+		return nil
 	}
-	return "Background work finished while you were idle. Review the results and continue the task.\n\n" + s.renderBackgroundWork(sessionID, items), items, true
+	out := &wake{work: items, saved: func() {
+		if answers != "" {
+			s.answersRead(sessionID)
+		}
+		s.reportsRead(sessionID, owed.runIDs)
+	}}
+	var parts []string
+	if answers != "" {
+		parts = append(parts, answers)
+		out.label = "Question answered, continuing agent"
+		if err := s.sessions.ResetWakes(sessionID); err != nil {
+			slog.Warn("reset wake count failed", "session", sessionID, "error", err)
+		}
+	}
+	if len(items) > 0 {
+		intro := "Background work finished while you were idle. Review the results and continue the task."
+		if allCancelled(items) {
+			intro = "Background work was cancelled by the user while you were idle. Do not wait for it to complete."
+		}
+		parts = append(parts, intro+"\n\n"+s.renderBackgroundWork(sessionID, items))
+		out.label = wakeMessage(items)
+	}
+	if len(owed.runIDs) > 0 {
+		parts = append(parts, "Sessions you started ended while you were idle. Review the reports and continue the task.\n\n"+owed.text)
+		if out.label == "" {
+			out.label = owed.label + ", continuing agent"
+		}
+		if answers == "" {
+			count, err := s.sessions.CountWake(sessionID)
+			if err != nil {
+				slog.Warn("count wake failed", "session", sessionID, "error", err)
+			}
+			if count >= session.MaxAutoWakes {
+				parts = append(parts, fmt.Sprintf("This is automatic wake %d since the user's last message, and the last one. Reports that come in after this turn are saved and reach you with their next message. Tell the user where things stand and that you paused until they write.", count))
+			}
+		}
+	}
+	out.text = strings.Join(parts, "\n\n")
+	return out
 }
 
 // subagentEndEvent closes a subagent row on the wake turn. A subagent that

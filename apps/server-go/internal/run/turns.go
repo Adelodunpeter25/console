@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/loop"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/session"
 )
 
 // execute drives one turn per loop iteration, draining a staged prompt as
@@ -54,7 +55,10 @@ func (s *Service) execute(ctx context.Context, sessionID, runID string, first Pr
 			// Terminal frame: sessionEnd always closes the wire stream, on
 			// done and on abort alike.
 			aborted := currentCtx.Err() != nil
-			if aborted {
+			waiting := errors.Is(context.Cause(currentCtx), errRunWaiting)
+			if waiting {
+				s.finishRun(sessionID, "needs_attention")
+			} else if aborted {
 				// Abort/steer is a user action, not a failure: settle done
 				// never needs_attention.
 				s.setStatus(sessionID, "done")
@@ -63,6 +67,7 @@ func (s *Service) execute(ctx context.Context, sessionID, runID string, first Pr
 			} else {
 				s.finishRun(sessionID, "needs_attention")
 			}
+			parent := s.endChildRun(currentCtx, sessionID, runID, runErr)
 			// Release the session before the hub closes: a run that has
 			// observably finished must leave the session free, or a client
 			// that starts the next run the moment this one ends is told the
@@ -73,7 +78,13 @@ func (s *Service) execute(ctx context.Context, sessionID, runID string, first Pr
 				s.decisions.RejectAllForSession(sessionID, "Run ended")
 			}
 			hub.Broadcast(loop.Event{Kind: loop.EventSessionEnd})
-			if aborted {
+			if waiting {
+				hub.Close(OutcomeDone)
+				// A message the user sent meanwhile is their answer.
+				if _, err := s.answerFromQueue(sessionID); err != nil {
+					slog.Warn("start queued answer failed", "session", sessionID, "error", err)
+				}
+			} else if aborted {
 				hub.Close(OutcomeAborted)
 				// Stop ends this run, not the queue: each staged prompt starts
 				// as its own run, oldest first. Draining them here as turns of
@@ -99,6 +110,9 @@ func (s *Service) execute(ctx context.Context, sessionID, runID string, first Pr
 			// A completion landing between nextTurn's check and the slot
 			// release saw an active run and could not wake the session.
 			s.wakeIfIdle(sessionID)
+			if parent != "" {
+				s.wakeIfIdle(parent)
+			}
 			return
 		}
 		nextCtx, nextCancel := context.WithCancelCause(context.Background())
@@ -110,6 +124,11 @@ func (s *Service) execute(ctx context.Context, sessionID, runID string, first Pr
 		}
 		s.mu.Unlock()
 		current, currentCtx = next, nextCtx
+		if next.startedBy() != session.StartedByUser {
+			if err := s.sessions.ReportChildRun(runID); err != nil {
+				slog.Warn("record child run failed", "session", sessionID, "error", err)
+			}
+		}
 	}
 }
 
@@ -131,7 +150,7 @@ func (s *Service) nextTurn(ctx context.Context, turnErr error, sessionID string,
 		// Work that finished while this run was settling would otherwise be
 		// stranded: the listener saw an active run and skipped the wake.
 		if turnErr == nil && ctx.Err() == nil {
-			if work := s.BackgroundWorkManager(); work != nil && work.HasUndelivered(sessionID) {
+			if s.hasNews(sessionID) {
 				return Prompt{Synthetic: true}, true
 			}
 		}

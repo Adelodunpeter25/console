@@ -262,6 +262,8 @@ type Agent struct {
 	// UserMessageID, when set, is the id persisted for the run's user
 	// message, so callers can link side records (file changes) to it.
 	UserMessageID string
+	// Saved, when set, runs once the run's user message is stored.
+	Saved func()
 	// Join, when set, runs before every provider request. It saves the messages
 	// that arrived meanwhile and returns them, oldest first; they become part of
 	// this turn. push puts events in the run's stream.
@@ -323,6 +325,9 @@ func (a *Agent) run(ctx context.Context, sessionID string, history []any, user U
 	}); err != nil {
 		events.Fail(fmt.Errorf("persist user message: %w", err))
 		return
+	}
+	if a.Saved != nil {
+		a.Saved()
 	}
 
 	history = MaterializeHistory(history)

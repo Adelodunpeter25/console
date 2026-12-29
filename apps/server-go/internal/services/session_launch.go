@@ -41,6 +41,10 @@ type LaunchPrompt struct {
 	ApprovalMode string
 	Thinking     string
 	Attachments  []LaunchAttachment
+	// Who sent it, when that is another session.
+	Source          string
+	SourceProvider  string
+	SenderSessionID string
 }
 
 // SessionLaunch is one pending or failed launch.

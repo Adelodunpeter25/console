@@ -15,6 +15,7 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/jskernel"
 	promptsvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/prompt"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/webhooks"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/types"
 )
 
 // Manager hands out per-session console kernels.
@@ -35,6 +36,7 @@ type Manager struct {
 	settled        func(string)
 	start          StartFunc
 	boxProvision   func(sessionID, source string, prompt services.LaunchPrompt)
+	worktreeLaunch func(sessionID string, spec types.CreateWorktreeSpec, prompt services.LaunchPrompt)
 	abort          func(string) bool
 	prompt         PromptFunc
 	queue          QueueControl
@@ -157,6 +159,20 @@ func (m *Manager) boxProvisionFn() func(sessionID, source string, prompt service
 	return m.boxProvision
 }
 
+// SetWorktreeLaunch attaches the run service's flow that makes a worktree in the
+// background.
+func (m *Manager) SetWorktreeLaunch(fn func(sessionID string, spec types.CreateWorktreeSpec, prompt services.LaunchPrompt)) {
+	m.mu.Lock()
+	m.worktreeLaunch = fn
+	m.mu.Unlock()
+}
+
+func (m *Manager) worktreeLaunchFn() func(sessionID string, spec types.CreateWorktreeSpec, prompt services.LaunchPrompt) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.worktreeLaunch
+}
+
 // SetServers attaches the account's other servers.
 func (m *Manager) SetServers(fn ServersFunc) {
 	m.mu.Lock()
@@ -210,6 +226,7 @@ func (m *Manager) sessionRuntime(sessionID, projectID, cwd string) (*Runtime, er
 		}
 		runtime.sessionID = sessionID
 		runtime.boxProvision = m.boxProvisionFn()
+		runtime.worktreeLaunch = m.worktreeLaunchFn()
 		runtime.work = m.backgroundWork()
 		runtime.settled = m.settledFn()
 		runtime.servers = m.serversFn()

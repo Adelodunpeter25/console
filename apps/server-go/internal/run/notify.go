@@ -210,6 +210,7 @@ func (s *Service) NotifySessionDeleted(sessionID string) {
 	// The run, detached shells and background/promoted subagents must not
 	// outlive the session that owns them.
 	s.abortAndClear(sessionID)
+	s.endWaitingChild(sessionID)
 	s.browseruseManager.DropSession(sessionID)
 	s.simManager.Drop(sessionID)
 	s.cuaManager.Drop(sessionID)

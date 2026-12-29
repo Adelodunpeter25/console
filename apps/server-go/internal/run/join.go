@@ -133,6 +133,7 @@ func (s *Service) joinQueued(ctx context.Context, sessionID string, rules *joinR
 			continue
 		}
 		turns.advance(record.ID)
+		s.resetWakes(header, dto)
 		if working && dto.Source == "" {
 			rules.unanswered = true
 		}
