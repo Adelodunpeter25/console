@@ -10,9 +10,10 @@ export class ProjectService {
 		this.#http = http;
 	}
 
-	async list(options: { signal?: AbortSignal; timeoutMs?: number } = {}): Promise<Project[]> {
-		return decodeList(ProjectInfoSchema, await this.#http.data("/api/projects", options)).map(
-			projectFrom,
-		);
+	async list(
+		options: { signal?: AbortSignal; timeoutMs?: number } = {},
+	): Promise<{ items: Project[]; seq?: bigint }> {
+		const { data, seq } = await this.#http.envelope("/api/projects", options);
+		return { items: decodeList(ProjectInfoSchema, data).map(projectFrom), seq };
 	}
 }

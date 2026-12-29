@@ -41,7 +41,7 @@ const LIST_PAGE = 100;
 export type SessionList = {
 	items: SessionListItem[];
 	/** Event-bus position when the list was built; open the bus from here. */
-	seq?: number;
+	seq?: bigint;
 	hasMore: boolean;
 };
 

@@ -13,7 +13,7 @@ const CLOCK_SKEW_MS = 30_000;
 
 export type EventBusHandlers = {
 	/** Loads every list this client shows and returns the bus position they were read at. */
-	load(signal: AbortSignal): Promise<number | undefined>;
+	load(signal: AbortSignal): Promise<bigint | undefined>;
 	/** Missed events are not coming; everything on screen has to be read again. */
 	reset(): void;
 	event(event: BusEvent): void;
@@ -33,7 +33,7 @@ export class EventBus {
 	readonly #pause = new Pause();
 	/** Last version applied per entity. */
 	readonly #versions = new Map<string, number>();
-	#cursor?: number;
+	#cursor?: bigint;
 	#stop?: AbortController;
 
 	constructor(events: EventsService, handlers: EventBusHandlers) {

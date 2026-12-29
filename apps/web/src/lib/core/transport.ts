@@ -1,3 +1,4 @@
+import { exactInteger } from "../shared/exact-integer.ts";
 import { IdleTimer } from "./abort.ts";
 import { HttpError, isAbort, NetworkError } from "./errors.ts";
 
@@ -26,8 +27,8 @@ export type Envelope = {
 	success: boolean;
 	data?: unknown;
 	error?: string;
-	/** Event-bus position when the server built a list. */
-	seq?: number;
+	/** Event-bus position just before the server read a list; too large for a `number`. */
+	seq?: bigint;
 	hasMore?: boolean;
 };
 
@@ -179,8 +180,11 @@ async function failure(response: Response, timer: IdleTimer) {
 
 function parseEnvelope(bytes: Uint8Array): Envelope | undefined {
 	try {
-		const body = JSON.parse(new TextDecoder().decode(bytes));
-		return typeof body?.success === "boolean" ? body : undefined;
+		const text = new TextDecoder().decode(bytes);
+		const body = JSON.parse(text);
+		if (typeof body?.success !== "boolean") return undefined;
+		// Here it is already rounded, so it is read from the text instead.
+		return "seq" in body ? { ...body, seq: exactInteger(text, "seq") } : body;
 	} catch {
 		return undefined;
 	}

@@ -11,6 +11,7 @@ import {
 	sessionHeaderFrom,
 } from "../core/types/session.ts";
 import { SessionHeaderSchema } from "../gen/console/v1/session_pb";
+import { earliestCursor } from "../shared/cursors.ts";
 import { isOwnOrigin, messageSessionId } from "../shared/realtime.ts";
 import { Catalog } from "./catalog.ts";
 import { ChatController } from "./chat.ts";
@@ -140,14 +141,14 @@ export class ServerHandle {
 		return header;
 	}
 
-	async #loadLists(signal?: AbortSignal): Promise<number | undefined> {
+	async #loadLists(signal?: AbortSignal): Promise<bigint | undefined> {
 		const [{ items, seq, hasMore }, projects] = await Promise.all([
 			this.client.sessions.list({}, signal),
 			this.client.projects.list({ signal }),
 		]);
-		this.sessions.setProjects(projects);
+		this.sessions.setProjects(projects.items);
 		this.sessions.setList(items, hasMore);
-		return seq;
+		return earliestCursor(seq, projects.seq);
 	}
 
 	readonly #reload = coalesce(async () => {

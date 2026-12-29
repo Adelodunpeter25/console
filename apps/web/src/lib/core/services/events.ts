@@ -11,7 +11,7 @@ export class EventsService {
 	}
 
 	/** Resolves once the server has answered; the frames after `since` follow. */
-	async open(since: number | undefined, signal: AbortSignal): Promise<LiveStream<BusFrame>> {
+	async open(since: bigint | undefined, signal: AbortSignal): Promise<LiveStream<BusFrame>> {
 		const { response, timer } = await this.#http.stream(
 			`/api/events${since === undefined ? "" : `?since=${since}`}`,
 			{ signal, headers: PING_HEADERS },

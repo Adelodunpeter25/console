@@ -289,7 +289,8 @@ export function runEventFrom(data: string): RunEvent | undefined {
 /** One change on a server, from its event bus. */
 export type BusEvent = {
 	type: "event";
-	seq: number;
+	/** Exact, because a rounded cursor skips events or forces a reload. */
+	seq: bigint;
 	entity: string;
 	id: string;
 	op: string;
@@ -303,19 +304,19 @@ export type BusEvent = {
 };
 
 /** The cursor is out of range: refetch every list and go on from `seq`. */
-export type BusReset = { type: "reset"; seq: number };
+export type BusReset = { type: "reset"; seq: bigint };
 
 export type BusFrame = BusEvent | BusReset;
 
 export function busFrameFrom(name: string, data: string): BusFrame | undefined {
 	if (name === "reset") {
-		return { type: "reset", seq: Number(decode(BusResetSchema, JSON.parse(data)).seq) };
+		return { type: "reset", seq: decode(BusResetSchema, JSON.parse(data)).seq };
 	}
 	if (name !== "bus" && name !== "message") return undefined;
 	const event = decode(BusEventSchema, JSON.parse(data));
 	return {
 		type: "event",
-		seq: Number(event.seq),
+		seq: event.seq,
 		entity: event.entity,
 		id: event.id,
 		op: event.op,
