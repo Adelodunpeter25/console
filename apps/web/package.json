@@ -7,13 +7,13 @@
 	},
 	"scripts": {
 		"proto": "buf generate --template ../../proto/buf.gen.web.yaml ../../proto",
-		"predev": "npm run proto",
+		"predev": "bun run proto",
 		"dev": "vite",
-		"precheck": "npm run proto",
+		"precheck": "bun run proto",
 		"check": "svelte-check --tsconfig ./tsconfig.json",
-		"prebuild": "npm run proto",
+		"prebuild": "bun run proto",
 		"build": "vite build",
-		"pretest": "npm run proto",
+		"pretest": "bun run proto",
 		"test": "vitest run"
 	},
 	"dependencies": {

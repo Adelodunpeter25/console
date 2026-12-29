@@ -77,13 +77,13 @@ build-desktop:
 desktop-check:
 	cargo check --locked --manifest-path apps/desktop/Cargo.toml
 
-## web-check: Typecheck the web client (run npm install in apps/web first)
+## web-check: Typecheck the web client (run bun install in apps/web first)
 web-check:
-	npm --prefix apps/web run check
+	cd apps/web && bun run check
 
 ## web-build: Build the web client for production
 web-build:
-	npm --prefix apps/web run build
+	cd apps/web && bun run build
 
 ## build-server: Compile the multi-call `console` binary (Go CLI + agent server)
 ## (`console start` re-executes itself with CONSOLE_SERVE=1 to BE the daemon)
