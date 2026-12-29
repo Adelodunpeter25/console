@@ -26,6 +26,8 @@ export type AutocompleteSources = {
 	sessionId: string;
 	sessions(): readonly SessionListItem[];
 	providers(): readonly ProviderInfo[];
+	/** Where files are looked up when there is no chat yet. */
+	root?(): string | undefined;
 };
 
 /** Suggestions for the `/`, `@`, `$` or `#` word at the caret. */
@@ -59,7 +61,8 @@ export class Autocomplete {
 			case "slash":
 				return matchingCommands(await this.#loadCommands(), query);
 			case "file": {
-				const files = await assist.files(query, { sessionId }, signal);
+				const root = this.#sources.root?.();
+				const files = await assist.files(query, sessionId ? { sessionId } : { root }, signal);
 				return files.map((file) => ({ kind, file, chip: fileChip(mentionPath(file)) }));
 			}
 			case "chat":

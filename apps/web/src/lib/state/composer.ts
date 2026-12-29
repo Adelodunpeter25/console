@@ -3,7 +3,7 @@ import type { DraftService } from "$lib/core/services/drafts.ts";
 import type { RunService } from "$lib/core/services/run.ts";
 import { type Readable, Store } from "$lib/core/store.ts";
 import type { BrowserAnnotation, ImageAttachment } from "$lib/core/types/agent.ts";
-import type { Draft, DraftComment } from "$lib/core/types/draft.ts";
+import type { Draft, DraftComment, FloatingChoices } from "$lib/core/types/draft.ts";
 import { formatFileComment } from "$lib/shared/composer/file-comments.ts";
 import {
 	adjustMentions,
@@ -59,6 +59,12 @@ const EMPTY: ComposerState = {
 
 export type ComposerOptions = {
 	sessionId: string;
+	/** Where files and pastes go when it is not the chat itself; a chat not yet created uses `unsent`. */
+	uploadId?: string;
+	/** The new-chat card's choices, saved with its draft. */
+	floating?: () => FloatingChoices | undefined;
+	/** A draft from the server was taken in. */
+	onadopt?: (draft: Draft) => void;
 	runs: RunService;
 	drafts: DraftService;
 	/** Shows a problem to the user. */
@@ -81,6 +87,10 @@ export class Composer {
 
 	constructor(options: ComposerOptions) {
 		this.#options = options;
+	}
+
+	get #uploadId() {
+		return this.#options.uploadId ?? this.#options.sessionId;
 	}
 
 	get state(): Readable<ComposerState> {
@@ -141,7 +151,8 @@ export class Composer {
 	/** Pastes text over a selection. A large paste is uploaded and becomes a chip. */
 	paste(text: string, start: number, end = start): number {
 		if (!isLargePaste(text)) return this.replace(start, end, text);
-		const { runs, sessionId, fail } = this.#options;
+		const { runs, fail } = this.#options;
+		const sessionId = this.#uploadId;
 		const placeholder = this.#placeholder("paste");
 		const label = `pasted ${pasteLines(text).toLocaleString("en-US")} lines`;
 		const cursor = this.insertChip(start, end, { path: placeholder, label });
@@ -255,13 +266,18 @@ export class Composer {
 		const { text, images } = this.#state.get();
 		const { comments } = remote;
 		// Usually the same text again; writing it back would only move the caret.
-		if (text === remote.text) return this.#set({ comments });
+		if (text === remote.text) {
+			this.#set({ comments });
+			this.#options.onadopt?.(remote);
+			return;
+		}
 		const mentions = remote.mentions.filter((mention) => {
 			// Pictures stay on the device they were added on.
 			const number = imageNumber(mention);
 			return number === undefined || number <= images.length;
 		});
 		this.#set({ text: remote.text, mentions, comments, uploads: new Map() });
+		this.#options.onadopt?.(remote);
 	}
 
 	/** Reads the draft again after another device changed it. */
@@ -283,6 +299,7 @@ export class Composer {
 			mentions: readyMentions(state),
 			comments: [...state.comments],
 			updatedAt,
+			floating: this.#options.floating?.(),
 		};
 		// A failed push leaves the edits marked, for the next edit or connection.
 		const reply = await drafts.put(sessionId, draft).catch(() => undefined);
@@ -292,7 +309,8 @@ export class Composer {
 	}
 
 	async #addImage(file: File, cursor: number): Promise<number> {
-		const { runs, sessionId } = this.#options;
+		const { runs } = this.#options;
+		const sessionId = this.#uploadId;
 		const data = await base64(file);
 		const uploaded = runs.upload(sessionId, file, file.name || "image").then(
 			({ path }) => path,
@@ -305,7 +323,8 @@ export class Composer {
 	}
 
 	#addFile(file: File, cursor: number): number {
-		const { runs, sessionId, fail } = this.#options;
+		const { runs, fail } = this.#options;
+		const sessionId = this.#uploadId;
 		const name = file.name || "file";
 		const placeholder = this.#placeholder(name);
 		const at = this.insertChip(cursor, cursor, { path: placeholder, label: name });
@@ -346,8 +365,7 @@ export class Composer {
 	}
 
 	#deleteUpload(path: string) {
-		const { runs, sessionId } = this.#options;
-		runs.deleteUpload(sessionId, path).catch(() => {});
+		this.#options.runs.deleteUpload(this.#uploadId, path).catch(() => {});
 	}
 
 	/** Drops pictures and renumbers the chips left, so `[Image N]` stays the Nth picture. */
@@ -390,6 +408,11 @@ export class Composer {
 
 	#set(change: Partial<ComposerState>) {
 		this.#state.update((state) => ({ ...state, ...change }));
+	}
+
+	/** Saves a change that is not in the text, such as a pick on the new-chat card. */
+	noteEdited() {
+		this.#edited();
 	}
 
 	#edited() {

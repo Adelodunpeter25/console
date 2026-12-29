@@ -17,6 +17,7 @@ import { Catalog } from "./catalog.ts";
 import { ChatController } from "./chat.ts";
 import { coalesce } from "./coalesce.ts";
 import { EventBus } from "./event-bus.ts";
+import { NewChat } from "./new-chat.ts";
 import { Sessions } from "./sessions.ts";
 
 export type ServerOptions = {
@@ -44,6 +45,7 @@ export class ServerHandle {
 	readonly #options: ServerOptions;
 	readonly #bus: EventBus;
 	readonly #chats = new Map<string, ChatController>();
+	#newChat?: NewChat;
 	readonly #notification = new Store<Notification | undefined>(undefined);
 	readonly #error = new Store<string | undefined>(undefined);
 	/** The stream was down, so requests may have failed since it was last up. */
@@ -95,6 +97,12 @@ export class ServerHandle {
 	}
 
 	dismissError = () => this.#error.set(undefined);
+
+	/** The card that starts a chat; it keeps what was written until a chat is started from it. */
+	get newChat(): NewChat {
+		this.#newChat ??= new NewChat(this);
+		return this.#newChat;
+	}
 
 	/** The controller of a chat, the same one until it is closed. */
 	openChat(sessionId: string): ChatController {
