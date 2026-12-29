@@ -123,7 +123,7 @@ func (r *Runtime) Boot(ctx context.Context, args map[string]any) (*jskernel.Resu
 		return nil, ctx.Err()
 	case <-timer.C:
 	}
-	return r.promoteBoot(op, key)
+	return r.promoteBoot(ctx, op, key)
 }
 
 // bootEnvKeys is the allowlist for sim.boot's env override: the Android
@@ -257,8 +257,9 @@ func (m *Manager) finishBoot(key string, op *bootOp, err error) {
 }
 
 // promoteBoot registers a still-booting device as background work so the
-// session is woken when it settles, and returns at once.
-func (r *Runtime) promoteBoot(op *bootOp, key string) (*jskernel.Result, error) {
+// session is woken when it settles, and returns at once. Without a session here
+// to wake it waits instead.
+func (r *Runtime) promoteBoot(ctx context.Context, op *bootOp, key string) (*jskernel.Result, error) {
 	m := r.manager
 	work := m.backgroundWork()
 	m.mu.Lock()
@@ -268,8 +269,12 @@ func (r *Runtime) promoteBoot(op *bootOp, key string) (*jskernel.Result, error) 
 	}
 	if work == nil || r.sessionID == "" {
 		m.mu.Unlock()
-		<-op.done
-		return bootResult(op)
+		select {
+		case <-op.done:
+			return bootResult(op)
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
 	}
 	if op.workID == "" {
 		w, err := work.Register(background.Options{

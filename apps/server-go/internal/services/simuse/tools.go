@@ -18,6 +18,14 @@ type simTool struct {
 	tools.Tool
 	manager   *Manager
 	sessionID string
+	guest     bool
+}
+
+// NewGuestSimTool is the sim tool for a chat that lives on another server.
+func NewGuestSimTool(manager *Manager, chat string) tools.Tool {
+	t := NewSimTool(manager, chat).(*simTool)
+	t.guest = true
+	return t
 }
 
 func NewSimTool(manager *Manager, sessionID string) tools.Tool {
@@ -40,7 +48,11 @@ func (t *simTool) Execute(ctx context.Context, arguments json.RawMessage) (any, 
 	if err := json.Unmarshal(arguments, &in); err != nil {
 		return nil, tools.NewToolError("Invalid arguments for sim: %v", err)
 	}
-	runtime, err := t.manager.sessionRuntime(t.sessionID)
+	open := t.manager.sessionRuntime
+	if t.guest {
+		open = t.manager.guestRuntime
+	}
+	runtime, err := open(t.sessionID)
 	if err != nil {
 		return nil, tools.NewToolError("sim kernel unavailable: %v", err)
 	}

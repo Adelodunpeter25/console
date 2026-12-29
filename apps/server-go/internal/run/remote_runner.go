@@ -21,6 +21,7 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/cua"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/jskernel"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/remote"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/simuse"
 	terminalsvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/terminal"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/utils"
 )
@@ -118,6 +119,10 @@ func (r *remoteRunner) tools(e remote.Exec, mode permissions.Mode) ([]tools.Tool
 		registry := tools.NewRegistry()
 		_, err := browseruse.NewLoader(r.s.browseruseManager, e.Owner, r.s.browserManager.HandlerFor(e.Owner)).Load(registry)
 		return registry.Tools(), err
+	case "sim":
+		return []tools.Tool{simuse.NewGuestSimTool(r.s.simManager, e.Owner)}, nil
+	case "simReset":
+		return []tools.Tool{simuse.NewSimResetTool(r.s.simManager, e.Owner)}, nil
 	case "computer", "computerReset":
 		registry := tools.NewRegistry()
 		_, err := cua.NewLoader(r.s.cuaManager, e.Owner).Load(registry)
@@ -292,6 +297,7 @@ func (r *remoteRunner) Drop(owner string) {
 	r.s.browseruseManager.CloseOwnedTabs(ctx, owner, r.s.browserManager.HandlerFor(owner), "chat deleted")
 	r.s.browseruseManager.DropSession(owner)
 	r.s.cuaManager.Drop(owner)
+	r.s.simManager.Drop(owner)
 	_ = os.RemoveAll(utils.SpillDir(owner))
 }
 

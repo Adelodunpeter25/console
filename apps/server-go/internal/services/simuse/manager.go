@@ -84,4 +84,9 @@ func (m *Manager) sessionRuntime(sessionID string) (*Runtime, error) {
 	return m.js.Get(sessionID, func() (*Runtime, error) { return NewRuntime(m, sessionID) })
 }
 
+// guestRuntime is the runtime of a chat that lives on another server.
+func (m *Manager) guestRuntime(chat string) (*Runtime, error) {
+	return m.js.Get(chat, func() (*Runtime, error) { return NewRuntime(m, "") })
+}
+
 func (m *Manager) Drop(sessionID string) { m.js.Drop(sessionID) }

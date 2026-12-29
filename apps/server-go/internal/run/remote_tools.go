@@ -170,7 +170,11 @@ func (s *Service) callServer(ctx context.Context, lc *loadContext, turn turnRef,
 		}
 		res.Content = out
 		return res, nil
-	case "browser", "computer":
+	case "browser", "computer", "sim":
+		// Plan mode may not use them there, which that server says itself.
+		if mode == permissions.PlanMode {
+			break
+		}
 		if err := s.readSkillFirst(lc, call.Name); err != nil {
 			return res, err
 		}
@@ -217,7 +221,7 @@ func (s *Service) callServer(ctx context.Context, lc *loadContext, turn turnRef,
 // readSkillFirst does for another server what referenceGate does here: a blind
 // call could click something, so the first one answers with the instructions.
 func (s *Service) readSkillFirst(lc *loadContext, tool string) error {
-	name := map[string]string{"browser": "browser-use", "computer": "computer-use"}[tool]
+	name := map[string]string{"browser": "browser-use", "computer": "computer-use", "sim": "sim"}[tool]
 	if lc.caps.has(name) {
 		return nil
 	}
