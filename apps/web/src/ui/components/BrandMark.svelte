@@ -1,16 +1,24 @@
-<span class="mark" aria-hidden="true">C</span>
+<script lang="ts">
+	let { size = 40 }: { size?: number } = $props();
+</script>
+
+<span
+	class="mark"
+	style:width="{size}px"
+	style:height="{size}px"
+	style:border-radius="{Math.round(size * 0.28)}px"
+	style:font-size="{Math.round(size * 0.52)}px"
+	aria-hidden="true">C</span
+>
 
 <style>
 	.mark {
 		display: flex;
 		align-items: center;
 		justify-content: center;
-		width: 40px;
-		height: 40px;
-		border-radius: 11px;
+		flex: none;
 		background: var(--accent);
 		color: var(--on-accent);
-		font-size: 21px;
 		font-weight: 800;
 	}
 </style>
