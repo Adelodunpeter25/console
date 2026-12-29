@@ -281,7 +281,7 @@ fun ChatScreen(
             return@LaunchedEffect
         }
         // The copy from last time shows at once; what follows replaces it.
-        if (AppContainer.sessionRepository.showSavedChat(sessionId)) sessionDetailLoaded = true
+        if (AppContainer.preferencesStore.showSavedCopies && AppContainer.sessionRepository.showSavedChat(sessionId)) sessionDetailLoaded = true
         val header =
             coroutineScope {
                 // Subagents only show live: a run still going replays its own.

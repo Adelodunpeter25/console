@@ -114,6 +114,13 @@ class PreferencesStore(
 
     /** Home section keys the user collapsed. Settled and Snoozed are collapsed until the
      * user first toggles something. */
+    /** Show the lists and chats saved last time until the server answers. */
+    var showSavedCopies: Boolean
+        get() = prefs.getBoolean(KEY_SHOW_SAVED_COPIES, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_SHOW_SAVED_COPIES, value).apply()
+        }
+
     fun loadCollapsedSections(): Set<String> = prefs.getStringSet(KEY_COLLAPSED_SECTIONS, null)?.toSet() ?: setOf("settled", "snoozed")
 
     fun saveCollapsedSections(sections: Set<String>) {
@@ -143,6 +150,7 @@ class PreferencesStore(
         const val KEY_BACKEND_URL = "backend_url"
         const val KEY_ENVIRONMENTS = "environments_data"
         const val KEY_COLLAPSED_SECTIONS = "home_collapsed_sections"
+        const val KEY_SHOW_SAVED_COPIES = "show_saved_copies"
         const val KEY_SETTINGS_SERVER = "settings_server_id"
         const val KEY_PULL_REQUESTS_SERVER = "pull_requests_server_id"
         const val KEY_PULL_REQUEST_FILTERS = "pull_request_filters"

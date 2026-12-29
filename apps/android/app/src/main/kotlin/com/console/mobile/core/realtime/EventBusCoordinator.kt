@@ -21,6 +21,7 @@ import com.console.mobile.data.repo.PullRequestRepository
 import com.console.mobile.data.repo.SessionRepository
 import com.console.mobile.data.store.AppStateHolder
 import com.console.mobile.data.store.EnvironmentsStateHolder
+import com.console.mobile.core.net.SyncLog
 import com.console.mobile.data.stream.askForPings
 import com.console.mobile.data.stream.limitSilence
 import com.squareup.moshi.Moshi
@@ -168,6 +169,7 @@ class EventBusCoordinator(
      * completion banners arrive on these streams.
      */
     private fun onNetworkChanged() {
+        SyncLog.note("network changed; reopening every stream")
         reconnectStartedAt.clear()
         reconnectFailures.clear()
         for ((id, stream) in streams.toMap()) {
@@ -255,6 +257,7 @@ class EventBusCoordinator(
                     when (frame) {
                         BusFrame.Connected -> {
                             openedAt = SystemClock.elapsedRealtime()
+                            SyncLog.note("events $serverId: connected, resuming from $replayCutoff")
                             reconnectStartedAt.remove(serverId)
                             reconnectFailures.remove(serverId)
                             connections.report(serverId, null)
@@ -277,6 +280,7 @@ class EventBusCoordinator(
                         }
 
                         is BusFrame.Reset -> {
+                            SyncLog.note("events $serverId: server says events were missed; reloading lists")
                             cursors.reset(serverId, frame.reset.seq)
                             versions.keys.removeAll { it.first == serverId }
                             reconnectStartedAt.remove(serverId)
@@ -320,6 +324,13 @@ class EventBusCoordinator(
                 }
             }
             if (openedAt > 0 && SystemClock.elapsedRealtime() - openedAt >= STABLE_STREAM_MS) backoffMs = RECONNECT_BASE_MS
+            SyncLog.note(
+                if (openedAt > 0) {
+                    "events $serverId: dropped after ${(SystemClock.elapsedRealtime() - openedAt) / 1000}s: $failure; retrying in ${backoffMs}ms"
+                } else {
+                    "events $serverId: could not connect, retrying in ${backoffMs}ms: $failure"
+                },
+            )
             NetworkMonitor.waitForRetry(backoffMs)
             backoffMs = SharedNative.nextRetryDelayMs(backoffMs).coerceAtMost(RECONNECT_MAX_MS)
         }
@@ -347,6 +358,7 @@ class EventBusCoordinator(
         if (suspended) return
         suspended = true
         suspendedAt = SystemClock.elapsedRealtime()
+        SyncLog.note("app went to the background")
         // Do not report connectivity while hidden: a transient drop must not
         // paint the server offline before the user returns.
         reconnectStartedAt.clear()
@@ -357,6 +369,7 @@ class EventBusCoordinator(
     fun onForeground() {
         if (!suspended) return
         suspended = false
+        SyncLog.note("app back after ${(SystemClock.elapsedRealtime() - suspendedAt) / 1000}s in the background")
         reconnectStartedAt.clear()
         reconnectFailures.clear()
         val desired =
@@ -424,7 +437,7 @@ class EventBusCoordinator(
                     val header = event.data_?.let { data -> runCatching { headerAdapter.fromJson(data) }.getOrNull() }
                     if (header != null && header.id == id) {
                         headerServers.add(serverId)
-                        sessionRepository.applyRemoteSessionHeader(header)
+                        sessionRepository.applyRemoteSessionHeader(header, serverId)
                     } else {
                         // An older server only says that something changed.
                         refreshSessionHeader(serverId, id)
@@ -520,7 +533,7 @@ class EventBusCoordinator(
                 val connection = connections.get(serverId) ?: return@launch
                 val header = withContext(Dispatchers.IO) { connection.api.getSessionHeader(sessionId) }
                 withContext(Dispatchers.Main.immediate) {
-                    sessionRepository.applyRemoteSessionHeader(header)
+                    sessionRepository.applyRemoteSessionHeader(header, serverId)
                 }
             } catch (e: CancellationException) {
                 throw e

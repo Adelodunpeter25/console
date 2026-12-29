@@ -17,6 +17,45 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, mpsc};
 
+static SHOW_SAVED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn show_saved_path() -> PathBuf {
+    super::store::storage_directory().join("show-saved-copies")
+}
+
+/// Whether saved lists and chats are shown while the fresh ones load. Off
+/// unless chosen on the Experimental page.
+pub fn shows_saved_copies() -> bool {
+    static LOADED: std::sync::Once = std::sync::Once::new();
+    LOADED.call_once(|| {
+        SHOW_SAVED.store(
+            show_saved_path().exists(),
+            std::sync::atomic::Ordering::Relaxed,
+        );
+    });
+    SHOW_SAVED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+pub fn set_shows_saved_copies(on: bool) {
+    shows_saved_copies();
+    SHOW_SAVED.store(on, std::sync::atomic::Ordering::Relaxed);
+    let path = show_saved_path();
+    let result = if on {
+        write_private(&path, b"on")
+    } else {
+        fs::remove_file(&path).or_else(|e| {
+            if e.kind() == std::io::ErrorKind::NotFound {
+                Ok(())
+            } else {
+                Err(e)
+            }
+        })
+    };
+    if let Err(error) = result {
+        log::warn!("Could not save the saved-copies choice: {error}");
+    }
+}
+
 /// Part of the path: a layout this build cannot read is simply not found.
 const LAYOUT: &str = "v1";
 const MAX_CHATS: usize = 20;

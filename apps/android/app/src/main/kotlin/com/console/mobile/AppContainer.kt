@@ -363,6 +363,8 @@ object AppContainer {
         appContext = app
         com.console.mobile.core.net.NetworkMonitor
             .start(app)
+        com.console.mobile.core.net.SyncLog
+            .start(app)
         savedCopies =
             com.console.mobile.data.local
                 .SavedCopies(app)
@@ -657,7 +659,7 @@ object AppContainer {
             )
         }
 
-        sessionRepository.showSavedLists()
+        if (preferencesStore.showSavedCopies) sessionRepository.showSavedLists()
         for (id in settingsServers.ids()) {
             // The chat list is what the launch waits for, so it gets the connection first.
             actionScope.launch {

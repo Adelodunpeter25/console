@@ -263,6 +263,8 @@ class RunStreamController(
         deps.onReconnecting(true)
         attempts += 1
         val delayMs = REATTACH_BACKOFF_MS[(attempts - 1).coerceAtMost(REATTACH_BACKOFF_MS.lastIndex)]
+        com.console.mobile.core.net.SyncLog
+            .note("run $sessionId: dropped, retry $attempts in ${delayMs}ms")
         reconnectJob?.cancel()
         reconnectJob =
             deps.scope().launch {
@@ -278,7 +280,11 @@ class RunStreamController(
     private fun settle() {
         val missed = !sawEnd
         finish(hadError)
-        if (missed) deps.onStreamReset()
+        if (missed) {
+            com.console.mobile.core.net.SyncLog
+                .note("run $sessionId: ended while not listening; reloading the chat")
+            deps.onStreamReset()
+        }
     }
 
     private fun open(flows: () -> Flow<StreamOutcome>) {

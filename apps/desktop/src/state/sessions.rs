@@ -191,7 +191,9 @@ impl ConsoleDesktopApp {
                             .or_default()
                             .fill_from_saved(catalog);
                         cx.notify();
-                        if this.answered_servers.contains(&env_id) {
+                        if this.answered_servers.contains(&env_id)
+                            || !crate::persistence::cache::shows_saved_copies()
+                        {
                             return;
                         }
                         if let Some(projects) = projects

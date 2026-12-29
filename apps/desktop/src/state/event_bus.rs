@@ -130,6 +130,7 @@ impl ConsoleDesktopApp {
                 match client.events.stream(since).await {
                     Ok(mut stream) => {
                         connected = true;
+                        console_core::utils::sync_log::note(format!("events {env_id}: connected, resuming from {since:?}"));
                         let opened_at = std::time::Instant::now();
                         let _ = cx.update(|cx| {
                             if let Some(app) = entity.upgrade() {
@@ -206,6 +207,7 @@ impl ConsoleDesktopApp {
                                     });
                                 }
                                 Ok(BusFrame::Reset(reset)) => {
+                                    console_core::utils::sync_log::note(format!("events {env_id}: server says events were missed; reloading lists"));
                                     let _ = cx.update(|cx| {
                                         if let Some(app) = entity.upgrade() {
                                             app.update(cx, |this, cx| {
@@ -216,6 +218,7 @@ impl ConsoleDesktopApp {
                                 }
                                 Err(err) => {
                                     log::debug!("Event stream for {env_id} ended: {err}");
+                                    console_core::utils::sync_log::note(format!("events {env_id}: dropped after {}s: {err:#}", opened_at.elapsed().as_secs()));
                                     break;
                                 }
                             }
@@ -226,6 +229,7 @@ impl ConsoleDesktopApp {
                     }
                     Err(err) => {
                         log::debug!("Event stream for {env_id} reconnecting: {err:#}");
+                        console_core::utils::sync_log::note(format!("events {env_id}: could not connect, retrying in {}ms: {err:#}", backoff.as_millis()));
                         let active = cx.update(|cx| {
                             entity
                                 .upgrade()
@@ -261,6 +265,7 @@ impl ConsoleDesktopApp {
                     }
                 });
                 if retry_delay(backoff, &mut wakes, cx).await {
+                    console_core::utils::sync_log::note(format!("events {env_id}: woke, reconnecting now"));
                     backoff = BUS_RECONNECT_BASE;
                     continue;
                 }

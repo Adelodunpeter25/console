@@ -11,6 +11,8 @@ use gpui::{App, Context, IntoElement, Window};
 
 use crate::settings_window::SettingsWindow;
 
+const SAVED_COPIES: &str = "showSavedCopies";
+
 #[derive(Default)]
 pub struct ExperimentalTabState {
     features: Option<Vec<ExperimentalFeature>>,
@@ -41,6 +43,11 @@ impl ExperimentalTabState {
     }
 
     fn toggle(&mut self, id: String, enabled: bool, cx: &mut Context<SettingsWindow>) {
+        if id == SAVED_COPIES {
+            crate::persistence::cache::set_shows_saved_copies(enabled);
+            cx.notify();
+            return;
+        }
         let Some(client) = self.client.clone().filter(|_| !self.saving) else {
             return;
         };
@@ -117,6 +124,12 @@ impl ExperimentalTabState {
         let entity = cx.entity();
         ExperimentalPage {
             features: self.features.clone(),
+            device_features: vec![ExperimentalFeature {
+                id: SAVED_COPIES.to_string(),
+                name: "Show saved chats while loading".to_string(),
+                description: "Shows the chat lists and chats saved last time until the server answers. They can be out of date.".to_string(),
+                enabled: crate::persistence::cache::shows_saved_copies(),
+            }],
             loading: self.loading || self.client.is_none(),
             error: self.error.clone(),
             on_toggle: Rc::new(

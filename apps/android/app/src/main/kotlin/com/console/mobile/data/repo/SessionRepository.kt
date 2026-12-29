@@ -1210,6 +1210,8 @@ class SessionRepository(
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
             android.util.Log.w("SessionRepository", "loadBootstrap($sessionId) failed; falling back", e)
+            com.console.mobile.core.net.SyncLog
+                .note("chat $sessionId: open failed: $e")
             null
         }
     }
@@ -1405,7 +1407,16 @@ class SessionRepository(
      * and a chat already on screen that just started working attaches to its
      * run stream instead of waiting for a reopen.
      */
-    fun applyRemoteSessionHeader(header: SessionHeader) {
+    fun applyRemoteSessionHeader(
+        header: SessionHeader,
+        serverId: String? = null,
+    ) {
+        // A chat made elsewhere is only known from its event until the list reloads.
+        if (serverId != null && header.deleted_at == null && headerOf(header.id) == null) {
+            projectState.prependSession(serverId, header.toList())
+            com.console.mobile.core.net.SyncLog
+                .note("events $serverId: new chat ${header.id} added from its event")
+        }
         applyHeader(header.id, header)
         // Restored on another device, or by a restore of the whole trash.
         projectState.removeDeleted(header.id)

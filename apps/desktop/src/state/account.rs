@@ -740,10 +740,15 @@ impl ConsoleDesktopApp {
     /// and the client is rebuilt only when a token changes.
     pub(crate) fn start_account_token_loop(&mut self, cx: &mut Context<Self>) {
         cx.spawn(async move |entity, cx| {
+            let mut wakes = console_core::utils::wake::subscribe();
             loop {
-                cx.background_executor()
-                    .timer(std::time::Duration::from_secs(60))
-                    .await;
+                // Tokens last 15 minutes, so after a sleep they have ended; the
+                // timer stood still during it and would leave them so for a minute.
+                if super::event_bus::retry_delay(std::time::Duration::from_secs(60), &mut wakes, cx)
+                    .await
+                {
+                    console_core::utils::sync_log::note("sign-in: woke, renewing server tokens");
+                }
                 let work = cx.update(|cx| {
                     let app = entity.upgrade()?;
                     let this = app.read(cx);

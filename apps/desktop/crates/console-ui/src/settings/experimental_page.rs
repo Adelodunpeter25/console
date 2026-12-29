@@ -16,6 +16,8 @@ use std::rc::Rc;
 pub struct ExperimentalPage {
     /// None until the server has answered, or when it is too old to.
     pub features: Option<Vec<ExperimentalFeature>>,
+    /// Choices kept by this app, shown whatever the server says.
+    pub device_features: Vec<ExperimentalFeature>,
     pub loading: bool,
     pub error: Option<String>,
     pub on_toggle: Rc<dyn Fn(String, bool, &mut Window, &mut App) + 'static>,
@@ -33,6 +35,14 @@ impl RenderOnce for ExperimentalPage {
             "Features still being tried out. Changes apply to this server right away.",
             None,
         )
+        .when(!self.device_features.is_empty(), |el| {
+            el.child(note(&theme, "This device"))
+                .child(card(&theme).children(feature_rows(
+                    &theme,
+                    self.device_features,
+                    &self.on_toggle,
+                )))
+        })
         .when_some(self.error, |el, error| el.child(error_note(&theme, error)))
         .when(loading, |el| {
             el.child(
@@ -52,38 +62,50 @@ impl RenderOnce for ExperimentalPage {
             ))
         })
         .when_some(self.features, |el, features| {
-            let rows = features.into_iter().enumerate().map(|(index, feature)| {
-                let on_toggle = self.on_toggle.clone();
-                let enabled = feature.enabled;
-                let toggle_id = ElementId::from(format!("feature-toggle-{}", feature.id));
-                let id = feature.id;
-
-                row(&theme, index)
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .flex_col()
-                            .gap(px(2.0))
-                            .child(
-                                div()
-                                    .text_size(px(13.5))
-                                    .font_weight(gpui::FontWeight::MEDIUM)
-                                    .child(feature.name),
-                            )
-                            .child(note(&theme, feature.description).truncate()),
-                    )
-                    .child(
-                        switch(&theme, enabled)
-                            .id(toggle_id)
-                            .cursor_pointer()
-                            .on_click(move |_, window, cx| {
-                                (on_toggle)(id.clone(), !enabled, window, cx)
-                            }),
-                    )
-            });
-            el.child(card(&theme).children(rows))
+            el.child(card(&theme).children(feature_rows(&theme, features, &self.on_toggle)))
         })
     }
+}
+
+fn feature_rows(
+    theme: &Theme,
+    features: Vec<ExperimentalFeature>,
+    on_toggle: &Rc<dyn Fn(String, bool, &mut Window, &mut App) + 'static>,
+) -> impl Iterator<Item = gpui::Div> {
+    let theme = theme.clone();
+    let on_toggle = on_toggle.clone();
+    features
+        .into_iter()
+        .enumerate()
+        .map(move |(index, feature)| {
+            let on_toggle = on_toggle.clone();
+            let enabled = feature.enabled;
+            let toggle_id = ElementId::from(format!("feature-toggle-{}", feature.id));
+            let id = feature.id;
+
+            row(&theme, index)
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .gap(px(2.0))
+                        .child(
+                            div()
+                                .text_size(px(13.5))
+                                .font_weight(gpui::FontWeight::MEDIUM)
+                                .child(feature.name),
+                        )
+                        .child(note(&theme, feature.description).truncate()),
+                )
+                .child(
+                    switch(&theme, enabled)
+                        .id(toggle_id)
+                        .cursor_pointer()
+                        .on_click(move |_, window, cx| {
+                            (on_toggle)(id.clone(), !enabled, window, cx)
+                        }),
+                )
+        })
 }

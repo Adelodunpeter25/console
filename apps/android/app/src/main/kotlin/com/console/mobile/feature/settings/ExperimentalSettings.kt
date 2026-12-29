@@ -19,6 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -127,6 +128,29 @@ fun ExperimentalSettings(onBack: () -> Unit) {
                         fontSize = 14.sp,
                         modifier = Modifier.padding(horizontal = 12.dp).padding(top = 8.dp),
                     )
+                    var showSaved by remember { mutableStateOf(AppContainer.preferencesStore.showSavedCopies) }
+                    Text(
+                        "This device",
+                        color = NewTheme.TextSecondary,
+                        fontSize = 13.sp,
+                        modifier = Modifier.padding(horizontal = 12.dp).padding(top = 16.dp),
+                    )
+                    SectionCard {
+                        FeatureRow(
+                            feature =
+                                ExperimentalFeature(
+                                    id = "showSavedCopies",
+                                    name = "Show saved chats while loading",
+                                    description = "Shows the chat lists and chats saved last time until the server answers. They can be out of date.",
+                                    enabled = showSaved,
+                                ),
+                            busy = false,
+                            onEnabled = {
+                                AppContainer.preferencesStore.showSavedCopies = it
+                                showSaved = it
+                            },
+                        )
+                    }
                     state?.error?.let { Banner(it, modifier = Modifier.padding(top = 16.dp)) }
                     val features = state?.features
                     if (features != null) {
