@@ -54,6 +54,17 @@ pub fn set_shows_saved_copies(on: bool) {
     if let Err(error) = result {
         log::warn!("Could not save the saved-copies choice: {error}");
     }
+    if !on {
+        // Nothing is kept on disk while off, so a stale copy from before
+        // cannot be painted or delta-fetched after a relaunch. The chats
+        // in memory stay: reopening one this session still downloads only
+        // what changed. Dropping the folder must go through the background
+        // thread, or a save queued just before this would rewrite it.
+        let directory = root();
+        run_in_background(Box::new(move || {
+            let _ = fs::remove_dir_all(&directory);
+        }));
+    }
 }
 
 /// Part of the path: a layout this build cannot read is simply not found.
@@ -169,6 +180,9 @@ pub(super) fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 }
 
 fn save_json<T: Serialize + Send + 'static>(server_id: &str, name: &str, value: T) {
+    if !shows_saved_copies() {
+        return;
+    }
     let path = server_directory(server_id).join(name);
     run_in_background(Box::new(move || {
         let written = serde_json::to_vec(&value)
@@ -195,12 +209,18 @@ pub fn save_catalog(server_id: &str, catalog: SavedCatalog) {
 /// The model catalog a server last sent. Reads the disk: call it off the UI
 /// thread.
 pub fn load_catalog(server_id: &str) -> Option<SavedCatalog> {
+    if !shows_saved_copies() {
+        return None;
+    }
     let bytes = fs::read(server_directory(server_id).join("catalog.json")).ok()?;
     serde_json::from_slice(&bytes).ok()
 }
 
 /// The lists a server last sent. Reads the disk: call it off the UI thread.
 pub fn load_lists(server_id: &str) -> (Option<Vec<SessionListItem>>, Option<Vec<ProjectInfo>>) {
+    if !shows_saved_copies() {
+        return (None, None);
+    }
     let directory = server_directory(server_id);
     let sessions = fs::read(directory.join("sessions.json"))
         .ok()
@@ -243,6 +263,12 @@ pub fn save_chat(server_id: &str, session_id: &str, body: Vec<u8>) {
             total -= chats.remove(0).body.len();
         }
     }
+    // Remembered in memory either way, so reopening this chat this session
+    // still downloads only what changed. Written to disk only while saved
+    // copies are on.
+    if !shows_saved_copies() {
+        return;
+    }
     let path = chat_path(server_id, session_id);
     run_in_background(Box::new(move || {
         if let Err(error) = write_private(&path, &body) {
@@ -260,13 +286,19 @@ pub fn chat_body(server_id: &str, session_id: &str) -> Option<Arc<Vec<u8>>> {
         .map(|chat| chat.body.clone());
     match in_memory {
         Some(body) => Some(body),
-        None => Some(Arc::new(fs::read(chat_path(server_id, session_id)).ok()?)),
+        None => shows_saved_copies()
+            .then(|| fs::read(chat_path(server_id, session_id)).ok())
+            .flatten()
+            .map(Arc::new),
     }
 }
 
 /// The saved copy of a chat. Reads the disk and decodes: call it off the UI
 /// thread.
 pub fn load_chat(server_id: &str, session_id: &str) -> Option<SessionBootstrapResponse> {
+    if !shows_saved_copies() {
+        return None;
+    }
     let body = chat_body(server_id, session_id)?;
     let mut bootstrap = SessionService::decode_bootstrap(&body)
         .ok()

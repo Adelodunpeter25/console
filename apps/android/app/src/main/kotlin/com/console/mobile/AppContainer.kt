@@ -367,7 +367,7 @@ object AppContainer {
             .start(app)
         savedCopies =
             com.console.mobile.data.local
-                .SavedCopies(app)
+                .SavedCopies(app) { preferencesStore.showSavedCopies }
         sessionImageCache =
             com.console.mobile.data.local
                 .SessionImageCache(app)

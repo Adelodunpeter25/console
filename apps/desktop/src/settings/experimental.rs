@@ -134,8 +134,8 @@ impl ExperimentalTabState {
             features: self.features.clone(),
             device_features: vec![ExperimentalFeature {
                 id: SAVED_COPIES.to_string(),
-                name: "Show saved chats while loading".to_string(),
-                description: "Shows the chat lists and chats saved last time until the server answers. They can be out of date.".to_string(),
+                name: "Keep copies of chats on this device".to_string(),
+                description: "Keeps the chat lists and opened chats on this device so they show instantly and only changes download. While off nothing is kept between launches, and reopening a chat this session still downloads only what changed.".to_string(),
                 enabled: crate::persistence::cache::shows_saved_copies(),
             }],
             loading: self.loading || self.client.is_none(),

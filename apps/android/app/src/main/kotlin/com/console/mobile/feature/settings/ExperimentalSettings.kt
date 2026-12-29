@@ -196,14 +196,15 @@ fun ExperimentalSettings(onBack: () -> Unit) {
                             feature =
                                 ExperimentalFeature(
                                     id = "showSavedCopies",
-                                    name = "Show saved chats while loading",
-                                    description = "Shows the chat lists and chats saved last time until the server answers. They can be out of date.",
+                                    name = "Keep copies of chats on this device",
+                                    description = "Keeps the chat lists and opened chats on this device so they show instantly and only changes download. While off nothing is kept between launches, and reopening a chat this session still downloads only what changed.",
                                     enabled = showSaved,
                                 ),
                             pending = false,
                             onEnabled = {
                                 AppContainer.preferencesStore.showSavedCopies = it
                                 showSaved = it
+                                if (!it) AppContainer.savedCopies.clearCopies()
                             },
                         )
                     }
