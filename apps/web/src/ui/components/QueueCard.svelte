@@ -1,7 +1,10 @@
 <script lang="ts">
 	import { ArrowUp, Paperclip, Pencil, Trash2 } from "@lucide/svelte";
 	import type { QueuedPrompt } from "$lib/index.ts";
+	import { resolveDisplay } from "$lib/core/types/agent.ts";
+	import { mentionKind } from "$lib/shared/composer/mentions.ts";
 	import { splitMentions } from "../utils/mentions.ts";
+	import MentionIcon from "./MentionIcon.svelte";
 
 	let {
 		prompt,
@@ -10,18 +13,28 @@
 		onsteer,
 	}: { prompt: QueuedPrompt; onedit: () => void; ondelete: () => void; onsteer: () => void } = $props();
 
-	// One line: cut at the first line break or the character limit, as the desktop does.
-	const preview = $derived.by(() => {
-		const text = (prompt.displayText || prompt.prompt).trimStart();
-		const firstEnd = text.includes("\n") ? text.indexOf("\n") : text.length;
-		const more = text.slice(firstEnd).trim().length > 0;
+	// One line, as the desktop cuts it: at the first line break or the character limit. The chips inside
+	// it stay; one that would be cut through goes.
+	const shown = $derived.by(() => {
+		const resolved = resolveDisplay(prompt.prompt, prompt.contextFiles);
+		const text = prompt.displayText || resolved.displayText;
+		const offset = text.length - text.trimStart().length;
+		const trimmed = text.slice(offset);
+		const firstEnd = trimmed.includes("\n") ? trimmed.indexOf("\n") : trimmed.length;
+		const more = trimmed.slice(firstEnd).trim().length > 0;
+		const chars = [...trimmed.slice(0, firstEnd)];
 		const limit = more ? 70 : 90;
-		const chars = [...text.slice(0, firstEnd)];
-		const cut = chars.length > limit;
-		const shown = chars.slice(0, limit).join("").trimEnd();
-		return cut || more ? `${shown}...` : shown;
+		const cutAt = chars.length > limit ? chars.slice(0, limit).join("").length : firstEnd;
+		const line = trimmed.slice(0, cutAt).trimEnd();
+		const mentions = resolved.mentions
+			.filter((m) => !("kind" in m && m.kind === "file_comment") && m.start >= offset && m.end - offset <= line.length)
+			.map((m) => ({ ...m, start: m.start - offset, end: m.end - offset }));
+		return { text: cutAt < firstEnd || more ? `${line}...` : line, mentions };
 	});
-	const segments = $derived(splitMentions(preview, []));
+	const segments = $derived(splitMentions(shown.text, shown.mentions));
+
+	const chipName = (path: string, label: string) =>
+		mentionKind(path) === "file" || mentionKind(path) === "image" ? label : label.slice(1);
 	const extra = $derived(Math.max(prompt.attachments.length - 1, 0));
 </script>
 
@@ -31,7 +44,7 @@
 			<span class="thumb"><Paperclip size={11} /></span>
 			{#if extra}<span class="more">+{extra}</span>{/if}
 		{/if}
-		<span class="text">{#each segments as segment, index (index)}{segment.type === "text" ? segment.text : segment.label}{/each}</span>
+		<span class="text">{#each segments as segment, index (index)}{#if segment.type === "chip"}<span class="chip"><MentionIcon path={segment.path} size={11} /><span class="label">{chipName(segment.path, segment.label)}</span></span>{:else}{segment.text}{/if}{/each}</span>
 	</div>
 	<div class="actions">
 		<button type="button" title="Edit prompt" aria-label="Edit prompt" onclick={onedit}><Pencil size={12} /></button>
@@ -84,6 +97,28 @@
 		text-overflow: ellipsis;
 		font-size: 13px;
 		line-height: 18px;
+	}
+
+	.chip {
+		display: inline-flex;
+		vertical-align: bottom;
+		align-items: center;
+		gap: 4px;
+		max-width: 100%;
+		padding: 0 6px;
+		border: 1px solid rgba(226, 121, 91, 0.28);
+		border-radius: 4px;
+		background: rgba(226, 121, 91, 0.1);
+		font-size: 12.5px;
+		line-height: 16px;
+		color: var(--accent);
+	}
+
+	.label {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 	}
 
 	.actions {
