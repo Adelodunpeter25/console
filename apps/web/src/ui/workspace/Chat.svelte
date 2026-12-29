@@ -1,9 +1,9 @@
 <script lang="ts">
 	import type { ChatController, ServerHandle } from "$lib/index.ts";
 	import Composer from "../composer/Composer.svelte";
+	import PillRow from "../composer/PillRow.svelte";
 	import ChatTranscript from "../transcript/ChatTranscript.svelte";
 	import { provideChat } from "../utils/chat-context.ts";
-	import { windowShortcuts } from "../utils/shortcuts.ts";
 
 	let {
 		chat,
@@ -14,17 +14,15 @@
 
 	let input = $state<HTMLTextAreaElement>();
 
-	$effect(() =>
-		windowShortcuts({
-			Escape: () => {
-				if (chat.run.get().status !== "idle" && !document.querySelector("[role=listbox]")) void chat.abort();
-			},
-			"$mod+Shift+L": (event) => {
-				event.preventDefault();
-				input?.focus();
-			},
-		}),
-	);
+
+	function edit(value: string) {
+		const area = input;
+		if (!area) return;
+		const caret = chat.composer.replace(0, area.value.length, value);
+		area.value = chat.composer.state.get().text;
+		area.focus();
+		area.setSelectionRange(caret, caret);
+	}
 
 	// The chat and server never change under a mounted view; the pane remounts it for another chat.
 	// svelte-ignore state_referenced_locally
@@ -41,16 +39,23 @@
 				// The server could not fork; the chat stays as it is.
 			}
 		},
-		cite: (text) => {
+		cite: (quote) => {
 			const area = input;
 			if (!area) return;
-			const caret = chat.composer.paste(text, area.value.length);
+			// On its own line when text already stands before the caret.
+			const caret = area.selectionStart ?? area.value.length;
+			const lead = caret > 0 && area.value[caret - 1] !== "\n" ? "\n" : "";
+			const after = chat.composer.replace(caret, caret, lead + quote);
 			area.value = chat.composer.state.get().text;
 			area.focus();
-			area.setSelectionRange(caret, caret);
+			area.setSelectionRange(after, after);
 		},
 	});
 </script>
 
-<ChatTranscript {chat} />
+{#snippet pills()}
+	<PillRow {chat} onedit={edit} />
+{/snippet}
+
+<ChatTranscript {chat} {pills} />
 <Composer {chat} catalog={handle.catalog} bind:inputRef={input} />

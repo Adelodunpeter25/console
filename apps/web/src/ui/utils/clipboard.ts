@@ -15,10 +15,13 @@ export async function copyText(text: string): Promise<boolean> {
 	}
 }
 
-/** The words of a reply with the markdown marks left in, for Reply and Copy. */
-export const quoted = (text: string) =>
-	text
-		.trim()
-		.split("\n")
-		.map((line) => `> ${line}`)
-		.join("\n") + "\n\n";
+/**
+ * A selection as a quote for the composer: each non-empty line gets `> `, and a blank
+ * line follows for the reply. Blank lines inside stay unquoted. Nothing for blank text.
+ */
+export function citeQuote(selected: string): string | undefined {
+	const trimmed = selected.trim();
+	if (!trimmed) return undefined;
+	const lines = trimmed.split(/\r?\n/).map((line) => (line.trim() ? `> ${line.trimEnd()}\n` : "\n"));
+	return `${lines.join("")}\n`;
+}
