@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { app } from "../app.ts";
-	import { PanelLeft } from "@lucide/svelte";
+	import Icon from "./components/Icon.svelte";
 	import IconButton from "./components/IconButton.svelte";
 	import NewChatCard from "./components/NewChatCard.svelte";
 	import Sidebar from "./sidebar/Sidebar.svelte";
@@ -77,7 +77,7 @@
 		onsignout={() => app.account.signOut()}
 	/>
 	{:else}
-		<span class="reveal"><IconButton icon={PanelLeft} label="Show sidebar" onclick={() => layout.setSidebarHidden(false)} /></span>
+		<span class="reveal"><IconButton icon="panel-left" label="Show sidebar" onclick={() => layout.setSidebarHidden(false)} /></span>
 	{/if}
 	<Pane
 		{view}

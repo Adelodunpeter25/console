@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Brain } from "@lucide/svelte";
+	import Icon from "./Icon.svelte";
 	import Disclosure from "./Disclosure.svelte";
 	import Markdown from "./Markdown.svelte";
 
@@ -12,7 +12,7 @@
 </script>
 
 <Disclosure bind:open glyphSize={12}>
-	{#snippet glyph()}<span class="brain"><Brain size={12} /></span>{/snippet}
+	{#snippet glyph()}<span class="brain"><Icon name="brain" size={12} /></span>{/snippet}
 	{#snippet header()}
 		<span class="label">{streaming ? "Thinking" : "Thought"}</span>
 		{#if !open && preview}<span class="preview">{preview}</span>{/if}

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Check, ChevronRight, Folder, ListFilter, Search, Server } from "@lucide/svelte";
+	import Icon from "../components/Icon.svelte";
 	import { DropdownMenu } from "bits-ui";
 	import type { ServerEntry } from "$lib/index.ts";
 	import { SERVER_LOOK } from "../utils/server-status.ts";
@@ -55,7 +55,7 @@
 <DropdownMenu.Root onOpenChange={(open) => !open && (find = "")}>
 	<DropdownMenu.Trigger class="menu-trigger">
 		<span class={["filter", selected.length && "counted"]} title="Filter">
-			<ListFilter size={16} />
+			<Icon name="filter" size={16} />
 			{#if selected.length}<span class="count">{selected.length}</span>{/if}
 		</span>
 	</DropdownMenu.Trigger>
@@ -64,10 +64,10 @@
 			{#if servers.length > 1}
 				<DropdownMenu.Sub>
 					<DropdownMenu.SubTrigger class="item">
-						<span class="glyph"><Server size={14} /></span>
+						<span class="glyph"><Icon name="server" size={14} /></span>
 						<span class="label">Server</span>
 						<span class="value">{server?.name || "Unnamed server"}</span>
-						<ChevronRight size={12} />
+						<Icon name="chevron-right" size={12} />
 					</DropdownMenu.SubTrigger>
 					<DropdownMenu.Portal>
 						<DropdownMenu.SubContent class="menu filter-panel" collisionPadding={8} sideOffset={4}>
@@ -75,7 +75,7 @@
 								<DropdownMenu.Item class="item" onSelect={() => onserver(entry.id)}>
 									<span class="dot" style:background={SERVER_LOOK[entry.status].color}></span>
 									<span class="label">{entry.name || "Unnamed server"}{entry.status === "offline" ? " (unreachable)" : ""}</span>
-									{#if entry.id === serverId}<span class="tick"><Check size={13} /></span>{/if}
+									{#if entry.id === serverId}<span class="tick"><Icon name="check" size={13} /></span>{/if}
 								</DropdownMenu.Item>
 							{/each}
 						</DropdownMenu.SubContent>
@@ -85,32 +85,32 @@
 			{#if showProjects}
 				<DropdownMenu.Sub>
 					<DropdownMenu.SubTrigger class="item">
-						<span class="glyph"><Folder size={14} /></span>
+						<span class="glyph"><Icon name="folder" size={14} /></span>
 						<span class="label">Project</span>
 						<span class="value">{projectValue}</span>
-						<ChevronRight size={12} />
+						<Icon name="chevron-right" size={12} />
 					</DropdownMenu.SubTrigger>
 					<DropdownMenu.Portal>
 						<DropdownMenu.SubContent class="menu filter-panel" collisionPadding={8} sideOffset={4}>
 							<label class="find">
-								<Search size={13} />
+								<Icon name="search" size={13} />
 								<input bind:value={find} placeholder="Search" aria-label="Search projects" onkeydown={(event) => event.stopPropagation()} />
 							</label>
 							<div class="list">
 								<DropdownMenu.Item class="item" onSelect={() => onproject()}>
 									<span class="label">All projects</span>
-									{#if selected.length === 0}<span class="tick"><Check size={13} /></span>{/if}
+									{#if selected.length === 0}<span class="tick"><Icon name="check" size={13} /></span>{/if}
 								</DropdownMenu.Item>
 								{#if hasGeneral && (!query || "general".includes(query))}
 									<DropdownMenu.Item class="item" closeOnSelect={false} onSelect={(event) => keep(event, () => onproject(generalKey))}>
 										<span class="label">General</span>
-										{#if selected.includes(generalKey)}<span class="tick"><Check size={13} /></span>{/if}
+										{#if selected.includes(generalKey)}<span class="tick"><Icon name="check" size={13} /></span>{/if}
 									</DropdownMenu.Item>
 								{/if}
 								{#each visible as project (project.id)}
 									<DropdownMenu.Item class="item" closeOnSelect={false} onSelect={(event) => keep(event, () => onproject(project.id))}>
 										<span class="label">{project.name}</span>
-										{#if selected.includes(project.id)}<span class="tick"><Check size={13} /></span>{/if}
+										{#if selected.includes(project.id)}<span class="tick"><Icon name="check" size={13} /></span>{/if}
 									</DropdownMenu.Item>
 								{/each}
 							</div>

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Bot, Check } from "@lucide/svelte";
+	import Icon from "./Icon.svelte";
 	import type { PendingQuestion } from "$lib/index.ts";
 	import Markdown from "./Markdown.svelte";
 
@@ -45,7 +45,7 @@
 
 <div class="card">
 	<div class="ask">
-		<span class="bot"><Bot size={14} /></span>
+		<span class="bot"><Icon name="bot" size={14} /></span>
 		<div class="question"><Markdown text={question.question} /></div>
 	</div>
 
@@ -54,7 +54,7 @@
 			{#each options as option (option)}
 				<button type="button" class={["option", picked.includes(option) && "on"]} onclick={() => toggle(option)}>
 					<span class={["mark", multi && "square", picked.includes(option) && "checked"]}>
-						{#if picked.includes(option)}<Check size={9} />{/if}
+						{#if picked.includes(option)}<Icon name="check" size={9} />{/if}
 					</span>
 					<span class="option-text"><Markdown text={option} /></span>
 				</button>

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { RowStatus } from "$lib/shared/session-groups.ts";
+	import Icon from "./Icon.svelte";
 	import { STATUS_LOOK } from "../utils/row-status.ts";
 
 	let { status, settled = false }: { status: RowStatus; settled?: boolean } = $props();
@@ -10,7 +11,7 @@
 <span class="slot" title={look?.label ?? (settled ? "Settled" : "Idle")}>
 	{#if look}
 		<span class={["icon", look.spin && "spin"]} style:color={look.color}>
-			<look.icon size={look.size} />
+			<Icon name={look.icon} size={look.size} />
 		</span>
 	{:else}
 		<span class="dot"></span>

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { ArrowDown, List } from "@lucide/svelte";
+	import Icon from "./Icon.svelte";
 	import type { SessionPrompt } from "$lib/index.ts";
 	import { formatTimeAgo } from "$lib/shared/time.ts";
 
@@ -67,12 +67,12 @@
 	{#if shown}
 		<div class="pill">
 			<button type="button" class={["end", both && "left"]} title="Jump to prompt" aria-label="Jump to prompt" onclick={toggle}>
-				<List size={14} />
+				<Icon name="list" size={14} />
 			</button>
 			{#if both}
 				<span class="rule"></span>
 				<button type="button" class="end right" title="Scroll to bottom" aria-label="Scroll to bottom" onclick={ondown}>
-					<ArrowDown size={14} />
+					<Icon name="arrow-down" size={14} />
 				</button>
 			{/if}
 		</div>

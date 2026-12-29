@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { GitFork } from "@lucide/svelte";
+	import Icon from "./Icon.svelte";
 	import { formatMessageTime } from "$lib/shared/time.ts";
 	import { useChat } from "../utils/chat-context.ts";
 	import ActionButton from "./ActionButton.svelte";
@@ -29,7 +29,7 @@
 	{#if createdAt}<span class="meta">{formatMessageTime(createdAt)}</span>{/if}
 	{#if rate}<span class="meta">{rate}</span>{/if}
 	{#if messageId && chat?.fork}
-		<ActionButton icon={GitFork} label="Fork from this message" onclick={() => chat.fork?.(messageId)} />
+		<ActionButton icon="fork" label="Fork from this message" onclick={() => chat.fork?.(messageId)} />
 	{/if}
 	<CopyButton {text} />
 </div>

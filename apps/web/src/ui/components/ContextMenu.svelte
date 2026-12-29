@@ -3,7 +3,7 @@
 
 	export type MenuItem = {
 		label: string;
-		icon?: Component<{ size?: number }>;
+		icon?: string;
 		/** Shown beside the label, e.g. `Mod+C`. */
 		shortcut?: string;
 		danger?: boolean;
@@ -16,7 +16,7 @@
 </script>
 
 <script lang="ts">
-	import { ChevronRight } from "@lucide/svelte";
+	import Icon from "./Icon.svelte";
 	import { ContextMenu } from "bits-ui";
 	import type { Snippet } from "svelte";
 	import Kbd from "./Kbd.svelte";
@@ -44,15 +44,15 @@
 				{:else if entry.sub}
 					<ContextMenu.Sub>
 						<ContextMenu.SubTrigger class="item">
-							<span class="glyph">{#if entry.icon}<entry.icon size={14} />{/if}</span>
+							<span class="glyph">{#if entry.icon}<Icon name={entry.icon} size={14} />{/if}</span>
 							<span class="label">{entry.label}</span>
-							<ChevronRight size={12} />
+							<Icon name="chevron-right" size={12} />
 						</ContextMenu.SubTrigger>
 						<ContextMenu.Portal>
 							<ContextMenu.SubContent class="menu" collisionPadding={8} sideOffset={4}>
 								{#each entry.sub as item (item.label)}
 									<ContextMenu.Item class="item" onSelect={item.onselect}>
-										<span class="glyph">{#if item.icon}<item.icon size={14} />{/if}</span>
+										<span class="glyph">{#if item.icon}<Icon name={item.icon} size={14} />{/if}</span>
 										<span class="label">{item.label}</span>
 									</ContextMenu.Item>
 								{/each}
@@ -66,7 +66,7 @@
 						onSelect={entry.onselect}
 					>
 						<span class="glyph">
-							{#if entry.icon}<entry.icon size={14} />{/if}
+							{#if entry.icon}<Icon name={entry.icon} size={14} />{/if}
 						</span>
 						<span class="label">{entry.label}</span>
 						{#if entry.shortcut}<Kbd keys={entry.shortcut} />{/if}

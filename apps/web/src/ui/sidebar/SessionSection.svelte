@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { ArrowUp, Check, Clock, Copy, Eye, Mail, Pencil, Pin, Trash2 } from "@lucide/svelte";
+	import Icon from "../components/Icon.svelte";
 	import type { SessionRow, SidebarSection, Sessions } from "$lib/index.ts";
 	import ContextMenu, { type MenuEntry } from "../components/ContextMenu.svelte";
 	import GroupHeader from "../components/GroupHeader.svelte";
@@ -56,22 +56,22 @@
 		const snoozed = (session.snoozedUntil ?? 0) > Date.now();
 		const { id } = session;
 		return [
-			{ label: pinned ? "Unpin" : "Pin", icon: Pin, shortcut: "Mod+Shift+P", onselect: () => sessions.pin(id, !pinned) },
-			{ label: "Rename", icon: Pencil, onselect: () => (renaming = id) },
+			{ label: pinned ? "Unpin" : "Pin", icon: "pin", shortcut: "Mod+Shift+P", onselect: () => sessions.pin(id, !pinned) },
+			{ label: "Rename", icon: "pencil", onselect: () => (renaming = id) },
 			...(readAction === "mark_read"
-				? [{ label: "Mark as read", icon: Eye, onselect: () => sessions.markRead(id) }]
+				? [{ label: "Mark as read", icon: "eye", onselect: () => sessions.markRead(id) }]
 				: readAction === "mark_unread"
-					? [{ label: "Mark as unread", icon: Mail, onselect: () => sessions.markUnread(id) }]
+					? [{ label: "Mark as unread", icon: "mail-unread", onselect: () => sessions.markUnread(id) }]
 					: []),
 			"separator",
 			...(snoozed
-				? [{ label: "Unsnooze", icon: Clock, onselect: () => sessions.unsnooze(id) }]
+				? [{ label: "Unsnooze", icon: "clock", onselect: () => sessions.unsnooze(id) }]
 				: settled
 					? []
 					: [
 							{
 								label: "Snooze",
-								icon: Clock,
+								icon: "clock",
 								onselect: () => {},
 								sub: [
 									{ label: "30 minutes", onselect: () => sessions.snooze(id, later(30)) },
@@ -84,16 +84,16 @@
 						]),
 			{
 				label: settled ? "Move to Active" : "Settle",
-				icon: settled ? ArrowUp : Check,
+				icon: settled ? "arrow-up" : "check",
 				shortcut: "Mod+Shift+S",
 				onselect: () => (settled ? sessions.unsettle(id) : sessions.settle(id)),
 			},
 			"separator",
-			{ label: "Copy session ID", icon: Copy, onselect: () => copyText(id) },
+			{ label: "Copy session ID", icon: "copy", onselect: () => copyText(id) },
 			"separator",
 			{
 				label: "Delete",
-				icon: Trash2,
+				icon: "trash-bin-minimalistic",
 				shortcut: "Mod+Shift+D",
 				danger: true,
 				onselect: () => {

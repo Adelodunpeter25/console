@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { ImageOff } from "@lucide/svelte";
+	import Icon from "./Icon.svelte";
 	import { useChat } from "../utils/chat-context.ts";
 	import { useMediaUrl } from "../utils/media-source.svelte.ts";
 
@@ -14,7 +14,7 @@
 </script>
 
 {#if source.failed}
-	<span class="missing"><ImageOff size={14} /> {alt || "Image unavailable"}</span>
+	<span class="missing"><Icon name="gallery" size={14} /> {alt || "Image unavailable"}</span>
 {:else if source.url}
 	<button type="button" class="image" onclick={() => source.url && onpreview?.(source.url)}>
 		<img src={source.url} {alt} loading="lazy" />

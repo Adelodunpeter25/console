@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Copy, Reply } from "@lucide/svelte";
+	import Icon from "./Icon.svelte";
 	import { useChat } from "../utils/chat-context.ts";
 	import { citeQuote, copyText } from "../utils/clipboard.ts";
 	import { windowShortcuts } from "../utils/shortcuts.ts";
@@ -69,11 +69,11 @@
 	<div class="bar" style:left="{spot.x}px" style:top="{spot.y}px" role="toolbar" aria-label="Selection">
 		{#if chat?.cite}
 			<button type="button" title="Reply  r" aria-label="Reply" onmousedown={(e) => e.preventDefault()} onclick={reply}>
-				<Reply size={12} />
+				<Icon name="reply" size={12} />
 			</button>
 		{/if}
 		<button type="button" title="Copy  c" aria-label="Copy" onmousedown={(e) => e.preventDefault()} onclick={copy}>
-			<Copy size={12} />
+			<Icon name="copy" size={12} />
 		</button>
 	</div>
 {/if}

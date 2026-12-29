@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { ChevronLeft, ChevronRight } from "@lucide/svelte";
+	import Icon from "./Icon.svelte";
 	import { useChat } from "../utils/chat-context.ts";
 	import { useMediaUrl } from "../utils/media-source.svelte.ts";
 	import { baseName } from "$lib/shared/path.ts";
@@ -25,11 +25,11 @@
 		{#if pages && pages > 1}
 			<span class="pager">
 				<button type="button" aria-label="Previous page" disabled={page <= 1} onclick={() => (page -= 1)}>
-					<ChevronLeft size={14} />
+					<Icon name="chevron-left" size={14} />
 				</button>
 				<span>{page} / {pages}</span>
 				<button type="button" aria-label="Next page" disabled={page >= pages} onclick={() => (page += 1)}>
-					<ChevronRight size={14} />
+					<Icon name="chevron-right" size={14} />
 				</button>
 			</span>
 		{/if}

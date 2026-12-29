@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Download, FileText, Globe } from "@lucide/svelte";
+	import Icon from "./Icon.svelte";
 	import { DropdownMenu } from "bits-ui";
 	import { baseName } from "$lib/shared/path.ts";
 	import type { ChatContext } from "../utils/chat-context.ts";
@@ -37,16 +37,16 @@
 		<DropdownMenu.Content class="menu" customAnchor={point} side="bottom" align="start" collisionPadding={8}>
 			{#if isHtml}
 				<DropdownMenu.Item class="item" onSelect={() => show(chat.client.fs.htmlUrl(path))}>
-					<span class="glyph"><Globe size={14} /></span><span class="label">Open in browser</span>
+					<span class="glyph"><Icon name="globe" size={14} /></span><span class="label">Open in browser</span>
 				</DropdownMenu.Item>
 			{:else}
 				<DropdownMenu.Item class="item" disabled={!mediaKindOf(path)} onSelect={() => show(chat.client.fs.mediaUrl(path))}>
-					<span class="glyph"><FileText size={14} /></span><span class="label">Open</span>
+					<span class="glyph"><Icon name="open-file" size={14} /></span><span class="label">Open</span>
 				</DropdownMenu.Item>
 			{/if}
 			<DropdownMenu.Separator class="separator" />
 			<DropdownMenu.Item class="item" onSelect={save}>
-				<span class="glyph"><Download size={14} /></span><span class="label">Download</span>
+				<span class="glyph"><Icon name="download" size={14} /></span><span class="label">Download</span>
 			</DropdownMenu.Item>
 		</DropdownMenu.Content>
 	</DropdownMenu.Portal>

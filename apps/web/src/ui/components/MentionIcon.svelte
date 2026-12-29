@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Folder, LoaderCircle, MessageCircle, Sparkles, TriangleAlert, X } from "@lucide/svelte";
+	import Icon from "./Icon.svelte";
 	import { mentionKind } from "$lib/shared/composer/mentions.ts";
 	import FileIcon from "./FileIcon.svelte";
 	import ProviderIcon from "./ProviderIcon.svelte";
@@ -18,14 +18,14 @@
 </script>
 
 <span class="icon" style:width="{size}px" style:height="{size}px">
-	{#if hovered}<span class="text"><X {size} /></span>
-	{:else if status === "uploading"}<span class="spin"><LoaderCircle {size} /></span>
-	{:else if status === "failed"}<span class="failed"><TriangleAlert {size} /></span>
-	{:else if kind === "skill"}<span class="accent"><Sparkles {size} /></span>
-	{:else if kind === "chat"}<span class="accent"><MessageCircle {size} /></span>
+	{#if hovered}<span class="text"><Icon name="x" {size} /></span>
+	{:else if status === "uploading"}<span class="spin"><Icon name="loader-circle" {size} /></span>
+	{:else if status === "failed"}<span class="failed"><Icon name="triangle-alert" {size} /></span>
+	{:else if kind === "skill"}<span class="accent"><Icon name="sparkle" {size} /></span>
+	{:else if kind === "chat"}<span class="accent"><Icon name="chat-round-line" {size} /></span>
 	{:else if kind === "image"}<FileIcon path="image.png" {size} />
 	{:else if kind === "model"}<span style:color={providerColor(provider) ?? "var(--text)"}><ProviderIcon {provider} {size} /></span>
-	{:else if path.endsWith("/")}<span class="accent"><Folder {size} /></span>
+	{:else if path.endsWith("/")}<span class="accent"><Icon name="folder" {size} /></span>
 	{:else}<FileIcon {path} {size} />{/if}
 </span>
 

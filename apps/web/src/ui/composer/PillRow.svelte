@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { ArrowLeft, ArrowUp, Bot, Pencil, Terminal, X } from "@lucide/svelte";
+	import Icon from "../components/Icon.svelte";
 	import type { ChatController } from "$lib/index.ts";
 	import ChangesPill from "../components/ChangesPill.svelte";
 	import ContextMenu, { type MenuEntry } from "../components/ContextMenu.svelte";
@@ -34,8 +34,8 @@
 	const chosen = $derived(agents.find((a) => a.id === picked));
 
 	const chipMenu = (text: string): MenuEntry[] => [
-		{ label: "Send", icon: ArrowUp, onselect: () => chat.sendText(text) },
-		{ label: "Edit Before Sending", icon: Pencil, onselect: () => onedit(text) },
+		{ label: "Send", icon: "arrow-up", onselect: () => chat.sendText(text) },
+		{ label: "Edit Before Sending", icon: "pencil", onselect: () => onedit(text) },
 	];
 </script>
 
@@ -44,14 +44,14 @@
 		{#if drawable && summary}<ChangesPill {summary} />{/if}
 
 		{#if agents.length}
-			<PillPopover icon={Bot} title="SUBAGENTS" counter={String(agents.length)}>
+			<PillPopover icon="bot" title="SUBAGENTS" counter={String(agents.length)}>
 				{#snippet trigger()}
-					<Pill><span class={["glyph", agentRunning && "lit"]}><Bot size={13} /></span>{agents.length} {agents.length === 1 ? "subagent" : "subagents"}</Pill>
+					<Pill><span class={["glyph", agentRunning && "lit"]}><Icon name="bot" size={13} /></span>{agents.length} {agents.length === 1 ? "subagent" : "subagents"}</Pill>
 				{/snippet}
 				{#if chosen}
 					<div class="detail">
-						<button type="button" class="back" onclick={() => (picked = undefined)}><ArrowLeft size={12} />{chosen.name || "Subagent"}</button>
-						<span class={["state", chosen.status === "running" ? "run" : chosen.status === "completed" ? "ok" : "bad"]}><Bot size={12} />{statusLabel(chosen.status)}</span>
+						<button type="button" class="back" onclick={() => (picked = undefined)}><Icon name="arrow-left" size={12} />{chosen.name || "Subagent"}</button>
+						<span class={["state", chosen.status === "running" ? "run" : chosen.status === "completed" ? "ok" : "bad"]}><Icon name="bot" size={12} />{statusLabel(chosen.status)}</span>
 						<span class="label">PROMPT</span>
 						<p>{chosen.prompt.trim() || "(No prompt)"}</p>
 						{#if chosen.error?.trim()}<span class="label bad">ERROR</span><p class="bad">{chosen.error}</p>{/if}
@@ -59,7 +59,7 @@
 				{:else}
 					{#each agents as agent (agent.id)}
 						<button type="button" class="item" onclick={() => (picked = agent.id)}>
-							<span class={["glyph", agent.status === "running" ? "lit" : agent.status !== "completed" && "bad"]}><Bot size={13} /></span>
+							<span class={["glyph", agent.status === "running" ? "lit" : agent.status !== "completed" && "bad"]}><Icon name="bot" size={13} /></span>
 							<span class="name">{agent.name || "Subagent"}</span>
 							<span class={["status", agent.status !== "running" && agent.status !== "completed" && "bad"]}>{statusLabel(agent.status)}</span>
 						</button>
@@ -69,14 +69,14 @@
 		{/if}
 
 		{#if shells.length}
-			<PillPopover icon={Terminal} title="SHELLS" counter={String(shells.length)}>
+			<PillPopover icon="terminal" title="SHELLS" counter={String(shells.length)}>
 				{#snippet trigger()}
-					<Pill><span class="glyph lit"><Terminal size={13} /></span>{shells.length} {shells.length === 1 ? "shell" : "shells"}</Pill>
+					<Pill><span class="glyph lit"><Icon name="terminal" size={13} /></span>{shells.length} {shells.length === 1 ? "shell" : "shells"}</Pill>
 				{/snippet}
 				{#each shells as shell (shell.id)}
 					<div class="item static">
 						<span class="name mono">{shell.metadata.command ?? shell.summary ?? shell.id}</span>
-						<button type="button" class="stop" aria-label="Stop shell" onclick={() => chat.cancelBackgroundWork(shell.id)}><X size={12} /></button>
+						<button type="button" class="stop" aria-label="Stop shell" onclick={() => chat.cancelBackgroundWork(shell.id)}><Icon name="x" size={12} /></button>
 					</div>
 				{/each}
 			</PillPopover>
@@ -85,7 +85,7 @@
 		{#each chips as chip, index (index)}
 			<ContextMenu items={() => chipMenu(chip.prompt)}>
 				<button type="button" class="chip" onpointerenter={(event) => hover(event, chip.label)} onpointerleave={() => (hovering = undefined)} onclick={() => chat.sendText(chip.prompt)}>
-					<span class="badge"><ArrowUp size={12} /></span>
+					<span class="badge"><Icon name="arrow-up" size={12} /></span>
 					<span class="chip-text">{chip.label}</span>
 				</button>
 			</ContextMenu>
@@ -95,7 +95,7 @@
 
 {#if hovering}
 	<span class="chip float" style:left="{hovering.left}px" style:top="{hovering.top}px" style:min-width="{hovering.width}px">
-		<span class="badge"><ArrowUp size={12} /></span>
+		<span class="badge"><Icon name="arrow-up" size={12} /></span>
 		<span class="chip-text">{hovering.label}</span>
 	</span>
 {/if}

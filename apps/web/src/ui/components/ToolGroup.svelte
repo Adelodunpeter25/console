@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { CircleCheck, CircleX, LoaderCircle } from "@lucide/svelte";
+	import Icon from "./Icon.svelte";
 	import type { ToolCall, ToolResult } from "$lib/index.ts";
 	import { toolIcon } from "../utils/tool-icon.ts";
 	import Disclosure from "./Disclosure.svelte";
@@ -15,7 +15,7 @@
 	let open = $state(false);
 
 	const first = $derived(entries[0].call);
-	const Icon = $derived(toolIcon(first.icon));
+	const glyphName = $derived(toolIcon(first.icon));
 	const failed = $derived(entries.some(({ result }) => result?.isError));
 	const complete = $derived(entries.every(({ result }) => result));
 	const isScript = $derived(first.icon === "code");
@@ -25,16 +25,16 @@
 	<Disclosure bind:open>
 		{#snippet glyph()}
 			<span class="glyph">
-				{#if isScript}<FileIcon iconKey="javascript" size={13} />{:else}<Icon size={13} />{/if}
+				{#if isScript}<FileIcon iconKey="javascript" size={13} />{:else}<Icon name={glyphName} size={13} />{/if}
 			</span>
 		{/snippet}
 		{#snippet header()}
 			<span class="label">{first.label}</span>
 			<span class="count">· {entries.length} calls</span>
 			<span class="status">
-				{#if failed}<span class="failed" title="Failed"><CircleX size={13} /></span>
-				{:else if !complete}<span class="spin" title="Running"><LoaderCircle size={13} /></span>
-				{:else}<span class="done" title="Done"><CircleCheck size={13} /></span>{/if}
+				{#if failed}<span class="failed" title="Failed"><Icon name="circle-x" size={13} /></span>
+				{:else if !complete}<span class="spin" title="Running"><Icon name="loader-circle" size={13} /></span>
+				{:else}<span class="done" title="Done"><Icon name="circle-check" size={13} /></span>{/if}
 			</span>
 		{/snippet}
 		<div class="calls">

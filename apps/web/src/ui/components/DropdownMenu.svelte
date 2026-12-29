@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Check } from "@lucide/svelte";
+	import Icon from "./Icon.svelte";
 	import { DropdownMenu } from "bits-ui";
 	import type { Snippet } from "svelte";
 
@@ -35,7 +35,7 @@
 						<span class="glyph">{@render choice.icon?.()}</span>
 						<span class="label">{choice.label}</span>
 						{#if choice.hint}<span class="hint">{choice.hint}</span>{/if}
-						<span class="tick">{#if choice.value === selected}<Check size={13} />{/if}</span>
+						<span class="tick">{#if choice.value === selected}<Icon name="check" size={13} />{/if}</span>
 					</DropdownMenu.Item>
 				{/each}
 			</div>

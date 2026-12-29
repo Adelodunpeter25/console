@@ -1,12 +1,12 @@
 <script lang="ts">
-	import { CircleAlert } from "@lucide/svelte";
+	import Icon from "./Icon.svelte";
 	import type { Snippet } from "svelte";
 
 	let { children }: { children: Snippet } = $props();
 </script>
 
 <p class="error" role="alert">
-	<CircleAlert size={14} />
+	<Icon name="alert" size={14} />
 	{@render children()}
 </p>
 

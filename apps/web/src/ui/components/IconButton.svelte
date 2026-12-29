@@ -1,15 +1,15 @@
 <script lang="ts">
-	import type { Component } from "svelte";
+	import Icon from "./Icon.svelte";
 
 	let {
-		icon: Icon,
+		icon,
 		label,
 		onclick,
-	}: { icon: Component<{ size?: number }>; label: string; onclick: () => void } = $props();
+	}: { icon: string; label: string; onclick: () => void } = $props();
 </script>
 
 <button type="button" class="button" aria-label={label} title={label} {onclick}>
-	<Icon size={16} />
+	<Icon name={icon} size={16} />
 </button>
 
 <style>

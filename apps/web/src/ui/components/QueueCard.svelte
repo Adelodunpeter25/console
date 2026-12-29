@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { ArrowUp, Paperclip, Pencil, Trash2 } from "@lucide/svelte";
+	import Icon from "./Icon.svelte";
 	import type { QueuedPrompt } from "$lib/index.ts";
 	import { resolveDisplay } from "$lib/core/types/agent.ts";
 	import { mentionKind } from "$lib/shared/composer/mentions.ts";
@@ -41,15 +41,15 @@
 <div class="card">
 	<div class="lead">
 		{#if prompt.attachments.length}
-			<span class="thumb"><Paperclip size={11} /></span>
+			<span class="thumb"><Icon name="paperclip" size={11} /></span>
 			{#if extra}<span class="more">+{extra}</span>{/if}
 		{/if}
 		<span class="text">{#each segments as segment, index (index)}{#if segment.type === "chip"}<span class="chip"><MentionIcon path={segment.path} size={11} /><span class="label">{chipName(segment.path, segment.label)}</span></span>{:else}{segment.text}{/if}{/each}</span>
 	</div>
 	<div class="actions">
-		<button type="button" title="Edit prompt" aria-label="Edit prompt" onclick={onedit}><Pencil size={12} /></button>
-		<button type="button" title="Delete prompt" aria-label="Delete prompt" onclick={ondelete}><Trash2 size={12} /></button>
-		<button type="button" title="Send now" aria-label="Send now" onclick={onsteer}><ArrowUp size={12} /></button>
+		<button type="button" title="Edit prompt" aria-label="Edit prompt" onclick={onedit}><Icon name="pencil" size={12} /></button>
+		<button type="button" title="Delete prompt" aria-label="Delete prompt" onclick={ondelete}><Icon name="trash-bin-minimalistic" size={12} /></button>
+		<button type="button" title="Send now" aria-label="Send now" onclick={onsteer}><Icon name="arrow-up" size={12} /></button>
 	</div>
 </div>
 

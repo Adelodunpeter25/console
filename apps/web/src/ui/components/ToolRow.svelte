@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { CircleCheck, CircleX, LoaderCircle } from "@lucide/svelte";
+	import Icon from "./Icon.svelte";
 	import type { ToolCall, ToolResult } from "$lib/index.ts";
 	import { TOOL_KIND } from "$lib/core/types/agent.ts";
 	import { argumentPath, resultText } from "$lib/shared/tool.ts";
@@ -27,7 +27,7 @@
 	const isRead = $derived((call.kindFlags & TOOL_KIND.read) !== 0);
 	const isSubagent = $derived((call.kindFlags & TOOL_KIND.subagent) !== 0);
 
-	const Icon = $derived(toolIcon(call.icon));
+	const glyphName = $derived(toolIcon(call.icon));
 	const failed = $derived(result?.isError ?? false);
 	const path = $derived((call.kindFlags & TOOL_KIND.fileTarget) !== 0 ? argumentPath(call.arguments) : undefined);
 	// A code script is drawn as a JavaScript file, in color.
@@ -56,7 +56,7 @@
 		<span class="glyph">
 			{#if isScript}<FileIcon iconKey="javascript" size={13} />
 			{:else if path}<FileIcon {path} size={13} />
-			{:else}<Icon size={13} />{/if}
+			{:else}<Icon name={glyphName} size={13} />{/if}
 		</span>
 	{/snippet}
 	{#snippet header()}
@@ -65,11 +65,11 @@
 		{#if changes.length}<span class="counts"><span class="plus">+{added}</span><span class="minus">-{removed}</span></span>{/if}
 		<span class="status">
 			{#if failed}
-				<span class="failed" title="Failed"><CircleX size={13} /></span>
+				<span class="failed" title="Failed"><Icon name="circle-x" size={13} /></span>
 			{:else if !result}
-				<span class="spin" title="Running"><LoaderCircle size={13} /></span>
+				<span class="spin" title="Running"><Icon name="loader-circle" size={13} /></span>
 			{:else}
-				<span class="done" title="Done"><CircleCheck size={13} /></span>
+				<span class="done" title="Done"><Icon name="circle-check" size={13} /></span>
 			{/if}
 		</span>
 	{/snippet}

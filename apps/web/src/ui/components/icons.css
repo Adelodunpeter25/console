@@ -1,0 +1,10 @@
+/* Every icon is one of the desktop's SVG files, painted in the text colour through a mask. */
+.ui-icon {
+	display: inline-block;
+	flex: none;
+	width: var(--size, 1em);
+	height: var(--size, 1em);
+	background: currentColor;
+	mask: var(--icon) center / contain no-repeat;
+	-webkit-mask: var(--icon) center / contain no-repeat;
+}

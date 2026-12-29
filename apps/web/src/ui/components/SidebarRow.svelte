@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Box, CalendarDays, GitBranch, Pencil, Zap } from "@lucide/svelte";
+	import Icon from "./Icon.svelte";
 	import type { RowStatus } from "$lib/shared/session-groups.ts";
 	import StatusIcon from "./StatusIcon.svelte";
 
@@ -73,16 +73,16 @@
 			{/if}
 			{#if automation || webhook}
 				<span class="scheduled" title={automation && webhook ? "Active automation & webhook" : automation ? "Scheduled automation" : "Active webhook subscription"}>
-					{#if automation}<CalendarDays size={12} />{:else}<Zap size={12} />{/if}
+					{#if automation}<Icon name="calendar" size={12} />{:else}<Icon name="zap" size={12} />{/if}
 				</span>
 			{/if}
 			{#if draft}
-				<span class="draft" title="Unsent draft"><Pencil size={12} /></span>
+				<span class="draft" title="Unsent draft"><Icon name="pencil" size={12} /></span>
 			{/if}
 		</span>
 		{#if checkout}
 			<span class="checkout">
-				{#if checkout.box}<Box size={11} />{:else}<GitBranch size={11} />{/if}
+				{#if checkout.box}<Icon name="box" size={11} />{:else}<Icon name="git-branch" size={11} />{/if}
 				<span class="where">{checkout.label}</span>
 			</span>
 		{/if}

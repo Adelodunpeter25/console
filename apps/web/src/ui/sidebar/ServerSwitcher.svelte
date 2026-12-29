@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { ChevronsUpDown } from "@lucide/svelte";
+	import Icon from "../components/Icon.svelte";
 	import type { ServerEntry } from "$lib/index.ts";
 	import StatusDot from "../components/StatusDot.svelte";
 	import { SERVER_LOOK } from "../utils/server-status.ts";
@@ -25,7 +25,7 @@
 			<option value={server.id}>{server.name || "Unnamed server"}</option>
 		{/each}
 	</select>
-	<span class="chevron"><ChevronsUpDown size={14} /></span>
+	<span class="chevron"><Icon name="chevrons-up-down" size={14} /></span>
 </label>
 
 <style>

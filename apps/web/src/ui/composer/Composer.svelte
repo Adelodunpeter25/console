@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Paperclip, Plus } from "@lucide/svelte";
+	import Icon from "../components/Icon.svelte";
 	import { type Catalog, type ChatController, thinkingLevelLabel } from "$lib/index.ts";
 	import { formatModelName } from "$lib/shared/format.ts";
 	import { detectTrigger } from "$lib/shared/composer/trigger.ts";
@@ -305,7 +305,7 @@
 
 				<div class="bar">
 					<button type="button" class="attach" aria-label="Attach files" title="Attach files" onclick={() => picker?.click()}>
-						<Plus size={13} />
+						<Icon name="plus" size={13} />
 					</button>
 					<input bind:this={picker} type="file" multiple hidden onchange={(e) => { void attach(e.currentTarget.files ?? []); e.currentTarget.value = ""; }} />
 

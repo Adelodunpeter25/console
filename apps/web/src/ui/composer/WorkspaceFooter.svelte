@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Folder, GitBranch, Lock, X } from "@lucide/svelte";
+	import Icon from "../components/Icon.svelte";
 	import type { Branch, ChatController, ServerHandle } from "$lib/index.ts";
 	import { errorText } from "$lib/core/errors.ts";
 	import { baseName } from "$lib/shared/path.ts";
@@ -95,12 +95,12 @@
 <div class="footer">
 	<div class="bar">
 		{#if locked}
-			<span class="chip disabled" title="A chat keeps its project once it has begun"><Lock size={11} /><span class="label">{projectLabel}</span></span>
+			<span class="chip disabled" title="A chat keeps its project once it has begun"><Icon name="lock" size={11} /><span class="label">{projectLabel}</span></span>
 		{:else}
 			<DropdownMenu heading="Project" choices={projectChoices} selected={session?.projectId ?? ""} onchoose={chooseProject}>
 				{#snippet trigger({ open })}
 					<span class={["chip", open && "open"]}>
-						{#if project}<Folder size={11} />{:else}<X size={11} />{/if}
+						{#if project}<Icon name="folder" size={11} />{:else}<Icon name="x" size={11} />{/if}
 						<span class="label">{projectLabel}</span>
 					</span>
 				{/snippet}
@@ -109,11 +109,11 @@
 		{#if branchEnabled}
 			<DropdownMenu heading="Branch" choices={branchChoices} selected={current} onchoose={checkout}>
 				{#snippet trigger({ open })}
-					<span class={["chip", open && "open"]}><GitBranch size={11} /><span class="label">{branchLabel}</span></span>
+					<span class={["chip", open && "open"]}><Icon name="git-branch" size={11} /><span class="label">{branchLabel}</span></span>
 				{/snippet}
 			</DropdownMenu>
 		{:else}
-			<span class="chip disabled"><GitBranch size={11} /><span class="label">{branchLabel}</span></span>
+			<span class="chip disabled"><Icon name="git-branch" size={11} /><span class="label">{branchLabel}</span></span>
 		{/if}
 		{#if failure}<span class="failure" role="alert">{failure}</span>{/if}
 		<span class="spacer"></span>
@@ -166,7 +166,7 @@
 		background: transparent;
 	}
 
-	.chip :global(svg) {
+	.chip :global(.ui-icon) {
 		flex: none;
 		color: var(--text-tertiary);
 	}

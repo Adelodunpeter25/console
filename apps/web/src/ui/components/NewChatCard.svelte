@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Box, Folder, GitBranch, Plus, X } from "@lucide/svelte";
+	import Icon from "./Icon.svelte";
 	import { type ServerHandle, thinkingLevelLabel } from "$lib/index.ts";
 	import { type ComposerMention, mentionKind } from "$lib/shared/composer/mentions.ts";
 	import { detectTrigger } from "$lib/shared/composer/trigger.ts";
@@ -252,19 +252,19 @@
 			<DropdownMenu heading="Project" side="bottom" choices={projectChoices} selected={now?.projectId ?? ""} onchoose={(value) => chat.chooseProject(value || undefined)}>
 				{#snippet trigger({ open })}
 					<MenuChip label={project?.name ?? "No project"} selected={open} height={28}>
-						{#snippet icon()}{#if project}<Folder size={13} />{:else}<X size={13} />{/if}{/snippet}
+						{#snippet icon()}{#if project}<Icon name="folder" size={13} />{:else}<Icon name="x" size={13} />{/if}{/snippet}
 					</MenuChip>
 				{/snippet}
 			</DropdownMenu>
 			{#if project}
 				<button type="button" class={["plain", now?.box && "on"]} onclick={() => chat.toggleBox()} aria-pressed={now?.box}>
-					<Box size={13} /> Own box
+					<Icon name="box" size={13} /> Own box
 				</button>
 				{#if !now?.box}
 					<DropdownMenu side="bottom" choices={branchChoices} selected={branchSelected} onchoose={pickBranch}>
 						{#snippet trigger({ open })}
 							<MenuChip label={branchLabel} selected={open} height={28}>
-								{#snippet icon()}<GitBranch size={13} />{/snippet}
+								{#snippet icon()}<Icon name="git-branch" size={13} />{/snippet}
 							</MenuChip>
 						{/snippet}
 					</DropdownMenu>
@@ -272,7 +272,7 @@
 						<DropdownMenu side="bottom" heading="Cut from" choices={baseChoices} selected={now.worktreeBase} onchoose={(value) => chat.chooseWorktreeBase(value)}>
 							{#snippet trigger({ open })}
 								<MenuChip label={now.worktreeBase || "Cut from default"} selected={open} height={28}>
-									{#snippet icon()}<GitBranch size={13} />{/snippet}
+									{#snippet icon()}<Icon name="git-branch" size={13} />{/snippet}
 								</MenuChip>
 							{/snippet}
 						</DropdownMenu>
@@ -314,7 +314,7 @@
 		{#if now?.error}<p class="error" role="alert">{now.error}</p>{/if}
 
 		<div class="footer">
-			<button type="button" class="attach" aria-label="Attach files" title="Attach files" onclick={() => picker?.click()}><Plus size={13} /></button>
+			<button type="button" class="attach" aria-label="Attach files" title="Attach files" onclick={() => picker?.click()}><Icon name="plus" size={13} /></button>
 			<input bind:this={picker} type="file" multiple hidden onchange={(e) => { void attach(e.currentTarget.files ?? []); e.currentTarget.value = ""; }} />
 			<ModelPicker catalog={handle.catalog} selected={now?.model} onchoose={(model) => chat.chooseModel(model)} />
 			{#if levels.length}

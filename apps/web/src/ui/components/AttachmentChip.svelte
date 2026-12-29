@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { LoaderCircle, TriangleAlert, X } from "@lucide/svelte";
+	import Icon from "./Icon.svelte";
 	import type { Snippet } from "svelte";
 
 	let {
@@ -11,12 +11,12 @@
 </script>
 
 <span class={["chip", status]}>
-	{#if status === "uploading"}<span class="spin"><LoaderCircle size={12} /></span>
-	{:else if status === "failed"}<TriangleAlert size={12} />
+	{#if status === "uploading"}<span class="spin"><Icon name="loader-circle" size={12} /></span>
+	{:else if status === "failed"}<Icon name="triangle-alert" size={12} />
 	{:else}{@render icon?.()}{/if}
 	<span class="label">{label}</span>
 	{#if onremove}
-		<button type="button" aria-label="Remove {label}" onclick={onremove}><X size={10} /></button>
+		<button type="button" aria-label="Remove {label}" onclick={onremove}><Icon name="x" size={10} /></button>
 	{/if}
 </span>
 

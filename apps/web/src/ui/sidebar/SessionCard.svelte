@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Box, Folder, GitBranch } from "@lucide/svelte";
+	import Icon from "../components/Icon.svelte";
 	import type { SessionRow } from "$lib/index.ts";
 	import { formatTimeAgo } from "$lib/shared/time.ts";
 	import StatusIcon from "../components/StatusIcon.svelte";
@@ -48,14 +48,14 @@
 		{#if project === "No Project"}
 			<span class="none">No Project</span>
 		{:else}
-			<span class="value"><Folder size={13} /><span class="text">{project}</span></span>
+			<span class="value"><Icon name="folder" size={13} /><span class="text">{project}</span></span>
 		{/if}
 	</div>
 	{#if branch || box}
 		<div class="line">
 			<span class="key">{branch ? "Branch" : "Box"}</span>
 			<span class="value">
-				{#if branch}<GitBranch size={13} />{:else}<Box size={13} />{/if}
+				{#if branch}<Icon name="git-branch" size={13} />{:else}<Icon name="box" size={13} />{/if}
 				<span class="text">{branch ? `${branch} (worktree)` : box}</span>
 			</span>
 		</div>
@@ -64,7 +64,7 @@
 		<span class="key">Status</span>
 		<span class="value">
 			{#if look}
-				<span class={["mark", look.spin && "spin"]} style:color={look.color}><look.icon size={14} /></span>
+				<span class={["mark", look.spin && "spin"]} style:color={look.color}><Icon name={look.icon} size={14} /></span>
 			{:else}
 				<span class={["dot", !settled && "ghost"]}></span>
 			{/if}
@@ -133,7 +133,7 @@
 		color: var(--text-secondary);
 	}
 
-	.value :global(svg) {
+	.value :global(.ui-icon) {
 		flex: none;
 		color: var(--text-tertiary);
 	}
@@ -159,11 +159,7 @@
 		justify-content: center;
 	}
 
-	.mark :global(svg) {
-		color: inherit;
-	}
-
-	.spin {
+		.spin {
 		animation: turn 1s linear infinite;
 	}
 

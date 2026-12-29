@@ -1,10 +1,9 @@
 <script lang="ts">
-	import { Bell, CalendarDays, Sparkles, Zap } from "@lucide/svelte";
+	import Icon from "./Icon.svelte";
 	import type { UserMessage } from "$lib/index.ts";
 	import { splitMentions } from "../utils/mentions.ts";
 	import { useChat } from "../utils/chat-context.ts";
 	import { mentionKind } from "$lib/shared/composer/mentions.ts";
-	import { Crosshair } from "@lucide/svelte";
 	import { formatSelectorLabel } from "$lib/shared/format.ts";
 	import { baseName } from "$lib/shared/path.ts";
 	import { previewable } from "$lib/shared/composer/previewable.ts";
@@ -111,7 +110,7 @@
 			{#if pick.picture}
 				<button type="button" class="thumb" aria-label="Preview the picked element" onclick={() => pick.picture && onpreview?.(pick.picture)}><img src={pick.picture} alt="" /></button>
 			{/if}
-			<span class="chip" title={pick.title}><Crosshair size={11} /><span class="label">{pick.label}</span></span>
+			<span class="chip" title={pick.title}><Icon name="inspector" size={11} /><span class="label">{pick.label}</span></span>
 		</div>
 	{/each}
 	{#if from}
@@ -120,7 +119,7 @@
 			{#if message.sourceProvider}
 				<span style:color={providerColor(message.sourceProvider)}><ProviderIcon provider={message.sourceProvider} size={14} /></span>
 			{:else}
-				<Sparkles size={14} />
+				<Icon name="sparkle" size={14} />
 			{/if}
 			<span class="from-title">{from}</span>
 		</div>
@@ -133,7 +132,7 @@
 		</div>
 	{/if}
 	{#if message.displayText.trim()}
-		<div class="bubble" data-selectable>{#if message.approvalMode === "plan-mode"}<PlanStripes radius={11} />{/if}{#if badge}<div class="badge">{#if badge.icon === "calendar"}<CalendarDays size={11.5} />{:else if badge.icon === "zap"}<Zap size={11.5} />{:else}<Bell size={11.5} />{/if}<span>{badge.label}</span></div>{/if}<div class="body" style:max-height={folded ? `${FOLDED_LINES * LINE_PX}px` : undefined}>{#each segments as segment, index (index)}{#if segment.type === "chip"}<span class="chip" role="presentation" onpointerenter={(event) => over(event, segment.path)} onpointerleave={() => hover.chip(undefined)} onclick={() => openImage(segment.path)}><MentionIcon path={segment.path} size={11} /><span class="label">{chipName(segment.path, segment.label)}</span></span>{:else}{segment.text}{/if}{/each}</div>
+		<div class="bubble" data-selectable>{#if message.approvalMode === "plan-mode"}<PlanStripes radius={11} />{/if}{#if badge}<div class="badge">{#if badge.icon === "calendar"}<Icon name="calendar" size={11.5} />{:else if badge.icon === "zap"}<Icon name="zap" size={11.5} />{:else}<Icon name="bell" size={11.5} />{/if}<span>{badge.label}</span></div>{/if}<div class="body" style:max-height={folded ? `${FOLDED_LINES * LINE_PX}px` : undefined}>{#each segments as segment, index (index)}{#if segment.type === "chip"}<span class="chip" role="presentation" onpointerenter={(event) => over(event, segment.path)} onpointerleave={() => hover.chip(undefined)} onclick={() => openImage(segment.path)}><MentionIcon path={segment.path} size={11} /><span class="label">{chipName(segment.path, segment.label)}</span></span>{:else}{segment.text}{/if}{/each}</div>
 			{#if foldable}
 				<button type="button" class="toggle" onclick={() => (expanded = !expanded)}>{expanded ? "Show less" : "Show more"}</button>
 			{/if}

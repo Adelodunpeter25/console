@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Search, Star } from "@lucide/svelte";
+	import Icon from "./Icon.svelte";
 	import { Popover } from "bits-ui";
 	import type { Catalog, SelectedModel } from "$lib/index.ts";
 	import { formatContextWindow, formatModelName } from "$lib/shared/format.ts";
@@ -97,7 +97,7 @@
 		<Popover.Content class="picker" side="top" align="start" sideOffset={6} collisionPadding={8} onOpenAutoFocus={(e) => e.preventDefault()}>
 			<div class="rail">
 				<button type="button" class={["tab", activeTab === "favorites" && "on"]} aria-label="Favorites" onclick={() => ((tab = "favorites"), (highlight = undefined))}>
-					<Star size={16} />
+					<Icon name="star" size={16} />
 				</button>
 				<span class="divider"></span>
 				{#each list as provider (provider.name)}
@@ -108,7 +108,7 @@
 			</div>
 			<div class="main">
 				<div class="search">
-					<Search size={13} />
+					<Icon name="search" size={13} />
 					<input bind:this={search} bind:value={query} placeholder="Search models" aria-label="Search models" onkeydown={key} oninput={() => (highlight = undefined)} />
 				</div>
 				<div class="rows" role="listbox">
@@ -122,7 +122,7 @@
 								</span>
 							</span>
 							<button type="button" class={["star", isFavorite(provider.name, model.id) && "fav"]} aria-label="Favorite" onclick={(e) => { e.stopPropagation(); void catalog.setFavorite({ provider: provider.name, modelId: model.id }, !isFavorite(provider.name, model.id)); }}>
-								<Star size={13} fill={isFavorite(provider.name, model.id) ? "currentColor" : "none"} />
+								<Icon name={isFavorite(provider.name, model.id) ? "star-filled" : "star"} size={13} />
 							</button>
 						</div>
 					{:else}

@@ -1,18 +1,19 @@
 <script lang="ts">
 	import { Popover } from "bits-ui";
-	import type { Component, Snippet } from "svelte";
+	import type { Snippet } from "svelte";
+	import Icon from "./Icon.svelte";
 
 	/** A pill that opens a 300px card above itself, with an icon title and a counter in its header. */
 	let {
 		trigger,
-		icon: Icon,
+		icon,
 		title,
 		counter,
 		children,
 		open = $bindable(false),
 	}: {
 		trigger: Snippet;
-		icon: Component<{ size?: number }>;
+		icon: string;
 		title: string;
 		counter: string;
 		children: Snippet;
@@ -25,7 +26,7 @@
 	<Popover.Portal>
 		<Popover.Content class="pill-card" side="top" align="start" sideOffset={6} collisionPadding={8}>
 			<div class="head">
-				<span class="title"><Icon size={12} />{title}</span>
+				<span class="title"><Icon name={icon} size={12} />{title}</span>
 				<span class="counter">{counter}</span>
 			</div>
 			<div class="rows">{@render children()}</div>

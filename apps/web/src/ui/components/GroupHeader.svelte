@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { ChevronDown, Plus } from "@lucide/svelte";
+	import Icon from "./Icon.svelte";
 
 	let {
 		label,
@@ -21,12 +21,12 @@
 
 <div class={["header", dim && "dim"]}>
 	<button type="button" class="toggle" aria-expanded={!collapsed} onclick={ontoggle}>
-		<span class={["chevron", collapsed && "folded"]}><ChevronDown size={12} /></span>
+		<span class={["chevron", collapsed && "folded"]}><Icon name="chevron-down" size={12} /></span>
 		<span class="label">{label}</span>
 		<span class="count">{count}</span>
 	</button>
 	{#if onadd}
-		<button type="button" class="add" aria-label="New chat" title="New chat" onclick={onadd}><Plus size={14} /></button>
+		<button type="button" class="add" aria-label="New chat" title="New chat" onclick={onadd}><Icon name="plus" size={14} /></button>
 	{/if}
 </div>
 

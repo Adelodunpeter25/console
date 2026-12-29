@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { ChevronDown, ListFilter, PanelLeft, Search, SquarePen, X } from "@lucide/svelte";
+	import Icon from "../components/Icon.svelte";
 	import type { ServerEntry, SidebarModel } from "$lib/index.ts";
 	import type { Sessions } from "$lib/index.ts";
 	import BrandMark from "../components/BrandMark.svelte";
@@ -95,7 +95,7 @@
 		<BrandMark size={22} />
 		<span class="brand">Console</span>
 		<span class="spacer"></span>
-		<IconButton icon={PanelLeft} label="Hide sidebar" onclick={onhide} />
+		<IconButton icon="panel-left" label="Hide sidebar" onclick={onhide} />
 	</div>
 
 	<ServerSwitcher {servers} selectedId={serverId} onselect={onselectserver} />
@@ -103,7 +103,7 @@
 	<div class="actions">
 		{#if searching}
 			<div class="finder">
-				<Search size={16} />
+				<Icon name="search" size={16} />
 				<input
 					bind:this={field}
 					bind:value={query}
@@ -111,10 +111,10 @@
 					aria-label="Search chats"
 					onkeydown={(event) => event.key === "Escape" && stopSearch()}
 				/>
-				<button type="button" class="clear" aria-label={query ? "Clear search" : "Close search"} title={query ? "Clear search" : "Close search (Esc)"} onclick={stopSearch}><X size={12} /></button>
+				<button type="button" class="clear" aria-label={query ? "Clear search" : "Close search"} title={query ? "Clear search" : "Close search (Esc)"} onclick={stopSearch}><Icon name="x" size={12} /></button>
 			</div>
 		{:else}
-			<button type="button" class="search" onclick={startSearch}><Search size={16} /><span>Search</span></button>
+			<button type="button" class="search" onclick={startSearch}><Icon name="search" size={16} /><span>Search</span></button>
 			<FilterMenu
 				{servers}
 				{serverId}
@@ -125,7 +125,7 @@
 				onserver={onselectserver}
 				onproject={filterBy}
 			/>
-			<IconButton icon={SquarePen} label="New chat" onclick={() => onnew()} />
+			<IconButton icon="compose" label="New chat" onclick={() => onnew()} />
 		{/if}
 	</div>
 
@@ -160,7 +160,7 @@
 		{:else if sessions}
 			<button type="button" class="workspaces" aria-expanded={!toggles.isCollapsed("workspaces", false)} onclick={() => toggles.toggle("workspaces", false)}>
 				<span class="wlabel">My workspaces</span>
-				<span class={["chevron", toggles.isCollapsed("workspaces", false) && "folded"]}><ChevronDown size={13} /></span>
+				<span class={["chevron", toggles.isCollapsed("workspaces", false) && "folded"]}><Icon name="chevron-down" size={13} /></span>
 			</button>
 			{#if !toggles.isCollapsed("workspaces", false)}
 				{#each shown.sections as section (section.key)}

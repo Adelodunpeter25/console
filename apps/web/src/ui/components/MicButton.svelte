@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { LoaderCircle, Mic, Square, X } from "@lucide/svelte";
+	import Icon from "./Icon.svelte";
 	import type { Composer, Dictation } from "$lib/index.ts";
 	import { useReadable } from "../utils/use-readable.svelte.ts";
 
@@ -29,7 +29,7 @@
 	{#if mic.recording || mic.transcribing}
 		<span class="take">
 			{#if mic.recording}
-				<button type="button" class="cancel" aria-label="Cancel recording" onclick={() => dictation.cancel()}><X size={10} /></button>
+				<button type="button" class="cancel" aria-label="Cancel recording" onclick={() => dictation.cancel()}><Icon name="x" size={10} /></button>
 			{/if}
 			{#if mic.levels.length}
 				<span class={["wave", mic.transcribing && "frozen"]} aria-hidden="true">
@@ -40,10 +40,10 @@
 			{/if}
 			{#if mic.recording}
 				<button type="button" class="stop" aria-label="Stop and transcribe" onclick={toggle}>
-					<Square size={13} fill="currentColor" />{clock(mic.elapsedSecs)}
+					<Icon name="stop-filled" size={13} />{clock(mic.elapsedSecs)}
 				</button>
 			{:else}
-				<span class="busy" aria-label="Transcribing"><LoaderCircle size={13} /></span>
+				<span class="busy" aria-label="Transcribing"><Icon name="loader-circle" size={13} /></span>
 			{/if}
 		</span>
 	{:else}
@@ -55,13 +55,13 @@
 			title={mic.enabled ? "Dictate" : "Set up Speech to Text in Settings › Providers"}
 			onclick={toggle}
 		>
-			<Mic size={13} />
+			<Icon name="mic" size={13} />
 		</button>
 	{/if}
 	{#if mic.error}
 		<span class="error">
 			{mic.error}
-			<button type="button" aria-label="Dismiss" onclick={dictation.dismissError}><X size={9} /></button>
+			<button type="button" aria-label="Dismiss" onclick={dictation.dismissError}><Icon name="x" size={9} /></button>
 		</span>
 	{/if}
 {/if}

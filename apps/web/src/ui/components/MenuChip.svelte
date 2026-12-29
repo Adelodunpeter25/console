@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { ChevronDown } from "@lucide/svelte";
+	import Icon from "./Icon.svelte";
 	import type { Snippet } from "svelte";
 
 	let {
@@ -14,7 +14,7 @@
 <button type="button" class={["chip", selected && "selected"]} style:height="{height}px" {...rest}>
 	{@render icon?.()}
 	<span class="label">{label}</span>
-	<ChevronDown size={12} />
+	<Icon name="chevron-down" size={12} />
 </button>
 
 <style>

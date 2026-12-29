@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Folder, MessageCircle } from "@lucide/svelte";
+	import Icon from "./Icon.svelte";
 	import type { Suggestion } from "$lib/index.ts";
 	import { formatModelName } from "$lib/shared/format.ts";
 	import FileIcon from "./FileIcon.svelte";
@@ -41,7 +41,7 @@
 				<span class="name">{item.command.name}</span>
 				{#if item.command.description}<span class="description">{item.command.description}</span>{/if}
 			{:else if item.kind === "chat"}
-				<span class="glyph"><MessageCircle size={13} /></span>
+				<span class="glyph"><Icon name="chat-round-line" size={13} /></span>
 				<span class="name grow">{item.session.title}</span>
 			{:else if item.kind === "model"}
 				<span class="glyph" style:color={providerColor(item.model.provider)}><ProviderIcon provider={item.model.provider} size={13} /></span>
@@ -49,7 +49,7 @@
 				<span class="detail">{item.model.provider} · {formatModelName(item.model.id)}</span>
 			{:else}
 				<span class="glyph">
-					{#if item.file.isDir}<Folder size={13} />{:else}<FileIcon path={item.file.relativePath || item.file.absolutePath} size={13} />{/if}
+					{#if item.file.isDir}<Icon name="folder" size={13} />{:else}<FileIcon path={item.file.relativePath || item.file.absolutePath} size={13} />{/if}
 				</span>
 				<span class="path grow">{item.file.relativePath || item.file.absolutePath}</span>
 			{/if}

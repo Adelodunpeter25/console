@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Globe } from "@lucide/svelte";
+	import Icon from "./Icon.svelte";
 	import type { ToolResult } from "$lib/index.ts";
 	import { baseName } from "$lib/shared/path.ts";
 	import { useChat } from "../utils/chat-context.ts";
@@ -58,7 +58,7 @@
 	}
 </script>
 
-<EmbedCard icon={Globe} {title}>
+<EmbedCard icon="globe" {title}>
 	{#snippet actions()}
 		<button type="button" onclick={() => (expanded = !expanded)}>{expanded ? "Collapse" : "Expand"}</button>
 		<button type="button" onclick={openInBrowser}>Open in browser</button>

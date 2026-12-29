@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { LogOut } from "@lucide/svelte";
+	import Icon from "../components/Icon.svelte";
 	import Avatar from "../components/Avatar.svelte";
 	import IconButton from "../components/IconButton.svelte";
 	import { initialOf } from "../utils/initials.ts";
@@ -17,7 +17,7 @@
 		<div class="name">{name || email}</div>
 		{#if name}<div class="email">{email}</div>{/if}
 	</div>
-	<IconButton icon={LogOut} label="Sign out" onclick={onsignout} />
+	<IconButton icon="logout-2" label="Sign out" onclick={onsignout} />
 </div>
 
 <style>

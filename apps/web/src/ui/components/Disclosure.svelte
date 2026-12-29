@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { ChevronRight, ChevronUp } from "@lucide/svelte";
+	import Icon from "./Icon.svelte";
 	import type { Snippet } from "svelte";
 
 	/**
@@ -20,12 +20,12 @@
 		{#if glyph}
 			<span class="swap" style:width="{glyphSize}px" style:height="{glyphSize}px">
 				<span class="shown">{@render glyph()}</span>
-				<span class="chevron">{#if open}<ChevronUp size={glyphSize} />{:else}<ChevronRight size={glyphSize} />{/if}</span>
+				<span class="chevron">{#if open}<Icon name="chevron-up" size={glyphSize} />{:else}<Icon name="chevron-right" size={glyphSize} />{/if}</span>
 			</span>
 		{/if}
 		{@render header()}
 		{#if !glyph}
-			<span class="after">{#if open}<ChevronUp size={12} />{:else}<ChevronRight size={12} />{/if}</span>
+			<span class="after">{#if open}<Icon name="chevron-up" size={12} />{:else}<Icon name="chevron-right" size={12} />{/if}</span>
 		{/if}
 	</button>
 	{#if open}

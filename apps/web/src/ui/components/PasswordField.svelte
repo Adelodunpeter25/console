@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Eye, EyeOff } from "@lucide/svelte";
+	import Icon from "./Icon.svelte";
 	import type { HTMLInputAttributes } from "svelte/elements";
 	import TextField from "./TextField.svelte";
 
@@ -20,7 +20,7 @@
 			aria-label={visible ? "Hide password" : "Show password"}
 			onclick={() => (visible = !visible)}
 		>
-			{#if visible}<EyeOff size={16} />{:else}<Eye size={16} />{/if}
+			{#if visible}<Icon name="eye-off" size={16} />{:else}<Icon name="eye" size={16} />{/if}
 		</button>
 	{/snippet}
 </TextField>

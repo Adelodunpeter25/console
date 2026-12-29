@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { X } from "@lucide/svelte";
+	import Icon from "./Icon.svelte";
 
 	let { src, onclose }: { src: string; onclose: () => void } = $props();
 </script>
@@ -8,7 +8,7 @@
 
 <div class="backdrop" role="dialog" aria-modal="true" aria-label="Image preview" tabindex="-1" onclick={onclose} onkeydown={() => {}}>
 	<img {src} alt="Preview" />
-	<button type="button" class="close" aria-label="Close" onclick={onclose}><X size={18} /></button>
+	<button type="button" class="close" aria-label="Close" onclick={onclose}><Icon name="x" size={18} /></button>
 </div>
 
 <style>

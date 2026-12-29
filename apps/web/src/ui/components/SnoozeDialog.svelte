@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { ChevronLeft, ChevronRight } from "@lucide/svelte";
+	import Icon from "./Icon.svelte";
 	import {
 		describeDeadline,
 		monthCells,
@@ -80,8 +80,8 @@
 		<div class="head">
 			<strong>{title}</strong>
 			<span class="nav">
-				<button type="button" aria-label="Previous month" disabled={!canGoBack} onclick={() => shift(-1)}><ChevronLeft size={13} /></button>
-				<button type="button" aria-label="Next month" onclick={() => shift(1)}><ChevronRight size={13} /></button>
+				<button type="button" aria-label="Previous month" disabled={!canGoBack} onclick={() => shift(-1)}><Icon name="chevron-left" size={13} /></button>
+				<button type="button" aria-label="Next month" onclick={() => shift(1)}><Icon name="chevron-right" size={13} /></button>
 			</span>
 		</div>
 

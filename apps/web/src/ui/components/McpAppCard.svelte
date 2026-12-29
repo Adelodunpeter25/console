@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Package } from "@lucide/svelte";
+	import Icon from "./Icon.svelte";
 	import type { ToolCall, ToolResult } from "$lib/index.ts";
 	import { useChat } from "../utils/chat-context.ts";
 	import { newNonce, withBridge } from "../utils/mcp-bridge.ts";
@@ -70,7 +70,7 @@
 	});
 </script>
 
-<EmbedCard icon={Package} title="{app.tool} app" subtitle={app.serverId}>
+<EmbedCard icon="package" title="{app.tool} app" subtitle={app.serverId}>
 	{#snippet actions()}
 		<button type="button" onclick={() => { expanded = !expanded; if (expanded) error = undefined; }}>{expanded ? "Collapse" : "Expand"}</button>
 	{/snippet}

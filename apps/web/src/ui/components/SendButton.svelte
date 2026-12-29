@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { ArrowUp, LoaderCircle, Square } from "@lucide/svelte";
+	import Icon from "./Icon.svelte";
 
 	let {
 		mode,
@@ -10,12 +10,12 @@
 </script>
 
 {#if mode === "sending"}
-	<span class="round neutral" aria-label="Sending"><span class="spin"><LoaderCircle size={14} /></span></span>
+	<span class="round neutral" aria-label="Sending"><span class="spin"><Icon name="loader-circle" size={14} /></span></span>
 {:else}
 	<span class="group">
 		{#if mode === "running"}
 			<button type="button" class="round neutral stop" aria-label="Stop" title="Stop" onclick={onstop}>
-				<Square size={13} fill="currentColor" />
+				<Icon name="stop-filled" size={13} />
 			</button>
 		{/if}
 		{#if mode === "ready" || enabled}
@@ -27,7 +27,7 @@
 				disabled={!enabled}
 				onclick={onsend}
 			>
-				<ArrowUp size={15} />
+				<Icon name="arrow-up" size={15} />
 			</button>
 		{/if}
 	</span>

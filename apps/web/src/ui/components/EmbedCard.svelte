@@ -1,15 +1,16 @@
 <script lang="ts">
-	import type { Component, Snippet } from "svelte";
+	import type { Snippet } from "svelte";
+	import Icon from "./Icon.svelte";
 
 	/** The frame of an inline card: an icon and a title, actions on the right, and a body below. */
 	let {
-		icon: Icon,
+		icon,
 		title,
 		subtitle,
 		actions,
 		children,
 	}: {
-		icon: Component<{ size?: number }>;
+		icon: string;
 		title: string;
 		subtitle?: string;
 		actions?: Snippet;
@@ -19,7 +20,7 @@
 
 <div class="card">
 	<div class="header">
-		<span class="who"><span class="icon"><Icon size={15} /></span><span class="title">{title}</span>{#if subtitle}<span class="subtitle">{subtitle}</span>{/if}</span>
+		<span class="who"><span class="icon"><Icon name={icon} size={15} /></span><span class="title">{title}</span>{#if subtitle}<span class="subtitle">{subtitle}</span>{/if}</span>
 		<span class="actions">{@render actions?.()}</span>
 	</div>
 	{@render children()}

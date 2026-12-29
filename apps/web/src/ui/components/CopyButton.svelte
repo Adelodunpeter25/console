@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Check, Copy } from "@lucide/svelte";
+	import Icon from "./Icon.svelte";
 	import { copyText } from "../utils/clipboard.ts";
 
 	let { text }: { text: string } = $props();
@@ -15,7 +15,7 @@
 </script>
 
 <button type="button" class="copy" aria-label={copied ? "Copied!" : "Copy"} title={copied ? "Copied!" : "Copy"} onclick={copy}>
-	{#if copied}<Check size={14} />{:else}<Copy size={14} />{/if}
+	{#if copied}<Icon name="check" size={14} />{:else}<Icon name="copy" size={14} />{/if}
 </button>
 
 <style>
