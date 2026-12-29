@@ -447,6 +447,9 @@ func remoteAccessDisabled() bool {
 func startRemoteAccess(listenAddr string, ports *terminal.PortRegistry) func() {
 	if remoteAccessDisabled() {
 		slog.Info("remote access is off (CONSOLE_REMOTE)")
+		if remoteService != nil {
+			slog.Warn("your other servers cannot be used either: they are reached over remote access")
+		}
 		return func() {}
 	}
 	// The tunnel forwards to this process, so aim it at the loopback port even

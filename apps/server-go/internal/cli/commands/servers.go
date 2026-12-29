@@ -3,8 +3,11 @@ package commands
 
 import (
 	"fmt"
+	"os"
+	"runtime"
 	"slices"
 
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/box"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/cli/daemon"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/egress"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/remote"
@@ -70,7 +73,27 @@ func serversSave(change func(*remote.Settings), done string) error {
 		return err
 	}
 	fmt.Println(done)
+	fmt.Printf("This is for the server that keeps its data in %s.\n", dir)
+	if s.Allow {
+		warnUnprotected()
+	}
 	return nil
+}
+
+// warnUnprotected says when commands from other servers can reach the sign-ins
+// Console keeps here.
+func warnUnprotected() {
+	if box.CanHide() && os.Geteuid() != 0 {
+		return
+	}
+	why := "this system has no way to hide them"
+	switch {
+	case os.Geteuid() == 0:
+		why = "Console runs as root here"
+	case runtime.GOOS == "linux":
+		why = "that needs bubblewrap (bwrap), and a system that lets it create user namespaces"
+	}
+	fmt.Printf("Warning: commands from your other servers can read Console's own folders here, sign-ins included: %s.\n", why)
 }
 
 func serversStatus() error {
@@ -81,6 +104,9 @@ func serversStatus() error {
 	}
 	fmt.Printf("Other servers may work on this one: %v\n", s.Allow)
 	fmt.Printf("This needs %s=1 where the server runs, on every server that takes part.\n", remote.EnvFlag)
+	if s.Allow {
+		warnUnprotected()
+	}
 	peers := egress.LoadPeers(dir)
 	if len(peers) == 0 {
 		fmt.Println("No other servers seen yet. Both need to be signed in ('console login') and running.")

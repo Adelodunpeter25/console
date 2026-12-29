@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/MoeForge/moego/json"
@@ -41,8 +43,14 @@ type remoteRunner struct {
 // them in.
 func (s *Service) RemoteRunner() remote.Runner {
 	r := &remoteRunner{s: s, jobs: terminalsvc.NewBashJobManager(nil), hidden: consoleFolders()}
+	warn := sync.OnceFunc(func() {
+		slog.Warn("remote: commands from your other servers can read Console's own folders on this one, sign-ins included; 'console servers' says why")
+	})
 	r.jobs.Wrap = func(argv []string) []string {
-		argv, _ = box.Hide(argv, r.hidden)
+		argv, hid := box.Hide(argv, r.hidden)
+		if !hid {
+			warn()
+		}
 		return argv
 	}
 	return r
