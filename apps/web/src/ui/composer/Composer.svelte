@@ -299,7 +299,7 @@
 					onblur={() => { focused = false; setTimeout(() => (suggestions = undefined), 120); }}
 				></textarea>
 					<div class="mirror" aria-hidden="true" style:transform="translateY(-{scrolled}px)">
-						<ChipMirror text={text} mentions={draft.current?.mentions ?? []} uploads={draft.current?.uploads ?? new Map()} target={inputRef} onremove={removeChip} />
+						<ChipMirror text={text} mentions={draft.current?.mentions ?? []} uploads={draft.current?.uploads ?? new Map()} target={inputRef} pictures={(draft.current?.images ?? []).map((image) => `data:${image.mimeType};base64,${image.data}`)} pasted={composer.pasted} onremove={removeChip} />
 					</div>
 				</div>
 

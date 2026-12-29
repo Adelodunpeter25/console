@@ -96,6 +96,13 @@ export class Composer {
 		return this.#options.uploadId ?? this.#options.sessionId;
 	}
 
+	/** Text of the large pastes made here, by the path their chip holds, for the chip's hover card. */
+	readonly #pasted = new Map<string, string>();
+
+	get pasted(): ReadonlyMap<string, string> {
+		return this.#pasted;
+	}
+
 	get state(): Readable<ComposerState> {
 		return this.#state;
 	}
@@ -181,8 +188,14 @@ export class Composer {
 		const label = `pasted ${pasteLines(text).toLocaleString("en-US")} lines`;
 		const cursor = this.insertChip(start, end, { path: placeholder, label });
 		this.#setUpload(placeholder, "uploading");
+		this.#pasted.set(placeholder, text);
 		runs.paste(sessionId, text).then(
-			({ path }) => this.#uploaded(placeholder, path),
+			({ path }) => {
+				// The card keeps reading the same words from where the chip now points.
+				this.#pasted.set(path, text);
+				this.#pasted.delete(placeholder);
+				this.#uploaded(placeholder, path);
+			},
 			(error) => {
 				const chip = this.#state.get().mentions.find(({ path }) => path === placeholder);
 				this.#setUpload(placeholder, undefined);

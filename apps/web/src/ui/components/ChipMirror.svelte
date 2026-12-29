@@ -3,6 +3,10 @@
 	import { CHIP_SLOT } from "$lib/state/composer.ts";
 	import { mentionKind } from "$lib/shared/composer/mentions.ts";
 	import { splitMentions } from "../utils/mentions.ts";
+	import { previewable } from "$lib/shared/composer/previewable.ts";
+	import { imageNumber } from "$lib/shared/composer/mentions.ts";
+	import { chipHover } from "../utils/chip-hover.svelte.ts";
+	import ChipCard from "./ChipCard.svelte";
 	import MentionIcon from "./MentionIcon.svelte";
 
 	/**
@@ -16,6 +20,8 @@
 		uploads,
 		target,
 		iconSize = 14,
+		pictures = [],
+		pasted = new Map(),
 		onremove,
 	}: {
 		text: string;
@@ -23,10 +29,16 @@
 		uploads: ReadonlyMap<string, MentionStatus>;
 		target: HTMLTextAreaElement | undefined;
 		iconSize?: number;
+		/** The staged pictures, as data addresses, for `[Image N]` chips. */
+		pictures?: readonly string[];
+		/** Text of pastes that have not finished uploading, by placeholder path. */
+		pasted?: ReadonlyMap<string, string>;
 		onremove: (mention: ComposerMention) => void;
 	} = $props();
 
 	let hovered = $state<number>();
+	const hover = chipHover();
+	const cardable = (path: string) => imageNumber({ path, label: "" }) !== undefined || previewable(path) || pasted.has(path);
 
 	// Each chip is taken with the slot of figure spaces before it, which is drawn as its icon's room.
 	const parts = $derived(
@@ -59,9 +71,17 @@
 		const move = (event: MouseEvent) => {
 			const hit = chipAt(event.clientX, event.clientY);
 			hovered = hit?.index;
+			const chip = hit && mentions.toSorted((a, b) => a.start - b.start)[hit.index];
+			const mark = hit && area.parentElement?.querySelector<HTMLElement>(`mark[data-index="${hit.index}"]`);
+			if (chip && mark && cardable(chip.path)) hover.chip({ path: chip.path, anchor: mark.getBoundingClientRect() });
+			else hover.chip(undefined);
 			area.style.cursor = hit?.onIcon ? "pointer" : "";
 		};
-		const leave = () => (hovered = undefined);
+		const leave = () => {
+			hovered = undefined;
+			hover.chip(undefined);
+		};
+		const scroll = () => hover.dismiss();
 		const down = (event: MouseEvent) => {
 			if (event.button !== 0 || event.detail !== 1) return;
 			const hit = chipAt(event.clientX, event.clientY);
@@ -69,12 +89,17 @@
 			if (!mention) return;
 			event.preventDefault();
 			hovered = undefined;
+			hover.dismiss();
 			onremove(mention);
 		};
 		area.addEventListener("mousemove", move);
 		area.addEventListener("mouseleave", leave);
 		area.addEventListener("mousedown", down);
+		area.addEventListener("scroll", scroll);
+		window.addEventListener("scroll", scroll, true);
 		return () => {
+			area.removeEventListener("scroll", scroll);
+			window.removeEventListener("scroll", scroll, true);
 			area.removeEventListener("mousemove", move);
 			area.removeEventListener("mouseleave", leave);
 			area.removeEventListener("mousedown", down);
@@ -91,6 +116,10 @@
 		{/if}
 	{:else}{part.text}{/if}
 {/each}
+
+{#if hover.shown}
+	<ChipCard path={hover.shown.path} anchor={hover.shown.anchor} {pictures} text={pasted.get(hover.shown.path)} onenter={() => hover.card(true)} onleave={() => hover.card(false)} />
+{/if}
 
 <style>
 	mark {

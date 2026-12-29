@@ -46,6 +46,12 @@ export class FsService {
 		return known;
 	}
 
+	/** The text of a file, for a preview. */
+	async text(path: string): Promise<string> {
+		const data = (await this.#http.data(`/api/fs/file?${query(path)}`)) as { content?: string } | null;
+		return data?.content ?? "";
+	}
+
 	/** The file's bytes, for saving it; this route wants the header, so no address can stand for it. */
 	download = (path: string) => this.#http.bytes(`/api/fs/file/download?${query(path)}`);
 

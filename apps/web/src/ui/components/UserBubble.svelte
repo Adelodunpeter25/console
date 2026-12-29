@@ -4,6 +4,10 @@
 	import { splitMentions } from "../utils/mentions.ts";
 	import { useChat } from "../utils/chat-context.ts";
 	import { mentionKind } from "$lib/shared/composer/mentions.ts";
+	import { previewable } from "$lib/shared/composer/previewable.ts";
+	import { imageNumber } from "$lib/shared/composer/mentions.ts";
+	import { chipHover } from "../utils/chip-hover.svelte.ts";
+	import ChipCard from "./ChipCard.svelte";
 	import MentionIcon from "./MentionIcon.svelte";
 	import MessageActions from "./MessageActions.svelte";
 	import ProviderIcon from "./ProviderIcon.svelte";
@@ -36,6 +40,12 @@
 	const chipName = (path: string, label: string) =>
 		mentionKind(path) === "file" || mentionKind(path) === "image" ? label : label.slice(1);
 
+	const hover = chipHover();
+	const cardable = (path: string) => imageNumber({ path, label: "" }) !== undefined || previewable(path);
+	function over(event: PointerEvent, path: string) {
+		if (cardable(path)) hover.chip({ path, anchor: (event.currentTarget as HTMLElement).getBoundingClientRect() });
+	}
+
 	let expanded = $state(false);
 
 	const foldable = $derived(lineCount(message.displayText) > FOLDED_LINES);
@@ -64,7 +74,10 @@
 		};
 	});
 	const shown = $derived([...pictures, ...loaded]);
+	const pictureList = $derived(shown);
 </script>
+
+<svelte:document onscrollcapture={() => hover.shown && hover.dismiss()} />
 
 <div class="row message">
 	{#if shown.length}
@@ -88,11 +101,14 @@
 		</div>
 	{/if}
 	{#if message.displayText.trim()}
-		<div class="bubble" data-selectable>{#if message.approvalMode === "plan-mode"}<PlanStripes radius={11} />{/if}{#if badge}<div class="badge">{#if badge.icon === "calendar"}<CalendarDays size={11.5} />{:else if badge.icon === "zap"}<Zap size={11.5} />{:else}<Bell size={11.5} />{/if}<span>{badge.label}</span></div>{/if}<div class="body" style:max-height={folded ? `${FOLDED_LINES * LINE_PX}px` : undefined}>{#each segments as segment, index (index)}{#if segment.type === "chip"}<span class="chip"><MentionIcon path={segment.path} size={11} /><span class="label">{chipName(segment.path, segment.label)}</span></span>{:else}{segment.text}{/if}{/each}</div>
+		<div class="bubble" data-selectable>{#if message.approvalMode === "plan-mode"}<PlanStripes radius={11} />{/if}{#if badge}<div class="badge">{#if badge.icon === "calendar"}<CalendarDays size={11.5} />{:else if badge.icon === "zap"}<Zap size={11.5} />{:else}<Bell size={11.5} />{/if}<span>{badge.label}</span></div>{/if}<div class="body" style:max-height={folded ? `${FOLDED_LINES * LINE_PX}px` : undefined}>{#each segments as segment, index (index)}{#if segment.type === "chip"}<span class="chip" role="presentation" onpointerenter={(event) => over(event, segment.path)} onpointerleave={() => hover.chip(undefined)} onclick={() => hover.dismiss()}><MentionIcon path={segment.path} size={11} /><span class="label">{chipName(segment.path, segment.label)}</span></span>{:else}{segment.text}{/if}{/each}</div>
 			{#if foldable}
 				<button type="button" class="toggle" onclick={() => (expanded = !expanded)}>{expanded ? "Show less" : "Show more"}</button>
 			{/if}
 		</div>
+	{/if}
+	{#if hover.shown}
+		<ChipCard path={hover.shown.path} anchor={hover.shown.anchor} pictures={pictureList} onenter={() => hover.card(true)} onleave={() => hover.card(false)} />
 	{/if}
 	<MessageActions text={message.content} createdAt={message.createdAt} align="end" />
 </div>

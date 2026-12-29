@@ -304,7 +304,7 @@
 				onblur={() => setTimeout(() => (suggestions = undefined), 120)}
 			></textarea>
 			<div class="mirror" aria-hidden="true">
-				<ChipMirror text={text} mentions={draft.current?.mentions ?? []} uploads={draft.current?.uploads ?? new Map()} target={area} onremove={removeChip} />
+				<ChipMirror text={text} mentions={draft.current?.mentions ?? []} uploads={draft.current?.uploads ?? new Map()} target={area} pictures={(draft.current?.images ?? []).map((image) => `data:${image.mimeType};base64,${image.data}`)} pasted={composer.pasted} onremove={removeChip} />
 			</div>
 			{#if suggestions && (suggestions.items.length || searching)}
 				<div class="popup"><SuggestionList items={suggestions.items} {active} loading={searching} tall onpick={choose} /></div>
