@@ -23,17 +23,14 @@ const (
 )
 
 // ErrOff answers a call for another server while the feature is off here.
-var ErrOff error = &Refused{Reason: "not run: working on other servers is turned off on this server. The user can turn it on with 'console servers enable'"}
+var ErrOff error = &Refused{Reason: "not run: working on other servers is turned off on this server. The user can turn it on in Settings, Experimental, or with 'console servers enable'"}
 
 // Enabled reports whether the feature is on, on this server.
 func Enabled() bool { return EnabledIn(utils.ConsoleStorageDir()) }
 
 // EnabledIn is Enabled for the server that keeps its data in dir.
 func EnabledIn(dir string) bool {
-	if on, saved := utils.Feature(dir, Feature); saved {
-		return on
-	}
-	return os.Getenv(EnvFlag) == "1"
+	return utils.FeatureOr(dir, Feature, os.Getenv(EnvFlag) == "1")
 }
 
 // Settings is what the operator chose on this server.

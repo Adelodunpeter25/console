@@ -44,6 +44,14 @@ func Feature(dir, name string) (on, saved bool) {
 	return saved && json.Unmarshal(raw, &on) == nil && on, saved
 }
 
+// FeatureOr is Feature with what applies until something is saved.
+func FeatureOr(dir, name string, unsaved bool) bool {
+	if on, saved := Feature(dir, name); saved {
+		return on
+	}
+	return unsaved
+}
+
 // SetFeature saves the choice for one feature and leaves the others alone.
 func SetFeature(dir, name string, on bool) error {
 	featuresMu.Lock()
