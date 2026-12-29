@@ -84,6 +84,7 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 		*currentID = providerID
 	}
 	provider := *current
+	joins := &joinRules{provider: providerID, model: modelID}
 
 	// Resolve the run model (catalog hit or synthetic fallback) for
 	// thinking validation and the vision fallback below.
@@ -182,10 +183,15 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 	if dto.ClientMessageID != "" {
 		turn.UserMessageID = clientUserMessageID(dto.ClientMessageID)
 	}
+	turns := &turnTracker{next: turn.Index}
+	if !dto.Synthetic {
+		turns.next++
+	}
 	if dto.Synthetic && turn.Index > 0 {
 		// Wake turns belong to the user turn that started the work.
 		turn.Index--
 	}
+	turns.ref = turn
 	// File baselines are per turn: the first touch of a path in this turn
 	// captures its "before" side, so repeated edits record the net change.
 	s.snapshots.drop(sessionID)
@@ -199,6 +205,9 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 	guard := permissions.NewGuard(header.Cwd)
 
 	askHandler := s.decisions.AskHandlerFor(sessionID, hub)
+	if header.Conductor {
+		askHandler = s.askUnlessMessaged(sessionID, askHandler)
+	}
 	// Bound before the tool list: requestFullAccess closes over both.
 	var registry *tools.Registry
 	var executor *loop.Executor
@@ -348,7 +357,7 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 			// File changes a subagent makes belong to the parent's turn.
 			nestedExecutor.OnBeforeExecute = executor.OnBeforeExecute
 			nestedExecutor.OnAfterExecute = executor.OnAfterExecute
-			nestedExecutor.Remote = s.chatServers(&nestedCtx, turn, runID, nestedExecutor, s.startingOn(server))
+			nestedExecutor.Remote = s.chatServers(&nestedCtx, turns, runID, nestedExecutor, s.startingOn(server))
 			if mcpManager != nil {
 				if lt := mcp.NewLoadToolsTool(mcpManager, nested); lt != nil {
 					nested.Add(lt)
@@ -433,11 +442,11 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 		if len(result.Args) > 0 {
 			_ = json.Unmarshal(result.Args, &args)
 		}
-		if err := s.generateAndRecordFileChange(s.snapshots, sessionID, call.Name, call.ID, args, result.IsError, turn); err != nil {
+		if err := s.generateAndRecordFileChange(s.snapshots, sessionID, call.Name, call.ID, args, result.IsError, turns.current()); err != nil {
 			slog.Warn("record file change failed", "session", sessionID, "tool", call.Name, "error", err)
 		}
 	}
-	executor.Remote = s.chatServers(loadCtx, turn, runID, executor, nil)
+	executor.Remote = s.chatServers(loadCtx, turns, runID, executor, nil)
 	cmManager := s.CodemodeManager()
 	if cmManager == nil {
 		cmManager = codemode.NewManager(s.mcpManager, executor.Mode)
@@ -462,6 +471,14 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 	agent := loop.New(provider, executor, s.sessions)
 	agent.Usage = usage
 	agent.UserMessageID = turn.UserMessageID
+	if header.Conductor {
+		joins.thinking = []string{"", dto.Thinking, effectiveThinking}
+		joins.images = !stripImages
+		joins.mode = executor.Mode
+		agent.Join = func(ctx context.Context, push func(loop.Event)) []loop.UserMessage {
+			return s.joinQueued(ctx, sessionID, joins, turns, push)
+		}
+	}
 	agent.ToolDefs = func() []tools.Definition {
 		return registry.DefinitionsOf("code", "codeReset", "code_reset")
 	}
@@ -477,6 +494,9 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 		}
 		if modelRef != "" {
 			parts = append(parts, modelRef)
+		}
+		if joins.takeUnanswered() {
+			parts = append(parts, "[The user sent the last message while you were working. Answer it first, then carry on with what you were doing.]")
 		}
 		if work := s.backgroundContext(sessionID); work != "" {
 			parts = append(parts, "<background-work>\n"+work+"\n</background-work>")
@@ -511,7 +531,7 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 		s.notifyResumed(sessionID, wakeMessage(dto.woken))
 	} else {
 		wireUser := s.withImageRefs(sessionID, user)
-		hub.Broadcast(loop.Event{Kind: loop.EventTurnStart, Text: dto.Text, Source: dto.Source, SourceProvider: dto.SourceProvider, User: &wireUser})
+		hub.Broadcast(loop.Event{Kind: loop.EventTurnStart, Text: dto.Text, Source: dto.Source, SourceProvider: dto.SourceProvider, User: &wireUser, UserMessageID: turn.UserMessageID})
 		if dto.Source != "" && turn.Index == 0 {
 			label := "Scheduled automation running"
 			if dto.Source == "webhook" {

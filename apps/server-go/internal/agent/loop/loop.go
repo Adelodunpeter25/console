@@ -149,6 +149,9 @@ type Event struct {
 	// can paint the bubble for turns they did not send locally — drained
 	// queued prompts and steers chief among them.
 	User *UserMessage `json:"-"`
+	// UserMessageID is the stored id of User, so clients can tell two messages
+	// with the same text apart.
+	UserMessageID string `json:"-"`
 	// Drained marks an EventQueueUpdated with no Queued as "the staged prompt
 	// just started running", as opposed to it being cleared.
 	Drained bool `json:"drained,omitempty"`
@@ -259,6 +262,10 @@ type Agent struct {
 	// UserMessageID, when set, is the id persisted for the run's user
 	// message, so callers can link side records (file changes) to it.
 	UserMessageID string
+	// Join, when set, runs before every provider request. It saves the messages
+	// that arrived meanwhile and returns them, oldest first; they become part of
+	// this turn. push puts events in the run's stream.
+	Join func(ctx context.Context, push func(Event)) []UserMessage
 
 	mu         sync.Mutex
 	transcript []any
@@ -324,6 +331,15 @@ func (a *Agent) run(ctx context.Context, sessionID string, history []any, user U
 		history = stripUserImages(history)
 	}
 	for {
+		if a.Join != nil {
+			for _, joined := range a.Join(ctx, events.Push) {
+				message := []any{MaterializeUserMessage(joined)}
+				if a.StripImages {
+					message = stripUserImages(message)
+				}
+				history = append(history, message...)
+			}
+		}
 		a.setTranscript(history)
 		if a.ToolDefs != nil {
 			// Re-read each turn so lazily loaded tool groups become visible.

@@ -83,6 +83,8 @@ type CreateSessionOptions struct {
 	// ParentSessionID is the session whose agent asked for this one — never set
 	// by clients.
 	ParentSessionID *string `json:"-"`
+	// Conductor marks a project's conductor chat — never set by clients.
+	Conductor bool `json:"-"`
 }
 
 // CreateWorktreeSpec is the client-facing worktree request.

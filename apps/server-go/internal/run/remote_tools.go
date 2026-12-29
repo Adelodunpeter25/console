@@ -91,7 +91,7 @@ func (s *Service) serversSection(ctx context.Context) map[string]string {
 type chatServers struct {
 	s     *Service
 	lc    *loadContext
-	turn  turnRef
+	turns *turnTracker
 	runID string
 	// here runs calls on this server.
 	here *loop.Executor
@@ -113,11 +113,11 @@ func (s *Service) startingOn(server string) *ownSwitch {
 	return own
 }
 
-func (s *Service) chatServers(lc *loadContext, turn turnRef, runID string, here *loop.Executor, own *ownSwitch) tools.ServerCalls {
+func (s *Service) chatServers(lc *loadContext, turns *turnTracker, runID string, here *loop.Executor, own *ownSwitch) tools.ServerCalls {
 	if s.remote == nil {
 		return nil
 	}
-	return &chatServers{s: s, lc: lc, turn: turn, runID: runID, here: here, own: own}
+	return &chatServers{s: s, lc: lc, turns: turns, runID: runID, here: here, own: own}
 }
 
 func (c *chatServers) Run(ctx context.Context, server string, call tools.ToolCall) tools.ToolResult {
@@ -136,7 +136,7 @@ func (c *chatServers) Run(ctx context.Context, server string, call tools.ToolCal
 	case "subagent":
 		res, err = c.startSubagent(ctx, server, call)
 	default:
-		res, err = c.s.callServer(ctx, c.lc, c.turn, c.runID, server, call)
+		res, err = c.s.callServer(ctx, c.lc, c.turns.current(), c.runID, server, call)
 	}
 	switch {
 	case ctx.Err() != nil && (err != nil || res.IsError):

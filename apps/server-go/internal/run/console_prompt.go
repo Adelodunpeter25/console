@@ -3,6 +3,8 @@ package run
 import (
 	"errors"
 	"fmt"
+
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/types"
 )
 
 // PromptSession is promptSession for callers outside the package (tests and
@@ -44,6 +46,38 @@ func (s *Service) promptSessionWithSource(sessionID, text, source, sourceProvide
 		return false, mapPromptErr(sessionID, err)
 	}
 	return !started, nil
+}
+
+// Send delivers a prompt to a chat in whatever state it is: it starts a run, or
+// queues the prompt, which then joins a conductor's running turn. It returns the
+// queued prompt, or nil when a run started.
+func (s *Service) Send(sessionID string, dto Prompt) (*types.QueuedPrompt, error) {
+	send := func() (*types.QueuedPrompt, error) {
+		if _, err := s.StartRun(sessionID, dto); !errors.Is(err, ErrActive) {
+			return nil, err
+		}
+		queued, err := s.QueuePrompt(sessionID, dto)
+		if err != nil {
+			return nil, err
+		}
+		// The run may have ended between the two.
+		if started, err := s.startStagedIfIdle(sessionID); err != nil || started {
+			return nil, err
+		}
+		return queued, nil
+	}
+	if dto.ClientMessageID == "" {
+		return send()
+	}
+	sent, _, err := s.sendOnce(sessionID, dto.ClientMessageID, func(sent *clientSend) error {
+		queued, err := send()
+		sent.queued = queued
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return sent.queued, nil
 }
 
 func mapPromptErr(sessionID string, err error) error {

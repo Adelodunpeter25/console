@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/loop"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/session"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/types"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/utils"
 )
@@ -46,6 +47,11 @@ func (s *Service) stage(sessionID string, dto Prompt, front bool) (*types.Queued
 	for _, a := range dto.Attachments {
 		qp.Attachments = append(qp.Attachments, types.QueuedAttachment{Data: a.Data, MimeType: a.MimeType})
 	}
+	// Before the row, or a run that takes the prompt at once would miss it and
+	// leave it here for good.
+	s.mu.Lock()
+	s.pending[qp.ID] = dto
+	s.mu.Unlock()
 	if front {
 		err = s.sessions.SaveQueuedPromptFirst(sessionID, *qp)
 	} else {
@@ -58,12 +64,13 @@ func (s *Service) stage(sessionID string, dto Prompt, front bool) (*types.Queued
 		}
 	}
 	if err != nil {
+		s.takePending(qp.ID)
 		return nil, err
 	}
-	s.mu.Lock()
-	s.pending[qp.ID] = dto
-	s.mu.Unlock()
 	s.broadcastQueue(sessionID, false)
+	if header.Conductor && !front && dto.Source == "" && session.ConductorEnabled() {
+		s.answerWithMessage(sessionID, dto.Text)
+	}
 	return qp, nil
 }
 
@@ -112,6 +119,8 @@ func (s *Service) startStagedIfIdle(sessionID string) (bool, error) {
 // EditQueuedPrompt edits the prompt that runs next in place (keeps its id).
 // Returns (nil, nil) when nothing is queued.
 func (s *Service) EditQueuedPrompt(sessionID string, dto Prompt) (*types.QueuedPrompt, error) {
+	s.joinMu.Lock()
+	defer s.joinMu.Unlock()
 	existing, err := s.sessions.GetQueuedPrompt(sessionID)
 	if err != nil || existing == nil {
 		return nil, err
@@ -200,6 +209,8 @@ func (s *Service) Steer(sessionID string, dto Prompt) (bool, error) {
 // A missing id returns ErrQueuedNotFound. When idle the prompt starts as a
 // fresh run (send-now); while running it pivots the active turn.
 func (s *Service) SteerQueued(sessionID, queueID string) (bool, error) {
+	s.joinMu.Lock()
+	defer s.joinMu.Unlock()
 	queued, err := s.sessions.GetQueuedPrompt(sessionID)
 	if err != nil {
 		return false, err
@@ -273,6 +284,8 @@ func (s *Service) steerPrompt(sessionID string, dto Prompt) (bool, error) {
 			return true, nil
 		}
 	}
+	s.joinMu.Lock()
+	defer s.joinMu.Unlock()
 	if _, err := s.stage(sessionID, dto, true); err != nil {
 		return false, err
 	}

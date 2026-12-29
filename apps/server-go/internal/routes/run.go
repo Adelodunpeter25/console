@@ -328,6 +328,33 @@ func RegisterRunRoutes(app *fiber.App, runs *run.Service) {
 		return c.JSON(fiber.Map{"success": true, "data": data})
 	})
 
+	// POST /api/sessions/:id/send — start a run or queue the prompt, whichever the
+	// chat is ready for; a conductor's running turn takes it in at its next step.
+	// A started run is followed on /run/stream.
+	app.Post("/api/sessions/:id/send", conductorOnly(func(c fiber.Ctx) error {
+		sessionID := c.Params("id")
+		var body runPromptBody
+		if err := c.Bind().Body(&body); err != nil {
+			return sessionError(c, fiber.StatusBadRequest, "Invalid request body.")
+		}
+		if strings.TrimSpace(body.Prompt) == "" {
+			return sessionError(c, fiber.StatusBadRequest, "Field 'prompt' is required.")
+		}
+		prompt, err := bodyToPrompt(sessionID, body)
+		if err != nil {
+			return sessionError(c, fiber.StatusBadRequest, err.Error())
+		}
+		queued, err := runs.Send(sessionID, prompt)
+		if err != nil {
+			return queueError(c, sessionID, err)
+		}
+		data, err := run.QueuedPromptData(queued)
+		if err != nil {
+			return sessionError(c, fiber.StatusInternalServerError, "encode failed")
+		}
+		return c.JSON(fiber.Map{"success": true, "data": fiber.Map{"started": queued == nil, "queuedPrompt": data}})
+	}))
+
 	// PUT /api/sessions/:id/queue — edit the prompt that runs next, in place.
 	app.Put("/api/sessions/:id/queue", func(c fiber.Ctx) error {
 		sessionID := c.Params("id")

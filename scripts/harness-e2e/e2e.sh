@@ -235,6 +235,62 @@ start_child "$PARENT"
 [[ -n "$CHILD" ]] && ok "sessions still start with the switch off" || bad "no session was started with the switch off"
 check "off again: no parent" "$(parent_of "$CHILD")" none
 
+echo "== conductor: messages that join the running turn"
+check "off: conductor route is not there" "$(post "/api/projects/$PROJECT/conductor")" 404
+check "off: send route is not there" "$(post "/api/sessions/$PARENT/send" '{"prompt":"x"}')" 404
+feature true >/dev/null
+check "conductor opens" "$(post "/api/projects/$PROJECT/conductor")" 200
+COND="$(jq -r .data.id "$WORK/resp.json")"
+check "marked as conductor" "$(jq -r .data.conductor "$WORK/resp.json")" true
+post "/api/projects/$PROJECT/conductor" >/dev/null
+check "opens the same chat again" "$(jq -r .data.id "$WORK/resp.json")" "$COND"
+check "unknown project -> 404" "$(post /api/projects/nope/conductor)" 404
+send() { post "/api/sessions/$1/send" "$(jq -n --arg p "$2" '{prompt:$p,provider:"opencode",modelId:"fake-model",approvalMode:"full-access"}')"; }
+# Whether MESSAGE reached the model before the answer to START was finished.
+how_sent() { python3 - "$FAKE_LOG" "$1" "$2" <<'PY'
+import json, sys
+log, start, message = sys.argv[1:]
+def text(m):
+    c = m.get("content") or ""
+    return c if isinstance(c, str) else "".join(p.get("text", "") for p in c)
+for line in open(log):
+    msgs = json.loads(line)["body"]["messages"]
+    at = next((i for i, m in enumerate(msgs) if m["role"] == "user" and message in text(m)), None)
+    if at is None:
+        continue
+    since = max(i for i, m in enumerate(msgs[:at]) if m["role"] == "user" and start in text(m))
+    answered = any(m["role"] == "assistant" and not m.get("tool_calls") for m in msgs[since:at])
+    print("own turn" if answered else "joined")
+    break
+else:
+    print("never sent")
+PY
+}
+two_messages() { # session tag -> sends two messages while a turn with one script is running
+  curl -sS "$FAKE/__ctl" -X POST --data '{"delay":3,"code":"1 + 1"}' >/dev/null
+  ( run_prompt "$1" "start $2" ) & local running=$!
+  sleep 1
+  send "$1" "first $2" >/dev/null; send "$1" "second $2" >/dev/null
+  wait $running
+  curl -sS "$FAKE/__ctl" -X POST --data '{"delay":0}' >/dev/null
+  sleep 1
+}
+two_messages "$COND" conductor
+check "conductor: first message" "$(how_sent "start conductor" "first conductor")" joined
+check "conductor: second message" "$(how_sent "start conductor" "second conductor")" joined
+check "conductor: queue is empty" "$(sdb "$COND" 'select count(*) from session_queue')" 0
+check "conductor: each message saved once" "$(sdb "$COND" "select count(*) from messages where role='user' and (text like '%first conductor%' or text like '%second conductor%')")" 2
+two_messages "$PARENT" ordinary
+check "ordinary chat: queued as before" "$(how_sent "start ordinary" "first ordinary")" "own turn"
+feature false >/dev/null
+curl -sS "$FAKE/__ctl" -X POST --data '{"delay":3,"code":"1 + 1"}' >/dev/null
+( run_prompt "$COND" "start switched off" ) & RP=$!
+sleep 1
+post "/api/sessions/$COND/queue" '{"prompt":"after switching off","provider":"opencode","modelId":"fake-model","approvalMode":"full-access"}' >/dev/null
+wait $RP
+curl -sS "$FAKE/__ctl" -X POST --data '{"delay":0}' >/dev/null
+check "switched off: queued as before" "$(how_sent "start switched off" "after switching off")" "own turn"
+
 echo "== cache warming"
 stop_server
 CACHE_WARMING=on CACHE_WARMING_TTL=14 start_server

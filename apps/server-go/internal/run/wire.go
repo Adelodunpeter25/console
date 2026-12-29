@@ -313,6 +313,9 @@ func WireFrame(e loop.Event) (string, any, bool) {
 			}
 			frame["userMessage"] = json.RawMessage(raw)
 		}
+		if e.UserMessageID != "" {
+			frame["userMessageId"] = e.UserMessageID
+		}
 		return "turnStart", frame, false
 	case loop.EventModelStreamStart:
 		return "modelStreamStart", map[string]any{"type": "modelStreamStart", "turnId": e.Text}, false

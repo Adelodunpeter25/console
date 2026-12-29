@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	boxsvc "github.com/Adelodunpeter25/console/apps/server-go/internal/box"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/db"
@@ -118,6 +119,32 @@ func (s *SessionService) Create(opts types.CreateSessionOptions) (types.SessionH
 		fssvc.PrewarmFff(header.Cwd)
 	}
 	return header, err
+}
+
+// conductorMu keeps two devices that open a project's conductor chat for the
+// first time from creating two.
+var conductorMu sync.Mutex
+
+// OpenConductor returns the project's conductor chat, creating it the first
+// time. It starts on what the project's latest chat uses.
+func (s *SessionService) OpenConductor(project types.ProjectInfo) (types.SessionHeader, error) {
+	conductorMu.Lock()
+	defer conductorMu.Unlock()
+	existing, err := s.inner.ConductorOf(project.ID)
+	if err != nil {
+		return types.SessionHeader{}, err
+	}
+	if existing != nil {
+		return *existing, nil
+	}
+	modelID, provider, thinking, err := s.inner.LatestModel(project.ID)
+	if err != nil {
+		return types.SessionHeader{}, err
+	}
+	return s.Create(types.CreateSessionOptions{
+		Title: "Conductor", Cwd: project.Path, ProjectID: &project.ID,
+		ModelID: modelID, Provider: provider, ThinkingLevel: thinking, Conductor: true,
+	})
 }
 
 // AttachWorktree converts an existing, message-less session in place into a
@@ -685,6 +712,10 @@ func (s *SessionService) ListQueuedPrompts(sessionID string) ([]types.QueuedProm
 
 func (s *SessionService) PopQueuedPrompt(sessionID string) (*types.QueuedPrompt, error) {
 	return s.inner.PopQueuedPrompt(sessionID)
+}
+
+func (s *SessionService) JoinQueuedPrompt(sessionID, queueID string, msg types.AgentMessage) (bool, error) {
+	return s.inner.JoinQueuedPrompt(sessionID, queueID, msg)
 }
 
 func (s *SessionService) DeleteQueuedPrompt(sessionID, queueID string) (bool, error) {

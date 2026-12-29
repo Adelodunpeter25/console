@@ -252,6 +252,7 @@ func New(cfg Config) (*fiber.App, *run.Service, func()) {
 	})
 	RegisterJobRoutes(app)
 	RegisterSessionRoutes(app, sessionService, runSvc)
+	RegisterConductorRoutes(app, projectssvc.NewProjectService(cfg.DB), sessionService, runSvc)
 	RegisterBootstrapRoutes(app, sessionService, runSvc, draftService)
 	RegisterWorktreeLaunchRoutes(app, services.NewSessionService(cfg.DB), runSvc)
 	RegisterPromptLaunchRoutes(app, services.NewSessionService(cfg.DB), runSvc)

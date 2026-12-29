@@ -99,6 +99,9 @@ type Service struct {
 	settled    map[string]*Hub
 	pending    map[string]Prompt
 	sends      map[string]*clientSend
+	// joinMu keeps a queued prompt from joining a turn while it is being edited
+	// or steered.
+	joinMu     sync.Mutex
 	sessions   *services.SessionService
 	// cloud is the server's control-plane client; artifact sharing rides it.
 	cloud      *cloudauth.Service

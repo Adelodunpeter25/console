@@ -146,9 +146,9 @@ func (s *Service) Create(opts types.CreateSessionOptions) (types.SessionHeader, 
 	if _, err := s.manager.Global().Exec(`
 		INSERT INTO sessions
 			(id, title, cwd, project_id, model_id, provider, message_count, status, approval_mode, thinking_level, created_at, updated_at,
-				worktree_path, worktree_branch, worktree_repo, box_path, box_source, box_name, parent_session_id)
+				worktree_path, worktree_branch, worktree_repo, box_path, box_source, box_name, parent_session_id, conductor)
 		VALUES (?, ?, ?, ?, ?, ?, 0, 'idle', ?, ?, ?, ?,
-			?, ?, ?, ?, ?, ?, ?)`,
+			?, ?, ?, ?, ?, ?, ?, ?)`,
 		id, title, cwd, projectID, modelID, provider, approvalMode, opts.ThinkingLevel, now, now,
 		worktreeCol(opts.ResolvedWorktree, func(w *types.SessionWorktree) string { return w.Path }),
 		worktreeCol(opts.ResolvedWorktree, func(w *types.SessionWorktree) string { return w.Branch }),
@@ -156,7 +156,7 @@ func (s *Service) Create(opts types.CreateSessionOptions) (types.SessionHeader, 
 		boxCol(opts.ResolvedBox, func(b *types.SessionBox) string { return b.Path }),
 		boxCol(opts.ResolvedBox, func(b *types.SessionBox) string { return b.Source }),
 		boxCol(opts.ResolvedBox, func(b *types.SessionBox) string { return b.Name }),
-		opts.ParentSessionID,
+		opts.ParentSessionID, opts.Conductor,
 	); err != nil {
 		return types.SessionHeader{}, err
 	}
@@ -183,6 +183,7 @@ func (s *Service) Create(opts types.CreateSessionOptions) (types.SessionHeader, 
 		Worktree:        opts.ResolvedWorktree,
 		Box:             opts.ResolvedBox,
 		ParentSessionID: opts.ParentSessionID,
+		Conductor:       opts.Conductor,
 	}, nil
 }
 

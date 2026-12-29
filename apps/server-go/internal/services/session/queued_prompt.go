@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/types"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/utils"
 )
 
 const queuedColumns = `queue_id, prompt, context_files, attachments, annotations, model_id, provider, approval_mode, source, source_provider, client_message_id, created_at`
@@ -216,6 +217,47 @@ func (s *Service) DeleteQueuedPrompt(sessionID, queueID string) (bool, error) {
 	}
 	n, err := res.RowsAffected()
 	return n > 0, err
+}
+
+// JoinQueuedPrompt takes a prompt off the queue and saves it as a message, both
+// or neither. It returns false when the prompt was no longer queued or its
+// message was saved before.
+func (s *Service) JoinQueuedPrompt(sessionID, queueID string, msg types.AgentMessage) (bool, error) {
+	projectID, ok, err := s.projectIDBySession(sessionID)
+	if err != nil || !ok {
+		return false, err
+	}
+	conn, err := s.manager.Session(sessionID, projectID)
+	if err != nil {
+		return false, err
+	}
+	now := utils.NowMillis()
+	images := s.imagesFor(sessionID, projectID)
+	tx, err := conn.Begin()
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	res, err := tx.Exec(`DELETE FROM session_queue WHERE queue_id = ?`, queueID)
+	if err != nil {
+		return false, err
+	}
+	if n, err := res.RowsAffected(); err != nil || n == 0 {
+		return false, err
+	}
+	added, err := insertMessage(tx, images, true, msg.ID, msg.Role, string(msg.Data), now)
+	if err != nil {
+		return false, err
+	}
+	if err := tx.Commit(); err != nil {
+		return false, err
+	}
+	if added {
+		s.recordMessages(sessionID, now, 1, true)
+		s.publishUpdated(sessionID)
+		s.publishMessage(sessionID, msg.ID)
+	}
+	return added, nil
 }
 
 // ClearQueuedPrompt discards every queued prompt for a session.
