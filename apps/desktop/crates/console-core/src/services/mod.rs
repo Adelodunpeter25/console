@@ -7,6 +7,7 @@ pub mod device;
 pub mod drafts;
 pub mod egress;
 pub mod events;
+pub mod features;
 pub mod file_comments;
 pub mod fs;
 pub mod git;
@@ -44,6 +45,7 @@ pub use egress::{
     EgressPeer, EgressStatus, egress_status, panel_proxy, test_egress, update_egress,
 };
 pub use events::{BusFrame, EventBusService};
+pub use features::{ExperimentalFeature, experimental_features, set_experimental_feature};
 pub use file_comments::FileCommentService;
 pub use fs::{FsService, RawFileError};
 pub use git::GitService;

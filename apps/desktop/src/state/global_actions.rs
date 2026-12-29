@@ -203,6 +203,12 @@ fn command_palette_entries(
             &["saved prompts", "reusable prompts", "chips"][..],
         ),
         (
+            console_ui::settings::SettingsTab::Experimental,
+            IconName::Zap,
+            "Experimental",
+            &["features", "multi-server", "cache warming"][..],
+        ),
+        (
             console_ui::settings::SettingsTab::Projects,
             IconName::Folder,
             "Projects",

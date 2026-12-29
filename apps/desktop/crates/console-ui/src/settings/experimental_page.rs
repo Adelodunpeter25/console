@@ -1,0 +1,89 @@
+//! Experimental features of one server. The server supplies the rows.
+
+use super::kit::{card, empty, error_note, note, page, row, switch};
+use crate::primitives::icons::IconName;
+use crate::primitives::motion;
+use crate::theme::Theme;
+use console_core::services::ExperimentalFeature;
+use gpui::prelude::FluentBuilder;
+use gpui::{
+    App, ElementId, InteractiveElement, IntoElement, ParentElement, RenderOnce,
+    StatefulInteractiveElement, Styled, Window, div, px,
+};
+use std::rc::Rc;
+
+#[derive(IntoElement)]
+pub struct ExperimentalPage {
+    /// None until the server has answered, or when it is too old to.
+    pub features: Option<Vec<ExperimentalFeature>>,
+    pub loading: bool,
+    pub error: Option<String>,
+    pub on_toggle: Rc<dyn Fn(String, bool, &mut Window, &mut App) + 'static>,
+}
+
+impl RenderOnce for ExperimentalPage {
+    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let theme = Theme::current(cx);
+        let loading = self.loading && self.features.is_none();
+        let outdated = !loading && self.features.is_none() && self.error.is_none();
+
+        page(
+            &theme,
+            "Experimental",
+            "Features still being tried out. Changes apply to this server right away.",
+            None,
+        )
+        .when_some(self.error, |el, error| el.child(error_note(&theme, error)))
+        .when(loading, |el| {
+            el.child(
+                card(&theme)
+                    .items_center()
+                    .gap(px(8.0))
+                    .py(px(48.0))
+                    .child(motion::spin(IconName::LoadingDot, 14.0, theme.accent))
+                    .child(note(&theme, "Loading features…")),
+            )
+        })
+        .when(outdated, |el| {
+            el.child(empty(
+                &theme,
+                IconName::Zap,
+                "Update this server to use experimental features.",
+            ))
+        })
+        .when_some(self.features, |el, features| {
+            let rows = features.into_iter().enumerate().map(|(index, feature)| {
+                let on_toggle = self.on_toggle.clone();
+                let enabled = feature.enabled;
+                let toggle_id = ElementId::from(format!("feature-toggle-{}", feature.id));
+                let id = feature.id;
+
+                row(&theme, index)
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .gap(px(2.0))
+                            .child(
+                                div()
+                                    .text_size(px(13.5))
+                                    .font_weight(gpui::FontWeight::MEDIUM)
+                                    .child(feature.name),
+                            )
+                            .child(note(&theme, feature.description).truncate()),
+                    )
+                    .child(
+                        switch(&theme, enabled)
+                            .id(toggle_id)
+                            .cursor_pointer()
+                            .on_click(move |_, window, cx| {
+                                (on_toggle)(id.clone(), !enabled, window, cx)
+                            }),
+                    )
+            });
+            el.child(card(&theme).children(rows))
+        })
+    }
+}
