@@ -42,6 +42,8 @@ type syncState struct {
 	// Base is what the chat's server sent last, and Head the commit under it.
 	Base string `json:"base,omitempty"`
 	Head string `json:"head,omitempty"`
+	// Cuts are the commits before which this server has no history.
+	Cuts []string `json:"cuts,omitempty"`
 }
 
 type syncApply struct {
@@ -51,7 +53,8 @@ type syncApply struct {
 	Head    string     `json:"head,omitempty"`
 	Branch  string     `json:"branch,omitempty"`
 	Sub     string     `json:"sub,omitempty"`
-	Shallow []string   `json:"shallow,omitempty"`
+	// Shallow lists the commits that arrive without the history before them.
+	Shallow []string `json:"shallow,omitempty"`
 }
 
 type syncApplied struct {
@@ -177,7 +180,7 @@ func (s *Service) syncState(ctx context.Context, peer cloudauth.Peer, chat strin
 	if err != nil {
 		return syncState{}, err
 	}
-	out := syncState{Have: []string{}}
+	out := syncState{Have: []string{}, Cuts: hub.cuts()}
 	refs, err := hub.git(ctx, "for-each-ref", "--sort=-committerdate", "--count=500", "--format=%(objecttype) %(objectname)")
 	if err != nil {
 		return out, err
@@ -217,7 +220,7 @@ func (s *Service) applySync(ctx context.Context, peer cloudauth.Peer, chat strin
 	if err != nil {
 		return syncApplied{}, err
 	}
-	if err := addShallow(ctx, hub, in.Shallow); err != nil {
+	if err := hub.addCuts(ctx, in.Shallow); err != nil {
 		return syncApplied{}, err
 	}
 	refs := "refs/console/" + owner
@@ -301,23 +304,6 @@ func (s *Service) applySync(ctx context.Context, peer cloudauth.Peer, chat strin
 	return out, nil
 }
 
-// addShallow tells the hub where a shallow clone's history ends. Commits it
-// already has in full are left alone.
-func addShallow(ctx context.Context, hub workTree, commits []string) error {
-	path := filepath.Join(hub.gitDir, "shallow")
-	raw, _ := os.ReadFile(path)
-	text := string(raw)
-	for _, id := range commits {
-		if commitPattern.MatchString(id) && !strings.Contains(text, id) && !hub.has(ctx, id) {
-			text += id + "\n"
-		}
-	}
-	if text == string(raw) {
-		return nil
-	}
-	return os.WriteFile(path, []byte(text), 0o600)
-}
-
 // follow gives the folder a git repository of its own, on the project's branch
 // and commit, so that git status there shows the same uncommitted changes. A
 // commit the agent made there is left where it is.
@@ -342,10 +328,9 @@ func (ws workspace) follow(ctx context.Context, in syncApply) error {
 	if err := os.WriteFile(filepath.Join(info, "alternates"), []byte(filepath.ToSlash(filepath.Join(ws.Hub, "objects"))+"\n"), 0o644); err != nil {
 		return err
 	}
-	if shallow, err := os.ReadFile(filepath.Join(ws.Hub, "shallow")); err == nil {
-		if err := os.WriteFile(filepath.Join(repo.gitDir, "shallow"), shallow, 0o644); err != nil {
-			return err
-		}
+	// The folder may have fetched older history by itself since.
+	if err := repo.addCuts(ctx, workTree{gitDir: ws.Hub}.cuts()); err != nil {
+		return err
 	}
 	if ref := branchRef(ctx, repo, in.Branch); ref != "" {
 		if _, err := repo.git(ctx, "symbolic-ref", "HEAD", ref); err != nil {
@@ -410,7 +395,11 @@ func (s *Service) packChanges(ctx context.Context, peer cloudauth.Peer, chat str
 	}
 	file := filepath.Join(box.dir, randomID()+".tmp")
 	defer os.Remove(file)
-	if err := tree.bundle(ctx, file, refBack, commit, []string{ws.Base}); err != nil {
+	revs, err := tree.revsFor(ctx, refBack, commit, []string{ws.Base})
+	if err != nil {
+		return packedChanges{}, err
+	}
+	if err := tree.bundle(ctx, file, revs); err != nil {
 		return packedChanges{}, err
 	}
 	out := packedChanges{Commit: commit, Base: ws.Base}

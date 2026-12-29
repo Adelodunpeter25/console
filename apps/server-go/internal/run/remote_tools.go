@@ -165,7 +165,7 @@ func (c *chatServers) show(ctx context.Context, server string, call tools.ToolCa
 		resume := jskernel.PauseTimeout(ctx)
 		// The file may be one that this chat just wrote here.
 		if permissions.Normalize(c.lc.mode()) != permissions.PlanMode {
-			if _, err := c.s.remote.Sync(ctx, server, c.lc.sessionID, c.lc.cwd, false); err != nil {
+			if _, err := c.s.remote.Sync(ctx, server, c.lc.sessionID, c.lc.cwd, remote.SyncOptions{}); err != nil {
 				resume()
 				return tools.ToolResult{}, err
 			}
@@ -292,6 +292,7 @@ func (s *Service) callServer(ctx context.Context, lc *loadContext, turn turnRef,
 	var res tools.ToolResult
 	var opts struct {
 		ConfirmLarge bool `json:"confirmLarge"`
+		FullHistory  bool `json:"fullHistory"`
 	}
 	switch call.Name {
 	case "serverSync", "serverPull":
@@ -309,7 +310,7 @@ func (s *Service) callServer(ctx context.Context, lc *loadContext, turn turnRef,
 	}
 	switch call.Name {
 	case "serverSync":
-		note, err := s.remote.Sync(ctx, server, lc.sessionID, lc.cwd, opts.ConfirmLarge)
+		note, err := s.remote.Sync(ctx, server, lc.sessionID, lc.cwd, remote.SyncOptions{Large: opts.ConfirmLarge, History: opts.FullHistory})
 		if note == "" {
 			note = "The code there is up to date."
 		}
@@ -357,7 +358,7 @@ func (s *Service) callServer(ctx context.Context, lc *loadContext, turn turnRef,
 			break
 		}
 		resume := jskernel.PauseTimeout(ctx)
-		_, err := s.remote.Sync(ctx, server, lc.sessionID, lc.cwd, false)
+		_, err := s.remote.Sync(ctx, server, lc.sessionID, lc.cwd, remote.SyncOptions{})
 		resume()
 		if err != nil {
 			return res, err
@@ -375,6 +376,12 @@ func (s *Service) callServer(ctx context.Context, lc *loadContext, turn turnRef,
 	}
 	res.IsError = out.IsError
 	content := decodeContent(out.Content)
+	hint := ""
+	if call.Name == "bash" && out.IsError {
+		if hint = s.remote.HistoryHint(lc.sessionID, peer, contentText(content)); hint != "" {
+			content = appendText(content, hint)
+		}
+	}
 	if out.JobID != "" {
 		s.remote.AddJob(lc.sessionID, out.JobID, peer)
 		s.watchRemoteJob(peer, lc.sessionID, runID, call, out.JobID)
@@ -388,6 +395,10 @@ func (s *Service) callServer(ctx context.Context, lc *loadContext, turn turnRef,
 		var data any
 		if err := json.Unmarshal(out.Data, &data); err != nil {
 			return res, err
+		}
+		if fields, ok := data.(map[string]any); ok && hint != "" {
+			stderr, _ := fields["stderr"].(string)
+			fields["stderr"] = strings.TrimSpace(stderr + "\n" + hint)
 		}
 		res.Data = data
 	}

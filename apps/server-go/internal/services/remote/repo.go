@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 )
 
@@ -28,6 +29,17 @@ type workTree struct {
 	// crlf is the project's core.autocrlf, so that files hash the same way
 	// here as in the project's own repository.
 	crlf string
+	// shallow, when set, is a file that says where history ends, in place of
+	// the repository's own.
+	shallow string
+}
+
+func (w workTree) env() []string {
+	env := gitEnv(w.index)
+	if w.shallow != "" {
+		env = append(env, "GIT_SHALLOW_FILE="+w.shallow)
+	}
+	return env
 }
 
 func gitEnv(index string) []string {
@@ -77,7 +89,7 @@ func (w workTree) gitIn(ctx context.Context, stdin io.Reader, args ...string) (s
 	if dir == "" {
 		dir = w.gitDir
 	}
-	return runGit(ctx, dir, gitEnv(w.index), stdin, w.args(args)...)
+	return runGit(ctx, dir, w.env(), stdin, w.args(args)...)
 }
 
 func runGit(ctx context.Context, dir string, env []string, stdin io.Reader, args ...string) (string, error) {
@@ -133,6 +145,16 @@ func (w workTree) snapshot(ctx context.Context, force []string) (string, error) 
 			return "", err
 		}
 	}
+	tree, err := w.git(ctx, "write-tree")
+	if err != nil {
+		return "", err
+	}
+	tree = strings.TrimSpace(tree)
+	// Going through every file again is only worth it when something changed.
+	checked := w.index + ".checked"
+	if last, err := os.ReadFile(checked); err == nil && string(last) == tree {
+		return tree, nil
+	}
 	entries, err := w.git(ctx, "ls-files", "-s", "-z")
 	if err != nil {
 		return "", err
@@ -143,8 +165,7 @@ func (w workTree) snapshot(ctx context.Context, force []string) (string, error) 
 			return "", refusedf("%s is a git repository inside this project. Projects with submodules or nested repositories can't be sent to another server yet", name)
 		}
 	}
-	tree, err := w.git(ctx, "write-tree")
-	return strings.TrimSpace(tree), err
+	return tree, os.WriteFile(checked, []byte(tree), 0o600)
 }
 
 func (w workTree) commit(ctx context.Context, tree string, parents ...string) (string, error) {
@@ -169,6 +190,25 @@ func (w workTree) has(ctx context.Context, commit string) bool {
 	}
 	_, err := w.git(ctx, "cat-file", "-e", commit+"^{commit}")
 	return err == nil
+}
+
+// present returns those of the commits that are here.
+func (w workTree) present(ctx context.Context, commits []string) ([]string, error) {
+	commits = slices.DeleteFunc(slices.Clone(commits), func(id string) bool { return !commitPattern.MatchString(id) })
+	if len(commits) == 0 {
+		return nil, nil
+	}
+	out, err := w.gitIn(ctx, strings.NewReader(strings.Join(commits, "\n")+"\n"), "cat-file", "--batch-check=%(objectname) %(objecttype)")
+	if err != nil {
+		return nil, err
+	}
+	var found []string
+	for line := range strings.SplitSeq(out, "\n") {
+		if id, ok := strings.CutSuffix(line, " commit"); ok {
+			found = append(found, id)
+		}
+	}
+	return found, nil
 }
 
 // merge combines two trees that both started from base. Files changed on both
@@ -234,18 +274,23 @@ func (w workTree) changedFiles(ctx context.Context, from, to string) ([]string, 
 	return files, nil
 }
 
-// bundle writes commit, without what the other side has, to a file.
-func (w workTree) bundle(ctx context.Context, path, ref, commit string, have []string) error {
+// bundle writes what revs selects, one revision a line, to a file.
+func (w workTree) bundle(ctx context.Context, path, revs string) error {
+	_, err := w.gitIn(ctx, strings.NewReader(revs), "bundle", "create", "-q", path, "--stdin")
+	return err
+}
+
+// revsFor selects commit, under ref, without what the other side has.
+func (w workTree) revsFor(ctx context.Context, ref, commit string, have []string) (string, error) {
 	if _, err := w.git(ctx, "update-ref", ref, commit); err != nil {
-		return err
+		return "", err
 	}
 	var revs strings.Builder
 	revs.WriteString(ref + "\n")
 	for _, id := range have {
 		revs.WriteString("^" + id + "\n")
 	}
-	_, err := w.gitIn(ctx, strings.NewReader(revs.String()), "bundle", "create", "-q", path, "--stdin")
-	return err
+	return revs.String(), nil
 }
 
 // unbundle brings a bundle's commit in under ref and checks that it is the

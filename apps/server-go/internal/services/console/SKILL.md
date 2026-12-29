@@ -38,6 +38,7 @@ Choose where calls run in one of three ways, in this order of preference:
 - Each result says which server its calls ran on. Check it before you report what you did.
 - A call for a server that is offline fails. It never runs on this chat's server instead, so do not repeat it there unless that is what the user wants.
 - Commands and files there use this chat's own copy of the project. It is sent before each command, uncommitted work and `.env` files included. Use relative paths. Files changed there come back only with `await server("macbook").pull()`.
+- Git there may have the recent commits only. Commits, pushes and pull requests work as usual. When git needs something older (log, blame, or a merge or rebase onto an old commit), call `await server("macbook").sync({ fullHistory: true })` first.
 - `showMedia`, `render({path})` and `renderPreview({path})` show a file from that server in this chat. Only that file is copied, so a page has to hold its own styles and images.
 - `console.port.forward({port: 3000})` in a block or with a switch opens a dev server that runs there. The answer holds the `url` for the user and the `port` it has on this chat's server. It closes when that dev server ends.
 - `fetch` and `webSearch` run from that server, so `fetch("http://localhost:3000")` reaches what runs there.

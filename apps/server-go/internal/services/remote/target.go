@@ -408,6 +408,12 @@ func (s *Service) work(peer cloudauth.Peer, in taskStart) (run func(context.Cont
 			return nil, "", bad
 		}
 		return func(ctx context.Context) (any, error) { return s.applySync(ctx, peer, in.Chat, a) }, "receive code", nil
+	case "syncOlder":
+		var o olderRequest
+		if json.Unmarshal(in.Payload, &o) != nil {
+			return nil, "", bad
+		}
+		return func(ctx context.Context) (any, error) { return nil, s.takeOlder(ctx, peer, o) }, "receive older history", nil
 	case "changes":
 		var c changesRequest
 		if json.Unmarshal(in.Payload, &c) != nil {
