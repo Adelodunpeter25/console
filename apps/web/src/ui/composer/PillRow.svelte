@@ -12,9 +12,16 @@
 	const changes = useReadable(() => chat.changes);
 	const work = useReadable(() => chat.backgroundWork);
 	const subagents = useReadable(() => chat.subagents);
-	const suggestions = useReadable(() => chat.suggestions);
+	const suggestions = useReadable(() => chat.chips);
 
 	let picked = $state<string>();
+	/** The chip under the pointer, with where it sits: a copy floats over it to show its whole text. */
+	let hovering = $state<{ label: string; left: number; top: number; width: number }>();
+
+	function hover(event: PointerEvent, label: string) {
+		const box = (event.currentTarget as HTMLElement).getBoundingClientRect();
+		hovering = { label, left: box.left, top: box.top, width: box.width };
+	}
 
 	const shells = $derived((work.current ?? []).filter((w) => w.kind === "shell" && w.status === "running"));
 	const agents = $derived(subagents.current ?? []);
@@ -75,15 +82,22 @@
 			</PillPopover>
 		{/if}
 
-		{#each chips as text, index (index)}
-			<ContextMenu items={() => chipMenu(text)}>
-				<button type="button" class="chip" title={text} onclick={() => chat.sendText(text)}>
+		{#each chips as chip, index (index)}
+			<ContextMenu items={() => chipMenu(chip.prompt)}>
+				<button type="button" class="chip" onpointerenter={(event) => hover(event, chip.label)} onpointerleave={() => (hovering = undefined)} onclick={() => chat.sendText(chip.prompt)}>
 					<span class="badge"><ArrowUp size={12} /></span>
-					<span class="chip-text">{text}</span>
+					<span class="chip-text">{chip.label}</span>
 				</button>
 			</ContextMenu>
 		{/each}
 	</div>
+{/if}
+
+{#if hovering}
+	<span class="chip float" style:left="{hovering.left}px" style:top="{hovering.top}px" style:min-width="{hovering.width}px">
+		<span class="badge"><ArrowUp size={12} /></span>
+		<span class="chip-text">{hovering.label}</span>
+	</span>
 {/if}
 
 <style>
@@ -125,8 +139,18 @@
 		cursor: pointer;
 	}
 
-	.chip:hover {
-		background: color-mix(in srgb, var(--raised), rgba(225, 228, 232, 0.09));
+	/* The tint is translucent, so it is laid over the opaque surface instead of mixed into it. */
+	.chip:hover,
+	.float {
+		background: linear-gradient(var(--overlay-strong), var(--overlay-strong)), var(--raised);
+	}
+
+	/* Lies over the chip it copies and takes no clicks, so the chip underneath keeps them. */
+	.float {
+		position: fixed;
+		z-index: 30;
+		max-width: 560px;
+		pointer-events: none;
 	}
 
 	.badge {

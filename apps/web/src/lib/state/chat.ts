@@ -1,7 +1,8 @@
 import { sleep } from "$lib/core/abort.ts";
 import type { ServerClient } from "$lib/core/client.ts";
 import { errorText, NetworkError } from "$lib/core/errors.ts";
-import { type Readable, Store } from "$lib/core/store.ts";
+import { type Readable, Store, derived } from "$lib/core/store.ts";
+import type { SavedPrompt } from "$lib/core/types/prompt.ts";
 import { type ImageAttachment, resolveDisplay } from "$lib/core/types/agent.ts";
 import type { ContextUsage, RunEvent, RunPrompt } from "$lib/core/types/events.ts";
 import {
@@ -60,8 +61,13 @@ export type ChatChanges = {
 	summary?: ChangeSummary;
 };
 
+/** A chip over the composer: its words, and the text sent when it is picked. */
+export type Chip = { label: string; prompt: string };
+
 export type ChatOptions = {
 	sessionId: string;
+	/** The saved prompts of the server. */
+	prompts: Readable<readonly SavedPrompt[]>;
 	client: ServerClient;
 	sessions: Sessions;
 	catalog: Catalog;
@@ -83,6 +89,8 @@ export class ChatController {
 	readonly sessionId: string;
 	readonly composer: Composer;
 	readonly settings: ChatSettings;
+	/** Saved prompts, then the server's proposed next steps, each prompt once. */
+	readonly chips: Readable<readonly Chip[]>;
 	readonly #client: ServerClient;
 	readonly #sessions: Sessions;
 	readonly #onClose: () => void;
@@ -111,7 +119,7 @@ export class ChatController {
 	/** A prompt that was not confirmed. Sent again unchanged, it keeps its id and cannot run twice. */
 	#unsent?: { prompt: RunPrompt; images: readonly StagedImage[] };
 
-	constructor({ sessionId, client, sessions, catalog, onClose }: ChatOptions) {
+	constructor({ sessionId, prompts, client, sessions, catalog, onClose }: ChatOptions) {
 		this.sessionId = sessionId;
 		this.#client = client;
 		this.#sessions = sessions;
@@ -126,6 +134,17 @@ export class ChatController {
 			sessionId,
 			sessions: () => sessions.items,
 			providers: () => catalog.providers.get(),
+		});
+		this.chips = derived([prompts, this.#suggestions, sessions, this.#run, this.#queue.cards], () => {
+			// Chips give way to a run, and to prompts already queued.
+			if (this.#run.get().status !== "idle" || this.#queue.cards.get().length) return [];
+			const project = sessions.find(sessionId)?.projectId ?? "";
+			const saved = prompts
+				.get()
+				.filter((prompt) => prompt.enabled && (!prompt.projectId || prompt.projectId === project))
+				.map((prompt) => ({ label: prompt.name, prompt: prompt.content }));
+			const seen = new Set<string>();
+			return [...saved, ...this.#suggestions.get().map((text) => ({ label: text, prompt: text }))].filter(({ prompt }) => !seen.has(prompt) && !!seen.add(prompt));
 		});
 		this.#load();
 	}

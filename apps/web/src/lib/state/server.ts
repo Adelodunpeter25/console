@@ -10,6 +10,8 @@ import {
 	type SessionHeader,
 	sessionHeaderFrom,
 } from "$lib/core/types/session.ts";
+import { type SavedPrompt, savedPromptFrom } from "$lib/core/types/prompt.ts";
+import { PromptSchema } from "$lib/gen/console/v1/prompt_pb";
 import { SessionHeaderSchema } from "$lib/gen/console/v1/session_pb";
 import { earliestCursor } from "$lib/shared/cursors.ts";
 import { isOwnOrigin, messageSessionId } from "$lib/shared/realtime.ts";
@@ -49,6 +51,7 @@ export class ServerHandle {
 	readonly #bus: EventBus;
 	readonly #chats = new Map<string, ChatController>();
 	#newChat?: NewChat;
+	readonly #prompts = new Store<readonly SavedPrompt[]>([]);
 	readonly #notification = new Store<Notification | undefined>(undefined);
 	readonly #error = new Store<string | undefined>(undefined);
 	/** The stream was down, so requests may have failed since it was last up. */
@@ -91,6 +94,11 @@ export class ServerHandle {
 		this.#bus.start();
 	}
 
+	/** The saved prompts of the server, oldest first; chats show the enabled ones as chips. */
+	get savedPrompts(): Readable<readonly SavedPrompt[]> {
+		return this.#prompts;
+	}
+
 	/** The latest thing to tell the user about, also for chats that are not open. */
 	get notification(): Readable<Notification | undefined> {
 		return this.#notification;
@@ -115,6 +123,7 @@ export class ServerHandle {
 		if (open) return open;
 		const chat = new ChatController({
 			sessionId,
+			prompts: this.#prompts,
 			client: this.client,
 			sessions: this.sessions,
 			catalog: this.catalog,
@@ -185,6 +194,12 @@ export class ServerHandle {
 		// The stream is up, so the next change or drop brings another chance.
 		await this.#loadLists().catch((error) => this.#error.set(errorText(error)));
 		await this.#loadDrafts();
+		await this.#loadPrompts();
+	});
+
+	readonly #loadPrompts = coalesce(async () => {
+		const list = await this.client.prompts.list().catch(() => undefined);
+		if (list) this.#prompts.set(list);
 	});
 
 	readonly #loadDrafts = coalesce(async () => {
@@ -198,6 +213,7 @@ export class ServerHandle {
 		this.#wasDown = false;
 		this.catalog.load();
 		this.#loadDrafts();
+		this.#loadPrompts();
 		// Asked now, because a send that needs the answer is one that just failed.
 		this.client.runs.supportsResend().catch(() => {});
 		for (const chat of this.#chats.values()) chat.resume();
@@ -226,6 +242,9 @@ export class ServerHandle {
 			case "project":
 				this.#reload();
 				break;
+			case "prompt":
+				this.#applyPrompt(id, op, data);
+				break;
 			case "automation":
 			case "webhook":
 				void this.#loadScheduled();
@@ -238,6 +257,18 @@ export class ServerHandle {
 			case "notification":
 				if (data) this.#notify(data);
 				break;
+		}
+	}
+
+	#applyPrompt(id: string, op: string, data?: string) {
+		const rest = this.#prompts.get().filter((prompt) => prompt.id !== id);
+		if (op === "deleted") return this.#prompts.set(rest);
+		if (!data) return void this.#loadPrompts();
+		try {
+			const next = savedPromptFrom(decode(PromptSchema, JSON.parse(data)));
+			this.#prompts.set([...rest, next].sort((a, b) => a.createdAt - b.createdAt || a.name.localeCompare(b.name)));
+		} catch (error) {
+			console.warn("Skipping a prompt event that could not be read", error);
 		}
 	}
 

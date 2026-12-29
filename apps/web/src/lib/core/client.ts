@@ -5,6 +5,7 @@ import { EventsService } from "./services/events.ts";
 import { FsService } from "./services/fs.ts";
 import { GitService } from "./services/git.ts";
 import { McpService } from "./services/mcp.ts";
+import { PromptService } from "./services/prompt.ts";
 import { ProjectService } from "./services/project.ts";
 import { ProviderService } from "./services/provider.ts";
 import { RunService } from "./services/run.ts";
@@ -21,6 +22,7 @@ export class ServerClient {
 	readonly events: EventsService;
 	readonly providers: ProviderService;
 	readonly projects: ProjectService;
+	readonly prompts: PromptService;
 	readonly assist: AssistService;
 	readonly drafts: DraftService;
 	readonly usage: UsageService;
@@ -38,6 +40,7 @@ export class ServerClient {
 		this.events = new EventsService(http);
 		this.providers = new ProviderService(http);
 		this.projects = new ProjectService(http);
+		this.prompts = new PromptService(http);
 		this.assist = new AssistService(http);
 		this.drafts = new DraftService(http);
 		this.usage = new UsageService(http);
