@@ -1074,6 +1074,11 @@ impl Render for SettingsWindow {
                         row: server_row(s),
                         build: s.version.clone(),
                         internet: account.internet.get(&s.id).cloned().unwrap_or_default(),
+                        remote_access: account
+                            .remote_access
+                            .get(&s.id)
+                            .cloned()
+                            .unwrap_or_default(),
                         update: account.updates.get(&s.id).cloned().unwrap_or_default(),
                     });
                 let skills_summary = {
@@ -1361,6 +1366,16 @@ impl Render for SettingsWindow {
                             if let Some(app) = app_handle.upgrade() {
                                 app.update(cx, |this, cx| {
                                     this.account_internet(id, Some(action), cx)
+                                });
+                            }
+                        })
+                    },
+                    on_remote_access: {
+                        let app_handle = self.app.clone();
+                        Rc::new(move |id, allow, _w, cx| {
+                            if let Some(app) = app_handle.upgrade() {
+                                app.update(cx, |this, cx| {
+                                    this.account_remote_access(id, Some(allow), cx)
                                 });
                             }
                         })

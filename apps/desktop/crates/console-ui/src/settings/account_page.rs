@@ -78,9 +78,28 @@ pub enum InternetAction {
 
 type OnInternet = Rc<dyn Fn(String, InternetAction, &mut Window, &mut App) + 'static>;
 
+/// Whether other servers may work on a server, as last read from it.
+#[derive(Clone, Debug, Default)]
+pub struct RemoteAccess {
+    /// The server has answered with this setting. One with the feature off
+    /// never does, and shows nothing.
+    pub known: bool,
+    /// None when the last request left it unclear.
+    pub status: Option<console_core::services::RemoteAccessStatus>,
+    pub busy: bool,
+    /// The running request is a change, which a new read must not overtake.
+    pub changing: bool,
+    pub error: Option<String>,
+    /// Counts requests, so a late reply cannot undo a newer one.
+    pub revision: u64,
+}
+
+type OnRemoteAccess = Rc<dyn Fn(String, bool, &mut Window, &mut App) + 'static>;
+
 /// The page for one server.
 #[derive(Clone)]
 pub struct ServerDetail {
+    pub remote_access: RemoteAccess,
     pub internet: InternetSettings,
     pub row: AccountServerRow,
     pub build: String,
@@ -179,6 +198,7 @@ pub struct AccountPage {
     /// The flag is true to install, false to only check.
     pub on_update: OnResolve,
     pub on_internet: OnInternet,
+    pub on_remote_access: OnRemoteAccess,
     pub on_rename: OnId,
     pub on_remove: OnId,
     pub on_rename_device: OnId,
@@ -510,6 +530,78 @@ fn internet_section(
     )
 }
 
+fn remote_access_section(theme: &Theme, d: &ServerDetail, page: &AccountPage) -> Option<gpui::Div> {
+    let s = &d.row;
+    let access = &d.remote_access;
+    if !access.known {
+        return None;
+    }
+    let online = s.live == ServerLive::Online;
+    let body = if let Some(status) = access.status.as_ref().filter(|_| online) {
+        let enabled = !access.busy;
+        let act = page.on_remote_access.clone();
+        let id = s.id.clone();
+        let allow = status.allow;
+        row(theme, 0)
+            .child(
+                row_text(
+                    theme,
+                    "Let my other servers work here",
+                    "They can run commands and use the logins saved on this server.",
+                    theme.text_secondary,
+                )
+                .when(!status.protected, |el| {
+                    el.child(
+                        div()
+                            .text_size(px(12.0))
+                            .text_color(theme.warning)
+                            .child(
+                                "This server can't hide its login files, so those commands can read and copy them.",
+                            ),
+                    )
+                }),
+            )
+            .child(
+                switch(theme, allow)
+                    .id("remote-access")
+                    .cursor_pointer()
+                    .when(!enabled, |el| el.opacity(0.5))
+                    .on_click(move |_, window, cx| {
+                        if enabled {
+                            act(id.clone(), !allow, window, cx)
+                        }
+                    }),
+            )
+    } else {
+        let note = if !online {
+            format!("Bring {} online to change this.", s.name)
+        } else if access.busy {
+            "Loading…".to_string()
+        } else {
+            "This setting could not be loaded.".to_string()
+        };
+        row(theme, 0)
+            .text_size(px(13.0))
+            .text_color(theme.text_secondary)
+            .child(note)
+    };
+    Some(
+        section(
+            theme,
+            "Remote access",
+            None::<gpui::Div>,
+            card(theme).child(body),
+        )
+        .children(
+            access
+                .error
+                .clone()
+                .filter(|_| online)
+                .map(|error| note(theme, error)),
+        ),
+    )
+}
+
 fn server_page(
     theme: &Theme,
     d: &ServerDetail,
@@ -643,6 +735,7 @@ fn server_page(
     )
     .child(facts)
     .child(internet_section(theme, d, page, menu))
+    .children(remote_access_section(theme, d, page))
     .child(section(theme, "Software", None::<gpui::Div>, software))
     .child(section(theme, "Manage", None::<gpui::Div>, manage))
 }

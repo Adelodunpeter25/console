@@ -62,6 +62,7 @@ pub struct AccountState {
     pub skill_selected: Option<String>,
     pub updates: HashMap<String, console_ui::settings::ServerUpdateState>,
     pub internet: HashMap<String, console_ui::settings::InternetSettings>,
+    pub remote_access: HashMap<String, console_ui::settings::RemoteAccess>,
     pub busy: bool,
     pub loading: bool,
     /// The running load was asked for, so the page says it is refreshing.
@@ -562,8 +563,8 @@ impl ConsoleDesktopApp {
                             {
                                 this.update_environment(env_id.clone(), env.name, address, cx);
                             }
-                            this.account.update(cx, |state, cx| {
-                                state.live.insert(
+                            let back = this.account.update(cx, |state, cx| {
+                                let before = state.live.insert(
                                     server.id.clone(),
                                     if up {
                                         console_ui::settings::ServerLive::Online
@@ -572,7 +573,12 @@ impl ConsoleDesktopApp {
                                     },
                                 );
                                 cx.notify();
+                                up && before != Some(console_ui::settings::ServerLive::Online)
+                                    && state.open_server.as_ref() == Some(&server.id)
                             });
+                            if back {
+                                this.account_remote_access(server.id.clone(), None, cx);
+                            }
                         });
                     }
                 });
@@ -1022,6 +1028,74 @@ impl ConsoleDesktopApp {
         .detach();
     }
 
+    /// Read whether other servers may work on a server, or change it.
+    pub fn account_remote_access(
+        &mut self,
+        id: String,
+        change: Option<bool>,
+        cx: &mut Context<Self>,
+    ) {
+        use console_core::services::{remote_access, set_remote_access};
+        let Some(client) = console_core::connections::shared().get(&format!("acct-{id}")) else {
+            return;
+        };
+        let revision = self.account.update(cx, |state, cx| {
+            let entry = state.remote_access.entry(id.clone()).or_default();
+            if entry.changing {
+                return None;
+            }
+            entry.revision += 1;
+            entry.busy = true;
+            entry.changing = change.is_some();
+            entry.error = None;
+            cx.notify();
+            Some(entry.revision)
+        });
+        let Some(revision) = revision else { return };
+        cx.spawn(async move |app, cx| {
+            let transport = client.transport();
+            let mut error = None;
+            let answer = match change {
+                None => remote_access(transport).await,
+                Some(allow) => match set_remote_access(transport, allow).await {
+                    // The change may have been saved even so: ask.
+                    Err(failed) => {
+                        error = Some(failed.to_string());
+                        remote_access(transport).await
+                    }
+                    saved => saved,
+                },
+            };
+            let _ = app.update(cx, |this, cx| {
+                this.account.update(cx, |state, cx| {
+                    let entry = state.remote_access.entry(id).or_default();
+                    if entry.revision != revision {
+                        return;
+                    }
+                    entry.busy = false;
+                    entry.changing = false;
+                    entry.error = error;
+                    match answer {
+                        Ok(status) => {
+                            // Saved after all, so there is nothing to report.
+                            if status.as_ref().map(|s| s.allow) == change {
+                                entry.error = None;
+                            }
+                            entry.known = status.is_some();
+                            entry.status = status;
+                        }
+                        Err(failed) => {
+                            entry.status = None;
+                            entry.error.get_or_insert(failed.to_string());
+                        }
+                    }
+                    cx.notify();
+                });
+            });
+        })
+        .detach();
+    }
+
     pub fn show_skills_page(&mut self, open: bool, cx: &mut Context<Self>) {
         self.account.update(cx, |state, cx| {
             state.skills_open = open;
@@ -1085,6 +1159,7 @@ impl ConsoleDesktopApp {
     pub fn show_server_page(&mut self, id: Option<String>, cx: &mut Context<Self>) {
         if let Some(id) = &id {
             self.account_internet(id.clone(), None, cx);
+            self.account_remote_access(id.clone(), None, cx);
         }
         self.account.update(cx, |state, cx| {
             // A result from an earlier visit may no longer be true.
