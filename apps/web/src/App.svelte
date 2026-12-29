@@ -3,6 +3,7 @@
 	import "./ui/theme.css";
 	import { app } from "./app.ts";
 	import AuthScreen from "./ui/AuthScreen.svelte";
+	import Workspace from "./ui/Workspace.svelte";
 
 	const account = app.account;
 
@@ -10,10 +11,7 @@
 </script>
 
 {#if $account.status === "signedIn"}
-	<main class="placeholder">
-		<p>Signed in as {$account.profile.displayName || $account.profile.email}</p>
-		<button type="button" onclick={() => app.account.signOut()}>Sign out</button>
-	</main>
+	<Workspace name={$account.profile.displayName} email={$account.profile.email} />
 {:else}
 	<AuthScreen
 		{creating}
@@ -24,14 +22,3 @@
 		onToggleMode={() => (creating = !creating)}
 	/>
 {/if}
-
-<style>
-	.placeholder {
-		flex: 1;
-		display: flex;
-		flex-direction: column;
-		align-items: center;
-		justify-content: center;
-		gap: 12px;
-	}
-</style>
