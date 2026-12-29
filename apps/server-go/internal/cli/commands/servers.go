@@ -11,6 +11,7 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/cli/daemon"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/egress"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/remote"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/utils"
 	"github.com/spf13/cobra"
 )
 
@@ -20,6 +21,18 @@ func ServersCommand() *cobra.Command {
 		Use:   "servers",
 		Short: "Let chats on your other servers work on this one",
 		RunE:  func(*cobra.Command, []string) error { return serversStatus() },
+	}
+	for _, on := range []bool{true, false} {
+		use, short := "disable", "Turn working with other servers off here, and stop what is running"
+		if on {
+			use, short = "enable", "Turn working with other servers on here, without a restart"
+		}
+		root.AddCommand(&cobra.Command{
+			Use:   use,
+			Short: short,
+			Args:  cobra.NoArgs,
+			RunE:  func(*cobra.Command, []string) error { return serversEnable(on) },
+		})
 	}
 	root.AddCommand(&cobra.Command{
 		Use:       "allow <on|off>",
@@ -62,6 +75,25 @@ func ServersCommand() *cobra.Command {
 	return root
 }
 
+// serversEnable saves whether the whole feature is on. The running server reads
+// it on every use.
+func serversEnable(on bool) error {
+	dir := daemon.ConsoleDir()
+	if err := utils.SetFeature(dir, remote.Feature, on); err != nil {
+		return err
+	}
+	if !on {
+		fmt.Println("Saved. Working with other servers is off here, and what was running is being stopped.")
+	} else {
+		fmt.Println("Saved. Chats here can work on your other servers that allow it. A chat that already ran code needs codeReset first.")
+		if s, err := remote.LoadSettings(dir); err == nil && !s.Allow {
+			fmt.Println("Your other servers may not work on this one yet: 'console servers allow on' lets them.")
+		}
+	}
+	fmt.Printf("This is for the server that keeps its data in %s. It takes a few seconds and no restart.\n", dir)
+	return nil
+}
+
 func serversSave(change func(*remote.Settings), done string) error {
 	dir := daemon.ConsoleDir()
 	s, err := remote.LoadSettings(dir)
@@ -74,6 +106,9 @@ func serversSave(change func(*remote.Settings), done string) error {
 	}
 	fmt.Println(done)
 	fmt.Printf("This is for the server that keeps its data in %s.\n", dir)
+	if on, saved := utils.Feature(dir, remote.Feature); saved && !on {
+		fmt.Println("It has no effect while working with other servers is off: 'console servers enable' turns it on.")
+	}
 	if s.Allow {
 		warnUnprotected()
 	}
@@ -102,8 +137,14 @@ func serversStatus() error {
 	if err != nil {
 		return err
 	}
+	if on, saved := utils.Feature(dir, remote.Feature); !saved {
+		fmt.Printf("Working with other servers: on only if the server was started with %s=1. 'console servers enable' or 'disable' decides it from then on.\n", remote.EnvFlag)
+	} else if on {
+		fmt.Println("Working with other servers: on")
+	} else {
+		fmt.Println("Working with other servers: off ('console servers enable' turns it on). Nothing below has an effect until then.")
+	}
 	fmt.Printf("Other servers may work on this one: %v\n", s.Allow)
-	fmt.Printf("This needs %s=1 where the server runs, on every server that takes part.\n", remote.EnvFlag)
 	if s.Allow {
 		warnUnprotected()
 	}
