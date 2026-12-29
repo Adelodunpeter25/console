@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { app } from "../app.ts";
+	import { PanelLeft } from "@lucide/svelte";
+	import IconButton from "./components/IconButton.svelte";
 	import NewChatCard from "./components/NewChatCard.svelte";
 	import Sidebar from "./sidebar/Sidebar.svelte";
 	import { windowShortcuts } from "./utils/shortcuts.ts";
@@ -16,6 +18,7 @@
 	let chosen = $state<string>();
 	let view = $state<PaneView>();
 	let creating = $state(false);
+	let hidden = $state(false);
 
 	// The first server that can be reached from a browser, until the user picks one.
 	const serverId = $derived(
@@ -27,7 +30,25 @@
 	const handle = $derived($servers && serverId ? app.server(serverId) : undefined);
 	const model = useReadable(() => handle?.sessions);
 
-	$effect(() => windowShortcuts({ "$mod+n": (event) => { event.preventDefault(); if (handle) creating = true; } }));
+	$effect(() =>
+		windowShortcuts({
+			"$mod+n": (event) => {
+				event.preventDefault();
+				startChat();
+			},
+			"$mod+b": (event) => {
+				event.preventDefault();
+				hidden = !hidden;
+			},
+		}),
+	);
+
+	/** Opens the new-chat card, with a project picked when the sidebar's plus names one. */
+	function startChat(projectId?: string) {
+		if (!handle) return;
+		if (projectId !== undefined || !creating) handle.newChat.chooseProject(projectId ?? handle.newChat.choices.get().projectId);
+		creating = true;
+	}
 
 	function selectServer(id: string) {
 		chosen = id;
@@ -36,6 +57,7 @@
 </script>
 
 <div class="workspace">
+	{#if !hidden}
 	<Sidebar
 		servers={$servers}
 		{serverId}
@@ -45,9 +67,15 @@
 		account={{ name, email }}
 		onselectserver={selectServer}
 		onopen={(sessionId) => (view = { kind: "chat", sessionId })}
-		onnew={() => (creating = !!handle)}
+		sessions={handle?.sessions}
+		onnew={startChat}
+		onhide={() => (hidden = true)}
+		ondeleted={(id) => view?.kind === "chat" && view.sessionId === id && (view = undefined)}
 		onsignout={() => app.account.signOut()}
 	/>
+	{:else}
+		<span class="reveal"><IconButton icon={PanelLeft} label="Show sidebar" onclick={() => (hidden = false)} /></span>
+	{/if}
 	<Pane
 		{view}
 		{handle}
@@ -68,5 +96,12 @@
 		flex: none;
 		height: 100vh;
 		overflow: hidden;
+	}
+
+	.reveal {
+		position: absolute;
+		top: 8px;
+		left: 8px;
+		z-index: 20;
 	}
 </style>

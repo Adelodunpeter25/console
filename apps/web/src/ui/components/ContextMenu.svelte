@@ -9,11 +9,14 @@
 		danger?: boolean;
 		disabled?: boolean;
 		onselect: () => void;
+		/** Makes the row open a submenu; `onselect` is then not used. */
+		sub?: MenuItem[];
 	};
 	export type MenuEntry = MenuItem | "separator";
 </script>
 
 <script lang="ts">
+	import { ChevronRight } from "@lucide/svelte";
 	import { ContextMenu } from "bits-ui";
 	import type { Snippet } from "svelte";
 	import Kbd from "./Kbd.svelte";
@@ -34,10 +37,28 @@
 <ContextMenu.Root onOpenChange={opened}>
 	<ContextMenu.Trigger class="trigger">{@render children()}</ContextMenu.Trigger>
 	<ContextMenu.Portal>
-		<ContextMenu.Content class="menu" collisionPadding={8}>
+		<ContextMenu.Content class="menu" collisionPadding={8} onCloseAutoFocus={(event) => event.preventDefault()}>
 			{#each entries as entry, index (index)}
 				{#if entry === "separator"}
 					<ContextMenu.Separator class="separator" />
+				{:else if entry.sub}
+					<ContextMenu.Sub>
+						<ContextMenu.SubTrigger class="item">
+							<span class="glyph">{#if entry.icon}<entry.icon size={14} />{/if}</span>
+							<span class="label">{entry.label}</span>
+							<ChevronRight size={12} />
+						</ContextMenu.SubTrigger>
+						<ContextMenu.Portal>
+							<ContextMenu.SubContent class="menu" collisionPadding={8} sideOffset={4}>
+								{#each entry.sub as item (item.label)}
+									<ContextMenu.Item class="item" onSelect={item.onselect}>
+										<span class="glyph">{#if item.icon}<item.icon size={14} />{/if}</span>
+										<span class="label">{item.label}</span>
+									</ContextMenu.Item>
+								{/each}
+							</ContextMenu.SubContent>
+						</ContextMenu.Portal>
+					</ContextMenu.Sub>
 				{:else}
 					<ContextMenu.Item
 						class={["item", entry.danger && "danger"]}
@@ -86,7 +107,8 @@
 		user-select: none;
 	}
 
-	:global(.menu .item[data-highlighted]) {
+	:global(.menu .item[data-highlighted]),
+	:global(.menu .item[data-state="open"]) {
 		background: var(--hover);
 	}
 

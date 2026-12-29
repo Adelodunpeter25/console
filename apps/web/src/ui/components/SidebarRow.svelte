@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Pencil } from "@lucide/svelte";
+	import { Box, GitBranch, Pencil } from "@lucide/svelte";
 	import type { RowStatus } from "$lib/shared/session-groups.ts";
 	import StatusIcon from "./StatusIcon.svelte";
 
@@ -10,7 +10,12 @@
 		settled = false,
 		pending = false,
 		draft = false,
+		dim = false,
+		checkout,
+		renaming = false,
 		onclick,
+		onrename,
+		oncancel,
 	}: {
 		title: string;
 		status: RowStatus;
@@ -19,23 +24,70 @@
 		/** The server is still choosing a name. */
 		pending?: boolean;
 		draft?: boolean;
+		/** Settled and snoozed chats read as archived. */
+		dim?: boolean;
+		/** The worktree branch or the box the chat works in. */
+		checkout?: { label: string; box: boolean };
+		renaming?: boolean;
 		onclick: () => void;
+		onrename?: (title: string) => void;
+		oncancel?: () => void;
 	} = $props();
+
+	let name = $state("");
+	$effect(() => {
+		if (renaming) name = title;
+	});
+
+	const focus = (node: HTMLInputElement) => {
+		node.focus();
+		node.select();
+	};
 </script>
 
-<button type="button" class={["row", active && "active"]} {onclick}>
-	<StatusIcon {status} {settled} />
-	<span class={["title", pending && "pending"]}>{pending ? "Generating title…" : title}</span>
-	{#if draft}
-		<span class="draft" title="Unsent draft"><Pencil size={12} /></span>
-	{/if}
-</button>
+<div class={["row", active && "active", dim && "dim"]} role="presentation">
+	<button type="button" class="main" onclick={renaming ? undefined : onclick} tabindex={renaming ? -1 : 0}>
+		<span class="line">
+			<StatusIcon {status} {settled} />
+			{#if renaming}
+				<input
+					class="rename"
+					bind:value={name}
+					{@attach focus}
+					aria-label="Rename chat"
+					onclick={(event) => event.stopPropagation()}
+					onblur={() => onrename?.(name)}
+					onkeydown={(event) => {
+						event.stopPropagation();
+						if (event.key === "Enter") onrename?.(name);
+						if (event.key === "Escape") oncancel?.();
+					}}
+				/>
+			{:else}
+				<span class={["title", pending && "pending"]}>{pending ? "Generating title…" : title}</span>
+			{/if}
+			{#if draft}
+				<span class="draft" title="Unsent draft"><Pencil size={12} /></span>
+			{/if}
+		</span>
+		{#if checkout}
+			<span class="checkout">
+				{#if checkout.box}<Box size={11} />{:else}<GitBranch size={11} />{/if}
+				<span class="where">{checkout.label}</span>
+			</span>
+		{/if}
+	</button>
+</div>
 
 <style>
 	.row {
+		border-radius: 6px;
+	}
+
+	.main {
 		display: flex;
-		align-items: center;
-		gap: 6px;
+		flex-direction: column;
+		gap: 2px;
 		width: 100%;
 		min-height: 36px;
 		padding: 6px;
@@ -49,6 +101,17 @@
 	.row:hover,
 	.active {
 		background: var(--hover);
+	}
+
+	.dim {
+		opacity: 0.7;
+	}
+
+	.line {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		min-width: 0;
 	}
 
 	.title {
@@ -70,6 +133,18 @@
 		font-style: italic;
 	}
 
+	.rename {
+		flex: 1;
+		min-width: 0;
+		height: 22px;
+		padding: 0 4px;
+		border: 1px solid var(--accent);
+		border-radius: 5px;
+		outline: 0;
+		background: var(--inset);
+		font-size: 13.5px;
+	}
+
 	.draft {
 		display: flex;
 		align-items: center;
@@ -78,5 +153,20 @@
 		width: 20px;
 		height: 20px;
 		color: var(--text-tertiary);
+	}
+
+	.checkout {
+		display: flex;
+		align-items: center;
+		gap: 4px;
+		padding-left: 26px;
+		font-size: 11px;
+		color: var(--text-ghost);
+	}
+
+	.where {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 	}
 </style>
