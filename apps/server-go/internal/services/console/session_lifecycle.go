@@ -103,8 +103,16 @@ func (r *Runtime) sessionsCreate(ctx context.Context, args map[string]any) (*jsk
 	}
 	var parentID *string
 	if callingHeader != nil && session.ConductorEnabled() {
+		// Three levels: a session, the ones it starts, and the ones those start.
+		// A parent in the trash still counts; one deleted for good does not.
 		if callingHeader.ParentSessionID != nil {
-			return nil, fmt.Errorf("this session was started by another session, so it cannot start sessions itself; use spawnContext for a helper, or say in your final reply what still needs a session")
+			parent, err := r.sessions.HeaderIncludingDeleted(*callingHeader.ParentSessionID)
+			if err != nil {
+				return nil, err
+			}
+			if parent != nil && parent.ParentSessionID != nil {
+				return nil, fmt.Errorf("no session was started: sessions can be three levels deep, and this one is already on the third; use spawnContext for a helper, or say in your final reply what still needs a session")
+			}
 		}
 		parentID = &callingHeader.ID
 	}

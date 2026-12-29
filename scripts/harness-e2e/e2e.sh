@@ -223,11 +223,13 @@ check "switch on" "$(feature true)" true
 start_child "$PARENT"
 check "on: parent saved" "$(parent_of "$CHILD")" "$PARENT"
 check "a client cannot name a parent" "$(parent_of "$PARENT")" none
-GRANDPARENT="$CHILD"; start_child "$GRANDPARENT"
-check "a child cannot start sessions" "$CHILD" ""
-grep -q "cannot start sessions itself" "$FAKE_LOG" && ok "and is told why" || bad "the refusal did not reach the agent"
+SECOND="$CHILD"; start_child "$SECOND"
+check "second level starts a session, parent saved" "$(parent_of "$CHILD")" "$SECOND"
+THIRD="$CHILD"; start_child "$THIRD"
+check "third level cannot start sessions" "$CHILD" ""
+grep -q "sessions can be three levels deep" "$FAKE_LOG" && ok "and is told why" || bad "the refusal did not reach the agent"
 stop_server; start_server
-check "link survives a restart" "$(parent_of "$GRANDPARENT")" "$PARENT"
+check "link survives a restart" "$(parent_of "$SECOND")" "$PARENT"
 check "switch off without a restart" "$(feature false)" false
 start_child "$PARENT"
 [[ -n "$CHILD" ]] && ok "sessions still start with the switch off" || bad "no session was started with the switch off"
