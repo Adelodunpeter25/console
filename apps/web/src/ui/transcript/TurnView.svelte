@@ -2,6 +2,8 @@
 	import type { TurnView } from "$lib/index.ts";
 	import FileChip from "../components/FileChip.svelte";
 	import Markdown from "../components/Markdown.svelte";
+	import HtmlCard from "../components/HtmlCard.svelte";
+	import McpAppCard from "../components/McpAppCard.svelte";
 	import MediaBlock from "../components/MediaBlock.svelte";
 	import MessageActions from "../components/MessageActions.svelte";
 	import UserBubble from "../components/UserBubble.svelte";
@@ -40,6 +42,11 @@
 			return visual ? [{ id: event.id, visual }] : [];
 		}),
 	);
+	const embeds = $derived(
+		(turn.run?.events ?? []).flatMap((event) =>
+			event.type === "toolCall" && (event.result?.html || event.result?.mcpApp) ? [event] : [],
+		),
+	);
 	const working = $derived(last && turn.run?.status === "working");
 	const showing = $derived(
 		showAllChips || turn.changes.length <= CHIPS_FOLDED + 1 ? turn.changes.length : CHIPS_FOLDED,
@@ -60,6 +67,14 @@
 
 	{#each visuals as { id, visual } (id)}
 		<MediaBlock {visual} {onpreview} />
+	{/each}
+
+	{#each embeds as event (event.id)}
+		{#if event.result?.html}
+			<HtmlCard html={event.result.html} live={working} />
+		{:else if event.result?.mcpApp}
+			<McpAppCard app={event.result.mcpApp} call={event.call} messageId={event.result.resultMessageId} live={working} />
+		{/if}
 	{/each}
 
 	{#if texts.length || liveText.length}
