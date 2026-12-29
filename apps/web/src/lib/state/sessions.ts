@@ -35,6 +35,8 @@ export type SessionRow = {
 	hasAutomation: boolean;
 	/** A webhook subscription feeds the chat. */
 	hasWebhook: boolean;
+	/** The name of the project the chat belongs to, or "No Project". */
+	project: string;
 };
 
 export type SidebarSection = {
@@ -299,7 +301,14 @@ const projectOf = ({ cwd, projectId }: SessionListItem, projects: readonly Proje
 	projects.find(({ id, path }) => id === projectId || (path !== "" && path === cwd))?.id ??
 	projectId;
 
-function rowOf(session: SessionListItem, { local, drafts, automations, webhooks }: State): SessionRow {
+function projectName(session: SessionListItem, projects: readonly Project[]): string {
+	const id = projectOf(session, projects);
+	if (id === undefined) return "No Project";
+	const project = projects.find((candidate) => candidate.id === id);
+	return project ? sentenceCase(project.name) : "Unknown Project";
+}
+
+function rowOf(session: SessionListItem, { local, drafts, automations, webhooks, projects }: State): SessionRow {
 	const known = local.get(session.id);
 	const activity = rowActivity(session, known?.runningSince, known?.waiting ?? false);
 	return {
@@ -311,5 +320,6 @@ function rowOf(session: SessionListItem, { local, drafts, automations, webhooks 
 		hasDraft: drafts.has(session.id),
 		hasAutomation: automations.has(session.id),
 		hasWebhook: webhooks.has(session.id),
+		project: projectName(session, projects),
 	};
 }

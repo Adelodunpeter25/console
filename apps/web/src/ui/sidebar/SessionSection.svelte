@@ -5,6 +5,8 @@
 	import GroupHeader from "../components/GroupHeader.svelte";
 	import SidebarRow from "../components/SidebarRow.svelte";
 	import SnoozeDialog from "../components/SnoozeDialog.svelte";
+	import { rowHover } from "../utils/row-hover.svelte.ts";
+	import SessionCard from "./SessionCard.svelte";
 	import { copyText } from "../utils/clipboard.ts";
 
 	let {
@@ -31,6 +33,7 @@
 	} = $props();
 
 	let renaming = $state<string>();
+	const hover = rowHover();
 	/** The chat whose custom snooze time is being picked. */
 	let snoozing = $state<string>();
 
@@ -117,6 +120,13 @@
 {#if !collapsed}
 	{#each section.rows as row (row.session.id)}
 		<ContextMenu items={() => menu(row)}>
+			<div
+				role="presentation"
+				class="hover"
+				onpointerenter={(event) => hover.row({ id: row.session.id, anchor: event.currentTarget.getBoundingClientRect() })}
+				onpointerleave={() => hover.row(undefined)}
+				onpointerdown={() => hover.dismiss()}
+			>
 			<SidebarRow
 				title={row.session.title}
 				status={row.status}
@@ -133,9 +143,16 @@
 				onrename={(title) => commit(row.session.id, title)}
 				oncancel={() => (renaming = undefined)}
 			/>
+			</div>
 		</ContextMenu>
 	{/each}
 {/if}
+
+{#each section.rows.filter((r) => r.session.id === hover.shown?.id && renaming !== r.session.id) as row (row.session.id)}
+	{#if hover.shown}
+		<SessionCard {row} project={row.project} settled={section.kind === "settled"} anchor={hover.shown.anchor} onenter={() => hover.card(true)} onleave={() => hover.card(false)} />
+	{/if}
+{/each}
 
 {#if snoozing}
 	<SnoozeDialog onsnooze={(until) => snoozing && sessions.snooze(snoozing, until)} onclose={() => (snoozing = undefined)} />
