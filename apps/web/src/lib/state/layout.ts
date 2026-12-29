@@ -9,6 +9,8 @@ export type LayoutState = {
 	/** The new-chat card is up. */
 	creating: boolean;
 	sidebarHidden: boolean;
+	/** The server the user picked; none until they do. */
+	serverId?: string;
 };
 
 const KEY = "console.layout";
@@ -23,23 +25,45 @@ export class Layout {
 
 	constructor(storage: KeyValueStorage) {
 		this.#storage = storage;
-		let hidden = false;
+		let saved: { sidebarHidden?: unknown; serverId?: unknown; sessionId?: unknown } = {};
 		try {
-			hidden = JSON.parse(storage.getItem(KEY) ?? "{}").sidebarHidden === true;
+			saved = JSON.parse(storage.getItem(KEY) ?? "{}");
 		} catch {
 			// An unreadable saved layout is the same as none.
 		}
-		this.#state = new Store<LayoutState>({ creating: false, sidebarHidden: hidden });
+		const text = (value: unknown) => (typeof value === "string" && value ? value : undefined);
+		const serverId = text(saved.serverId);
+		const sessionId = text(saved.sessionId);
+		this.#state = new Store<LayoutState>({
+			creating: false,
+			sidebarHidden: saved.sidebarHidden === true,
+			serverId,
+			// A chat belongs to the server it was saved with.
+			view: serverId && sessionId ? { kind: "chat", sessionId } : undefined,
+		});
 	}
 
 	get state(): Readable<LayoutState> {
 		return this.#state;
 	}
 
-	openChat = (sessionId: string) => this.#set({ view: { kind: "chat", sessionId }, creating: false });
+	openChat = (sessionId: string) => {
+		this.#set({ view: { kind: "chat", sessionId }, creating: false });
+		this.#save();
+	};
 
-	/** Leaves the chat shown, for one that was deleted or whose server was switched. */
-	close = () => this.#set({ view: undefined });
+	/** Leaves the chat shown, for one that was deleted. */
+	close = () => {
+		this.#set({ view: undefined });
+		this.#save();
+	};
+
+	/** Moves to another server, which shows no chat until one is opened. */
+	selectServer = (serverId: string) => {
+		this.#set({ serverId, view: undefined, creating: false });
+		this.#save();
+	};
+
 
 	closeIf(sessionId: string) {
 		const { view } = this.#state.get();
@@ -56,7 +80,12 @@ export class Layout {
 
 	#setHidden(sidebarHidden: boolean) {
 		this.#set({ sidebarHidden });
-		this.#storage.setItem(KEY, JSON.stringify({ sidebarHidden }));
+		this.#save();
+	}
+
+	#save() {
+		const { sidebarHidden, serverId, view } = this.#state.get();
+		this.#storage.setItem(KEY, JSON.stringify({ sidebarHidden, serverId, sessionId: view?.sessionId }));
 	}
 
 	#set(change: Partial<LayoutState>) {

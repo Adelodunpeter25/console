@@ -14,9 +14,9 @@
 	const servers = app.servers;
 	const toggles = createToggles(localStorage, "console.sidebar");
 
-	let chosen = $state<string>();
 	const layout = app.layout;
 	const shown = useReadable(() => layout.state);
+	const chosen = $derived(shown.current?.serverId);
 	const view = $derived(shown.current?.view);
 	const creating = $derived(shown.current?.creating ?? false);
 	const hidden = $derived(shown.current?.sidebarHidden ?? false);
@@ -30,6 +30,11 @@
 	// A server gets a new handle when its address changes, so ask again with the list.
 	const handle = $derived($servers && serverId ? app.server(serverId) : undefined);
 	const model = useReadable(() => handle?.sessions);
+
+	// Keeps the saved server, and with it the saved chat, only while that server is still the one shown.
+	$effect(() => {
+		if (serverId && serverId !== chosen) layout.selectServer(serverId);
+	});
 
 	$effect(() =>
 		windowShortcuts({
@@ -51,10 +56,7 @@
 		layout.startCreating();
 	}
 
-	function selectServer(id: string) {
-		chosen = id;
-		layout.close();
-	}
+	const selectServer = layout.selectServer;
 </script>
 
 <div class="workspace">
