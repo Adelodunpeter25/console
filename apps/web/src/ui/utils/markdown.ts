@@ -8,6 +8,11 @@ import { markedHighlight } from "marked-highlight";
 import { closeHanging } from "$lib/shared/markdown/mend.ts";
 import { isWebUrl } from "$lib/shared/markdown/file-links.ts";
 
+const isMarkdownTag = (tag: string) => /^(?:markdown|md|mdx)$/i.test(tag.trim());
+
+/** A fence that is still streaming shows as source; half-parsed markdown would reflow on every delta. */
+let streamingNow = false;
+
 const escape = (text: string) => text.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 
 const marked = new Marked(
@@ -15,6 +20,8 @@ const marked = new Marked(
 		emptyLangClass: "hljs",
 		langPrefix: "hljs language-",
 		highlight: (code, lang) => {
+			// A markdown fence keeps its raw text, so the preview can be rendered from it.
+			if (isMarkdownTag(lang)) return code;
 			const hljs = highlighter();
 			return hljs ? hljs.highlight(code, { language: hljs.getLanguage(lang) ? lang : "plaintext" }).value : escape(code);
 		},
@@ -28,13 +35,21 @@ marked.use({
 		// The page answers the button's clicks (see enhance-markdown), so this survives a re-render while streaming.
 		code({ text, lang, escaped }) {
 			const tag = (lang ?? "").match(/\S*/)?.[0] ?? "";
-			const body = (escaped ? text : escape(text)).replace(/\n$/, "");
+			const markdown = isMarkdownTag(tag);
+			const plain = (escaped ? text : escape(text)).replace(/\n$/, "");
+			const hljs = highlighter();
+			const body = markdown && hljs ? hljs.highlight(text.replace(/\n$/, ""), { language: "markdown" }).value : plain;
 			const icon = tag ? languageIconKey(tag) : undefined;
 			const glyph = icon ? `<img class="code-lang-icon" src="${escape(fileIconUrl(icon, true))}" alt="" width="13" height="13">` : "";
 			const copy = iconUrl("copy");
 			const button = `<button type="button" class="code-copy" data-copy-code aria-label="Copy code" title="Copy code"><span class="ui-icon" style="--icon: url(&quot;${copy ? escape(copy) : ""}&quot;); --size: 11px"></span></button>`;
 			const cls = tag ? `hljs language-${escape(tag)}` : "hljs";
-			return `<div class="code-block"><div class="code-head"><span class="code-lang">${glyph}${escape(tag.toLowerCase())}</span>${button}</div><pre><code class="${cls}">${body}\n</code></pre></div>`;
+			const source = `<pre><code class="${cls}">${body}\n</code></pre>`;
+			const label = `<span class="code-lang">${glyph}${escape(tag.toLowerCase())}</span>`;
+			if (!markdown || streamingNow) return `<div class="code-block"><div class="code-head">${label}${button}</div>${source}</div>`;
+			// Settled markdown opens as a preview; the header button flips it to the source.
+			const mode = `<button type="button" class="code-mode" data-code-mode title="Show source">Source</button>`;
+			return `<div class="code-block" data-mode="preview"><div class="code-head">${label}${mode}${button}</div><div class="code-preview">${marked.parse(text, { async: false })}</div>${source}</div>`;
 		},
 		// A link to a web page opens in a new tab; anything else may be a file, which the page checks.
 		link({ href, title, tokens }) {
@@ -61,7 +76,8 @@ DOMPurify.addHook("afterSanitizeAttributes", (node) => {
 /** Safe HTML for markdown text. While it streams, a marker still open is closed for display. */
 export function renderMarkdown(text: string, streaming = false): string {
 	const source = streaming ? (closeHanging(text) ?? text) : text;
+	streamingNow = streaming;
 	return DOMPurify.sanitize(marked.parse(source, { async: false }), {
-		ADD_ATTR: ["target", "data-file-link", "data-local-image", "data-copy-code"],
+		ADD_ATTR: ["target", "data-file-link", "data-local-image", "data-copy-code", "data-code-mode", "data-mode"],
 	});
 }

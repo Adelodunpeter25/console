@@ -69,9 +69,22 @@ export const enhanceMarkdown =
 		};
 
 		// The copy button of a code block; the check shows for 3 seconds, as on the desktop.
+		// The Preview / Source button of a markdown block flips what the block shows.
+		const onMode = (event: MouseEvent) => {
+			const button = (event.target as HTMLElement).closest<HTMLButtonElement>("[data-code-mode]");
+			const block = button?.closest<HTMLElement>(".code-block");
+			if (!button || !block) return;
+			const source = block.dataset.mode === "preview";
+			block.dataset.mode = source ? "source" : "preview";
+			button.textContent = source ? "Preview" : "Source";
+			button.title = source ? "Show preview" : "Show source";
+		};
+		root.addEventListener("click", onMode);
+
 		const onCopy = async (event: MouseEvent) => {
 			const button = (event.target as HTMLElement).closest<HTMLButtonElement>("[data-copy-code]");
-			const code = button?.closest(".code-block")?.querySelector("pre")?.textContent;
+			// What is copied is always the source, also while the preview is showing.
+			const code = button?.closest(".code-block")?.querySelector(":scope > pre")?.textContent;
 			if (!button || code === undefined || !(await copyText(code.replace(/\n$/, "")))) return;
 			const glyph = button.querySelector<HTMLElement>(".ui-icon");
 			const was = glyph?.style.getPropertyValue("--icon") ?? "";
@@ -120,6 +133,7 @@ export const enhanceMarkdown =
 
 		return () => {
 			root.removeEventListener("click", onCopy);
+			root.removeEventListener("click", onMode);
 			stale = true;
 			closeMenu();
 			for (const instance of mounted) void unmount(instance);

@@ -169,10 +169,37 @@
 		background: var(--overlay);
 	}
 
+	.markdown :global(.code-mode) {
+		height: 20px;
+		margin-right: 4px;
+		padding: 0 7px;
+		border: 0;
+		border-radius: 5px;
+		background: transparent;
+		color: var(--text-ghost);
+		font-size: 10px;
+		font-weight: 500;
+		cursor: default;
+	}
+
+	.markdown :global(.code-mode:hover) {
+		background: var(--overlay);
+	}
+
 	.markdown :global(pre) {
 		overflow-x: auto;
 		margin: 0;
 		padding: 8px 10px;
+	}
+
+	.markdown :global(.code-preview) {
+		padding: 8px 10px;
+	}
+
+	/* A preview shows rendered markdown and hides the source; the button swaps them. */
+	.markdown :global(.code-block[data-mode="preview"] > pre),
+	.markdown :global(.code-block[data-mode="source"] > .code-preview) {
+		display: none;
 	}
 
 	.markdown :global(p + .code-block),
