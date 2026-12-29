@@ -84,6 +84,9 @@ func resolveImagePath(path, cwd string) string {
 	return abs
 }
 
+// ResolvePath is the absolute path a file tool uses for path.
+func ResolvePath(path, cwd string) string { return resolveImagePath(path, cwd) }
+
 // imagePart renders raw image bytes as the inline content part every provider
 // adapter understands.
 func imagePart(mime string, data []byte) map[string]any {

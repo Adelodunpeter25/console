@@ -2,7 +2,12 @@
 
 package tools
 
-import "os/exec"
+import (
+	"os/exec"
+	"strings"
+
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/box"
+)
 
 // macOS: sandbox-exec with a profile that allows everything except file writes,
 // then re-allows writes to the temp folders and the terminal devices. Apple
@@ -21,11 +26,11 @@ const darwinProfile = `(version 1)
   (regex #"^/dev/fd/"))`
 
 func init() {
-	sandboxArgv = func(argv []string) ([]string, bool) {
+	sandboxArgv = func(argv, hide []string) ([]string, bool) {
 		path, err := exec.LookPath("sandbox-exec")
 		if err != nil {
 			return argv, false
 		}
-		return append([]string{path, "-p", darwinProfile}, argv...), true
+		return append([]string{path, "-p", darwinProfile + "\n" + strings.Join(box.HideRules(hide), "\n")}, argv...), true
 	}
 }
