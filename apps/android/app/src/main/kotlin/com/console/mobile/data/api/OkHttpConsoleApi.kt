@@ -366,6 +366,26 @@ class OkHttpConsoleApi(
         return (root?.get("ip") as? JsonPrimitive)?.contentOrNull ?: throw ApiException("The check did not return an address.")
     }
 
+    override suspend fun remoteAccess(): RemoteAccessStatus? = remoteAccessReply { http.get("/api/remote-servers") }
+
+    override suspend fun setRemoteAccess(allow: Boolean): RemoteAccessStatus? =
+        remoteAccessReply { http.put("/api/remote-servers", buildJsonObject { put("allow", allow) }.toString()) }
+
+    private suspend fun remoteAccessReply(send: suspend () -> String): RemoteAccessStatus? {
+        val raw =
+            try {
+                send()
+            } catch (e: ApiException) {
+                if (e.code == "404") return null
+                throw e
+            }
+        val root = ConsoleJson.parseToJsonElement(raw) as? JsonObject
+
+        fun flag(name: String) =
+            (root?.get(name) as? JsonPrimitive)?.booleanOrNull ?: throw ApiException("Unexpected reply from the server.")
+        return RemoteAccessStatus(allow = flag("allow"), protected = flag("protected"))
+    }
+
     private fun parseEgress(raw: String): EgressStatus {
         val root = ConsoleJson.parseToJsonElement(raw) as? JsonObject ?: throw ApiException("Unexpected reply from the server.")
 

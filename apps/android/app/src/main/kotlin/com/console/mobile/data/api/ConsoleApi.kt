@@ -79,6 +79,13 @@ data class EgressStatus(
     val offline: Boolean,
 )
 
+/** Whether the account's other servers may work on a server. */
+data class RemoteAccessStatus(
+    val allow: Boolean,
+    /** Whether commands from other servers are kept out of its login files. */
+    val protected: Boolean,
+)
+
 interface ConsoleApi {
     suspend fun getSessions(
         cwd: String? = null,
@@ -160,6 +167,11 @@ interface ConsoleApi {
 
     /** The address websites see from this server's agent browser. */
     suspend fun testEgress(): String
+
+    /** Null while the server has the feature off, or is too old for it. */
+    suspend fun remoteAccess(): RemoteAccessStatus?
+
+    suspend fun setRemoteAccess(allow: Boolean): RemoteAccessStatus?
 
     /** Bytes for a transcript image whose inline data was replaced by a ref marker. */
     suspend fun getSessionImage(
