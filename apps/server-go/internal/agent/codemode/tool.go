@@ -36,6 +36,19 @@ func NewCodeTool(rt *Runtime) tools.Tool {
 	)
 }
 
+// NewFailedCodeTool stands in for the code tool when its runtime did not start,
+// so the model gets the reason and not silence.
+func NewFailedCodeTool(cause error) tools.Tool {
+	return tools.NewTool(
+		"code",
+		"Execute JavaScript in the session REPL. It failed to start in this turn; calling it returns the reason.",
+		tools.TierRead,
+		func(context.Context, codeInput) (any, error) {
+			return nil, tools.NewToolError("Nothing ran: Console's script runtime failed to start (%v). Running the script again in this turn will not help. Tell the user.", cause)
+		},
+	)
+}
+
 // NewCodeResetTool returns the harness code_reset tool.
 func NewCodeResetTool(rt *Runtime) tools.Tool {
 	return tools.NewTool(

@@ -451,6 +451,7 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 		registry.Add(codemode.NewCodeTool(rt), codemode.NewCodeResetTool(rt))
 	} else {
 		slog.Error("failed to initialize codemode runtime", "session", sessionID, "error", err)
+		registry.Add(codemode.NewFailedCodeTool(err))
 	}
 	agent := loop.New(provider, executor, s.sessions)
 	agent.Usage = usage
