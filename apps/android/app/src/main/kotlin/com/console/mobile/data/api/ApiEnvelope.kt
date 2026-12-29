@@ -37,4 +37,6 @@ data class SessionListWithCursor(
 class ApiException(
     message: String,
     val code: String? = null,
+    /** The server's own word for a refusal, like "offline"; [code] is the HTTP status. */
+    val reason: String? = null,
 ) : Exception(message)

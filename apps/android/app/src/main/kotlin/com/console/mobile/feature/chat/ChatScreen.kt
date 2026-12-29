@@ -49,6 +49,7 @@ import com.console.mobile.feature.browser.BrowserCardMode
 import com.console.mobile.feature.browser.BrowserCards
 import com.console.mobile.feature.browser.shownBrowserTab
 import com.console.mobile.feature.files.FilePreviewSheet
+import com.console.mobile.feature.home.ChatMoveBar
 import com.console.mobile.feature.scripts.ScriptsSheet
 import com.console.mobile.feature.subagents.SubagentDetailsSheet
 import com.console.mobile.ui.components.common.new.ActionButton
@@ -347,6 +348,9 @@ fun ChatScreen(
     val isStreaming =
         chat.running && (chat.streamingText.isNotEmpty() || chat.streamingThinking.isNotEmpty() || chat.activeToolCalls.isNotEmpty())
     val hasPending = chat.pendingQuestions.isNotEmpty()
+    val chatMoves by AppContainer.chatMoves.state.collectAsStateWithLifecycle()
+    val moving = chatMoves.running[sessionId]
+    val moved = chatMoves.movedFrom(AppContainer.chatServerRouter.serverIdFor(sessionId), sessionId)
     val hasMessages = turns.isNotEmpty()
 
     val subagents = chat.subagents
@@ -732,9 +736,11 @@ fun ChatScreen(
                                 onDelete = { AppContainer.chatRepository.deleteQueuedPrompt(sessionId) },
                             )
                         }
+                        if (moving != null || moved != null) ChatMoveBar(sessionId, moving, moved)
                         if (hasPending) {
                             InteractionPanel(sessionId = sessionId, questions = chat.pendingQuestions)
-                        } else {
+                        } else if ((moving == null && moved == null) || chat.input.isNotBlank()) {
+                            // A chat that moved takes no prompts, but text already typed can still be copied.
                             Composer(
                                 sessionId = sessionId,
                                 value = chat.input,
