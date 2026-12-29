@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/MoeForge/moejs"
+	moejsEngine "github.com/MoeForge/moejs/engine"
 	"github.com/MoeForge/moejs/eventloop"
 )
 
@@ -342,6 +343,21 @@ func (r *Runtime) RunInitScript(code string) error {
 func (r *Runtime) print(realm *moejs.Realm, this moejs.Value, args []moejs.Value) (moejs.Value, error) {
 	parts := make([]string, 0, len(args))
 	for _, arg := range args {
+		// Scalar fast path: print mostly narrates strings and numbers,
+		// which need no ToGo walk. Rendering matches the ToGo path below.
+		switch arg.Type() {
+		case moejsEngine.TypeString:
+			parts = append(parts, arg.AsString().GoString())
+			continue
+		case moejsEngine.TypeNull:
+			parts = append(parts, "null")
+			continue
+		case moejsEngine.TypeNumber, moejsEngine.TypeBoolean:
+			if raw, err := r.rt.AppendJSON(nil, arg); err == nil {
+				parts = append(parts, string(raw))
+				continue
+			}
+		}
 		val, err := r.rt.ToGo(arg)
 		if err != nil {
 			parts = append(parts, fmt.Sprint(arg))
@@ -1062,6 +1078,32 @@ func (r *Runtime) capText(text string) string {
 // stringifyCompletion renders the completion value as JSON, which is how the
 // model reads structured observations back.
 func (r *Runtime) stringifyCompletion(completion moejs.Value) string {
+	// Fast path: scalars render without a ToGo walk of the value graph.
+	// Strings honor RawStrings; numbers/bools/null go through AppendJSON.
+	// Objects/arrays keep the ToGo path so stripImageData still blanks
+	// base64 image payloads already extracted as parts.
+	switch completion.Type() {
+	case moejsEngine.TypeString:
+		text := completion.AsString().GoString()
+		if r.opts.RawStrings {
+			return text
+		}
+		raw, err := json.Marshal(text)
+		if err != nil {
+			return fmt.Sprintf("[result not shown: could not encode the final value as JSON: %v]", err)
+		}
+		return string(raw)
+	case moejsEngine.TypeNumber, moejsEngine.TypeBoolean, moejsEngine.TypeNull:
+		raw, err := r.rt.AppendJSON(nil, completion)
+		if err != nil {
+			return fmt.Sprintf("[result not shown: could not encode the final value as JSON: %v]", err)
+		}
+		text := string(raw)
+		if text == "null" {
+			return ""
+		}
+		return text
+	}
 	exported, err := r.rt.ToGo(completion)
 	if err != nil {
 		return fmt.Sprintf("[result not shown: could not convert the final value: %v]", err)

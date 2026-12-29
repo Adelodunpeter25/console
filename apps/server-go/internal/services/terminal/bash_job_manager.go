@@ -377,7 +377,8 @@ func (m *BashJobManager) Collect(jobID, ownerSessionID string) (BashJobResult, e
 }
 
 func (m *BashJobManager) drain(rec *bashJobRecord, r interface{ Read([]byte) (int, error) }, stream string) {
-	buf := make([]byte, 32*1024)
+	buf := getCaptureBuf()
+	defer putCaptureBuf(buf)
 	decoder := newUTF8Decoder()
 	for {
 		n, err := r.Read(buf)
