@@ -70,6 +70,12 @@ export class Transport {
 
 	bytes = (path: string, options: RequestOptions = {}) => this.#ok(path, options, "*/*");
 
+	/** An address a player or an <img> can load, which cannot send the header. Only media routes take it. */
+	async signedUrl(path: string): Promise<string> {
+		const token = await this.tokens.get();
+		return `${this.#base}${path}${path.includes("?") ? "&" : "?"}token=${encodeURIComponent(token)}`;
+	}
+
 	/**
 	 * Opens an event stream. The caller must call `timer.end()` when it is done,
 	 * which closes the connection.
