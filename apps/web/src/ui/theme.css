@@ -14,9 +14,15 @@
 	--danger: #e2726a;
 	--success: #62c987;
 	--warning: #e0b36a;
+	--inset: #151515;
+	--code: #e0a882;
+	--code-wash: rgba(225, 228, 232, 0.08);
+	--user-bubble: #2a2520;
+	--user-bubble-border: rgba(255, 189, 84, 0.15);
 	--hover: rgba(240, 240, 240, 0.06);
 	--border-strong: rgba(225, 228, 232, 0.14);
 	--font-sans: "Inter Variable", Inter, system-ui, sans-serif;
+	--font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, Menlo, monospace;
 }
 
 *,
