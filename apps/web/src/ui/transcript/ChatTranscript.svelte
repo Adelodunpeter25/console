@@ -37,13 +37,14 @@
 		const now = transcript;
 		if (!box || !now || !now.hasMore || now.loadingOlder || now.loading || !now.turns.length) return;
 		const short = box.scrollHeight <= box.clientHeight + 1;
-		if (!short && box.scrollTop > NEAR_TOP_PX) return;
+		// Following the end means the top is not where the reader is, even if it is near before the first scroll.
+		if (!short && (follower?.atBottom || box.scrollTop > NEAR_TOP_PX)) return;
 		const height = box.scrollHeight;
 		const top = box.scrollTop;
 		await chat.loadOlder();
 		await tick();
 		// Keep what was on screen where it was, however much came in above it.
-		if (!short) box.scrollTop = top + (box.scrollHeight - height);
+		if (!short && !follower?.atBottom) box.scrollTop = top + (box.scrollHeight - height);
 	}
 
 	$effect(() => {

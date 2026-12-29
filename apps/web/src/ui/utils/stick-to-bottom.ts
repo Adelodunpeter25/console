@@ -47,6 +47,8 @@ export const stickToBottom = (
 	mutations.observe(node, { childList: true, subtree: true, characterData: true });
 	const resize = new ResizeObserver(follow);
 	resize.observe(node);
+	// Images and code that settle late make the content taller without touching the box that scrolls.
+	for (const child of node.children) resize.observe(child);
 	onready?.({
 		follow() {
 			pinned = true;
