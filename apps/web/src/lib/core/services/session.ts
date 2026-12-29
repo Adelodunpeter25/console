@@ -231,6 +231,11 @@ export class SessionService {
 		});
 	}
 
+	/** Runs a failed worktree or box launch again from what the server kept of it. */
+	async retryLaunch(id: string, box: boolean) {
+		await this.#http.envelope(path(id, `/with-${box ? "box" : "worktree"}/retry`), { method: "POST" });
+	}
+
 	update = (id: string, change: UpdateSession) =>
 		this.#header(path(id), { method: "PATCH", body: change });
 

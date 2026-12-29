@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Paperclip, Plus, X } from "@lucide/svelte";
+	import { Paperclip, Plus } from "@lucide/svelte";
 	import { type Catalog, type ChatController, thinkingLevelLabel } from "$lib/index.ts";
 	import { formatModelName } from "$lib/shared/format.ts";
 	import { detectTrigger } from "$lib/shared/composer/trigger.ts";
@@ -11,6 +11,7 @@
 	import DropdownMenu, { type Choice } from "../components/DropdownMenu.svelte";
 	import MenuChip from "../components/MenuChip.svelte";
 	import ChipMirror from "../components/ChipMirror.svelte";
+	import ErrorBanner from "../components/ErrorBanner.svelte";
 	import MicButton from "../components/MicButton.svelte";
 	import PlanStripes from "../components/PlanStripes.svelte";
 	import QueueCard from "../components/QueueCard.svelte";
@@ -34,6 +35,7 @@
 	const settings = useReadable(() => chat.settings.value);
 	const queue = useReadable(() => chat.queue);
 	const error = useReadable(() => chat.error);
+	const launch = useReadable(() => chat.launch);
 	const question = useReadable(() => chat.pendingQuestion);
 
 	let focused = $state(false);
@@ -229,11 +231,19 @@
 
 <div class="dock">
 	<div class="column">
+		{#if launch.current?.state === "failed"}
+			<ErrorBanner
+				message={`${launch.current.box ? "Box" : "Worktree"} launch failed: ${launch.current.error}`}
+				actions={[
+					{ label: "Retry", onclick: () => void chat.retryLaunch() },
+					{ label: "Discard", onclick: () => void chat.discardLaunch() },
+				]}
+			/>
+		{:else if launch.current?.state === "provisioning"}
+			<p class="stripe">{launch.current.box ? "Creating box…" : "Creating worktree…"}</p>
+		{/if}
 		{#if error.current}
-			<p class="error" role="alert">
-				{error.current}
-				<button type="button" aria-label="Dismiss" onclick={chat.dismissError}><X size={12} /></button>
-			</p>
+			<ErrorBanner message={error.current} ondismiss={chat.dismissError} />
 		{/if}
 		{#if (queue.current ?? []).length}
 			<div class="queue">
@@ -452,21 +462,14 @@
 		flex: 1;
 	}
 
-	.error {
-		display: flex;
-		align-items: center;
-		gap: 8px;
+	.stripe {
 		margin: 0;
-		padding: 0 6px;
+		padding: 7px 10px;
+		border: 1px solid var(--border);
+		border-radius: 6px;
+		background: var(--composer);
 		font-size: 11.5px;
-		color: var(--danger);
-	}
-
-	.error button {
-		border: 0;
-		background: transparent;
-		color: var(--text-tertiary);
-		cursor: pointer;
+		color: var(--text-secondary);
 	}
 
 	.queue {

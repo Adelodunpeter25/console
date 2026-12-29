@@ -41,6 +41,8 @@ const QUESTION_GRACE_MS = 2000;
 const ENDED_GRACE_MS = 5000;
 const ENDED_MIN_AGE_MS = 10_000;
 
+export type ChatLaunch = { state: "provisioning" | "failed"; box: boolean; error?: string };
+
 /** Every way the server words the end of a run that someone stopped. */
 const ABORT_TEXT = /aborted/i;
 
@@ -95,6 +97,7 @@ export class ChatController {
 	readonly #subagents = new Store<readonly Subagent[]>([]);
 	readonly #changes = new Store<ChatChanges>({ files: [] });
 	readonly #error = new Store<string | undefined>(undefined);
+	readonly #launch = new Store<ChatLaunch | undefined>(undefined);
 	/** Ends every wait and request of this chat when it closes. */
 	readonly #closed = new AbortController();
 	#active?: ActiveRun;
@@ -164,6 +167,28 @@ export class ChatController {
 	/** Files the chat changed. Each turn also carries its own. */
 	get changes(): Readable<ChatChanges> {
 		return this.#changes;
+	}
+
+	/** Where the chat's own folder stands while it is made: provisioning, or failed with the reason. */
+	get launch(): Readable<ChatLaunch | undefined> {
+		return this.#launch;
+	}
+
+	/** Makes the failed worktree or box again. */
+	async retryLaunch() {
+		const launch = this.#launch.get();
+		if (!launch) return;
+		this.#launch.set({ ...launch, state: "provisioning", error: undefined });
+		try {
+			await this.#client.sessions.retryLaunch(this.sessionId, launch.box);
+		} catch (error) {
+			this.#launch.set({ ...launch, state: "failed", error: errorText(error) });
+		}
+	}
+
+	/** Gives up on a failed launch: the chat goes to the trash. */
+	async discardLaunch() {
+		if (await this.#sessions.delete(this.sessionId)) this.#onClose();
 	}
 
 	/** The last problem to tell the user about. */
@@ -323,6 +348,7 @@ export class ChatController {
 	/** The chat changed on the server; `header` is how it stands now. */
 	noteHeader(header: SessionHeader) {
 		this.settings.apply(header);
+		this.#noteLaunch(header);
 		if (header.unread && header.status !== "working") this.#reportRead(true);
 		if (header.status === "working") {
 			if (!this.#isRunning) this.refresh();
@@ -331,6 +357,13 @@ export class ChatController {
 			// While a run is followed, its own events say when the question is over.
 			if (!this.#isRunning) this.#setQuestion(undefined);
 		} else if (!this.#question.get()) this.#checkQuestion();
+	}
+
+	#noteLaunch({ launchState, launchKind, launchError }: SessionHeader) {
+		const box = launchKind === "box";
+		if (launchState === "provisioning") this.#launch.set({ state: "provisioning", box });
+		else if (launchState === "failed") this.#launch.set({ state: "failed", box, error: launchError ?? "The launch failed." });
+		else this.#launch.set(undefined);
 	}
 
 	/** Prompts for the next step; they are stale once the chat works again. */
@@ -392,6 +425,7 @@ export class ChatController {
 		const { header, changes } = chat;
 		this.#sessions.upsert(header);
 		this.settings.apply(header);
+		this.#noteLaunch(header);
 		this.#changesPartial = chat.changesPartial;
 		this.#transcript.setChanges(changes);
 		this.#changes.set({ files: changes, summary: chat.changeSummary });

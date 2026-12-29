@@ -21,7 +21,7 @@ export type * from "./core/types/session.ts";
 export { type ConsoleWeb, type ConsoleWebOptions, createConsoleWeb } from "./state/app.ts";
 export type { Suggestion } from "./state/autocomplete.ts";
 export type { Catalog } from "./state/catalog.ts";
-export type { ChatChanges, ChatController, RunState } from "./state/chat.ts";
+export type { ChatChanges, ChatController, ChatLaunch, RunState } from "./state/chat.ts";
 export type { ChatSettings, ChatSettingsValue } from "./state/chat-settings.ts";
 export type { Composer, ComposerState, StagedImage } from "./state/composer.ts";
 export type { Layout, LayoutState, PaneView } from "./state/layout.ts";

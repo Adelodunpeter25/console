@@ -47,6 +47,7 @@ export type SessionListItem = {
 	box?: { path: string; source: string; name: string };
 	launchState?: string;
 	launchKind?: string;
+	launchError?: string;
 };
 
 export type SessionHeader = SessionListItem & {
@@ -54,7 +55,6 @@ export type SessionHeader = SessionListItem & {
 	approvalMode: string;
 	thinkingLevel?: ThinkingLevel;
 	messageCount?: number;
-	launchError?: string;
 };
 
 export function sessionListItemFrom(item: WireListItem | WireHeader): SessionListItem {
@@ -84,6 +84,7 @@ export function sessionListItemFrom(item: WireListItem | WireHeader): SessionLis
 		box: item.box && { path: item.box.path, source: item.box.source, name: item.box.name },
 		launchState: item.launchState,
 		launchKind: item.launchKind,
+		launchError: "launchError" in item ? item.launchError : undefined,
 	};
 }
 
@@ -93,7 +94,6 @@ export const sessionHeaderFrom = (header: WireHeader): SessionHeader => ({
 	approvalMode: header.approvalMode,
 	thinkingLevel: thinkingLevelFrom(header.thinkingLevel),
 	messageCount: header.messageCount,
-	launchError: header.launchError,
 });
 
 export const sessionSortTime = (item: { createdAt: number; updatedAt: number }) =>
