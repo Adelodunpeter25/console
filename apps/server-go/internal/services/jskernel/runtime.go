@@ -180,9 +180,9 @@ type Options struct {
 	Spill func(text string) (path string, err error)
 	// RawStrings renders a string result as plain text instead of JSON.
 	RawStrings bool
-	// TrackAwaits compiles scripts so that the globals __awaited, __resumed and
-	// __eachOf, which the caller installs, see every await. Untracked runs when
-	// a script holds one they will not see.
+	// TrackAwaits compiles scripts so that the globals __awaited, __resumed,
+	// __eachOf and __carried, which the caller installs, see every await and
+	// promise callback. Untracked runs when a script holds one they will not see.
 	TrackAwaits bool
 	Untracked   func()
 	// OnEval runs as an evaluation begins, once those before it have ended.
@@ -696,8 +696,11 @@ func relaxTopLevelDecls(code string) string {
 	return b.String()
 }
 
+// followedRegex matches scripts that trackAwaits has something to do in.
+var followedRegex = regexp.MustCompile(`await|then|catch|finally`)
+
 func (r *Runtime) compile(code string) (*moejs.Script, error) {
-	if !r.opts.TrackAwaits || !strings.Contains(code, "await") {
+	if !r.opts.TrackAwaits || !followedRegex.MatchString(code) {
 		return wrapTopLevelAwait(code)
 	}
 	tracked, complete := trackAwaits(code)

@@ -8,7 +8,8 @@ const literalFill = 0x01
 
 // trackAwaits compiles in what a script needs to be followed across its awaits:
 // "await x" becomes "__resumed(await __awaited(x))", and "for await (a of b)"
-// loops over "__eachOf(b)". No line moves. complete is false when it could not
+// loops over "__eachOf(b)". Callbacks are followed too: ".then(f)" becomes
+// ".then(...__carried(f))", and the same for catch and finally. No line moves. complete is false when it could not
 // make out one of them, which then stays as it was.
 func trackAwaits(code string) (tracked string, complete bool) {
 	s := operandScanner{code: code, masked: maskCode(code, literalFill)}
@@ -19,6 +20,11 @@ func trackAwaits(code string) (tracked string, complete bool) {
 	}
 	complete = true
 	for at := 0; at < len(code); at++ {
+		if from, to, follow := s.callbacks(at); !follow {
+			complete = false
+		} else if from < to {
+			wrap(from, to, "...__carried")
+		}
 		if !strings.HasPrefix(s.masked[at:], "await") || at > 0 && identByte(s.masked[at-1]) {
 			continue
 		}
@@ -70,6 +76,42 @@ func identByte(c byte) bool {
 }
 
 type operandScanner struct{ code, masked string }
+
+// callbacks finds what is handed to the then, catch or finally whose dot or
+// bracket is at at. follow is false when the method is used in a way that hides
+// its callbacks, such as p.then.call(p, f) or p["then"](f).
+func (s operandScanner) callbacks(at int) (from, to int, follow bool) {
+	if s.masked[at] == '[' {
+		start := s.space(at + 1)
+		if start >= len(s.code) || s.masked[start] != literalFill {
+			return 0, 0, true
+		}
+		end := s.literal(start)
+		return 0, 0, end < start+2 || !callbackMethod(s.code[start+1:end-1])
+	}
+	if s.masked[at] != '.' || at > 0 && s.masked[at-1] == '.' {
+		return 0, 0, true
+	}
+	start := s.space(at + 1)
+	end := s.word(start)
+	if !callbackMethod(s.masked[start:end]) {
+		return 0, 0, true
+	}
+	if end = s.space(end); strings.HasPrefix(s.masked[end:], "?.") {
+		end = s.space(end + 2)
+	}
+	if end >= len(s.masked) || s.masked[end] != '(' {
+		return 0, 0, end >= len(s.masked) || strings.IndexByte(".[", s.masked[end]) < 0
+	}
+	if to = s.brackets(end); to == 0 {
+		return 0, 0, false
+	}
+	return s.space(end + 1), to - 1, true
+}
+
+func callbackMethod(name string) bool {
+	return name == "then" || name == "catch" || name == "finally"
+}
 
 func (s operandScanner) space(at int) int {
 	for at < len(s.masked) && strings.IndexByte(" \t\r\n", s.masked[at]) >= 0 {

@@ -128,22 +128,21 @@ const bootstrapScript = `
         };
     }
 
-    // Callbacks run in the place where they were handed over.
+    // Callbacks run in the place where they were handed over. Scripts are compiled
+    // so that ".then(f)" reads ".then(...__carried(f))", and the same for catch and
+    // finally: the engine shares its own promises between sessions, and nothing
+    // may change them.
     function carry(at, fn) {
         if (typeof fn !== "function") return fn;
         return function(...args) { return onServer(at, () => fn.apply(this, args)); };
     }
 
-    function trackCallbacks() {
-        const proto = nativePromise.prototype;
-        const nativeFinally = proto.finally;
-        const define = (name, value) => Object.defineProperty(proto, name, { value: value, writable: true, configurable: true, enumerable: false });
-        define("then", function(ok, bad) {
-            const at = here();
-            return nativeThen.call(this, carry(at, ok), carry(at, bad));
-        });
-        define("catch", function(bad) { return this.then(undefined, bad); });
-        define("finally", function(fn) { return nativeFinally.call(this, carry(here(), fn)); });
+    function carried(...callbacks) {
+        const at = here();
+        return callbacks.map(fn => carry(at, fn));
+    }
+
+    function trackTimers() {
         for (const name of ["setTimeout", "setInterval", "setImmediate", "queueMicrotask"]) {
             const start = globalThis[name];
             if (typeof start === "function") {
@@ -759,9 +758,15 @@ const bootstrapScript = `
 
     // server(name): the builtins above, run on another of the user's servers.
     if (remoteTools) {
-        const install = { __awaited: noted, __resumed: resumed, __eachOf: eachOf };
+        const install = { __awaited: noted, __resumed: resumed, __eachOf: eachOf, __carried: carried };
         for (const name in install) Object.defineProperty(globalThis, name, { value: install[name] });
-        trackCallbacks();
+        let cannotFollow = "";
+        try {
+            trackTimers();
+        } catch (error) {
+            // Blocks need this. Everything else works without it.
+            cannotFollow = String(error && error.message || error);
+        }
         const names = ["file", "readFile", "fileRaw", "readRaw", "write", "writeFile", "edit", "editFile", "batchWrite",
             "glob", "grep", "list", "listDir", "viewMedia", "bashJob", "computer", "fetch", "webFetch", "webSearch",
             "showMedia", "showImage", "renderImage", "render", "renderPreview", "spawnContext"];
@@ -814,8 +819,11 @@ const bootstrapScript = `
             if (typeof block !== "function") {
                 throw new TypeError("server(name, block) takes a function: await server(" + JSON.stringify(server) + ", async () => { ... })");
             }
+            if (cannotFollow) {
+                throw new Error("server(name, block) cannot be used here: Console could not set it up (" + cannotFollow + "). Use server(" + JSON.stringify(server) + ") in front of each call, or console.server.use(" + JSON.stringify(server) + ").");
+            }
             if (!bridge.canFollow({})) {
-                throw new Error("server(name, block) cannot be used here: this session has a script with an await that Console cannot follow, so blocks could mix servers up. Use server(" + JSON.stringify(server) + ") in front of each call, or rewrite that await and call codeReset.");
+                throw new Error("server(name, block) cannot be used here: this session has a script with an await or a promise callback that Console cannot follow, so blocks could mix servers up. Use server(" + JSON.stringify(server) + ") in front of each call, or rewrite that part with a plain await and call codeReset.");
             }
             goTo(here());
             blockUsed = true;
