@@ -58,16 +58,7 @@
 		</div>
 	{/if}
 	{#if message.displayText.trim()}
-		<div class="bubble" data-selectable>{#if message.approvalMode === "plan-mode"}<PlanStripes radius={11} />{/if}<div class="body" style:max-height={folded ? `${FOLDED_LINES * LINE_PX}px` : undefined}>
-				{#each segments as segment, index (index)}
-					{#if segment.type === "chip"}
-						<span class="chip">
-							{#if segment.kind !== "image"}<FileIcon path={segment.label} size={12} />{/if}
-							{segment.label}
-						</span>
-					{:else}{segment.text}{/if}
-				{/each}
-				</div>
+		<div class="bubble" data-selectable>{#if message.approvalMode === "plan-mode"}<PlanStripes radius={11} />{/if}<div class="body" style:max-height={folded ? `${FOLDED_LINES * LINE_PX}px` : undefined}>{#each segments as segment, index (index)}{#if segment.type === "chip"}<span class="chip">{#if segment.kind !== "image"}<FileIcon path={segment.label} size={12} />{/if}{segment.label}</span>{:else}{segment.text}{/if}{/each}</div>
 			{#if foldable}
 				<button type="button" class="toggle" onclick={() => (expanded = !expanded)}>{expanded ? "Show less" : "Show more"}</button>
 			{/if}
@@ -110,18 +101,18 @@
 		position: relative;
 		isolation: isolate;
 		max-width: 540px;
-		padding: 10px 14px;
+		padding: 9px 14px;
 		border: 1px solid var(--user-bubble-border);
 		border-radius: 12px;
 		background: var(--user-bubble);
 		font-size: 14px;
-		line-height: 1.6;
-		white-space: pre-wrap;
-		overflow-wrap: anywhere;
+		line-height: 20px;
 	}
 
 	.body {
 		overflow: hidden;
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
 	}
 
 	.toggle {

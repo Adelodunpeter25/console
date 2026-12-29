@@ -62,3 +62,16 @@ input {
 	font: inherit;
 	color: inherit;
 }
+
+/* Chrome of an app, not a page: only content and fields can be selected, as on the desktop. */
+body {
+	user-select: none;
+	-webkit-user-select: none;
+}
+
+input,
+textarea,
+[contenteditable] {
+	user-select: text;
+	-webkit-user-select: text;
+}

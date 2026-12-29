@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { Snippet } from "svelte";
+	import { type Snippet, tick } from "svelte";
 	import type { ChatController, SessionPrompt } from "$lib/index.ts";
 	import EmptyState from "../components/EmptyState.svelte";
 	import Lightbox from "../components/Lightbox.svelte";
@@ -23,11 +23,32 @@
 	);
 
 	let column = $state<HTMLElement>();
+	let scroller = $state<HTMLElement>();
+	const NEAR_TOP_PX = 240;
 	let preview = $state<string>();
 	let atBottom = $state(true);
 	let follower: ScrollFollow | undefined;
 	let prompts = $state.raw<SessionPrompt[]>([]);
 	let hovered = $state(false);
+
+	/** Older turns come in by themselves: near the top, or when what is loaded does not fill the view. */
+	async function checkOlder() {
+		const box = scroller;
+		const now = transcript;
+		if (!box || !now || !now.hasMore || now.loadingOlder || now.loading || !now.turns.length) return;
+		const short = box.scrollHeight <= box.clientHeight + 1;
+		if (!short && box.scrollTop > NEAR_TOP_PX) return;
+		const height = box.scrollHeight;
+		const top = box.scrollTop;
+		await chat.loadOlder();
+		await tick();
+		// Keep what was on screen where it was, however much came in above it.
+		if (!short) box.scrollTop = top + (box.scrollHeight - height);
+	}
+
+	$effect(() => {
+		if (transcript && !transcript.loading && !transcript.loadingOlder) void checkOlder();
+	});
 
 	async function loadPrompts() {
 		try {
@@ -44,18 +65,14 @@
 </script>
 
 <div class="frame" role="presentation" onpointerenter={() => (hovered = true)} onpointerleave={() => (hovered = false)}>
-<div class="scroll" {@attach stickToBottom((value) => (atBottom = value), (value) => (follower = value))}>
+<div class="scroll" bind:this={scroller} onscroll={checkOlder} {@attach stickToBottom((value) => (atBottom = value), (value) => (follower = value))}>
 	<div class="column" bind:this={column}>
 		{#if !transcript || transcript.loading}
 			<TranscriptSkeleton />
 		{:else if transcript.error && !transcript.turns.length}
 			<EmptyState title="Could not open this chat" hint={transcript.error} />
 		{:else}
-			{#if transcript.hasMore}
-				<button type="button" class="older" disabled={transcript.loadingOlder} onclick={() => chat.loadOlder()}>
-					{transcript.loadingOlder ? "Loading…" : "Load earlier messages"}
-				</button>
-			{/if}
+			{#if transcript.loadingOlder}<p class="older">Loading earlier messages…</p>{/if}
 			{#each transcript.turns as turn, index (turn.key)}
 				<TurnView
 					{turn}
@@ -152,16 +169,13 @@
 		max-width: 100%;
 		margin: 0 auto;
 		user-select: text;
+		-webkit-user-select: text;
 	}
 
 	.older {
+		margin: 0;
 		align-self: center;
-		padding: 5px 12px;
-		border: 1px solid var(--border);
-		border-radius: 99px;
-		background: transparent;
 		font-size: 12px;
-		color: var(--text-secondary);
-		cursor: pointer;
+		color: var(--text-tertiary);
 	}
 </style>

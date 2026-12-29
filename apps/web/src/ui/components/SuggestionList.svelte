@@ -11,8 +11,9 @@
 		items,
 		active,
 		loading = false,
+		tall = false,
 		onpick,
-	}: { items: readonly Suggestion[]; active: number; loading?: boolean; onpick: (index: number) => void } = $props();
+	}: { items: readonly Suggestion[]; active: number; loading?: boolean; tall?: boolean; onpick: (index: number) => void } = $props();
 
 	let list = $state<HTMLElement>();
 
@@ -24,7 +25,7 @@
 	});
 </script>
 
-<div class="popup" bind:this={list} role="listbox" aria-label="Suggestions">
+<div class="popup" style:max-height={tall ? "340px" : undefined} bind:this={list} role="listbox" aria-label="Suggestions">
 	{#if loading && items.length === 0}<div class="searching">Searching…</div>{/if}
 	{#each items as item, index (index)}
 		<button

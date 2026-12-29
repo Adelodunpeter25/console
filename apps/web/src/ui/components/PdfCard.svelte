@@ -46,7 +46,7 @@
 <style>
 	.card {
 		width: min(520px, 100%);
-		margin: 0;
+		margin: 0 auto;
 		border: 1px solid var(--border);
 		border-radius: 10px;
 		background: var(--inset);

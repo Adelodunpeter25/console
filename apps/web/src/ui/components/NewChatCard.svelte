@@ -293,7 +293,7 @@
 				onblur={() => setTimeout(() => (suggestions = undefined), 120)}
 			></textarea>
 			{#if suggestions && (suggestions.items.length || searching)}
-				<div class="popup"><SuggestionList items={suggestions.items} {active} loading={searching} onpick={choose} /></div>
+				<div class="popup"><SuggestionList items={suggestions.items} {active} loading={searching} tall onpick={choose} /></div>
 			{/if}
 		</div>
 
