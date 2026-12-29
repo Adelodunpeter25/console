@@ -29,9 +29,9 @@ type Executor struct {
 	// against the server's launch directory. It rewrites the arguments it
 	// approves, so the tool acts on the exact path that was checked. Optional.
 	Guard *permissions.Guard
-	// OnServer runs a call on another of the account's servers, which applies
-	// this executor's mode itself. Nil when there is none to use. Optional.
-	OnServer func(ctx context.Context, server string, call tools.ToolCall) tools.ToolResult
+	// Remote runs calls on the account's other servers, which apply this
+	// executor's mode themselves. Nil when there is none to use. Optional.
+	Remote tools.ServerCalls
 }
 
 func NewExecutor(registry *tools.Registry, mode permissions.Mode) *Executor {
@@ -142,20 +142,9 @@ func (e *Executor) Execute(ctx context.Context, call tools.ToolCall) (tools.Tool
 	return result, nil
 }
 
-// ExecuteOn runs a call on another server instead of here.
-func (e *Executor) ExecuteOn(ctx context.Context, server string, call tools.ToolCall) (tools.ToolResult, error) {
-	if e.OnServer == nil {
-		return e.errResult(call, "Other servers are not available here."), nil
-	}
-	if ctx.Err() != nil {
-		return e.errResult(call, abortedMessage), nil
-	}
-	res := e.OnServer(ctx, server, call)
-	if res.IsError && ctx.Err() != nil {
-		res.Content = abortedMessage
-	}
-	return res, nil
-}
+// Servers is how this executor's calls reach the account's other servers, or
+// nil.
+func (e *Executor) Servers() tools.ServerCalls { return e.Remote }
 
 // executeToolCall prefers CallAwareTool.ExecuteCall (full call incl. id)
 // over plain argument execution.

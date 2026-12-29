@@ -49,6 +49,8 @@ type Service struct {
 	links  map[string]*link
 	awake  awake
 
+	switches sync.Map // chat -> Choice
+
 	applyMu sync.Mutex
 	logMu   sync.Mutex
 	repos   sync.Map // hub path -> *sync.Mutex

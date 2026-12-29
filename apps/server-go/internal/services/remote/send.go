@@ -539,7 +539,7 @@ func (s *Service) Forget(chat string) {
 		return
 	}
 	var used []string
-	if ok, err := readJSON(filepath.Join(dir, "servers.json"), &used); err != nil || !ok {
+	if _, err := readJSON(filepath.Join(dir, "servers.json"), &used); err != nil {
 		return
 	}
 	for _, p := range s.Peers() {
@@ -554,5 +554,6 @@ func (s *Service) Forget(chat string) {
 		}
 	}
 	s.mu.Unlock()
+	s.switches.Delete(chat)
 	_ = os.RemoveAll(dir)
 }

@@ -180,6 +180,11 @@ type Options struct {
 	Spill func(text string) (path string, err error)
 	// RawStrings renders a string result as plain text instead of JSON.
 	RawStrings bool
+	// Awaited names a global function that everything scripts await is passed
+	// through. Empty leaves scripts as they are.
+	Awaited string
+	// OnEval runs as an evaluation begins, once those before it have ended.
+	OnEval func()
 }
 
 // Defaults applied by New.
@@ -689,6 +694,15 @@ func relaxTopLevelDecls(code string) string {
 	return b.String()
 }
 
+func (r *Runtime) compile(code string) (*moejs.Script, error) {
+	if r.opts.Awaited != "" && strings.Contains(code, "await") {
+		if s, err := wrapTopLevelAwait(wrapAwaits(code, r.opts.Awaited)); err == nil {
+			return s, nil
+		}
+	}
+	return wrapTopLevelAwait(code)
+}
+
 // wrapTopLevelAwait compiles code directly as a script, or wraps top-level
 // await in an async IIFE if top-level await is encountered.
 func wrapTopLevelAwait(code string) (*moejs.Script, error) {
@@ -823,7 +837,11 @@ func (r *Runtime) Eval(ctx context.Context, code string, timeout time.Duration) 
 	r.evalCtx = callCtx
 	defer func() { r.evalCtx = nil }()
 
-	s, compileErr := wrapTopLevelAwait(code)
+	if r.opts.OnEval != nil {
+		r.opts.OnEval()
+	}
+
+	s, compileErr := r.compile(code)
 	if compileErr != nil {
 		return nil, Errorf("JavaScript error: %s\n%s", jsErrorText(compileErr), compileHint(code, compileErr))
 	}

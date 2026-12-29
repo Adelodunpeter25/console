@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"sync"
 
 	"github.com/MoeForge/moego/json"
 
@@ -42,19 +43,76 @@ func (s *Service) serversSection(ctx context.Context) map[string]string {
 	return nil
 }
 
-// onServer runs a chat's calls on another server.
-func (s *Service) onServer(lc *loadContext, turn turnRef, runID string) func(context.Context, string, tools.ToolCall) tools.ToolResult {
+// chatServers is how one agent's calls reach the other servers: a chat's own,
+// or one of its subagents'.
+type chatServers struct {
+	s     *Service
+	lc    *loadContext
+	turn  turnRef
+	runID string
+	// own holds a subagent's switch. A chat's is kept with the chat.
+	own *ownSwitch
+}
+
+type ownSwitch struct {
+	mu     sync.Mutex
+	choice remote.Choice
+}
+
+func (s *Service) chatServers(lc *loadContext, turn turnRef, runID string, own *ownSwitch) tools.ServerCalls {
 	if s.remote == nil {
 		return nil
 	}
-	return func(ctx context.Context, server string, call tools.ToolCall) tools.ToolResult {
-		res, err := s.callServer(ctx, lc, turn, runID, server, call)
-		if err != nil {
-			res = tools.ToolResult{Content: err.Error(), IsError: true}
-		}
-		res.ToolCallID, res.ToolName, res.Args = call.ID, call.Name, call.Arguments
-		return res
+	return &chatServers{s: s, lc: lc, turn: turn, runID: runID, own: own}
+}
+
+func (c *chatServers) Run(ctx context.Context, server string, call tools.ToolCall) tools.ToolResult {
+	res, err := c.s.callServer(ctx, c.lc, c.turn, c.runID, server, call)
+	switch {
+	case ctx.Err() != nil && (err != nil || res.IsError):
+		res = tools.ToolResult{Content: "Tool execution cancelled by user abort.", IsError: true}
+	case err != nil:
+		res = tools.ToolResult{Content: err.Error(), IsError: true}
 	}
+	res.ToolCallID, res.ToolName, res.Args = call.ID, call.Name, call.Arguments
+	return res
+}
+
+func (c *chatServers) current() remote.Choice {
+	if c.own == nil {
+		return c.s.remote.Switched(c.lc.sessionID)
+	}
+	c.own.mu.Lock()
+	defer c.own.mu.Unlock()
+	return c.own.choice
+}
+
+func (c *chatServers) Current() (id, name string) {
+	now := c.current()
+	return now.ID, now.Name
+}
+
+func (c *chatServers) Name(server string) string { return c.s.remote.NameOf(server) }
+
+func (c *chatServers) Use(ctx context.Context, server string) (string, error) {
+	var next remote.Choice
+	if server != tools.LocalServer {
+		var err error
+		if next, err = c.s.remote.Pick(ctx, server); err != nil {
+			return "", err
+		}
+	}
+	if c.own != nil {
+		c.own.mu.Lock()
+		c.own.choice = next
+		c.own.mu.Unlock()
+	} else if err := c.s.remote.SwitchTo(c.lc.sessionID, next); err != nil {
+		return "", err
+	}
+	if next.ID == "" {
+		return "Back on this chat's own server.", nil
+	}
+	return fmt.Sprintf("Now working on %s. This stays on in later code calls until you call console.server.use(\"local\").", next.Name), nil
 }
 
 func (s *Service) callServer(ctx context.Context, lc *loadContext, turn turnRef, runID, server string, call tools.ToolCall) (tools.ToolResult, error) {

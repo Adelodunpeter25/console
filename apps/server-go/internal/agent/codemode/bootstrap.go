@@ -12,19 +12,127 @@ const bootstrapScript = `
     // The batch settles as a whole.
     let queue = [];
 
-    // The server that calls being made right now are for, null for this one.
-    // Every builtin makes its call before its first await, so setting this
-    // around a builtin's start is enough.
-    let activeServer = null;
+    // Where calls being made right now go: ROOT leaves it to the switch that
+    // console.server.use sets, a string names the server ("local" is this one),
+    // and LOST is code that ran on after the script lost track of its block.
+    const ROOT = null;
+    const LOST = {};
+    let place = ROOT;
+    // The tools that can run on other servers, when there are any.
+    const remoteTools = globalThis.__remoteTools;
+    delete globalThis.__remoteTools;
+    let placeEval = -1;
+    let blockUsed = false;
+
+    const nativePromise = Promise;
+    const nativeThen = Promise.prototype.then;
+
+    function soon(fn) {
+        nativeThen.call(new nativePromise(resolve => resolve()), fn);
+    }
+
+    // The place a call made now would go to. A new script starts at ROOT, also
+    // when the one before it was cut short inside a block.
+    function here() {
+        if (remoteTools) {
+            const id = bridge.evalID({});
+            if (id !== placeEval) {
+                placeEval = id;
+                place = ROOT;
+                blockUsed = false;
+            }
+        }
+        return place === LOST && !blockUsed ? ROOT : place;
+    }
 
     function onServer(name, start) {
-        const before = activeServer;
-        activeServer = name;
+        const before = here();
+        place = name;
         try {
             return start();
         } finally {
-            activeServer = before;
+            place = before;
         }
+    }
+
+    function address(call) {
+        const at = here();
+        if (at === ROOT || !remoteTools) return call;
+        if (at !== LOST) call.server = at;
+        else if (remoteTools[call.tool] || call.tool === "console" && String(call.method).indexOf("port.") === 0) {
+            throw new Error("Not run: it is unclear which server this " + call.tool + " call is meant for. That happens in a script with server blocks after awaiting something that is not a promise, in a function from an earlier script. Put server(\"name\") or server(\"local\") in front of the call.");
+        }
+        return call;
+    }
+
+    // An await inside a block hands control to other code, and what follows it
+    // has to find its own block again. These wrappers remember the place where a
+    // promise was awaited: an await reads .then at once, and Promise is made to
+    // look foreign so that it does so for its own promises too. A plain value has
+    // no .then to read, so scripts are compiled with __awaited around what they
+    // await. The wrapped callback only queues the awaiting code, so the place is
+    // set again just before that code runs and dropped right after it.
+    function carry(at, fn) {
+        if (typeof fn !== "function") return fn;
+        return function(value) {
+            const before = here();
+            place = at;
+            soon(() => { place = at; });
+            try {
+                return fn(value);
+            } finally {
+                place = before;
+                soon(() => { place = LOST; });
+            }
+        };
+    }
+
+    function trackAwaits() {
+        const foreign = function() {};
+        Object.defineProperty(foreign, Symbol.species, { value: nativePromise });
+        const proto = nativePromise.prototype;
+        Object.defineProperty(proto, "constructor", { value: foreign, writable: true, configurable: true });
+        Object.defineProperty(proto, "then", {
+            configurable: true,
+            get() {
+                const at = here();
+                return function(ok, bad) { return nativeThen.call(this, carry(at, ok), carry(at, bad)); };
+            },
+            set(value) { Object.defineProperty(this, "then", { value: value, writable: true, configurable: true, enumerable: true }); }
+        });
+        for (const name of ["setTimeout", "setInterval", "setImmediate", "queueMicrotask"]) {
+            const start = globalThis[name];
+            if (typeof start === "function") {
+                globalThis[name] = (fn, ...rest) => start(carry(here(), fn), ...rest);
+            }
+        }
+    }
+
+    // Blocks are worth nothing if they can mix servers up, so the first one
+    // checks that this interpreter waits the way trackAwaits relies on.
+    let trackingWorks = null;
+    function checkTracking() {
+        if (trackingWorks === null) {
+            const wrong = [];
+            const at = name => { if (here() !== name) wrong.push(name); };
+            const nested = async name => { await null; await undefined; return name; };
+            const run = async name => {
+                at(name);
+                await new nativePromise(resolve => resolve());
+                at(name);
+                const got = await nativePromise.all([nested(name), (async () => { await nativePromise.resolve(1); at(name); return name; })()]);
+                if (got[1] !== name) wrong.push(name);
+                at(name);
+                try { await nativePromise.reject(new Error("x")); } catch (_) { at(name); }
+                for (const p of [nativePromise.resolve(1), nested(name)]) { await p; at(name); }
+                await 1;
+                at(LOST);
+            };
+            trackingWorks = nativeThen.call(
+                nativePromise.all(["a", "b", "c"].map(name => onServer(name, () => run(name)))),
+                () => wrong.length === 0, () => false);
+        }
+        return trackingWorks;
     }
 
     function flushQueue() {
@@ -58,18 +166,18 @@ const bootstrapScript = `
     // Everything else keeps its place in the script: calls queued before it
     // finish first.
     function callNow(call) {
+        address(call);
         flushQueue();
-        if (activeServer !== null) call.server = activeServer;
         return bridge.call(call);
     }
 
     function callTogether(call) {
-        if (activeServer !== null) call.server = activeServer;
+        address(call);
         return new Promise((resolve, reject) => {
             queue.push({ call: call, resolve: resolve, reject: reject, evalID: bridge.evalID({}) });
             // A few turns of the microtask queue let sibling calls join, since
             // $ starts one turn later than file().
-            Promise.resolve().then(() => {}).then(() => {}).then(flushQueue);
+            soon(() => soon(() => soon(flushQueue)));
         });
     }
 
@@ -393,11 +501,19 @@ const bootstrapScript = `
             const code = typeof codeOrOpts === "string" ? codeOrOpts : (codeOrOpts && codeOrOpts.code ? codeOrOpts.code : String(codeOrOpts));
             return callNow({ tool: "console", input: { code: code } });
         });
+        const serverSwitch = new Proxy(consoleSubkernel.server, {
+            get(target, prop) {
+                if (prop === "use") return useServer;
+                if (prop === "current") return async () => typeof here() === "string" ? { server: here() } : await callNow({ tool: "serverCurrent" });
+                return target[prop];
+            }
+        });
         globalThis.console = new Proxy(consoleSubkernel, {
             get(target, prop) {
                 if (prop === "log" || prop === "print") {
                     return originalLog;
                 }
+                if (prop === "server" && remoteTools) return serverSwitch;
                 return target[prop];
             }
         });
@@ -409,6 +525,9 @@ const bootstrapScript = `
             const v = Reflect.get(target, prop, receiver);
             if (typeof v !== "function") return v;
             return function(...args) {
+                const at = address({ tool: "mcp" }).server;
+                // Anything but an object is refused by the method itself.
+                if (at !== undefined && typeof (args[0] || {}) === "object") args = [Object.assign({}, args[0], { __server: at })];
                 flushQueue();
                 return soften(v.apply(target, args));
             };
@@ -501,6 +620,7 @@ const bootstrapScript = `
         return {
             code: data.exitCode,
             exitCode: data.exitCode,
+            ...(data.server ? { server: data.server } : {}),
             stdout: stdout,
             stderr: stderr,
             ok: data.exitCode === 0,
@@ -525,7 +645,7 @@ const bootstrapScript = `
             this._noThrow = false;
             this._promise = null;
             // Commands start when awaited, after onServer has returned.
-            this._server = activeServer;
+            this._server = here();
         }
 
         nothrow() {
@@ -566,7 +686,7 @@ const bootstrapScript = `
                     const result = commandResult(this.cmd, data, Date.now() - startTime);
                     if (!result.ok && !this._noThrow) {
                         const output = lastChars(result.stderr || result.stdout, 20000);
-                        const failed = new Error("Command failed (exit " + result.exitCode + "): " + this.cmd + (output ? "\n" + output : ""));
+                        const failed = new Error("Command failed " + (data.server ? "on " + data.server + " " : "") + "(exit " + result.exitCode + "): " + this.cmd + (output ? "\n" + output : ""));
                         failed.result = result;
                         throw failed;
                     }
@@ -576,8 +696,9 @@ const bootstrapScript = `
             return this._promise;
         }
 
-        then(onFulfilled, onRejected) {
-            return this._exec().then(onFulfilled, onRejected);
+        get then() {
+            const at = here();
+            return (onFulfilled, onRejected) => onServer(at, () => this._exec().then(onFulfilled, onRejected));
         }
 
         catch(onRejected) {
@@ -611,22 +732,38 @@ const bootstrapScript = `
         return new CommandPromise(cmd, {});
     };
 
+    // console.server.use(name): where calls go from now on, in later scripts too.
+    async function useServer(name) {
+        if (here() !== ROOT) {
+            throw new Error("console.server.use changes where the whole chat works, so it cannot be called inside a server block or on server(name). Call it on its own.");
+        }
+        const chosen = name && typeof name === "object" ? name.server || name.name || name.id : name;
+        return await callNow({ tool: "serverUse", input: { server: reqStr(chosen, "console.server.use server") } });
+    }
+
     // server(name): the builtins above, run on another of the user's servers.
-    if (globalThis.__remoteServers) {
-        delete globalThis.__remoteServers;
+    if (remoteTools) {
+        Object.defineProperty(globalThis, "__awaited", { value: value => value instanceof nativePromise ? value : nativePromise.resolve(value) });
+        try {
+            trackAwaits();
+        } catch (_) {
+            trackingWorks = false;
+        }
         const names = ["file", "readFile", "fileRaw", "readRaw", "write", "writeFile", "edit", "editFile", "batchWrite",
-            "glob", "grep", "list", "listDir", "viewMedia", "bashJob", "computer"];
+            "glob", "grep", "list", "listDir", "viewMedia", "bashJob", "computer", "fetch", "webFetch", "webSearch",
+            "showMedia", "showImage", "renderImage", "render", "renderPreview", "spawnContext"];
         const builtins = {};
         for (const name of names) builtins[name] = globalThis[name];
         const run = globalThis.$;
-        const objects = { browser: globalThis.browser, cua: globalThis.cua, tools: globalThis.tools };
+        const objects = {};
+        for (const name of ["browser", "cua", "sim", "github", "mcp", "console", "tools"]) objects[name] = globalThis[name];
 
         // Wraps a namespace so each call made through it goes to the server.
         function bind(server, target) {
             return new Proxy(target, {
                 get(t, prop) {
                     const v = t[prop];
-                    return typeof v === "function" ? bind(server, v) : v;
+                    return typeof v === "function" || v && typeof v === "object" ? bind(server, v) : v;
                 },
                 apply(t, self, args) {
                     return onServer(server, () => t(...args));
@@ -634,8 +771,7 @@ const bootstrapScript = `
             });
         }
 
-        globalThis.server = function(name) {
-            const server = reqStr(name, "server name");
+        function makeServer(server) {
             const out = {
                 name: server,
                 $(first, ...rest) {
@@ -653,6 +789,26 @@ const bootstrapScript = `
             for (const key in builtins) out[key] = (...args) => onServer(server, () => builtins[key](...args));
             for (const key in objects) out[key] = bind(server, objects[key]);
             return out;
+        }
+
+        async function runBlock(server, block) {
+            if (!await checkTracking()) {
+                blockUsed = false;
+                throw new Error("server(name, block) does not work in this version of Console: its script engine cannot keep blocks apart. Use server(" + JSON.stringify(server) + ") in front of each call, or console.server.use(" + JSON.stringify(server) + ").");
+            }
+            return await onServer(server, () => block(makeServer(server)));
+        }
+
+        globalThis.server = function(name, block) {
+            const server = reqStr(name, "server name");
+            if (block === undefined) return makeServer(server);
+            if (typeof block !== "function") {
+                throw new TypeError("server(name, block) takes a function: await server(" + JSON.stringify(server) + ", async () => { ... })");
+            }
+            place = here();
+            blockUsed = true;
+            soon(() => { place = LOST; });
+            return runBlock(server, block);
         };
     }
 })();

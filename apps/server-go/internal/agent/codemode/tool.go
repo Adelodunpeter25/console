@@ -46,7 +46,7 @@ func NewCodeResetTool(rt *Runtime) tools.Tool {
 			if err := rt.Reset(); err != nil {
 				return nil, tools.NewToolError("failed to reset codemode session: %v", err)
 			}
-			return "Code REPL session state reset.", nil
+			return "Code REPL session state reset." + rt.serverNote(), nil
 		},
 	)
 }

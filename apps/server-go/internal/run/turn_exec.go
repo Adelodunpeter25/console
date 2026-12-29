@@ -342,7 +342,7 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 			// File changes a subagent makes belong to the parent's turn.
 			nestedExecutor.OnBeforeExecute = executor.OnBeforeExecute
 			nestedExecutor.OnAfterExecute = executor.OnAfterExecute
-			nestedExecutor.OnServer = s.onServer(&nestedCtx, turn, runID)
+			nestedExecutor.Remote = s.chatServers(&nestedCtx, turn, runID, &ownSwitch{})
 			if mcpManager != nil {
 				if lt := mcp.NewLoadToolsTool(mcpManager, nested); lt != nil {
 					nested.Add(lt)
@@ -431,7 +431,7 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 			slog.Warn("record file change failed", "session", sessionID, "tool", call.Name, "error", err)
 		}
 	}
-	executor.OnServer = s.onServer(loadCtx, turn, runID)
+	executor.Remote = s.chatServers(loadCtx, turn, runID, nil)
 	cmManager := s.CodemodeManager()
 	if cmManager == nil {
 		cmManager = codemode.NewManager(s.mcpManager, executor.Mode)
@@ -475,7 +475,7 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 			parts = append(parts, "<background-work>\n"+work+"\n</background-work>")
 		}
 		if s.remote != nil {
-			parts = append(parts, s.remote.Pending(sessionID))
+			parts = append(parts, s.remote.Reminder(s.remote.Switched(sessionID)), s.remote.Pending(sessionID))
 		}
 		if warnFreshRuntime && codeRuntime != nil && codeRuntime.Fresh() {
 			parts = append(parts, "[The REPL was restarted since your earlier code calls: variables, helper functions, and store() values from those calls are gone. Define anything you need in the same script before using it. Files you edited earlier are unaffected \u2014 only in-memory state was lost.]")

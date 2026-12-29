@@ -29,15 +29,18 @@ type Caller interface {
 	Registry() *tools.Registry
 }
 
-// serverCaller is a Caller that can also run tools on another server.
+// serverCaller is a Caller whose calls can also run on other servers. Servers
+// is nil when there are none.
 type serverCaller interface {
-	ExecuteOn(ctx context.Context, server string, call tools.ToolCall) (tools.ToolResult, error)
+	Servers() tools.ServerCalls
 }
 
 // CallTrace records one tool execution inside a script.
 type CallTrace struct {
-	Tool     string
-	Summary  string
+	Tool    string
+	Summary string
+	// Server names where it ran, when that was not here.
+	Server   string
 	Duration time.Duration
 	IsError  bool
 	ErrMsg   string
@@ -58,6 +61,8 @@ type Runtime struct {
 	mcpApp *tools.McpAppArtifact
 	media  []map[string]any
 	evals  int
+	// running numbers the evaluation that holds the kernel.
+	running int
 	// notice is prepended to the next result.
 	notice string
 }
@@ -94,6 +99,11 @@ func NewRuntime(caller Caller, opts Options) (*Runtime, error) {
 // later SetCaller calls and would keep running with a past turn's permissions.
 func (r *Runtime) newKernel() (*jskernel.Runtime, error) {
 	methods := (&mcpBridge{manager: r.opts.MCP, mode: r.mcpMode, onApp: r.setMcpApp}).methods()
+	if remote.Enabled() {
+		for i := range methods {
+			methods[i].Call = r.mcpAnywhere(methods[i])
+		}
+	}
 	methods = append(methods, []jskernel.Method{
 		{Name: "call",
 			Call: func(ctx context.Context, args map[string]any) (*jskernel.Result, error) {
@@ -149,6 +159,14 @@ func (r *Runtime) newKernel() (*jskernel.Runtime, error) {
 		Spill: func(text string) (string, error) {
 			return utils.SpillFile(utils.SpillDir(r.opts.SessionID), "code", ".result.log", text)
 		},
+		OnEval: func() {
+			r.mu.Lock()
+			r.running++
+			r.mu.Unlock()
+		},
+	}
+	if remote.Enabled() {
+		kernelOpts.Awaited = "__awaited"
 	}
 
 	kernel, err := jskernel.New(kernelOpts, methods)
@@ -156,7 +174,7 @@ func (r *Runtime) newKernel() (*jskernel.Runtime, error) {
 		return nil, err
 	}
 	if remote.Enabled() {
-		if err := kernel.RunInitScript("globalThis.__remoteServers = true;"); err != nil {
+		if err := kernel.RunInitScript(remoteToolsScript()); err != nil {
 			return nil, fmt.Errorf("codemode bootstrap failed: %w", err)
 		}
 	}
@@ -335,7 +353,7 @@ func mergeVisualArtifacts(existing, next *tools.VisualArtifact) *tools.VisualArt
 // drops calls that an interrupted one left queued.
 func (r *Runtime) evalNumber(context.Context, map[string]any) (*jskernel.Result, error) {
 	r.mu.Lock()
-	raw, _ := json.Marshal(r.evals)
+	raw, _ := json.Marshal(r.running)
 	r.mu.Unlock()
 	return &jskernel.Result{StructuredContent: raw}, nil
 }
@@ -455,17 +473,26 @@ func (r *Runtime) runCall(ctx context.Context, args map[string]any) (result *jsk
 		return nil, nil, errors.New("tool caller not available")
 	}
 
+	servers := serversOf(caller)
+	switch toolName {
+	case "serverUse", "serverCurrent":
+		return switchServer(ctx, servers, toolName, input)
+	}
+	asked, _ := args["server"].(string)
+	method, _ := args["method"].(string)
+	on, err := placeCall(servers, asked, toolName, method)
+	if err != nil {
+		return nil, nil, err
+	}
 	execute := caller.Execute
-	server, _ := args["server"].(string)
-	if server != "" {
-		on, ok := caller.(serverCaller)
-		if !ok {
-			return nil, nil, errors.New("other servers are not available here")
+	if on.server != "" {
+		if toolName == "console" {
+			toolName, input = "serverPort", portInput(method, args["args"])
 		}
 		execute = func(ctx context.Context, call tools.ToolCall) (tools.ToolResult, error) {
-			return on.ExecuteOn(ctx, server, call)
+			return servers.Run(ctx, on.server, call), nil
 		}
-		summary = server + ": " + summary
+		summary = on.name + ": " + summary
 	}
 
 	rawArgs, err := json.Marshal(input)
@@ -475,7 +502,7 @@ func (r *Runtime) runCall(ctx context.Context, args map[string]any) (result *jsk
 
 	// A name that is not in this run's registry cannot be reached by any
 	// spelling, so answer with the tool that was probably meant.
-	if registry := caller.Registry(); registry != nil && server == "" {
+	if registry := caller.Registry(); registry != nil && on.server == "" {
 		if _, err := registry.Get(toolName); err != nil {
 			err = toolNameError(toolName, registry.Names())
 			return nil, &CallTrace{Tool: toolName, Summary: summary, IsError: true, ErrMsg: err.Error()}, err
@@ -483,7 +510,7 @@ func (r *Runtime) runCall(ctx context.Context, args map[string]any) (result *jsk
 	}
 
 	// A method call on a nested kernel wants the value the method returned.
-	if method, _ := args["method"].(string); method != "" {
+	if method != "" {
 		ctx = jskernel.WithRawValue(ctx)
 	}
 
@@ -506,6 +533,7 @@ func (r *Runtime) runCall(ctx context.Context, args map[string]any) (result *jsk
 		return nil, &CallTrace{
 			Tool:     toolName,
 			Summary:  summary,
+			Server:   on.name,
 			Duration: dur,
 			IsError:  true,
 			ErrMsg:   execErr.Error(),
@@ -530,17 +558,18 @@ func (r *Runtime) runCall(ctx context.Context, args map[string]any) (result *jsk
 	useData := wantsData && res.Data != nil
 
 	if res.IsError && !useData {
-		errMsg := formatContentString(res.Content)
+		errMsg := on.explain(formatContentString(res.Content))
 		return nil, &CallTrace{
 			Tool:     toolName,
 			Summary:  summary,
+			Server:   on.name,
 			Duration: dur,
 			IsError:  true,
 			ErrMsg:   errMsg,
 		}, errors.New(errMsg)
 	}
 
-	trace = &CallTrace{Tool: toolName, Summary: summary, Duration: dur, IsError: res.IsError}
+	trace = &CallTrace{Tool: toolName, Summary: summary, Server: on.name, Duration: dur, IsError: res.IsError}
 	if res.IsError {
 		trace.ErrMsg = formatContentString(res.Content)
 	}
@@ -548,6 +577,9 @@ func (r *Runtime) runCall(ctx context.Context, args map[string]any) (result *jsk
 	var unwrapped any
 	if useData {
 		unwrapped = res.Data
+		if data, ok := res.Data.(map[string]any); ok && on.server != "" {
+			data["server"] = on.name
+		}
 	} else if value, ok := res.Content.(jskernel.RawValue); ok {
 		unwrapped = value.Value
 	} else if raw, _ := input["raw"].(bool); raw && toolName == "readFile" {
@@ -927,10 +959,14 @@ func formatTraces(traces []CallTrace, failed bool) string {
 	var listed []CallTrace
 	for _, tr := range traces {
 		total += tr.Duration
-		if counts[tr.Tool] == 0 {
-			order = append(order, tr.Tool)
+		kind := tr.Tool
+		if tr.Server != "" {
+			kind += " on " + tr.Server
 		}
-		counts[tr.Tool]++
+		if counts[kind] == 0 {
+			order = append(order, kind)
+		}
+		counts[kind]++
 		if failed || tr.IsError || tr.Duration >= slowCall {
 			listed = append(listed, tr)
 		}
