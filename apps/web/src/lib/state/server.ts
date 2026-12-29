@@ -16,6 +16,7 @@ import { isOwnOrigin, messageSessionId } from "$lib/shared/realtime.ts";
 import { Catalog } from "./catalog.ts";
 import { ChatController } from "./chat.ts";
 import { coalesce } from "./coalesce.ts";
+import { Dictation } from "./dictation.ts";
 import { EventBus } from "./event-bus.ts";
 import { NewChat } from "./new-chat.ts";
 import { Sessions } from "./sessions.ts";
@@ -42,6 +43,8 @@ export class ServerHandle {
 	/** The sidebar, with the actions of its rows. */
 	readonly sessions: Sessions;
 	readonly catalog: Catalog;
+	/** The mic of the composers; one take at a time. */
+	readonly dictation: Dictation;
 	readonly #options: ServerOptions;
 	readonly #bus: EventBus;
 	readonly #chats = new Map<string, ChatController>();
@@ -58,6 +61,8 @@ export class ServerHandle {
 		this.#options = options;
 		this.sessions = new Sessions(client.sessions, (message) => this.#error.set(message));
 		this.catalog = new Catalog(client.providers);
+		this.dictation = new Dictation(client.stt);
+		void this.dictation.refresh();
 		this.#bus = new EventBus(client.events, {
 			load: (signal) => this.#loadLists(signal),
 			reset: () => {

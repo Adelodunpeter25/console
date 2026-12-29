@@ -7,6 +7,7 @@
 	import type { Suggestion } from "$lib/index.ts";
 	import AttachmentChip from "./AttachmentChip.svelte";
 	import DropdownMenu, { type Choice } from "./DropdownMenu.svelte";
+	import MicButton from "./MicButton.svelte";
 	import PlanStripes from "./PlanStripes.svelte";
 	import Kbd from "./Kbd.svelte";
 	import MenuChip from "./MenuChip.svelte";
@@ -84,6 +85,13 @@
 		if (!area) return;
 		area.style.height = "auto";
 		area.style.height = `${Math.min(Math.max(area.scrollHeight, 92), 320)}px`;
+	}
+
+	function placeText(caret: number) {
+		if (!area) return;
+		area.value = composer.state.get().text;
+		area.setSelectionRange(caret, caret);
+		grow();
 	}
 
 	async function suggest(value: string, cursor: number) {
@@ -301,6 +309,7 @@
 				</DropdownMenu>
 			{/if}
 			<span class="spacer"></span>
+			<MicButton dictation={handle.dictation} {composer} ontext={placeText} />
 			{#if now?.submitting}<span class="spin" aria-label="Creating"></span>{/if}
 			<button type="button" class={["create", canCreate && "ready"]} disabled={!canCreate} onclick={create}>
 				Create <span class="hint">↵</span>

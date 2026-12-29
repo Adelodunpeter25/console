@@ -26,6 +26,7 @@ export type { ChatSettings, ChatSettingsValue } from "./state/chat-settings.ts";
 export type { Composer, ComposerState, StagedImage } from "./state/composer.ts";
 export type { Layout, LayoutState, PaneView } from "./state/layout.ts";
 export type { BranchMode, NewChat, NewChatChoices } from "./state/new-chat.ts";
+export type { Dictation, DictationState } from "./state/dictation.ts";
 export type { ServerHandle } from "./state/server.ts";
 export type { SessionRow, Sessions, SidebarModel, SidebarSection } from "./state/sessions.ts";
 export type { Subagent } from "./state/subagents.ts";

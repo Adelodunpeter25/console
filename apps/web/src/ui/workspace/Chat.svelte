@@ -59,5 +59,5 @@
 {/snippet}
 
 <ChatTranscript {chat} {pills} />
-<Composer {chat} catalog={handle.catalog} bind:inputRef={input} />
+<Composer {chat} {handle} catalog={handle.catalog} bind:inputRef={input} />
 <WorkspaceFooter {chat} {handle} sessionId={chat.sessionId} />

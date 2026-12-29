@@ -5,10 +5,11 @@
 	import { detectTrigger } from "$lib/shared/composer/trigger.ts";
 	import { imageNumber, mentionKind } from "$lib/shared/composer/mentions.ts";
 	import { isLargePaste } from "$lib/shared/composer/paste.ts";
-	import type { Suggestion } from "$lib/index.ts";
+	import type { ServerHandle, Suggestion } from "$lib/index.ts";
 	import AttachmentChip from "../components/AttachmentChip.svelte";
 	import DropdownMenu, { type Choice } from "../components/DropdownMenu.svelte";
 	import MenuChip from "../components/MenuChip.svelte";
+	import MicButton from "../components/MicButton.svelte";
 	import PlanStripes from "../components/PlanStripes.svelte";
 	import QueueCard from "../components/QueueCard.svelte";
 	import QuestionCard from "../components/QuestionCard.svelte";
@@ -20,9 +21,10 @@
 
 	let {
 		chat,
+		handle,
 		catalog,
 		inputRef = $bindable(),
-	}: { chat: ChatController; catalog: Catalog; inputRef?: HTMLTextAreaElement } = $props();
+	}: { chat: ChatController; handle: ServerHandle; catalog: Catalog; inputRef?: HTMLTextAreaElement } = $props();
 
 	const composer = $derived(chat.composer);
 	const draft = useReadable(() => chat.composer.state);
@@ -108,6 +110,15 @@
 			area.focus();
 			grow(area);
 		});
+	}
+
+	/** Shows dictated words in the box and puts the caret after them. */
+	function placeText(caret: number) {
+		const area = inputRef;
+		if (!area) return;
+		area.value = composer.state.get().text;
+		area.setSelectionRange(caret, caret);
+		grow(area);
 	}
 
 	function key(event: KeyboardEvent) {
@@ -288,6 +299,7 @@
 
 
 					<span class="spacer"></span>
+					<MicButton dictation={handle.dictation} {composer} ontext={placeText} />
 					<SendButton
 						mode={status === "sending" ? "sending" : running ? "running" : "ready"}
 						enabled={hasDraft}

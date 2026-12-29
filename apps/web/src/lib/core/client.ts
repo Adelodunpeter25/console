@@ -8,6 +8,7 @@ import { ProjectService } from "./services/project.ts";
 import { ProviderService } from "./services/provider.ts";
 import { RunService } from "./services/run.ts";
 import { SessionService } from "./services/session.ts";
+import { SttService } from "./services/stt.ts";
 import { UsageService } from "./services/usage.ts";
 import { type TokenSource, Transport } from "./transport.ts";
 
@@ -22,6 +23,7 @@ export class ServerClient {
 	readonly assist: AssistService;
 	readonly drafts: DraftService;
 	readonly usage: UsageService;
+	readonly stt: SttService;
 	readonly fs: FsService;
 	readonly git: GitService;
 	readonly mcp: McpService;
@@ -37,6 +39,7 @@ export class ServerClient {
 		this.assist = new AssistService(http);
 		this.drafts = new DraftService(http);
 		this.usage = new UsageService(http);
+		this.stt = new SttService(http);
 		this.fs = new FsService(http);
 		this.git = new GitService(http);
 		this.mcp = new McpService(http);
