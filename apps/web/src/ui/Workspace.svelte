@@ -3,6 +3,8 @@
 	import Sidebar from "./sidebar/Sidebar.svelte";
 	import { createToggles } from "./utils/toggles.svelte.ts";
 	import { useReadable } from "./utils/use-readable.svelte.ts";
+	import type { PaneView } from "./workspace/pane.ts";
+	import Pane from "./workspace/Pane.svelte";
 
 	let { name, email }: { name: string; email: string } = $props();
 
@@ -10,7 +12,7 @@
 	const toggles = createToggles(localStorage, "console.sidebar");
 
 	let chosen = $state<string>();
-	let activeId = $state<string>();
+	let view = $state<PaneView>();
 
 	// The first server that can be reached from a browser, until the user picks one.
 	const serverId = $derived(
@@ -21,6 +23,11 @@
 	// A server gets a new handle when its address changes, so ask again with the list.
 	const handle = $derived($servers && serverId ? app.server(serverId) : undefined);
 	const model = useReadable(() => handle?.sessions);
+
+	function selectServer(id: string) {
+		chosen = id;
+		view = undefined;
+	}
 </script>
 
 <div class="workspace">
@@ -28,26 +35,21 @@
 		servers={$servers}
 		{serverId}
 		model={model.current}
-		{activeId}
+		activeId={view?.kind === "chat" ? view.sessionId : undefined}
 		{toggles}
 		account={{ name, email }}
-		onselectserver={(id) => (chosen = id)}
-		onopen={(id) => (activeId = id)}
+		onselectserver={selectServer}
+		onopen={(sessionId) => (view = { kind: "chat", sessionId })}
 		onsignout={() => app.account.signOut()}
 	/>
-	<main class="chat"></main>
+	<Pane {view} {handle} />
 </div>
 
 <style>
 	.workspace {
 		display: flex;
 		flex: 1;
-		min-height: 100vh;
-	}
-
-	.chat {
-		flex: 1;
-		min-width: 0;
-		background: var(--chat-canvas);
+		height: 100vh;
+		min-height: 0;
 	}
 </style>

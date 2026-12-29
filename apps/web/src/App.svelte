@@ -1,5 +1,6 @@
 <script lang="ts">
 	import "@fontsource-variable/inter";
+	import "@fontsource-variable/jetbrains-mono";
 	import "./ui/theme.css";
 	import { app } from "./app.ts";
 	import AuthScreen from "./ui/AuthScreen.svelte";
