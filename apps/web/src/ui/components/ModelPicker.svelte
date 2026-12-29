@@ -38,7 +38,10 @@
 		const pool =
 			activeTab === "favorites"
 				? all.filter(({ provider, model }) => isFavorite(provider.name, model.id))
-				: all.filter(({ provider }) => provider.name === activeTab);
+				: all
+						.filter(({ provider }) => provider.name === activeTab)
+						// Starred models first; the sort is stable, so each group keeps the catalog's order.
+						.sort((a, b) => Number(isFavorite(b.provider.name, b.model.id)) - Number(isFavorite(a.provider.name, a.model.id)));
 		return wanted ? pool.filter(({ model }) => model.id.toLowerCase().includes(wanted)) : pool;
 	});
 	const current = $derived(

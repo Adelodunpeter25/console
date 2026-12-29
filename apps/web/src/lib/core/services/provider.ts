@@ -11,7 +11,7 @@ import {
 	ProviderCatalogEntrySchema,
 	ProviderModelsResponseSchema,
 } from "$lib/gen/console/v1/catalog_pb";
-import { ListFavoritesResponseSchema } from "$lib/gen/console/v1/favorites_pb";
+import { ModelFavoriteSchema } from "$lib/gen/console/v1/favorites_pb";
 
 export class ProviderService {
 	readonly #http: Transport;
@@ -34,9 +34,9 @@ export class ProviderService {
 	}
 
 	async favorites(signal?: AbortSignal): Promise<SelectedModel[]> {
+		// The server sends the bare array, not the list message that wraps it.
 		const data = await this.#http.data("/api/model-favorites", { signal });
-		if (!data) return [];
-		return decode(ListFavoritesResponseSchema, data).favorites.map(({ provider, modelId }) => ({
+		return decodeList(ModelFavoriteSchema, data).map(({ provider, modelId }) => ({
 			provider,
 			modelId,
 		}));
