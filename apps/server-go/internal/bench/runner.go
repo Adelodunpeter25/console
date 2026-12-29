@@ -343,7 +343,7 @@ func buildAgent(opts Options, dir string, task Task, browserMgr *browser.Manager
 func subagentCodeMode(subagent *loop.SubagentContext, parent *tools.Registry) {
 	subagent.ToolSource = parent.Tools
 	subagent.ToolDefs = func() []tools.Definition { return codeDefinitions(parent) }
-	subagent.NestedTools = func(nested *tools.Registry, executor *loop.Executor) error {
+	subagent.NestedTools = func(nested *tools.Registry, executor *loop.Executor, _ string) error {
 		rt, err := codemode.NewRuntime(executor, codemode.Options{})
 		if err != nil {
 			return err

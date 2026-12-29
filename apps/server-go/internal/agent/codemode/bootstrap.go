@@ -59,7 +59,7 @@ const bootstrapScript = `
         const at = here();
         if (at === ROOT || !remoteTools) return call;
         if (at !== LOST) call.server = at;
-        else if (remoteTools[call.tool] || call.tool === "console" && String(call.method).indexOf("port.") === 0) {
+        else if (remoteTools[call.tool] || call.tool === "console" && /^ports?\./.test(call.method)) {
             throw new Error("Not run: it is unclear which server this " + call.tool + " call is meant for. That happens in a script with server blocks after awaiting something that is not a promise, in a function from an earlier script. Put server(\"name\") or server(\"local\") in front of the call.");
         }
         return call;

@@ -326,7 +326,7 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 		// Visualize is excluded: a subagent transcript is folded into a
 		// summary, so a visual made there would have no card to render into.
 		ToolSource: func() []tools.Tool { return withoutTool(withoutTool(registry.Tools(), "render"), "preview") },
-		NestedTools: func(nested *tools.Registry, nestedExecutor *loop.Executor) error {
+		NestedTools: func(nested *tools.Registry, nestedExecutor *loop.Executor, server string) error {
 			// These act on the registry or executor they were built with, so
 			// the parent's would change the parent's run instead of this one.
 			nested.Replace(tools.NewRequestFullAccessTool(askHandler, func() error {
@@ -342,7 +342,7 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 			// File changes a subagent makes belong to the parent's turn.
 			nestedExecutor.OnBeforeExecute = executor.OnBeforeExecute
 			nestedExecutor.OnAfterExecute = executor.OnAfterExecute
-			nestedExecutor.Remote = s.chatServers(&nestedCtx, turn, runID, nestedExecutor, &ownSwitch{})
+			nestedExecutor.Remote = s.chatServers(&nestedCtx, turn, runID, nestedExecutor, s.startingOn(server))
 			if mcpManager != nil {
 				if lt := mcp.NewLoadToolsTool(mcpManager, nested); lt != nil {
 					nested.Add(lt)

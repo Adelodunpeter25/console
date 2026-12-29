@@ -14,12 +14,14 @@ var Tools = []string{
 	"webFetch", "webSearch", "github", "githubReset", "mcp",
 	// Shown here, from a file or a port there.
 	"showMedia", "render", "preview", "serverPort",
+	// Runs here, but starts out working there.
+	"subagent",
 }
 
 // Runs reports whether a call can run on another server.
 func Runs(tool, method string) bool {
 	if tool == "console" {
-		return strings.HasPrefix(method, "port.")
+		return strings.HasPrefix(method, "port.") || strings.HasPrefix(method, "ports.")
 	}
 	return slices.Contains(Tools, tool)
 }

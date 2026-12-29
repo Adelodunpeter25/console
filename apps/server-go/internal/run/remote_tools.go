@@ -63,6 +63,15 @@ type ownSwitch struct {
 	choice remote.Choice
 }
 
+// startingOn is the switch of a subagent that begins on server.
+func (s *Service) startingOn(server string) *ownSwitch {
+	own := &ownSwitch{}
+	if server != "" {
+		own.choice = remote.Choice{ID: server, Name: s.remote.NameOf(server)}
+	}
+	return own
+}
+
 func (s *Service) chatServers(lc *loadContext, turn turnRef, runID string, here *loop.Executor, own *ownSwitch) tools.ServerCalls {
 	if s.remote == nil {
 		return nil
@@ -78,6 +87,8 @@ func (c *chatServers) Run(ctx context.Context, server string, call tools.ToolCal
 		res, err = c.show(ctx, server, call)
 	case "serverPort":
 		res, err = c.port(ctx, server, call)
+	case "subagent":
+		res, err = c.startSubagent(ctx, server, call)
 	default:
 		res, err = c.s.callServer(ctx, c.lc, c.turn, c.runID, server, call)
 	}
@@ -89,6 +100,16 @@ func (c *chatServers) Run(ctx context.Context, server string, call tools.ToolCal
 	}
 	res.ToolCallID, res.ToolName, res.Args = call.ID, call.Name, call.Arguments
 	return res
+}
+
+// startSubagent starts a subagent here that works on another server from its
+// first call. From then on its switch is its own.
+func (c *chatServers) startSubagent(ctx context.Context, server string, call tools.ToolCall) (tools.ToolResult, error) {
+	on, err := c.s.remote.Pick(ctx, server)
+	if err != nil {
+		return tools.ToolResult{}, err
+	}
+	return c.here.Execute(loop.WithStartServer(ctx, loop.StartServer{Server: on.ID, Note: c.s.remote.Reminder(on)}), call)
 }
 
 // show runs a tool that shows a file in the chat, which happens here: only the
