@@ -291,6 +291,11 @@ type SyncOptions struct {
 	Large bool
 	// History also sends the project's older commits.
 	History bool
+
+	// seen hears how much has been sent.
+	seen func(sent, total int64)
+	// moving is set when the code goes along with its chat.
+	moving *movingCode
 }
 
 // Sync sends what the other server lacks of the chat's folder, and does nothing
@@ -317,6 +322,9 @@ func (s *Service) Sync(ctx context.Context, server, chat, cwd string, opts SyncO
 	}
 	if err != nil {
 		return "", err
+	}
+	if opts.moving != nil {
+		p.ref = opts.moving.ref
 	}
 	if err := s.remember(chat, peer); err != nil {
 		return "", err
@@ -364,7 +372,7 @@ func (s *Service) Sync(ctx context.Context, server, chat, cwd string, opts SyncO
 	}
 	if opts.History {
 		begun := time.Now()
-		size, err := s.sendOlder(ctx, peer, chat, p, w, state.Cuts, opts.Large)
+		size, err := s.sendOlder(ctx, peer, chat, p, w, state.Cuts, opts)
 		if err != nil {
 			return "", err
 		}
@@ -420,6 +428,9 @@ func (s *Service) sendCode(ctx context.Context, peer cloudauth.Peer, l *link, ch
 		return "", err
 	}
 	in := syncApply{Project: p.ref, Commit: commit, Head: p.head, Branch: p.branch, Shallow: p.shallow}
+	if opts.moving != nil {
+		in.Moving = p.main(ctx)
+	}
 	if !opts.History && !slices.Contains(have, p.head) {
 		p.measure(ctx)
 		cuts, err := p.recent(ctx, w, have)
@@ -443,10 +454,13 @@ func (s *Service) sendCode(ctx context.Context, peer cloudauth.Peer, l *link, ch
 		return "", err
 	}
 	if size > askAbove && !opts.Large {
+		if opts.moving != nil {
+			return "", &tooLarge{size}
+		}
 		return "", refusedf("sending this project to %s means a transfer of %s. Ask the user first; if they agree, call server(%q).sync({confirmLarge: true})", name, utils.HumanBytes(int(size)), name)
 	}
 	packed := time.Now()
-	if err := s.upload(ctx, peer, file, sha, size); err != nil {
+	if err := s.upload(ctx, peer, file, sha, size, opts.seen); err != nil {
 		return "", fmt.Errorf("sending the code to %s did not finish; the next call continues where it stopped: %w", name, err)
 	}
 	sent := time.Now()

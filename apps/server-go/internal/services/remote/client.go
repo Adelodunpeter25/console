@@ -396,7 +396,7 @@ func (s *Service) reach(ctx context.Context, peer cloudauth.Peer) error {
 		case ctx.Err() != nil:
 			return context.Cause(ctx)
 		case time.Since(begun)+retryEvery > startTries:
-			return refusedf("%s did not answer, so it is probably asleep or offline (%v)", cleanName(peer.Name), err)
+			return offlinef("%s did not answer, so it is probably asleep or offline (%v)", cleanName(peer.Name), err)
 		}
 		if err := sleep(ctx, retryEvery); err != nil {
 			return err
@@ -449,9 +449,9 @@ func (s *Service) do(ctx context.Context, peer cloudauth.Peer, chat, kind string
 			return refusedf("%s: %s", name, err)
 		case !started && time.Since(begun) > startTries:
 			s.tell(peer, "cancel", taskRef{ID: id})
-			return refusedf("%s did not answer, so it is probably asleep or offline (%v)", name, err)
+			return offlinef("%s did not answer, so it is probably asleep or offline (%v)", name, err)
 		case time.Since(contact) > lostAfter:
-			return refusedf("lost contact with %s while it was working. What was running there goes on for up to 30 minutes; check with server(%q).bashJob(\"list\") once it is back", name, name)
+			return offlinef("lost contact with %s while it was working. What was running there goes on for up to 30 minutes; check with server(%q).bashJob(\"list\") once it is back", name, name)
 		}
 		if err := sleep(ctx, retryEvery); err != nil {
 			s.tell(peer, "cancel", taskRef{ID: id})

@@ -31,6 +31,8 @@ type projectRef struct {
 	Key    string `json:"key"`
 	Shared bool   `json:"shared"`
 	Name   string `json:"name"`
+	// Yours says that Key was made by the server this is sent to.
+	Yours bool `json:"yours,omitempty"`
 	// URL is the origin remote without any credentials.
 	URL string `json:"url,omitempty"`
 	Git bool   `json:"git"`
@@ -55,6 +57,15 @@ type syncApply struct {
 	Sub     string     `json:"sub,omitempty"`
 	// Shallow lists the commits that arrive without the history before them.
 	Shallow []string `json:"shallow,omitempty"`
+	// Moving is set when the chat itself comes along. Its folder is made later,
+	// so the files are not written now, and a project that is new here is put on
+	// this branch, which leaves the chat's own branch free.
+	Moving *branchAt `json:"moving,omitempty"`
+}
+
+type branchAt struct {
+	Name   string `json:"name,omitempty"`
+	Commit string `json:"commit,omitempty"`
 }
 
 type syncApplied struct {
@@ -259,7 +270,9 @@ func (s *Service) applySync(ctx context.Context, peer cloudauth.Peer, chat strin
 	if err != nil {
 		return syncApplied{}, err
 	}
-	if ws.Base == "" {
+	if in.Moving != nil {
+		ws.Git = false // nothing to keep up to date here
+	} else if ws.Base == "" {
 		if _, err := tree.git(ctx, "read-tree", "--reset", "-u", incoming); err != nil {
 			return syncApplied{}, err
 		}
@@ -492,7 +505,7 @@ func keptKey(peerID string, ref projectRef) string {
 
 // findProject looks for the project among this Console's own.
 func (s *Service) findProject(peerID string, ref projectRef) (string, bool) {
-	if ref.Shared && s.ListProjects != nil {
+	if (ref.Shared || ref.Yours) && s.ListProjects != nil {
 		if list, err := s.ListProjects(); err == nil {
 			for _, p := range list {
 				if p.Key == ref.Key && isDir(p.Path) {
@@ -533,7 +546,7 @@ func (s *Service) keepProject(ctx context.Context, peerID string, hub workTree, 
 		return err
 	}
 	if saved {
-		if !in.Project.Git || in.Head == "" || in.Head == mine.Head {
+		if in.Moving != nil || !in.Project.Git || in.Head == "" || in.Head == mine.Head {
 			return "", nil
 		}
 		repo := workTree{gitDir: filepath.Join(mine.Dir, ".git"), dir: mine.Dir}
@@ -578,12 +591,22 @@ func (s *Service) keepProject(ctx context.Context, peerID string, hub workTree, 
 				return err
 			}
 		}
-		if ref := branchRef(ctx, repo, in.Branch); ref != "" {
+		at := branchAt{in.Branch, in.Head}
+		if in.Moving != nil {
+			if at = *in.Moving; !repo.has(ctx, at.Commit) {
+				at.Commit = in.Head
+			}
+		}
+		if ref := branchRef(ctx, repo, at.Name); ref != "" {
 			if _, err := repo.git(ctx, "symbolic-ref", "HEAD", ref); err != nil {
 				return err
 			}
+		} else if in.Moving != nil {
+			if _, err := repo.git(ctx, "update-ref", "--no-deref", "HEAD", at.Commit); err != nil {
+				return err
+			}
 		}
-		_, err := repo.git(ctx, "reset", "-q", "--hard", in.Head)
+		_, err := repo.git(ctx, "reset", "-q", "--hard", at.Commit)
 		return err
 	}
 	if err := fill(); err != nil {
@@ -596,7 +619,12 @@ func (s *Service) keepProject(ctx context.Context, peerID string, hub workTree, 
 			return "", err
 		}
 	}
-	all[key] = kept{Dir: dir, Head: in.Head}
+	all[key] = kept{Dir: dir}
+	// One that came with a chat is on another branch than the code sent later,
+	// so it is not moved forward.
+	if in.Moving == nil {
+		all[key] = kept{Dir: dir, Head: in.Head}
+	}
 	return dir, utils.WriteJSON(s.keptPath(), all)
 }
 

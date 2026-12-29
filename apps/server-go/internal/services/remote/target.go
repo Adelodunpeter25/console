@@ -124,6 +124,8 @@ type taskRef struct {
 	ID    string `json:"id,omitempty"`
 	Chat  string `json:"chat,omitempty"`
 	JobID string `json:"jobId,omitempty"`
+	// Sha is the archive that came with a chat whose move was cancelled.
+	Sha string `json:"sha,omitempty"`
 }
 
 type hello struct {
@@ -264,6 +266,19 @@ func (s *Service) handle(ctx context.Context, peer cloudauth.Peer, req request, 
 		var in taskRef
 		if err = decode(&in); err == nil {
 			s.cancelTask(peer, in.ID)
+		}
+	case "moveDrop":
+		var in taskRef
+		if err = decode(&in); err == nil && !idPattern.MatchString(in.Chat) {
+			err = refusedf("bad chat id")
+		}
+		if err == nil {
+			// Whatever still prepares the copy ends first.
+			s.stopGuest(ownerOf(peer.ID, in.Chat), "the move was cancelled")
+			out, err = s.moveDrop(peer, in.Chat)
+		}
+		if path, bad := s.inbox(peer.ID).path(in.Sha); bad == nil && err == nil {
+			err = removeFile(path)
 		}
 	case "stop", "job", "killJob", "forget":
 		var in taskRef
@@ -428,6 +443,22 @@ func (s *Service) work(peer cloudauth.Peer, in taskStart) (run func(context.Cont
 		return func(ctx context.Context) (any, error) {
 			return nil, s.changesAccepted(ctx, peer, in.Chat, c.Commit)
 		}, "changes brought back", nil
+	case "moveCheck":
+		var q moveQuestion
+		if json.Unmarshal(in.Payload, &q) != nil {
+			return nil, "", bad
+		}
+		return func(ctx context.Context) (any, error) { return s.moveCheck(ctx, peer, q) }, "ask about moving a chat", nil
+	case "movePrepare":
+		var a arriving
+		if json.Unmarshal(in.Payload, &a) != nil {
+			return nil, "", bad
+		}
+		return func(ctx context.Context) (any, error) { return nil, s.movePrepare(ctx, peer, in.Chat, a) }, "receive a chat", nil
+	case "moveActivate":
+		return func(context.Context) (any, error) { return s.moveActivate(peer, in.Chat) }, "continue a moved chat here", nil
+	case "moveDrop":
+		return func(context.Context) (any, error) { return s.moveDrop(peer, in.Chat) }, "give up a moved chat", nil
 	case "file":
 		var f fileRequest
 		if json.Unmarshal(in.Payload, &f) != nil {

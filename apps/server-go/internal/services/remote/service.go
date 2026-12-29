@@ -27,6 +27,10 @@ type Service struct {
 	Workspaces string
 	// Projects is where a project another server sent is saved.
 	Projects string
+	// Worktrees is where the worktrees of Console's chats are.
+	Worktrees string
+	// Chats is what a chat consists of, for moving it.
+	Chats Chats
 	// Peers returns the account's other servers.
 	Peers func() []cloudauth.Peer
 	// Refresh fetches the peer list again.
@@ -63,6 +67,9 @@ type Service struct {
 
 	switches sync.Map // chat -> Choice
 
+	// moves are the chats here that are moving or have just moved.
+	moves map[string]*moving
+
 	// outgoing are the requests to other servers that are under way.
 	outgoing map[*request]context.CancelCauseFunc
 
@@ -86,8 +93,18 @@ func (s *Service) Start() {
 	s.probes, s.links = map[string]*probe{}, map[string]*link{}
 	s.heard, s.jobs = map[string]time.Time{}, map[string]cloudauth.Peer{}
 	s.outgoing = map[*request]context.CancelCauseFunc{}
+	s.moves = map[string]*moving{}
 	s.mu.Unlock()
 	s.Enforce()
+	if s.Chats != nil {
+		s.resumeMoves()
+		go func() {
+			defer crashreport.Recover()
+			for ; ; time.Sleep(time.Hour) {
+				s.sweepHeld()
+			}
+		}()
+	}
 	go func() {
 		defer crashreport.Recover()
 		s.tend()

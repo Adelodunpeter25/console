@@ -263,7 +263,7 @@ type olderRequest struct {
 
 // sendOlder sends the history before the other server's cuts, as far as it is
 // here. It reports how much that was, 0 when there was nothing to send.
-func (s *Service) sendOlder(ctx context.Context, peer cloudauth.Peer, chat string, p project, w workTree, cuts []string, large bool) (int64, error) {
+func (s *Service) sendOlder(ctx context.Context, peer cloudauth.Peer, chat string, p project, w workTree, cuts []string, opts SyncOptions) (int64, error) {
 	var tips []string
 	for _, id := range cuts {
 		if slices.Contains(p.shallow, id) || !w.complete(ctx, id) {
@@ -284,10 +284,13 @@ func (s *Service) sendOlder(ctx context.Context, peer cloudauth.Peer, chat strin
 	if err != nil {
 		return 0, err
 	}
-	if size > askAbove && !large {
+	if size > askAbove && !opts.Large {
+		if opts.moving != nil {
+			return 0, &tooLarge{size}
+		}
 		return 0, refusedf("the older history is %s. Ask the user first; if they agree, pass {fullHistory: true, confirmLarge: true}", utils.HumanBytes(int(size)))
 	}
-	if err := s.upload(ctx, peer, file, sha, size); err != nil {
+	if err := s.upload(ctx, peer, file, sha, size, opts.seen); err != nil {
 		return 0, fmt.Errorf("sending the older history did not finish; the next try continues where it stopped: %w", err)
 	}
 	if err := s.do(ctx, peer, chat, "syncOlder", olderRequest{Project: p.ref, Sha: sha}, nil); err != nil {

@@ -175,8 +175,23 @@ func fileSha(path string) (string, int64, error) {
 // any bytes before it is given up.
 const transferTries = 8
 
-// upload sends a bundle, going on where an earlier try stopped.
-func (s *Service) upload(ctx context.Context, peer cloudauth.Peer, path, sha string, size int64) error {
+// counted reports how far into a file a reader is.
+type counted struct {
+	io.Reader
+	at   int64
+	seen func(at int64)
+}
+
+func (c *counted) Read(b []byte) (int, error) {
+	n, err := c.Reader.Read(b)
+	c.at += int64(n)
+	c.seen(c.at)
+	return n, err
+}
+
+// upload sends a bundle, going on where an earlier try stopped. seen, if set,
+// hears how much of it has gone.
+func (s *Service) upload(ctx context.Context, peer cloudauth.Peer, path, sha string, size int64, seen func(sent, total int64)) error {
 	f, err := os.Open(path)
 	if err != nil {
 		return err
@@ -193,8 +208,12 @@ func (s *Service) upload(ctx context.Context, peer cloudauth.Peer, path, sha str
 		if _, err := f.Seek(at.Offset, io.SeekStart); err != nil {
 			return at.Offset, false, err
 		}
+		var body io.Reader = f
+		if seen != nil {
+			body = &counted{f, at.Offset, func(at int64) { seen(at, size) }}
+		}
 		// The size is read again next time round, so only that says it is done.
-		return at.Offset, false, s.exchange(ctx, peer, "put", transferRef{Sha: sha, Offset: at.Offset}, nil, f, size-at.Offset, nil)
+		return at.Offset, false, s.exchange(ctx, peer, "put", transferRef{Sha: sha, Offset: at.Offset}, nil, body, size-at.Offset, nil)
 	})
 }
 

@@ -45,12 +45,26 @@ type reply struct {
 
 // Refused is the other server's own answer that it will not or cannot do
 // something, as opposed to it not answering.
-type Refused struct{ Reason string }
+type Refused struct {
+	Reason string
+	// Offline is set when it is this server that says so, because the other one
+	// did not answer.
+	Offline bool
+}
 
 func (r *Refused) Error() string { return r.Reason }
 
 func refusedf(format string, args ...any) error {
 	return &Refused{Reason: fmt.Sprintf(format, args...)}
+}
+
+func offlinef(format string, args ...any) error {
+	return &Refused{Reason: fmt.Sprintf(format, args...), Offline: true}
+}
+
+func isOffline(err error) bool {
+	var r *Refused
+	return errors.As(err, &r) && r.Offline
 }
 
 func isRefused(err error) bool {
