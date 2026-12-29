@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/background"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/jskernel"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/session"
@@ -119,7 +120,14 @@ type sessionWait struct {
 	mode string
 }
 
-func (w sessionWait) finished(id string) bool { return w.r.active == nil || !w.r.active(id) }
+// finished reports whether the session has nothing running. One whose box or
+// worktree is still being made has no run yet, but its first run is on the way.
+func (w sessionWait) finished(id string) bool {
+	if launch := services.WorktreeLaunches.Get(id); launch != nil && launch.State == services.LaunchProvisioning {
+		return false
+	}
+	return w.r.active == nil || !w.r.active(id)
+}
 
 func (w sessionWait) satisfied() bool {
 	if w.mode == "any" {
@@ -262,6 +270,9 @@ func (w sessionWait) summary() string {
 func (r *Runtime) waitStatus(id string, done bool) string {
 	if !done {
 		return "working"
+	}
+	if launch := services.WorktreeLaunches.Get(id); launch != nil && launch.State == services.LaunchFailed {
+		return "failed to start: " + launch.Error
 	}
 	header, err := r.sessions.Header(id)
 	if err != nil || header == nil {

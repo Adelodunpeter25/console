@@ -104,7 +104,7 @@ func consoleCatalog() []methodDef {
 		{name: "session.create", description: "Create a persistent session; with prompt it starts a run and notifies this session when it finishes.", args: map[string]ArgSpec{
 			"prompt":         str(false, "first prompt; starts the session working when given"),
 			"project_id":     str(false, "project to run in; its path becomes cwd"),
-			"cwd":            str(false, "working directory"),
+			"cwd":            str(false, "working directory; defaults to this session's"),
 			"model":          str(false, "model id; defaults to this session's model"),
 			"provider":       str(false, "provider name; defaults to this session's provider"),
 			"thinking_level": str(false, "thinking level, checked against the model"),
