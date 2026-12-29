@@ -6,11 +6,50 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
+	"sync"
 	"unsafe"
 
 	"golang.org/x/sys/unix"
 )
+
+// boxExecHelperName is the tiny standalone Landlock helper binary
+// (cmd/boxexec) installed beside the console binary. Re-execing it per
+// boxed command costs about 1ms; re-execing the multi-call console or
+// server binary costs about 8ms of Go runtime startup before Landlock
+// is even applied. Resolution order: explicit CONSOLE_BOX_EXEC env,
+// sibling of the running executable, then PATH. Any miss falls back to
+// re-execing the running executable, which keeps working in dev
+// (go run and make dev-server) where no sibling exists.
+const boxExecHelperName = "console-box-exec"
+
+var (
+	boxHelperOnce sync.Once
+	boxHelperPath string
+)
+
+func boxExecHelper() string {
+	boxHelperOnce.Do(func() {
+		if p := os.Getenv("CONSOLE_BOX_EXEC"); p != "" {
+			if _, err := os.Stat(p); err == nil {
+				boxHelperPath = p
+				return
+			}
+		}
+		if exe, err := os.Executable(); err == nil {
+			candidate := filepath.Join(filepath.Dir(exe), boxExecHelperName)
+			if _, err := os.Stat(candidate); err == nil {
+				boxHelperPath = candidate
+				return
+			}
+		}
+		if p, err := exec.LookPath(boxExecHelperName); err == nil {
+			boxHelperPath = p
+		}
+	})
+	return boxHelperPath
+}
 
 func Supported() bool { return landlockVersion() > 0 }
 
@@ -18,9 +57,13 @@ func wrap(argv []string, root string) ([]string, error) {
 	if !Supported() {
 		return nil, ErrUnsupported
 	}
-	exe, err := os.Executable()
-	if err != nil {
-		return nil, err
+	exe := boxExecHelper()
+	if exe == "" {
+		var err error
+		exe, err = os.Executable()
+		if err != nil {
+			return nil, err
+		}
 	}
 	return append([]string{exe, "--box-exec", root, "--"}, argv...), nil
 }

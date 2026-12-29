@@ -106,6 +106,17 @@ else
   rm -f "${PREFIX}/${CUA_FILE}"
 fi
 
+# Tiny Linux Landlock helper (console-box-exec): re-execed per boxed
+# command so spawns cost ~1ms instead of booting the multi-call binary.
+# Best-effort: without it the server re-execs itself and still works.
+if [ "$os" = "linux" ]; then
+  if curl -fsSL "${BASE_URL}/console-box-exec-${SUFFIX}" -o "${PREFIX}/console-box-exec"; then
+    chmod +x "${PREFIX}/console-box-exec"
+  else
+    echo "NOTE: box-exec helper not installed; boxed commands will be slower." >&2
+    rm -f "${PREFIX}/console-box-exec"
+  fi
+fi
 case ":$PATH:" in
   *":${PREFIX}:"*) ;;
   *)
