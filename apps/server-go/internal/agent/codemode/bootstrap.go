@@ -225,6 +225,9 @@ const bootstrapScript = `
         const input = typeof slug === "object" && slug !== null ? slug : { slug: String(slug || "") };
         return await callNow({ tool: "readArtifact", input: input });
     };
+    globalThis.listArtifact = async function(input) {
+        return await callNow({ tool: "listArtifact", input: input || {} });
+    };
     globalThis.showMedia = async function(pathOrOpts, opts) {
         const input = typeof pathOrOpts === "object" && pathOrOpts !== null
             ? pathOrOpts

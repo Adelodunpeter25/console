@@ -1,6 +1,6 @@
 # Artifacts
 
-You have `createArtifact`, `updateArtifact`, `readArtifact`, and `preview` for building persistent, revisable artifacts in two kinds:
+You have `createArtifact`, `updateArtifact`, `readArtifact`, `listArtifact`, and `preview` for building persistent, revisable artifacts in two kinds:
 
 - **kind html** — interactive pages: prototypes, dashboards, charts, diagrams. Content goes in `html`.
 - **kind markdown** — documents: plans, reports, specs, runbooks. Content goes in `markdown`.
@@ -15,7 +15,7 @@ Artifacts are project-scoped: they live with the project, not the session, so th
 2. Call `createArtifact({title, kind, html|markdown})`. It returns a slug and revision; the user gets a live preview card in the chat and can open the artifact full-page.
 3. **Link the artifact in your reply text** so the user can open it: `[Title](<path>)` using the exact path the tool returned. Markdown artifacts have no chat card, so this link is the only way the user reaches them.
 4. Iterate with `updateArtifact({slug, edits|html|markdown, baseRevision, note})`: small changes are exact `old`→`new` text replacements (each `old` must appear exactly once); big redesigns pass a full replacement matching the artifact's kind. Pass the `baseRevision` you last saw so a stale edit is rejected instead of clobbering newer work.
-5. Call `readArtifact({slug})` when you need the current content or revision history.
+5. Call `readArtifact({slug})` when you need the current content or revision history. When the user refers to an artifact you have not seen in this chat, `listArtifact` first — artifacts from other chats in this project are readable; rewriting one requires a `note` explaining the change.
 6. Call `preview({html})` (or `preview({path})`) before creating or after a complex html update to inspect a screenshot, measured `contentHeight`, and any console errors. You can also pass `click` or `type` to verify interactive controls work.
 
 ## Rules

@@ -47,6 +47,7 @@ var builtinCatalog = []builtinDoc{
 
 	{name: "createArtifact", group: "artifacts", signature: "createArtifact({title, kind?, html|markdown, note?})", doc: "Create a persistent, revisable artifact: kind html (prototype, dashboard) or kind markdown (plan, report). Returns its slug and revision."},
 	{name: "updateArtifact", group: "artifacts", signature: "updateArtifact({slug, edits|html|markdown, baseRevision?, note?})", doc: "Update an existing artifact in place: exact old/new text replacements, or a full rewrite matching its kind."},
+	{name: "listArtifact", group: "artifacts", signature: "listArtifact({kind?})", doc: "List the project's artifacts with slugs, kinds, revisions and owners, including ones other chats created. Call this when the user refers to an artifact you have not seen."},
 	{name: "readArtifact", group: "artifacts", signature: "readArtifact(slug)", doc: "Read an artifact's current content and revision history."},
 	{name: "showMedia", group: "artifacts", signature: "showMedia(path, [{title}]) | showMedia({path, title?})", doc: "Show an image, PDF, audio file, or video inline in the chat. Use this when the user asks to see or show a file; reading it only puts it in your own context. Aliases: renderImage, showImage."},
 	{name: "viewMedia", group: "artifacts", signature: "viewMedia({path, objective?, startSeconds?, endSeconds?, fps?, crop?, page?, pages?})", doc: "Inspect a media file so you can answer about it. Sends PDFs, audio, and video natively when the model supports them, otherwise extracts text, transcripts, or frames."},

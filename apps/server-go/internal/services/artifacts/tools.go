@@ -45,25 +45,25 @@ type planSafeArtifact struct{ tools.Tool }
 func (planSafeArtifact) PlanSafe() bool { return true }
 
 // NewCreateArtifactTool creates a named artifact in the project artifacts dir.
-func NewCreateArtifactTool(root string) tools.Tool {
+func NewCreateArtifactTool(root, sessionID string) tools.Tool {
 	return planSafeArtifact{tools.NewTool(
 		"createArtifact",
 		"Create a persistent artifact: a named, revisable page the user can open full-page and that you can update in place later. kind html (default) takes html (a prototype, dashboard, or interactive page); kind markdown takes markdown (a plan, report, or document).",
 		tools.TierWrite,
 		func(_ context.Context, in createInput) (any, error) {
-			return executeCreate(root, in)
+			return executeCreate(root, sessionID, in)
 		},
 	)}
 }
 
 // NewUpdateArtifactTool patches or rewrites an existing artifact.
-func NewUpdateArtifactTool(root string) tools.Tool {
+func NewUpdateArtifactTool(root, sessionID string) tools.Tool {
 	return planSafeArtifact{tools.NewTool(
 		"updateArtifact",
 		"Update an existing artifact: pass edits (exact old/new text replacements) for small changes, or html/markdown (matching the artifact's kind) for a full rewrite. The artifact keeps its name and history.",
 		tools.TierWrite,
 		func(_ context.Context, in updateInput) (any, error) {
-			return executeUpdate(root, in)
+			return executeUpdate(root, sessionID, in)
 		},
 	)}
 }
@@ -80,7 +80,55 @@ func NewReadArtifactTool(root string) tools.Tool {
 	)
 }
 
-func executeCreate(root string, in createInput) (any, error) {
+type listInput struct {
+	Kind string `json:"kind,omitempty" jsonschema:"description=Optional filter: html or markdown."`
+}
+
+// NewListArtifactTool lists every artifact in the project, including ones
+// other sessions created; those are readable, but updating them requires a note.
+func NewListArtifactTool(root, sessionID string) tools.Tool {
+	return tools.NewTool(
+		"listArtifact",
+		"List the project's artifacts with their slugs, kinds, revisions and owners. Call this when the user refers to an artifact you have not seen, then readArtifact the slug.",
+		tools.TierRead,
+		func(_ context.Context, in listInput) (any, error) {
+			return executeList(root, sessionID, in)
+		},
+	)
+}
+
+func executeList(root, sessionID string, in listInput) (any, error) {
+	kind := strings.ToLower(strings.TrimSpace(in.Kind))
+	if kind != "" && kind != KindHTML && kind != KindMarkdown {
+		return nil, tools.NewToolError("kind must be %q or %q", KindHTML, KindMarkdown)
+	}
+	metas, err := listMetas(root)
+	if err != nil {
+		return nil, tools.NewToolError("%v", err)
+	}
+	items := make([]map[string]any, 0, len(metas))
+	for _, m := range metas {
+		if kind != "" && m.Kind != kind {
+			continue
+		}
+		updated := m.Created
+		if len(m.Revisions) > 0 {
+			updated = m.Revisions[len(m.Revisions)-1].At
+		}
+		items = append(items, map[string]any{
+			"slug":     m.Slug,
+			"title":    m.Title,
+			"kind":     m.Kind,
+			"revision": m.Revision(),
+			"created":  m.Created.Format(time.RFC3339),
+			"updated":  updated.Format(time.RFC3339),
+			"mine":     m.Session != "" && m.Session == sessionID,
+		})
+	}
+	return map[string]any{"artifacts": items}, nil
+}
+
+func executeCreate(root, sessionID string, in createInput) (any, error) {
 	title := strings.TrimSpace(in.Title)
 	if title == "" {
 		return nil, tools.NewToolError("title is required")
@@ -90,7 +138,7 @@ func executeCreate(root string, in createInput) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	meta := Meta{Title: title, Kind: kind, Created: time.Now().UTC()}
+	meta := Meta{Title: title, Kind: kind, Session: sessionID, Created: time.Now().UTC()}
 	slug, err := storeArtifact(root, slugify(title, root), doc, &meta, in.Note)
 	if err != nil {
 		return nil, tools.NewToolError("%v", err)
@@ -129,7 +177,7 @@ func createContent(in createInput) (string, string, error) {
 	}
 }
 
-func executeUpdate(root string, in updateInput) (any, error) {
+func executeUpdate(root, sessionID string, in updateInput) (any, error) {
 	slug := strings.TrimSpace(in.Slug)
 	if slug == "" {
 		return nil, tools.NewToolError("slug is required")
@@ -137,6 +185,11 @@ func executeUpdate(root string, in updateInput) (any, error) {
 	meta, err := readMeta(root, slug)
 	if err != nil {
 		return nil, err
+	}
+	// Another session's artifact is readable freely, but rewriting it needs
+	// an explicit note so the revision history records who changed it and why.
+	if meta.Session != "" && sessionID != "" && meta.Session != sessionID && strings.TrimSpace(in.Note) == "" {
+		return nil, tools.NewToolError("%q was created by another chat; pass a note explaining why you are changing it", slug)
 	}
 	if in.BaseRevision != 0 && in.BaseRevision != meta.Revision() {
 		return nil, tools.NewToolError("artifact is at revision %d, not %d; call readArtifact to see the current document", meta.Revision(), in.BaseRevision)

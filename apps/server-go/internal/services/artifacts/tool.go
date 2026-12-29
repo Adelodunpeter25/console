@@ -15,6 +15,9 @@ type Options struct {
 	Cwd string
 	// ArtifactsDir is where created artifacts live; empty disables them.
 	ArtifactsDir string
+	// SessionID owns artifacts this session creates; it gates rewriting
+	// artifacts other sessions created.
+	SessionID string
 }
 
 // HtmlArtifact is the client-rendered page riding on a tool result. Path is

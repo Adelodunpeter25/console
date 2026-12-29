@@ -137,7 +137,7 @@ var Capabilities = []Capability{
 			if s != nil && s.previewBrowserManager != nil {
 				previewBrowser = s.previewBrowserManager.HandlerFor(c.sessionID)
 			}
-			_, err := artifacts.NewLoader(artifacts.Options{Cwd: c.cwd, ArtifactsDir: artifactsDir}, previewBrowser).Load(registry)
+			_, err := artifacts.NewLoader(artifacts.Options{Cwd: c.cwd, ArtifactsDir: artifactsDir, SessionID: c.sessionID}, previewBrowser).Load(registry)
 			return err
 		},
 	},

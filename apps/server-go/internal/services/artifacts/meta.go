@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 	"unicode"
@@ -28,6 +29,7 @@ type Meta struct {
 	Title     string     `json:"title"`
 	Slug      string     `json:"slug"`
 	Kind      string     `json:"kind"` // "html" or "markdown"
+	Session   string     `json:"session,omitempty"`
 	Created   time.Time  `json:"created"`
 	Revisions []Revision `json:"revisions"`
 }
@@ -145,6 +147,36 @@ func slugify(title, root string) string {
 		}
 		slug = fmt.Sprintf("%s-%d", base, n)
 	}
+}
+
+// listMetas reads every sidecar in the artifacts dir, oldest first. Broken
+// sidecars are skipped: a listing must survive one corrupt file.
+func listMetas(root string) ([]Meta, error) {
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	var out []Meta
+	for _, e := range entries {
+		name := e.Name()
+		if e.IsDir() || !strings.HasSuffix(name, ".json") {
+			continue
+		}
+		slug := strings.TrimSuffix(name, ".json")
+		if !slugRe.MatchString(slug) {
+			continue
+		}
+		meta, err := readMeta(root, slug)
+		if err != nil {
+			continue
+		}
+		out = append(out, meta)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Created.Before(out[j].Created) })
+	return out, nil
 }
 
 func truncateTitle(title string) string {
