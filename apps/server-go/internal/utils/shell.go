@@ -1,11 +1,13 @@
 package utils
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 )
 
 // ShellArgv is the argv that runs a command string in the platform shell.
@@ -96,3 +98,123 @@ func LooksLikePOSIXShell(argv0 string) bool {
 }
 
 func IsWindows() bool { return runtime.GOOS == "windows" }
+
+// pathHarvestTimeout bounds each login-shell PATH probe at boot. The
+// probes must never hang or fail server startup: every failure path keeps
+// the daemon PATH exactly as inherited.
+const pathHarvestTimeout = 5 * time.Second
+
+const pathHarvestBegin = "__CONSOLE_PATH_BEGIN__"
+const pathHarvestEnd = "__CONSOLE_PATH_END__"
+
+// HarvestLoginPath returns the PATH from the user shell, extracted between
+// markers so rc banners on stdout cannot corrupt it. Only PATH is
+// harvested, never the full environment: a login shell may export secrets
+// the agent must not inherit. The interactive probe (-ic, what a terminal
+// runs) wins for ordering; the login probe (-lc) only contributes entries
+// the interactive shell lacks (e.g. a PATH set solely in .profile or
+// .zprofile), because a login shell can also prepend stale dirs after the
+// rc has run. Returns ("", false) when neither probe yields a PATH.
+// Best-effort and never fatal. Unix only in v1.
+func HarvestLoginPath() (string, bool) {
+	if runtime.GOOS == "windows" {
+		return "", false
+	}
+	shell := DefaultShell()
+	if shell == "" {
+		return "", false
+	}
+	interactive, iok := probeShellPath(shell, "-ic")
+	login, lok := probeShellPath(shell, "-lc")
+	if !iok && !lok {
+		return "", false
+	}
+	if !iok {
+		return login, true
+	}
+	if !lok {
+		return interactive, true
+	}
+	return UnionPathFirst(interactive, login), true
+}
+
+func probeShellPath(shell, flags string) (string, bool) {
+	var script string
+	if filepath.Base(shell) == "fish" {
+		// fish lists are space-joined; join on the path separator.
+		script = "printf '%s\n%s\n%s' '" + pathHarvestBegin + "' (string join ':' $PATH) '" + pathHarvestEnd + "'"
+	} else {
+		script = "printf '%s\n%s\n%s' '" + pathHarvestBegin + "' \"$PATH\" '" + pathHarvestEnd + "'"
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), pathHarvestTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, shell, flags, script)
+	cmd.Stdin = nil
+	out, err := cmd.Output()
+	if err != nil {
+		return "", false
+	}
+	return extractHarvestedPath(string(out))
+}
+
+func extractHarvestedPath(out string) (string, bool) {
+	start := strings.Index(out, pathHarvestBegin)
+	if start < 0 {
+		return "", false
+	}
+	rest := out[start+len(pathHarvestBegin):]
+	end := strings.Index(rest, pathHarvestEnd)
+	if end < 0 {
+		return "", false
+	}
+	p := strings.TrimSpace(rest[:end])
+	if p == "" {
+		return "", false
+	}
+	// fish space-joins its PATH list; normalize whitespace-separated entries.
+	if strings.Contains(p, " ") && !strings.Contains(p, string(os.PathListSeparator)) {
+		p = strings.Join(strings.Fields(p), string(os.PathListSeparator))
+	}
+	return p, true
+}
+
+// UnionPathFirst returns first-list entries first (deduped, order kept),
+// then any second-list entries not already present. The first list wins
+// (interactive PATH: mise/nvm shims first) without dropping tools the
+// other PATH forgot.
+func UnionPathFirst(first, second string) string {
+	seen := map[string]bool{}
+	var out []string
+	add := func(list string) {
+		for _, e := range strings.Split(list, string(os.PathListSeparator)) {
+			e = strings.TrimSpace(e)
+			if e == "" || seen[e] {
+				continue
+			}
+			seen[e] = true
+			out = append(out, e)
+		}
+	}
+	add(first)
+	add(second)
+	return strings.Join(out, string(os.PathListSeparator))
+}
+
+// ResolveLoginPath harvests the shell PATH and unions it ahead of the
+// current PATH, installing the result via os.Setenv when changed. It is
+// the boot-time fix for a stale daemon PATH (e.g. a daemon launched before
+// mise/nvm was activated): every spawn path derives env from os.Environ(),
+// so fixing it once here fixes agent bash, background jobs, project
+// scripts, and the PTY base env alike, while sh -c stays the executor.
+// Best-effort: any harvest failure keeps the inherited PATH. Unix only in
+// v1; a no-op on Windows.
+func ResolveLoginPath() {
+	harvested, ok := HarvestLoginPath()
+	if !ok {
+		return
+	}
+	resolved := UnionPathFirst(harvested, os.Getenv("PATH"))
+	if resolved != "" && resolved != os.Getenv("PATH") {
+		_ = os.Setenv("PATH", resolved)
+	}
+}
