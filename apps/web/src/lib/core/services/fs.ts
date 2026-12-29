@@ -46,6 +46,12 @@ export class FsService {
 		return known;
 	}
 
+	/** The file's bytes, for saving it; this route wants the header, so no address can stand for it. */
+	download = (path: string) => this.#http.bytes(`/api/fs/file/download?${query(path)}`);
+
+	/** An address a new tab can show an HTML file from. */
+	htmlUrl = (path: string) => this.#http.signedUrl(`/api/fs/file/html?${query(path)}`);
+
 	/** An address a <video> or <audio> element can play. */
 	mediaUrl = (path: string) => this.#http.signedUrl(`/api/fs/file/media?${query(path)}`);
 

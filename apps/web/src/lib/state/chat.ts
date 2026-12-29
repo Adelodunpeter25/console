@@ -183,6 +183,20 @@ export class ChatController {
 		if ((await this.#transcript.loadOlder()) && this.#changesPartial) await this.refreshChanges();
 	}
 
+	/** Every prompt of the chat, oldest first, including ones not loaded into the transcript. */
+	prompts = () => this.#client.sessions.prompts(this.sessionId);
+
+	/** Stops one running background shell. */
+	async cancelBackgroundWork(workId: string) {
+		try {
+			await this.#client.runs.cancelBackgroundWork(this.sessionId, workId);
+			const work = await this.#client.runs.backgroundWork(this.sessionId, this.#closed.signal);
+			this.#backgroundWork.set(work);
+		} catch (error) {
+			this.#fail(`Unable to stop the shell: ${errorText(error)}`);
+		}
+	}
+
 	/** Fetches what a page left out of one tool call. */
 	async loadToolCall(callId: string) {
 		await this.#transcript.loadCall(callId).catch(this.#report("Unable to load the tool call"));

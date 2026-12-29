@@ -130,6 +130,10 @@ export class RunService {
 			[]) as BackgroundWork[];
 	}
 
+	async cancelBackgroundWork(id: string, workId: string) {
+		await this.#http.envelope(path(id, `/background-work/${encodeURIComponent(workId)}/cancel`), { method: "POST" });
+	}
+
 	async #open(url: string, options: RequestOptions, signal: AbortSignal): Promise<RunStream> {
 		const { response, timer } = await this.#http.stream(url, {
 			...options,
