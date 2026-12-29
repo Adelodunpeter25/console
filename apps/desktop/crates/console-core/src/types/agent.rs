@@ -130,11 +130,16 @@ impl AssistantMessage {
 
 impl AgentMessage {
     /// Render message from a bare wire user message (the turnStart payload):
-    /// the wire carries no id or timestamp, so the caller stamps those.
-    /// Mirrors the user arm of `from_proto`.
-    pub fn user_from_proto(u: &ProtoAgentUserMessage, created_at: Option<i64>) -> Self {
+    /// the wire carries no timestamp, so the caller stamps it; the id rides
+    /// separately on the event and is passed in. Mirrors the user arm of
+    /// `from_proto`.
+    pub fn user_from_proto(
+        u: &ProtoAgentUserMessage,
+        id: Option<String>,
+        created_at: Option<i64>,
+    ) -> Self {
         AgentMessage::User {
-            id: None,
+            id,
             content: u.content.clone(),
             attachments: if u.attachments.is_empty() {
                 None

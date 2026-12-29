@@ -297,6 +297,9 @@ func WireFrame(e loop.Event) (string, any, bool) {
 		return "sessionStart", frame, false
 	case loop.EventTurnStart:
 		frame := map[string]any{"type": "turnStart", "prompt": e.Text}
+		if e.UserMessageID != "" {
+			frame["userMessageId"] = e.UserMessageID
+		}
 		if e.Source != "" {
 			frame["source"] = e.Source
 		}

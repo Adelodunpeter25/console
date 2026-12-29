@@ -275,6 +275,24 @@ fun applyChatEvent(
                 }
             val prompt = wireUser?.content ?: event.prompt
             val lastUser = session.turns.lastOrNull { it.userMessage != null }?.userMessage
+            val serverUserId = event.userMessageId?.takeIf { it.isNotEmpty() }
+            val alreadyShown = !prompt.isNullOrBlank() && lastUser?.content == prompt && lastUser.source == event.source
+            if (alreadyShown && serverUserId != null && lastUser.id != serverUserId) {
+                // Our optimistic bubble is already on screen; give it the
+                // server's id so this turn's file changes attach to it.
+                val stamped =
+                    session.copy(
+                        turns =
+                            session.turns.map { turn ->
+                                if (turn.userMessage?.id == lastUser.id) {
+                                    turn.copy(userMessage = turn.userMessage?.copy(id = serverUserId))
+                                } else {
+                                    turn
+                                }
+                            },
+                    )
+                return ensureTailRun(stamped.copy(running = true))
+            }
             if (!prompt.isNullOrBlank() && (lastUser?.content != prompt || lastUser.source != event.source)) {
                 val now = System.currentTimeMillis()
                 val settled = commitStreamingBuffer(session)
@@ -295,8 +313,8 @@ fun applyChatEvent(
                         id = newMessageId(),
                         createdAt = now,
                         userMessage =
-                            wireUser?.toUiUserMessage(newMessageId(), now)
-                                ?: UserMessage(id = newMessageId(), createdAt = now, content = prompt, source = event.source, sourceProvider = event.sourceProvider),
+                            wireUser?.toUiUserMessage(serverUserId ?: newMessageId(), now)
+                                ?: UserMessage(id = serverUserId ?: newMessageId(), createdAt = now, content = prompt, source = event.source, sourceProvider = event.sourceProvider),
                         run = RunActivityState(runId = newMessageId(), startedAt = now, status = RunStatus.Working),
                     )
                 return closed.copy(

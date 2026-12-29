@@ -511,7 +511,7 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 		s.notifyResumed(sessionID, wakeMessage(dto.woken))
 	} else {
 		wireUser := s.withImageRefs(sessionID, user)
-		hub.Broadcast(loop.Event{Kind: loop.EventTurnStart, Text: dto.Text, Source: dto.Source, SourceProvider: dto.SourceProvider, User: &wireUser})
+		hub.Broadcast(loop.Event{Kind: loop.EventTurnStart, Text: dto.Text, Source: dto.Source, SourceProvider: dto.SourceProvider, User: &wireUser, UserMessageID: turn.UserMessageID})
 		if dto.Source != "" && turn.Index == 0 {
 			label := "Scheduled automation running"
 			if dto.Source == "webhook" {

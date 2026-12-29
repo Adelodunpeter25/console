@@ -147,6 +147,37 @@ impl TranscriptView {
         self.turns.len()
     }
 
+    /// Stamp the server-assigned id onto the trailing user message, so
+    /// records keyed by it (file changes) attach to the turn already on
+    /// screen. True when an id was set.
+    pub fn stamp_trailing_user_message_id(&mut self, id: &str) -> bool {
+        if id.is_empty() {
+            return false;
+        }
+        let Some(AgentMessage::User { id: slot, .. }) = self
+            .turns
+            .last_mut()
+            .and_then(|turn| turn.user.as_mut())
+        else {
+            return false;
+        };
+        if slot.as_deref() == Some(id) {
+            return false;
+        }
+        *slot = Some(id.to_string());
+        true
+    }
+
+    /// Re-measure the rows whose chip rows appeared because the trailing
+    /// user message just gained its server id. Call after stamping one.
+    pub fn refresh_turn_change_rows(&mut self, cx: &mut Context<Self>) {
+        self.turn_changes = crate::chat::turn_changes::group_turn_changes(&self.session_changes);
+        for index in self.rows_with_turn_changes() {
+            self.remeasure_turn(index);
+        }
+        cx.notify();
+    }
+
     pub fn has_trailing_user_message(&self, content: &str, source: Option<&str>) -> bool {
         matches!(
             self.turns.last().and_then(|turn| turn.user.as_ref()),

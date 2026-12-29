@@ -708,7 +708,12 @@ export class ChatController {
 			case "turnStart":
 				// A prompt sent from here is on screen already; one from the queue or another device is not.
 				if (!event.user && event.source === undefined) break;
-				if (transcript.endsWith(event.prompt, event.source)) break;
+				if (transcript.endsWith(event.prompt, event.source)) {
+					// Our optimistic prompt is on screen; stamp the server's id on
+					// it so this turn's file changes attach without a reload.
+					transcript.stampLastUserId(event.userMessageId);
+					break;
+				}
 				transcript.push({
 					...(event.user ?? {
 						...resolveDisplay(event.prompt, []),
@@ -718,6 +723,7 @@ export class ChatController {
 						annotations: [],
 					}),
 					source: event.source ?? event.user?.source,
+					id: event.userMessageId ?? event.user?.id,
 					createdAt: Date.now(),
 				});
 				transcript.begin(Date.now());

@@ -126,6 +126,9 @@ data class AgentSessionEvent(
     // (console.v1.AgentUserMessage) so drained/steered turns paint their
     // attachments live instead of only after a history reload.
     val userMessage: JsonElement? = null,
+    // turnStart: the id the user message is stored under, so the optimistic
+    // bubble painted locally can be stamped instead of keeping its local id.
+    val userMessageId: String? = null,
     // Live tool payloads: raw until consumed below; the payloads are
     // console.v1.ToolCall/ToolResult (args/content as JSON bytes),
     // decoded with Moshi in ChatEvents.

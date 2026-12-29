@@ -257,6 +257,10 @@ pub enum AgentSessionEvent {
         /// Absent on synthetic wake turns.
         #[serde(default, rename = "userMessage")]
         user_message: Option<ProtoAgentUserMessage>,
+        /// The id the user message is stored under, so the painted bubble
+        /// can be stamped with it and per-turn records keyed by it attach.
+        #[serde(default, rename = "userMessageId")]
+        user_message_id: Option<String>,
     },
     ModelStreamStart {
         #[serde(rename = "turnId")]
