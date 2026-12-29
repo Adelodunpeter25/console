@@ -1,6 +1,6 @@
 import { FsExistsResultSchema } from "$lib/gen/console/v1/fs_pb";
-import { decode } from "../types/common.ts";
 import type { Transport } from "../transport.ts";
+import { decode } from "../types/common.ts";
 
 const query = (path: string) => new URLSearchParams({ path }).toString();
 
@@ -8,12 +8,13 @@ const query = (path: string) => new URLSearchParams({ path }).toString();
 export class FsService {
 	readonly #http: Transport;
 	readonly #exists = new Map<string, Promise<boolean>>();
+	readonly #images = new Map<string, Promise<string>>();
 
 	constructor(http: Transport) {
 		this.#http = http;
 	}
 
-	/** Cached for the life of the page, since a chat names the same files again and again. */
+	/** Cached, since a chat names the same files again and again. */
 	exists(path: string): Promise<boolean> {
 		let known = this.#exists.get(path);
 		if (!known) {
@@ -29,9 +30,21 @@ export class FsService {
 		return known;
 	}
 
-	/** A picture's bytes. The route wants the header, so it cannot be an <img> address. */
-	image = (path: string, signal?: AbortSignal) =>
-		this.#http.bytes(`/api/fs/file/raw?${query(path)}`, { signal });
+	/**
+	 * An address for a picture. Its route wants the header, which an <img> cannot send,
+	 * so the bytes are fetched and handed over as a blob.
+	 */
+	imageUrl(path: string): Promise<string> {
+		let known = this.#images.get(path);
+		if (!known) {
+			known = this.#http
+				.bytes(`/api/fs/file/raw?${query(path)}`)
+				.then((bytes) => URL.createObjectURL(new Blob([bytes as BlobPart])));
+			this.#images.set(path, known);
+			known.catch(() => this.#images.delete(path));
+		}
+		return known;
+	}
 
 	/** An address a <video> or <audio> element can play. */
 	mediaUrl = (path: string) => this.#http.signedUrl(`/api/fs/file/media?${query(path)}`);
