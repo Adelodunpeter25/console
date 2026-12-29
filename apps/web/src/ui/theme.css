@@ -22,6 +22,7 @@
 	--composer: #0a0a0a;
 	--surface: #1a1a1a;
 	--gauge: #3b82f6;
+	--backdrop: rgba(0, 0, 0, 0.65);
 	--inverse: #f4ede5;
 	--on-inverse: #2a2520;
 	--danger-soft: rgba(226, 114, 106, 0.1);

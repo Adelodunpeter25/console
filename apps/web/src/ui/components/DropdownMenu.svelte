@@ -11,12 +11,14 @@
 		onchoose,
 		trigger,
 		heading,
+		side = "top",
 	}: {
 		choices: readonly Choice[];
 		selected?: string;
 		onchoose: (value: string) => void;
 		trigger: Snippet<[{ open: boolean }]>;
 		heading?: string;
+		side?: "top" | "bottom";
 	} = $props();
 
 	let open = $state(false);
@@ -25,7 +27,7 @@
 <DropdownMenu.Root bind:open>
 	<DropdownMenu.Trigger class="menu-trigger">{@render trigger({ open })}</DropdownMenu.Trigger>
 	<DropdownMenu.Portal>
-		<DropdownMenu.Content class="menu dropdown" side="top" align="start" sideOffset={6} collisionPadding={8}>
+		<DropdownMenu.Content class="menu dropdown" {side} align="start" sideOffset={6} collisionPadding={8}>
 			{#if heading}<div class="heading">{heading}</div>{/if}
 			<div class="scroll">
 				{#each choices as choice (choice.value)}

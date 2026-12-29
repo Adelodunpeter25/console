@@ -18,6 +18,7 @@
 		account,
 		onselectserver,
 		onopen,
+		onnew,
 		onsignout,
 	}: {
 		servers: readonly ServerEntry[];
@@ -28,6 +29,7 @@
 		account: { name: string; email: string };
 		onselectserver: (id: string) => void;
 		onopen: (sessionId: string) => void;
+		onnew: () => void;
 		onsignout: () => void;
 	} = $props();
 
@@ -39,7 +41,7 @@
 		<BrandMark size={22} />
 		<span class="brand">Console</span>
 		<span class="spacer"></span>
-		<IconButton icon={SquarePen} label="New chat" onclick={() => {}} />
+		<IconButton icon={SquarePen} label="New chat" onclick={onnew} />
 		<IconButton icon={PanelLeft} label="Hide sidebar" onclick={() => {}} />
 	</div>
 
