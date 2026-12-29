@@ -26,6 +26,8 @@ type Info struct {
 	PublicURL string
 	// ShareInternet tells the account's other servers they may borrow it.
 	ShareInternet bool
+	// RemoteWork tells them they may run commands on it.
+	RemoteWork bool
 }
 
 // Service keeps an enrolled server in touch with its account and verifies the
@@ -172,7 +174,7 @@ func (s *Service) beat(ctx context.Context, cred *Credential) {
 		bearer = cred.AccountID + "." + bearer
 	}
 	err := newClient(cred.API).do(hctx, "POST", "/v1/servers/heartbeat", bearer, heartbeatBody{
-		Name: info.Name, NodeID: info.NodeID, PublicURL: info.PublicURL, Version: version.Commit(), Share: info.ShareInternet,
+		Name: info.Name, NodeID: info.NodeID, PublicURL: info.PublicURL, Version: version.Commit(), Share: info.ShareInternet, RemoteWork: info.RemoteWork,
 	}, &reply)
 	var ae *apiError
 	if errors.As(err, &ae) && ae.Status == 401 {

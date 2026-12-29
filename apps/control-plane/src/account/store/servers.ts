@@ -23,6 +23,8 @@ export type HeartbeatInfo = {
 	public_url: string;
 	version: string;
 	share_internet: boolean;
+	/** The server lets the account's other servers run work on it. */
+	remote_work: boolean;
 };
 
 export class ServerStore extends SessionStore {
@@ -130,8 +132,9 @@ export class ServerStore extends SessionStore {
 				public_url: string;
 				version: string;
 				share_internet: number;
+				remote_work: number;
 			}>(
-				"SELECT secret_hash, revoked_at, name, last_heartbeat_at, node_id, public_url, version, share_internet FROM servers WHERE id = ?",
+				"SELECT secret_hash, revoked_at, name, last_heartbeat_at, node_id, public_url, version, share_internet, remote_work FROM servers WHERE id = ?",
 				id,
 			)
 			.toArray()[0];
@@ -141,18 +144,20 @@ export class ServerStore extends SessionStore {
 			row.node_id !== info.node_id ||
 			row.public_url !== info.public_url ||
 			row.version !== info.version ||
-			!!row.share_internet !== info.share_internet;
+			!!row.share_internet !== info.share_internet ||
+			!!row.remote_work !== info.remote_work;
 		if (
 			!row.revoked_at &&
 			(changed || !row.last_heartbeat_at || now - row.last_heartbeat_at >= HEARTBEAT_WRITE_MS)
 		) {
 			this.sql.exec(
-				"UPDATE servers SET last_heartbeat_at = ?, node_id = ?, public_url = ?, version = ?, share_internet = ? WHERE id = ?",
+				"UPDATE servers SET last_heartbeat_at = ?, node_id = ?, public_url = ?, version = ?, share_internet = ?, remote_work = ? WHERE id = ?",
 				now,
 				info.node_id,
 				info.public_url,
 				info.version,
 				info.share_internet ? 1 : 0,
+				info.remote_work ? 1 : 0,
 				id,
 			);
 		}
@@ -170,11 +175,24 @@ export class ServerStore extends SessionStore {
 	/** The account's other live servers that can be dialled over iroh. */
 	private peersOf(serverId: string) {
 		return this.sql
-			.exec<{ id: string; name: string; node_id: string; share_internet: number }>(
-				"SELECT id, name, node_id, share_internet FROM servers WHERE revoked_at IS NULL AND node_id != '' AND id != ? ORDER BY created_at",
+			.exec<{
+				id: string;
+				name: string;
+				node_id: string;
+				platform: string;
+				version: string;
+				last_heartbeat_at: number | null;
+				share_internet: number;
+				remote_work: number;
+			}>(
+				"SELECT id, name, node_id, platform, version, last_heartbeat_at, share_internet, remote_work FROM servers WHERE revoked_at IS NULL AND node_id != '' AND id != ? ORDER BY created_at",
 				serverId,
 			)
 			.toArray()
-			.map((p) => ({ ...p, share_internet: !!p.share_internet }));
+			.map((p) => ({
+				...p,
+				share_internet: !!p.share_internet,
+				remote_work: !!p.remote_work,
+			}));
 	}
 }

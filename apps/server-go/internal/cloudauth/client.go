@@ -73,6 +73,9 @@ type heartbeatBody struct {
 	PublicURL string `json:"public_url"`
 	Version   string `json:"version"`
 	Share     bool   `json:"share_internet"`
+	// RemoteWork is left out while the feature is off, so nothing changes on
+	// the wire for servers that do not use it.
+	RemoteWork bool `json:"remote_work,omitempty"`
 }
 
 type heartbeatReply struct {
@@ -90,6 +93,12 @@ type Peer struct {
 	Name   string `json:"name"`
 	NodeID string `json:"node_id"`
 	Share  bool   `json:"share_internet"`
+	// RemoteWork reports that the server runs work for the account's others.
+	RemoteWork bool   `json:"remote_work,omitempty"`
+	Platform   string `json:"platform,omitempty"`
+	Version    string `json:"version,omitempty"`
+	// LastSeen is the last recorded check-in in Unix milliseconds.
+	LastSeen int64 `json:"last_heartbeat_at,omitempty"`
 }
 
 type jwk struct {
