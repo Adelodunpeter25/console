@@ -8,6 +8,8 @@ const RETRY_MS = 250;
 const RETRY_MAX_MS = 10_000;
 /** A stream that lasted this long was healthy, so the next drop starts from the shortest delay. */
 const STABLE_MS = 10_000;
+/** How far the server's clock may be ahead of this one. */
+const CLOCK_SKEW_MS = 30_000;
 
 export type EventBusHandlers = {
 	/** Loads every list this client shows and returns the bus position they were read at. */
@@ -87,7 +89,7 @@ export class EventBus {
 				}
 				signal.throwIfAborted();
 				// The server closes the stream when the token it was opened with ends.
-				if (tokenEndsAt !== undefined && Date.now() >= tokenEndsAt) {
+				if (tokenEndsAt !== undefined && Date.now() >= tokenEndsAt - CLOCK_SKEW_MS) {
 					delay = RETRY_MS;
 					continue;
 				}

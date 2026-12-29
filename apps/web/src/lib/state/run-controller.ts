@@ -137,7 +137,8 @@ export class RunController {
 			// The server closes the stream right after the run's end. A close without
 			// one is a restart, or a proxy cutting the connection.
 			if (ended) return { type: "ended" };
-			this.#handlers.reconnecting(true);
+			// Most drops, like the end of a token, are over with the next try.
+			if (drops > 0) this.#handlers.reconnecting(true);
 			await this.#pause.wait(step(ATTACH_BACKOFF_MS, drops), signal);
 			drops += 1;
 		}
