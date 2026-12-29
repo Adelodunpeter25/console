@@ -633,6 +633,8 @@ impl ConsoleDesktopApp {
             session_rename_id: None,
             session_rename_input,
             snooze_custom_panel,
+            chat_moves: Default::default(),
+            move_chat_focus: cx.focus_handle(),
             sidebar_search_active: false,
             sidebar_search_query: String::new(),
             sidebar_search_input,

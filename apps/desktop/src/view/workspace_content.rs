@@ -1595,6 +1595,18 @@ impl ConsoleDesktopApp {
         // Built before the composer's `.when` closure so the closure only
         // captures the finished element, not `&mut self`.
         let pane_composer_element = self.pane_composer_view(pane_id, window, cx);
+        let move_stripe = selected_sid
+            .as_deref()
+            .and_then(|session_id| self.chat_move_stripe(session_id, cx));
+        // A chat that moved takes no prompts. Text already typed stays in view,
+        // so it can still be copied.
+        let locked = move_stripe.is_some()
+            && self
+                .composer_for_pane(pane_id)
+                .read(cx)
+                .content()
+                .trim()
+                .is_empty();
 
         div()
             .flex_1()
@@ -1720,7 +1732,8 @@ impl ConsoleDesktopApp {
                 let card = self.build_question_card(pane_id, question, selected_sid.clone(), cx);
                 el.child(centered_stripe(card, 8.0))
             })
-            .when(selected_sid.is_some(), |el| {
+            .children(move_stripe)
+            .when(selected_sid.is_some() && !locked, |el| {
                 el.child({
                     let footer = self.build_workspace_footer(pane_id, &snapshot, cx);
                     div()

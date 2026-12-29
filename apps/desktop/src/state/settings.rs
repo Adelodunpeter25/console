@@ -251,6 +251,15 @@ impl ConsoleDesktopApp {
             return;
         }
         self.settings_open = false;
+        // The settings can turn moving chats on and off.
+        for env_id in self
+            .environments
+            .iter()
+            .map(|e| e.id.clone())
+            .collect::<Vec<_>>()
+        {
+            self.refresh_chat_moves(&env_id, cx);
+        }
         self.sync_workspace_webviews(cx);
         // A modal that was open on top of the settings goes with them: it
         // belongs to a view that is no longer on screen. Deferred: GPUI holds

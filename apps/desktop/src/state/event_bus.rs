@@ -299,7 +299,7 @@ impl ConsoleDesktopApp {
                     return;
                 }
                 if event.op == "deleted" {
-                    self.remove_session_from_server(env_id, &id, cx);
+                    self.chat_on_screen_deleted(env_id, &id, cx);
                     return;
                 }
                 let header = event
@@ -314,6 +314,7 @@ impl ConsoleDesktopApp {
                     }
                     None => self.refresh_session_header(env_id, &id, cx),
                 }
+                self.check_chat_move(env_id, &id, cx);
             }
             "session_pull_requests" => {
                 // The link set changed for one session: refetch it so the
@@ -459,6 +460,7 @@ impl ConsoleDesktopApp {
             return;
         };
         self.load_saved_prompts(env_id.to_string(), cx);
+        self.refresh_chat_moves(env_id, cx);
         let server_id = env_id.to_string();
         let request_url = url.clone();
         cx.spawn(async move |entity, cx| {
@@ -929,7 +931,7 @@ impl ConsoleDesktopApp {
         .detach();
     }
 
-    fn remove_session_from_server(
+    pub(crate) fn remove_session_from_server(
         &mut self,
         env_id: &str,
         session_id: &str,

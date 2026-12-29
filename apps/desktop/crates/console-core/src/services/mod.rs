@@ -2,6 +2,7 @@ pub mod assist;
 pub mod auth;
 pub mod automation;
 pub mod browser_stream;
+pub mod chat_move;
 pub mod chrome;
 pub mod device;
 pub mod drafts;
@@ -38,6 +39,11 @@ pub use assist::AssistService;
 pub use auth::AuthService;
 pub use automation::{AutomationService, WebhookService};
 pub use browser_stream::{BrowserControl, BrowserStreamState, BrowserStreamStatus, BrowserWatch};
+pub use chat_move::{
+    ChatMove, MoveModel, MoveOptions, MoveProvider, MoveServer, MoveState, MoveStatus, MovedChat,
+    cancel_move, chat_lock_text, move_options, move_status, moved_chats, refusal_code, start_move,
+    unlock_moved_chat,
+};
 pub use chrome::{ChromeImportData, ChromeService};
 pub use device::DeviceService;
 pub use drafts::DraftService;

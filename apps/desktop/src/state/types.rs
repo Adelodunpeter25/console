@@ -144,6 +144,9 @@ pub struct ConsoleDesktopApp {
     pub(crate) session_rename_id: Option<String>,
     pub(crate) session_rename_input: Entity<ComposerInput>,
     pub(crate) snooze_custom_panel: Entity<crate::state::snooze_custom::SnoozeCustomPanel>,
+    /// Moving chats to other servers, and its open dialog.
+    pub(crate) chat_moves: crate::state::ChatMoves,
+    pub(crate) move_chat_focus: gpui::FocusHandle,
     pub sidebar_search_active: bool,
     pub sidebar_search_query: String,
     pub(crate) sidebar_search_input: Entity<ComposerInput>,

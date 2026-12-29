@@ -414,6 +414,7 @@ impl ConsoleDesktopApp {
             .retain(|(env, _), _| env != &env_id);
         self.answered_servers.remove(&env_id);
         self.partial_session_lists.remove(&env_id);
+        self.chat_moves.forget_server(&env_id);
         // The chat->server map and the per-chat media clients named a server
         // that is gone; the next chat shown re-binds them.
         self.session_env_hint.retain(|_, hinted| hinted != &env_id);

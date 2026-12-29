@@ -1763,8 +1763,23 @@ impl Render for SettingsWindow {
                     })
                 };
 
+                let on_open_moved: Rc<dyn Fn(String, &mut Window, &mut App) + 'static> = {
+                    let app_handle = self.app.clone();
+                    Rc::new(
+                        move |session_id: String, window: &mut Window, cx: &mut App| {
+                            if let Some(app) = app_handle.upgrade() {
+                                app.update(cx, |app_state, cx| {
+                                    app_state.open_moved_deleted_chat(&session_id, window, cx);
+                                });
+                            }
+                        },
+                    )
+                };
+
                 DeletedChatsPage {
                     deleted_sessions: app.deleted_sessions.clone(),
+                    moved_to: app.moved_deleted_chats(),
+                    on_open_moved,
                     on_restore,
                     on_permanent_delete,
                     busy: app.emptying_trash,

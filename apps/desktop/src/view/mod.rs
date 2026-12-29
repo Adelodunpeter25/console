@@ -1,4 +1,5 @@
 mod login;
+mod move_chat;
 mod settings_takeover;
 mod workspace_content;
 
@@ -762,6 +763,14 @@ impl Render for ConsoleDesktopApp {
                         .snoozed_collapsed(self.sidebar_sections.snoozed)
                         .loading(self.sidebar_initial_loading())
                         .scheduled_sessions(automation_sessions, webhook_sessions)
+                        .move_sessions(self.movable_sessions(), {
+                            let entity = entity.clone();
+                            move |id: String, window: &mut Window, cx: &mut App| {
+                                if let Some(app) = entity.upgrade() {
+                                    app.update(cx, |this, cx| this.open_move_chat(id, window, cx));
+                                }
+                            }
+                        })
                         .pull_requests(self.pull_requests_open, {
                             let entity = entity.clone();
                             move |window: &mut Window, cx: &mut App| {
@@ -968,6 +977,9 @@ impl Render for ConsoleDesktopApp {
                 ))
             })
             .child(gpui::deferred(self.snooze_custom_panel.clone()))
+            .when_some(self.move_chat_dialog(cx), |el, dialog| {
+                el.child(gpui::deferred(dialog))
+            })
             .child(gpui::deferred(self.global_search_panel.clone()))
             // Boxed so both render paths share a single return type — the
             // first-run setup branch above returns an AnyElement.

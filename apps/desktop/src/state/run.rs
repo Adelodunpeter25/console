@@ -206,6 +206,13 @@ impl ConsoleDesktopApp {
         restored: bool,
         cx: &mut Context<Self>,
     ) {
+        if let Some(moved) = console_core::services::chat_lock_text(error) {
+            if let Some(env_id) = self.env_id_for_session(session_id) {
+                self.refresh_chat_moves(&env_id, cx);
+            }
+            self.set_error_for_session(session_id, moved, cx);
+            return;
+        }
         let message = if restored {
             format!("Message not sent. It is back in the message box. ({error})")
         } else {

@@ -273,6 +273,9 @@ pub struct SidebarView {
     pub draft_summaries: Vec<DraftSummary>,
     /// Sessions with an active or paused automation.
     pub automation_sessions: HashSet<String>,
+    /// Chats whose menu offers a move to another server.
+    movable_sessions: HashSet<String>,
+    on_move_session: Option<Rc<dyn Fn(String, &mut Window, &mut App) + 'static>>,
     /// Sessions with an active webhook subscription.
     pub webhook_sessions: HashSet<String>,
     /// Host badge per session id (omitted for local host by default).
@@ -385,6 +388,8 @@ impl SidebarView {
             waiting_sessions,
             draft_summaries,
             automation_sessions: HashSet::new(),
+            movable_sessions: HashSet::new(),
+            on_move_session: None,
             webhook_sessions: HashSet::new(),
             host_badges: HashMap::new(),
             filter: None,
@@ -468,6 +473,16 @@ impl SidebarView {
     ) -> Self {
         self.automation_sessions = automation_sessions;
         self.webhook_sessions = webhook_sessions;
+        self
+    }
+
+    pub fn move_sessions(
+        mut self,
+        movable: HashSet<String>,
+        on_move: impl Fn(String, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.movable_sessions = movable;
+        self.on_move_session = Some(Rc::new(on_move));
         self
     }
 
@@ -774,6 +789,8 @@ impl RenderOnce for SidebarView {
         let list_on_snooze = self.on_snooze_session;
         let list_on_unsnooze = self.on_unsnooze_session;
         let list_on_snooze_custom = self.on_snooze_custom;
+        let list_movable_sessions = self.movable_sessions;
+        let list_on_move = self.on_move_session;
         let grouped_rows = list(sidebar_list_state, move |index, _window, _cx| {
             let Some(row) = list_rows.get(index).cloned() else {
                 return div().into_any_element();
@@ -800,6 +817,9 @@ impl RenderOnce for SidebarView {
                     let has_automation = list_automation_sessions.contains(&session.id);
                     let has_webhook = list_webhook_sessions.contains(&session.id);
                     let host_badge = list_host_badges.get(&session.id).cloned();
+                    let on_move = list_on_move
+                        .as_ref()
+                        .filter(|_| list_movable_sessions.contains(&session.id));
                     render_sidebar_session_item(
                         session,
                         &list_projects,
@@ -822,6 +842,7 @@ impl RenderOnce for SidebarView {
                         &list_on_unsnooze,
                         &list_on_snooze_custom,
                         &list_on_toggle_read,
+                        on_move,
                         &list_on_del,
                         list_renaming_session_id.as_deref(),
                         list_rename_input.clone(),
