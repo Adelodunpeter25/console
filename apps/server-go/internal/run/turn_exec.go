@@ -327,7 +327,7 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 		// summary, so a visual made there would have no card to render into.
 		ToolSource: func() []tools.Tool {
 			ts := withoutTool(registry.Tools(), "preview")
-			for _, name := range []string{"createArtifact", "updateArtifact", "readArtifact", "listArtifact"} {
+			for _, name := range []string{"createArtifact", "updateArtifact", "readArtifact", "listArtifact", "shareArtifact", "unshareArtifact"} {
 				ts = withoutTool(ts, name)
 			}
 			return ts

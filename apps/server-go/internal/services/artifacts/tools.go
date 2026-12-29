@@ -57,13 +57,13 @@ func NewCreateArtifactTool(root, sessionID string) tools.Tool {
 }
 
 // NewUpdateArtifactTool patches or rewrites an existing artifact.
-func NewUpdateArtifactTool(root, sessionID string) tools.Tool {
+func NewUpdateArtifactTool(root, sessionID string, sharer Sharer) tools.Tool {
 	return planSafeArtifact{tools.NewTool(
 		"updateArtifact",
 		"Update an existing artifact: pass edits (exact old/new text replacements) for small changes, or html/markdown (matching the artifact's kind) for a full rewrite. The artifact keeps its name and history.",
 		tools.TierWrite,
-		func(_ context.Context, in updateInput) (any, error) {
-			return executeUpdate(root, sessionID, in)
+		func(ctx context.Context, in updateInput) (any, error) {
+			return executeUpdate(ctx, root, sessionID, sharer, in)
 		},
 	)}
 }
@@ -177,7 +177,7 @@ func createContent(in createInput) (string, string, error) {
 	}
 }
 
-func executeUpdate(root, sessionID string, in updateInput) (any, error) {
+func executeUpdate(ctx context.Context, root, sessionID string, sharer Sharer, in updateInput) (any, error) {
 	slug := strings.TrimSpace(in.Slug)
 	if slug == "" {
 		return nil, tools.NewToolError("slug is required")
@@ -229,7 +229,13 @@ func executeUpdate(root, sessionID string, in updateInput) (any, error) {
 	default:
 		return nil, tools.NewToolError("pass html or edits")
 	}
-	if err := writeArtifact(root, slug, doc, &meta, in.Note); err != nil {
+	// A shared artifact's public snapshot is refreshed with the update; a
+	// refresh failure notes itself instead of failing the update.
+	note := in.Note
+	if suffix := refreshShare(ctx, sharer, slug, meta.Kind, doc, &meta); suffix != "" {
+		note = strings.TrimSpace(note) + suffix
+	}
+	if err := writeArtifact(root, slug, doc, &meta, note); err != nil {
 		return nil, tools.NewToolError("%v", err)
 	}
 	return artifactEnvelope(root, slug, meta, fmt.Sprintf("Updated artifact %q to revision %d.", meta.Title, meta.Revision()))

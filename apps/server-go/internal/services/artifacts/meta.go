@@ -32,6 +32,16 @@ type Meta struct {
 	Session   string     `json:"session,omitempty"`
 	Created   time.Time  `json:"created"`
 	Revisions []Revision `json:"revisions"`
+	// Share records a published snapshot on the control plane, if any. The
+	// snapshot is from the last share or update; the URL never changes.
+	Share *Share `json:"share,omitempty"`
+}
+
+// Share is one artifact's public URL state.
+type Share struct {
+	Token string    `json:"token"`
+	URL   string    `json:"url"`
+	At    time.Time `json:"at"`
 }
 
 const (

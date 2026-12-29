@@ -234,6 +234,14 @@ const bootstrapScript = `
     globalThis.listArtifact = async function(input) {
         return await callNow({ tool: "listArtifact", input: input || {} });
     };
+    globalThis.shareArtifact = async function(slug) {
+        const input = typeof slug === "object" && slug !== null ? slug : { slug: String(slug || "") };
+        return await callNow({ tool: "shareArtifact", input: input });
+    };
+    globalThis.unshareArtifact = async function(slug) {
+        const input = typeof slug === "object" && slug !== null ? slug : { slug: String(slug || "") };
+        return await callNow({ tool: "unshareArtifact", input: input });
+    };
     globalThis.showMedia = async function(pathOrOpts, opts) {
         const input = typeof pathOrOpts === "object" && pathOrOpts !== null
             ? pathOrOpts

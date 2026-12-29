@@ -308,6 +308,7 @@ func Run() error {
 		Egress: egressService, CrashedAt: crashedAt,
 	})
 	runs.BrowserManager().Proxy = egressService.ProxyURL
+	runs.SetCloud(account)
 	go browser.CleanLeftovers()
 	egressService.Start()
 	// Keeps the server on the latest release, restarting only while idle.

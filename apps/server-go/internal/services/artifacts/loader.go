@@ -29,10 +29,17 @@ func (l *Loader) Loaded() bool {
 
 // Load appends the artifact tools and preview to registry and marks the group loaded.
 func (l *Loader) Load(registry *tools.Registry) (int, error) {
-	registry.Add(NewCreateArtifactTool(l.opts.ArtifactsDir, l.opts.SessionID), NewUpdateArtifactTool(l.opts.ArtifactsDir, l.opts.SessionID), NewReadArtifactTool(l.opts.ArtifactsDir), NewListArtifactTool(l.opts.ArtifactsDir, l.opts.SessionID))
+	registry.Add(NewCreateArtifactTool(l.opts.ArtifactsDir, l.opts.SessionID), NewUpdateArtifactTool(l.opts.ArtifactsDir, l.opts.SessionID, l.opts.Sharer), NewReadArtifactTool(l.opts.ArtifactsDir), NewListArtifactTool(l.opts.ArtifactsDir, l.opts.SessionID))
+	if l.opts.Sharer != nil {
+		registry.Add(NewShareArtifactTool(l.opts.ArtifactsDir, l.opts.Sharer), NewUnshareArtifactTool(l.opts.ArtifactsDir, l.opts.Sharer))
+	}
 	registry.Add(NewPreviewTool(l.opts, l.browser))
 	l.mu.Lock()
 	l.loaded = true
 	l.mu.Unlock()
-	return 5, nil
+	count := 5
+	if l.opts.Sharer != nil {
+		count = 7
+	}
+	return count, nil
 }

@@ -18,6 +18,9 @@ type Options struct {
 	// SessionID owns artifacts this session creates; it gates rewriting
 	// artifacts other sessions created.
 	SessionID string
+	// Sharer publishes artifact snapshots to the control plane; nil disables
+	// the share tools.
+	Sharer Sharer
 }
 
 // HtmlArtifact is the client-rendered page riding on a tool result. Path is

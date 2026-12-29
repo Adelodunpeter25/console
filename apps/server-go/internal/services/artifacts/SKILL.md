@@ -1,6 +1,6 @@
 # Artifacts
 
-You have `createArtifact`, `updateArtifact`, `readArtifact`, `listArtifact`, and `preview` for building persistent, revisable artifacts in two kinds:
+You have `createArtifact`, `updateArtifact`, `readArtifact`, `listArtifact`, `shareArtifact`, `unshareArtifact`, and `preview` for building persistent, revisable artifacts in two kinds:
 
 - **kind html** — interactive pages: prototypes, dashboards, charts, diagrams. Content goes in `html`.
 - **kind markdown** — documents: plans, reports, specs, runbooks. Content goes in `markdown`.
@@ -17,6 +17,10 @@ Artifacts are project-scoped: they live with the project, not the session, so th
 4. Iterate with `updateArtifact({slug, edits|html|markdown, baseRevision, note})`: small changes are exact `old`→`new` text replacements (each `old` must appear exactly once); big redesigns pass a full replacement matching the artifact's kind. Pass the `baseRevision` you last saw so a stale edit is rejected instead of clobbering newer work.
 5. Call `readArtifact({slug})` when you need the current content or revision history. When the user refers to an artifact you have not seen in this chat, `listArtifact` first — artifacts from other chats in this project are readable; rewriting one requires a `note` explaining the change.
 6. Call `preview({html})` (or `preview({path})`) before creating or after a complex html update to inspect a screenshot, measured `contentHeight`, and any console errors. You can also pass `click` or `type` to verify interactive controls work.
+
+## Sharing
+
+`shareArtifact(slug)` publishes an artifact snapshot to the hosted control plane and returns a public, unguessable URL that anyone can open in a browser — outside this machine, from any device. Use it when the user asks to share, publish, or make an artifact public; then give them the URL in your reply. The shared copy refreshes on every `updateArtifact`, and `unshareArtifact(slug)` revokes the URL. Sharing needs the server to be signed in to a Console account. Never share an artifact containing credentials, tokens, or secrets, and confirm scope with the user before sharing anything with private content.
 
 ## Rules
 
