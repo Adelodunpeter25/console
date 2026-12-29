@@ -62,6 +62,9 @@ impl ConsoleDesktopApp {
         let saved_position = self.transcript_scroll_positions.get(&session_id).cloned();
         let run_token = self.current_run_token_for_session(&session_id);
         let env_id = self.env_id_for_session(&session_id);
+        let server = env_id
+            .clone()
+            .and_then(|id| self.env_url(&id).map(|url| (id, url)));
         cx.spawn(async move |entity, cx| {
             // One round-trip carries the header, first message page and the
             // rest of the chat's state, so the transcript is measured once.
@@ -76,7 +79,28 @@ impl ConsoleDesktopApp {
                 }
                 None => None,
             };
-            let bootstrap = client.sessions.get_bootstrap(&session_id, saved).await;
+            let mut bootstrap = client
+                .sessions
+                .get_bootstrap(&session_id, saved.clone())
+                .await;
+            // After a sleep the token may have ended and the old socket died;
+            // both are fixed by the time a second try goes out.
+            if let Err(error) = &bootstrap
+                && let Some((env_id, url)) = &server
+                && matches!(
+                    console_core::connections::classify_failure(error),
+                    console_core::connections::FailureKind::Unreachable
+                        | console_core::connections::FailureKind::Unauthorized
+                )
+            {
+                console_core::utils::sync_log::note(format!(
+                    "chat {session_id}: open failed ({error:#}); renewing sign-in and retrying"
+                ));
+                if let Some(token) = super::account::token_for_env(env_id, url).await {
+                    client.set_auth_token(Some(token)).await;
+                }
+                bootstrap = client.sessions.get_bootstrap(&session_id, saved).await;
+            }
             match bootstrap {
                 Ok((bootstrap, body)) => {
                     let detail = bootstrap.detail;
@@ -225,7 +249,10 @@ impl ConsoleDesktopApp {
                     });
                 }
                 Err(error) => {
-                    let message = format!("Unable to load session: {error}");
+                    console_core::utils::sync_log::note(format!(
+                        "chat {session_id}: open failed: {error:#}"
+                    ));
+                    let message = format!("Unable to load session: {error:#}");
                     cx.update(|cx| {
                         if let Some(app) = entity.upgrade() {
                             app.update(cx, |this, cx| {
@@ -297,7 +324,7 @@ impl ConsoleDesktopApp {
         fresh_landed: Rc<std::cell::Cell<bool>>,
         cx: &mut Context<Self>,
     ) {
-        if self.is_session_running(session_id) {
+        if self.is_session_running(session_id) || !crate::persistence::cache::shows_saved_copies() {
             return;
         }
         let Some(env_id) = self.env_id_for_session(session_id) else {

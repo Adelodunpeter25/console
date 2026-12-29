@@ -118,12 +118,93 @@
 		font-size: 12.5px;
 	}
 
+	.markdown :global(.code-block) {
+		margin: 0 0 10px;
+		overflow: hidden;
+		border: 1px solid var(--border);
+		border-radius: 8px;
+		background: var(--inset);
+	}
+
+	.markdown :global(.code-head) {
+		display: flex;
+		align-items: center;
+		height: 28px;
+		padding: 0 2px 0 10px;
+		border-bottom: 1px solid var(--border);
+	}
+
+	.markdown :global(.code-lang) {
+		display: flex;
+		flex: 1;
+		min-width: 0;
+		align-items: center;
+		gap: 6px;
+		font-size: 10px;
+		line-height: 14px;
+		font-weight: 500;
+		color: var(--text-ghost);
+	}
+
+	.markdown :global(.code-lang-icon) {
+		flex: none;
+	}
+
+	.markdown :global(.code-copy) {
+		display: flex;
+		flex: none;
+		align-items: center;
+		justify-content: center;
+		width: 24px;
+		height: 24px;
+		padding: 0;
+		border: 0;
+		border-radius: 5px;
+		background: transparent;
+		color: var(--text-ghost);
+		cursor: default;
+	}
+
+	.markdown :global(.code-copy:hover) {
+		background: var(--overlay);
+	}
+
+	.markdown :global(.code-mode) {
+		height: 20px;
+		margin-right: 4px;
+		padding: 0 7px;
+		border: 0;
+		border-radius: 5px;
+		background: transparent;
+		color: var(--text-ghost);
+		font-size: 10px;
+		font-weight: 500;
+		cursor: default;
+	}
+
+	.markdown :global(.code-mode:hover) {
+		background: var(--overlay);
+	}
+
 	.markdown :global(pre) {
 		overflow-x: auto;
-		padding: 12px 14px;
-		border: 1px solid var(--border);
-		border-radius: 10px;
-		background: var(--inset);
+		margin: 0;
+		padding: 8px 10px;
+	}
+
+	.markdown :global(.code-preview) {
+		padding: 8px 10px;
+	}
+
+	/* A preview shows rendered markdown and hides the source; the button swaps them. */
+	.markdown :global(.code-block[data-mode="preview"] > pre),
+	.markdown :global(.code-block[data-mode="source"] > .code-preview) {
+		display: none;
+	}
+
+	.markdown :global(p + .code-block),
+	.markdown :global(.code-block + p) {
+		margin-top: 0;
 	}
 
 	.markdown :global(pre code) {

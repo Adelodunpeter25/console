@@ -102,6 +102,9 @@ type upgradeTarget struct {
 	// libvoxl is dlopened at runtime (best-effort). Empty on Windows, which has no build.
 	voxlPath  string
 	voxlAsset string
+	// boxPath is the tiny Landlock box-exec helper (Linux only; empty elsewhere, where confinement needs no re-exec). Best-effort: without it the server re-execs itself per boxed command.
+	boxPath  string
+	boxAsset string
 }
 
 func resolveUpgradeTarget() (upgradeTarget, error) {
@@ -161,6 +164,17 @@ func resolveUpgradeTarget() (upgradeTarget, error) {
 	case "macos":
 		voxlAsset, voxlFile = "libvoxl-"+suffix+".dylib", "libvoxl.dylib"
 	}
+	boxAsset, boxFile := "", ""
+	if osName == "linux" {
+		boxAsset, boxFile = "console-box-exec-"+suffix, "console-box-exec"
+	}
+	boxAt := func(dir string) string {
+		if boxFile == "" {
+			return ""
+		}
+		return filepath.Join(dir, boxFile)
+	}
+
 	voxlAt := func(dir string) string {
 		if voxlFile == "" {
 			return ""
@@ -178,6 +192,7 @@ func resolveUpgradeTarget() (upgradeTarget, error) {
 			libPath: filepath.Join(dir, libFile), libAsset: libAsset,
 			cuaPath: filepath.Join(dir, cuaFile), cuaAsset: cuaAsset,
 			voxlPath: voxlAt(dir), voxlAsset: voxlAsset,
+			boxPath: boxAt(dir), boxAsset: boxAsset,
 		}, nil
 	}
 	prefix := os.Getenv("CONSOLE_INSTALL_DIR")
@@ -200,6 +215,7 @@ func resolveUpgradeTarget() (upgradeTarget, error) {
 		libPath: filepath.Join(prefix, libFile), libAsset: libAsset,
 		cuaPath: filepath.Join(prefix, cuaFile), cuaAsset: cuaAsset,
 		voxlPath: voxlAt(prefix), voxlAsset: voxlAsset,
+		boxPath: boxAt(prefix), boxAsset: boxAsset,
 	}, nil
 }
 
@@ -278,6 +294,9 @@ func (t upgradeTarget) assets() []asset {
 	}
 	if t.voxlPath != "" {
 		list = append(list, asset{t.voxlAsset, t.voxlPath, 0o644, false, "Computer tab may be unavailable"})
+	}
+	if t.boxPath != "" {
+		list = append(list, asset{t.boxAsset, t.boxPath, 0o755, false, "boxed commands will be slower"})
 	}
 	return append(list, asset{t.binAsset, t.binPath, 0o755, true, ""})
 }

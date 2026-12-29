@@ -13,6 +13,8 @@ package github
 
 import (
 	"bytes"
+	"sync"
+
 	"github.com/MoeForge/moego/json"
 	"os"
 	"path/filepath"
@@ -55,6 +57,48 @@ func LoadCredential() (Credential, error) {
 		return Credential{}, err
 	}
 	return cred, nil
+}
+
+// cachedCredential is the parsed credential file plus the identity of the
+// file bytes it was parsed from (mtime and size). LoadCredentialCached
+// stats the file first and only re-reads when the identity changed, so
+// Save/Clear (which replace the file) take effect on the next call
+// exactly as with the uncached load, while back-to-back agent spawns
+// reuse one parse instead of re-reading three times per command
+// (AppendToEnv once, RedactSecrets twice). The cached token lives only
+// in process memory and is never logged.
+type cachedCredential struct {
+	cred  Credential
+	err   error
+	mtime time.Time
+	size  int64
+	valid bool
+}
+
+var (
+	credMu    sync.Mutex
+	credCache cachedCredential
+)
+
+// LoadCredentialCached returns the credential, reusing the last parse
+// when the credential file identity is unchanged.
+func LoadCredentialCached() (Credential, error) {
+	credMu.Lock()
+	defer credMu.Unlock()
+	path := CredentialPath()
+	info, statErr := os.Stat(path)
+	if statErr == nil && credCache.valid && info.ModTime().Equal(credCache.mtime) && info.Size() == credCache.size {
+		return credCache.cred, credCache.err
+	}
+	cred, err := LoadCredential()
+	credCache = cachedCredential{cred: cred, err: err, valid: true}
+	if statErr == nil {
+		credCache.mtime = info.ModTime()
+		credCache.size = info.Size()
+	} else {
+		credCache.valid = false
+	}
+	return cred, err
 }
 
 // SaveCredential writes the credential file (file 0600).

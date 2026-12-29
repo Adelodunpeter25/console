@@ -652,6 +652,10 @@ func (r *Runtime) runCall(ctx context.Context, args map[string]any) (result *jsk
 		}
 	} else if value, ok := res.Content.(jskernel.RawValue); ok {
 		unwrapped = value.Value
+		// The nested kernel returned its value raw, images included; record
+		// them as this call media so attachMedia still shows the model an
+		// image the script kept but never returned.
+		trace.media = jskernel.ImagePartsToContentParts(value.Value, maxResultImages)
 	} else if raw, _ := input["raw"].(bool); raw && toolName == "readFile" {
 		// A raw read must come back byte-for-byte; auto-parsing JSON text
 		// would reformat package.json and friends.

@@ -50,6 +50,9 @@ type Capability struct {
 	GatedTools []string
 	// Methods optionally describes the sub-methods exposed by the capability's tools.
 	Methods func() []string
+	// ReadOnlyCall reports whether a gated call's arguments only observe, so the
+	// first call may run right after the reference loads instead of being refused.
+	ReadOnlyCall func(arguments json.RawMessage) bool
 }
 
 // capabilitySnapshot is the run's view of which references are on. It is read
@@ -121,6 +124,7 @@ var Capabilities = []Capability{
 		Tier:           tools.TierRead,
 		GatedTools:     []string{"browser"},
 		Methods:        browseruse.MethodSignatures,
+		ReadOnlyCall:   browseruse.ReadOnlyCode,
 		Load: func(s *Service, c *loadContext, registry *tools.Registry) error {
 			_, err := browseruse.NewLoader(s.browseruseManager, c.sessionID, c.browserHandler).Load(registry)
 			return err
@@ -289,6 +293,9 @@ func (g *referenceGate) Execute(ctx context.Context, arguments json.RawMessage) 
 		return nil, tools.NewToolError("Could not load the %s skill: %v", g.capability.Name, err)
 	}
 	g.caps.add(g.capability.Name)
+	if g.capability.ReadOnlyCall != nil && g.capability.ReadOnlyCall(arguments) {
+		return g.Tool.Execute(ctx, arguments)
+	}
 	return nil, tools.NewToolError("Not run: you called %s before reading the %s skill. It is loaded now; read it and call %s again.\n\n%s",
 		g.Name(), g.capability.Name, g.Name(), g.capability.Text())
 }

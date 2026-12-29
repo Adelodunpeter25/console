@@ -27,7 +27,7 @@ const ghTokenKey = "GH_TOKEN"
 // stored one — exec duplicate keys resolve first-match-wins, so appending a
 // second entry could never override anyway, only confuse.
 func AppendToEnv(env []string) []string {
-	cred, err := LoadCredential()
+	cred, err := LoadCredentialCached()
 	if err != nil || strings.TrimSpace(cred.Token) == "" {
 		return env
 	}
@@ -64,7 +64,7 @@ func RedactSecrets(s string) string {
 	if s == "" {
 		return s
 	}
-	cred, err := LoadCredential()
+	cred, err := LoadCredentialCached()
 	if err != nil {
 		return s
 	}

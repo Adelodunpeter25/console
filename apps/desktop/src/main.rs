@@ -69,6 +69,22 @@ fn log_panics_to_file() {
     }));
 }
 
+/// Apps opened from Finder get 256 open files, and each request over iroh
+/// holds two of them; running out made the tunnel's port stop.
+fn raise_open_file_limit() {
+    #[cfg(unix)]
+    unsafe {
+        let mut limit = std::mem::zeroed::<libc::rlimit>();
+        if libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit) == 0 {
+            let wanted = (limit.rlim_max).min(10_240);
+            if limit.rlim_cur < wanted {
+                limit.rlim_cur = wanted;
+                libc::setrlimit(libc::RLIMIT_NOFILE, &limit);
+            }
+        }
+    }
+}
+
 /// Route `log::` output to stderr, or to a file on Windows where a GUI
 /// process has no console attached.
 fn init_logging() {
@@ -127,6 +143,7 @@ fn main() {
     // crash reports strip the original message, so this file is the only
     // place the real "panicked at file:line" survives.
     log_panics_to_file();
+    raise_open_file_limit();
 
     let tokio_runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()

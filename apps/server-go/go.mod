@@ -7,9 +7,9 @@ require (
 	github.com/Adelodunpeter25/sim-go v0.0.0-20261227212325-86987c5f33a4
 	github.com/BurntSushi/toml v1.6.0
 	github.com/MoeForge/moego v0.1.0-alpha.6
-	github.com/MoeForge/moejs v0.2.0-alpha.3
-	github.com/chromedp/cdproto v0.162.0
-	github.com/chromedp/chromedp v0.24.8
+	github.com/MoeForge/moejs v0.2.0-alpha.7
+	github.com/chromedp/cdproto v0.162.7
+	github.com/chromedp/chromedp v0.25.0
 	github.com/creack/pty v1.1.24
 	github.com/fasthttp/websocket v1.5.12
 	github.com/fsnotify/fsnotify v1.10.1
@@ -18,10 +18,10 @@ require (
 	github.com/invopop/jsonschema v0.14.0
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/pmezard/go-difflib v1.0.1-0.20181226105442-5d4384ee4fb2
-	github.com/valyala/fasthttp v1.83.0
+	github.com/valyala/fasthttp v1.85.0
 	golang.org/x/crypto v0.62.0
-	golang.org/x/image v0.40.0
-	golang.org/x/oauth2 v0.36.0
+	golang.org/x/image v0.49.0
+	golang.org/x/oauth2 v0.38.0
 	golang.org/x/sync v0.25.0
 	google.golang.org/protobuf v1.36.12
 	modernc.org/sqlite v1.64.0
@@ -52,7 +52,7 @@ require (
 	github.com/dustin/go-humanize v1.1.0 // indirect
 	github.com/getsentry/sentry-go v0.50.1
 	github.com/google/uuid v1.6.0
-	github.com/klauspost/compress v1.20.5 // indirect
+	github.com/klauspost/compress v1.21.0 // indirect
 	github.com/mattn/go-colorable v0.1.16 // indirect
 	github.com/mattn/go-isatty v0.0.24 // indirect
 	github.com/ncruces/go-strftime v1.1.0 // indirect

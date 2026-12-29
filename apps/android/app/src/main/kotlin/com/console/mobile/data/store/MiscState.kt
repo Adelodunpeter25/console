@@ -177,6 +177,7 @@ data class PromptsState(
     val prompts: List<console.v1.Prompt> = emptyList(),
     val loading: Boolean = false,
     val busyPromptIds: Set<String> = emptySet(),
+    val toggles: com.console.mobile.ui.components.common.new.PendingToggle = com.console.mobile.ui.components.common.new.PendingToggle(),
     val error: String? = null,
 )
 

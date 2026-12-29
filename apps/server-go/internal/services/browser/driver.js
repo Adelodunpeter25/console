@@ -550,16 +550,23 @@
     const wanted = norm(wantedRaw);
     if (!wanted) return null;
     let substring = null;
+    let first = null;
+    let exact = 0;
     for (const el of allElements()) {
       if (isStale(el) || !isVisible(el) || isA11yHiddenDeep(el)) continue;
       const role = roleOf(el) || '';
       const name = norm(accessibleName(el, role));
       const text = norm(textOf(el));
-      if (name === wanted || text === wanted) return el;
+      if (name === wanted || text === wanted) {
+        if (!first) first = el;
+        exact++;
+      }
       if (!substring && (name.includes(wanted) || text.includes(wanted))) substring = el;
     }
-    return substring;
+    textMatchCount = exact;
+    return first || substring;
   };
+  let textMatchCount = 0;
 
   // Find by ARIA role and optional name (exact first, then substring).
   const findByRole = (role, nameRaw) => {
@@ -586,7 +593,8 @@
       const el = findByText(loc.value);
       if (!el) return { error: 'No visible match for text: ' + loc.value };
       const role = roleOf(el) || 'element';
-      return { el, label: describe(el, role, accessibleName(el, role)) + ' (text ' + quote(loc.value) + ')' };
+      const many = textMatchCount > 1 ? ' [' + textMatchCount + ' elements match this text; used the first]' : '';
+      return { el, label: describe(el, role, accessibleName(el, role)) + ' (text ' + quote(loc.value) + ')' + many };
     }
     const el = findByRole(loc.role, loc.name);
     if (!el) {
@@ -793,6 +801,27 @@
     }
     return hitAt(el);
   };
+  // locateResult answers a locate request: the element is scrolled into view
+  // first so off-screen content measures correctly, then its box is reported
+  // clamped to the viewport in CSS pixels (the units screenshot clips use).
+  const locateResult = (el, label) => {
+    scrollAndHit(el);
+    const r = el.getBoundingClientRect();
+    const win = (el.ownerDocument && el.ownerDocument.defaultView) || window;
+    const x = Math.max(0, r.left);
+    const y = Math.max(0, r.top);
+    const right = Math.min(win.innerWidth, r.right);
+    const bottom = Math.min(win.innerHeight, r.bottom);
+    const disabled = !!el.disabled || el.getAttribute('aria-disabled') === 'true';
+    if (right <= x || bottom <= y) {
+      throw new Error('Element ' + label + ' has no visible box in the viewport.');
+    }
+    const rect = { x, y, width: right - x, height: bottom - y };
+    const clamped =
+      x !== r.left || y !== r.top || rect.width !== r.width || rect.height !== r.height;
+    return JSON.stringify({ label, disabled, rect, clamped });
+  };
+
 
   // --- actions ------------------------------------------------------------
 
@@ -1079,6 +1108,11 @@
       });
     }
 
+    if (req.op === 'domsig') {
+      const body = document.body;
+      return body ? body.childElementCount + ':' + body.innerHTML.length + ':' + location.href : '';
+    }
+
     if (req.op === 'wait') {
       const selector = (req.selector || '').trim();
       const urlPart = req.urlContains || '';
@@ -1116,6 +1150,7 @@
       const entry = resolved.entry || {};
       const role = roleOf(el) || entry.role || 'element';
       label = describe(el, role, accessibleName(el, role));
+      if (req.op === 'locate') return locateResult(el, label);
       if (el.disabled || el.getAttribute('aria-disabled') === 'true') {
         throw new Error('Element ' + label + ' is disabled.');
       }
@@ -1147,10 +1182,7 @@
         const role = roleOf(el) || 'element';
         label = describe(el, role, accessibleName(el, role)) + ' (selector ' + quote(selector) + ')';
       }
-      if (req.op === 'locate') {
-        const disabled = !!el.disabled || el.getAttribute('aria-disabled') === 'true';
-        return JSON.stringify({ label, disabled });
-      }
+      if (req.op === 'locate') return locateResult(el, label);
       if (el.disabled || el.getAttribute('aria-disabled') === 'true') {
         throw new Error('Element ' + label + ' is disabled.');
       }

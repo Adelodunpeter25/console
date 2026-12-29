@@ -51,6 +51,8 @@ func NewUnshareArtifactTool(root string, sharer Sharer) tools.Tool {
 }
 
 func executeShare(ctx context.Context, root string, sharer Sharer, in shareInput) (any, error) {
+	storeMu.Lock()
+	defer storeMu.Unlock()
 	if sharer == nil {
 		return nil, tools.NewToolError("sharing is unavailable on this server")
 	}
@@ -96,6 +98,8 @@ func executeShare(ctx context.Context, root string, sharer Sharer, in shareInput
 }
 
 func executeUnshare(ctx context.Context, root string, sharer Sharer, in shareInput) (any, error) {
+	storeMu.Lock()
+	defer storeMu.Unlock()
 	if sharer == nil {
 		return nil, tools.NewToolError("sharing is unavailable on this server")
 	}

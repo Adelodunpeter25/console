@@ -4,8 +4,9 @@
 
 use super::kit::{
     button, card, danger_button, icon_button_labelled, note, page as ui_page, quiet_button, row,
-    row_text, section, switch,
+    row_text, section, toggle_switch,
 };
+use super::toggle::PendingToggle;
 use crate::input::ComposerInput;
 use crate::markdown::render::MONO_FAMILY;
 use crate::primitives::icons::{IconName, app_icon};
@@ -60,7 +61,10 @@ pub enum ServerUpdateState {
 #[derive(Clone, Debug, Default)]
 pub struct InternetSettings {
     pub status: Option<console_core::services::EgressStatus>,
-    pub busy: bool,
+    /// A read (or the connection test) is running; rows stay usable meanwhile.
+    pub loading: bool,
+    /// The one change still running, and any tapped while it ran.
+    pub toggles: PendingToggle,
     pub error: Option<String>,
     /// Result of the last test.
     pub test: Option<String>,
@@ -86,9 +90,10 @@ pub struct RemoteAccess {
     pub known: bool,
     /// None when the last request left it unclear.
     pub status: Option<console_core::services::RemoteAccessStatus>,
-    pub busy: bool,
-    /// The running request is a change, which a new read must not overtake.
-    pub changing: bool,
+    /// A read is running; the switch stays usable meanwhile.
+    pub loading: bool,
+    /// The one change still running, and any tapped while it ran.
+    pub toggles: PendingToggle,
     pub error: Option<String>,
     /// Counts requests, so a late reply cannot undo a newer one.
     pub revision: u64,
@@ -357,10 +362,10 @@ fn internet_section(
     let mut body = card(theme);
 
     if let Some(status) = internet.status.as_ref().filter(|_| online) {
-        let enabled = !internet.busy;
         let act = page.on_internet.clone();
         let id = s.id.clone();
         let share = status.share;
+        let share_pending = internet.toggles.is_pending("share");
         body = body.child(
             row(theme, 0)
                 .child(row_text(
@@ -369,17 +374,13 @@ fn internet_section(
                     format!("Let your other servers browse through {}", s.name),
                     theme.text_secondary,
                 ))
-                .child(
-                    switch(theme, share)
-                        .id("internet-share")
-                        .cursor_pointer()
-                        .when(!enabled, |el| el.opacity(0.5))
-                        .on_click(move |_, window, cx| {
-                            if enabled {
-                                act(id.clone(), InternetAction::Share(!share), window, cx)
-                            }
-                        }),
-                ),
+                .child(toggle_switch(
+                    theme,
+                    share,
+                    share_pending,
+                    "internet-share",
+                    move |window, cx| act(id.clone(), InternetAction::Share(!share), window, cx),
+                )),
         );
 
         let chosen = status.peers.iter().find(|p| p.id == status.via);
@@ -431,7 +432,7 @@ fn internet_section(
                                 act(id.clone(), InternetAction::Via(to.clone()), window, cx)
                             })
                             .selected(selected)
-                            .disabled(!allowed || !enabled)
+                            .disabled(!allowed)
                         };
                         let mut items = vec![pick(String::new(), "Direct".to_string(), true)];
                         for peer in &peers {
@@ -465,23 +466,22 @@ fn internet_section(
                         line,
                         theme.text_secondary,
                     ))
-                    .child(
-                        switch(theme, fallback)
-                            .id("internet-fallback")
-                            .cursor_pointer()
-                            .when(!enabled, |el| el.opacity(0.5))
-                            .on_click(move |_, window, cx| {
-                                if enabled {
-                                    act(id.clone(), InternetAction::Fallback(!fallback), window, cx)
-                                }
-                            }),
-                    ),
+                    .child(toggle_switch(
+                        theme,
+                        fallback,
+                        internet.toggles.is_pending("fallback"),
+                        "internet-fallback",
+                        move |window, cx| {
+                            act(id.clone(), InternetAction::Fallback(!fallback), window, cx)
+                        },
+                    )),
             );
             index += 1;
         }
 
         let act = page.on_internet.clone();
         let id = s.id.clone();
+        let testing = internet.loading;
         body = body.child(
             row(theme, index)
                 .child(row_text(
@@ -493,22 +493,19 @@ fn internet_section(
                         .unwrap_or_else(|| "See which address websites see".to_string()),
                     theme.text_secondary,
                 ))
-                .child(button(
-                    theme,
-                    "internet-test",
-                    "Test",
-                    false,
-                    move |w, cx| {
-                        if enabled {
+                .child(
+                    button(theme, "internet-test", "Test", false, move |w, cx| {
+                        if !testing {
                             act(id.clone(), InternetAction::Test, w, cx)
                         }
-                    },
-                )),
+                    })
+                    .when(testing, |el| el.opacity(0.5)),
+                ),
         );
     } else {
         let note = if !online {
             format!("Bring {} online to change these.", s.name)
-        } else if internet.busy {
+        } else if internet.loading {
             "Loading…".to_string()
         } else {
             "These settings could not be loaded.".to_string()
@@ -538,10 +535,10 @@ fn remote_access_section(theme: &Theme, d: &ServerDetail, page: &AccountPage) ->
     }
     let online = s.live == ServerLive::Online;
     let body = if let Some(status) = access.status.as_ref().filter(|_| online) {
-        let enabled = !access.busy;
         let act = page.on_remote_access.clone();
         let id = s.id.clone();
         let allow = status.allow;
+        let allow_pending = access.toggles.is_pending("allow");
         row(theme, 0)
             .child(
                 row_text(
@@ -561,21 +558,17 @@ fn remote_access_section(theme: &Theme, d: &ServerDetail, page: &AccountPage) ->
                     )
                 }),
             )
-            .child(
-                switch(theme, allow)
-                    .id("remote-access")
-                    .cursor_pointer()
-                    .when(!enabled, |el| el.opacity(0.5))
-                    .on_click(move |_, window, cx| {
-                        if enabled {
-                            act(id.clone(), !allow, window, cx)
-                        }
-                    }),
-            )
+            .child(toggle_switch(
+                theme,
+                allow,
+                allow_pending,
+                "remote-access",
+                move |window, cx| act(id.clone(), !allow, window, cx),
+            ))
     } else {
         let note = if !online {
             format!("Bring {} online to change this.", s.name)
-        } else if access.busy {
+        } else if access.loading {
             "Loading…".to_string()
         } else {
             "This setting could not be loaded.".to_string()

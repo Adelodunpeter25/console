@@ -17,6 +17,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/MoeForge/moego/base64"
 	"github.com/MoeForge/moego/json"
 	"github.com/MoeForge/moego/regexp"
 	"sort"
@@ -26,6 +27,7 @@ import (
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/tools"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/jskernel"
+	imageutil "github.com/Adelodunpeter25/console/apps/server-go/internal/utils/image"
 )
 
 // Limits for one evaluation.
@@ -54,6 +56,10 @@ const (
 	// wait for a clicked "next" to change the page.
 	paginatePerPageLimit = 200
 	paginateWaitMs       = 8000
+	// minScreenshotEdge is the smallest side a screenshot may have before it
+	// is flagged: a correct capture is never this small, so a tiny result
+	// almost always means a hidden or template target was captured.
+	minScreenshotEdge = 50
 )
 
 // errOwnedTabCap is thrown when browser.open would exceed the tab cap.
@@ -334,14 +340,14 @@ func browserCatalog() []browserMethodDef {
 		{
 			name: "drag", description: "Press at a point or element, move the real pointer to a destination and release; use it to select text or drag and drop.",
 			args: map[string]browserArgSpec{
-				"ref":      arg("string", "ref from the latest browser.snapshot"),
-				"selector": arg("string", "CSS selector, first visible match"),
-				"text":     arg("string", "exact visible text, falling back to substring"),
-				"role":     arg("string", "ARIA role such as button, link or textbox"),
-				"name":     arg("string", "accessible name to go with role"),
-				"handle":   arg("string", "handle from browser.find"),
-				"x":        arg("integer", "viewport pixel x, instead of a locator"),
-				"y":        arg("integer", "viewport pixel y, instead of a locator"),
+				"ref":        arg("string", "ref from the latest browser.snapshot"),
+				"selector":   arg("string", "CSS selector, first visible match"),
+				"text":       arg("string", "exact visible text, falling back to substring"),
+				"role":       arg("string", "ARIA role such as button, link or textbox"),
+				"name":       arg("string", "accessible name to go with role"),
+				"handle":     arg("string", "handle from browser.find"),
+				"x":          arg("integer", "viewport pixel x, instead of a locator"),
+				"y":          arg("integer", "viewport pixel y, instead of a locator"),
 				"toSelector": arg("string", "CSS selector of the destination"),
 				"toRef":      arg("string", "snapshot ref of the destination"),
 				"toX":        arg("integer", "destination viewport pixel x"),
@@ -386,12 +392,13 @@ func browserCatalog() []browserMethodDef {
 			sample:  `{role: "textbox", name: "Search", text: "pixel", submit: true}`,
 		},
 		{
-			name: "waitFor", description: "Wait until a CSS selector, visible text or URL substring appears (all given conditions must hold); networkIdle waits for requests to settle, response waits for a request whose URL contains the value. Returns {ok, url, title}.",
+			name: "waitFor", description: "Wait until a CSS selector, visible text or URL substring appears (all given conditions must hold); networkIdle waits for requests to settle, stable waits for the DOM to stop changing (replaces fixed sleeps; for load timing use browser.performance), response waits for a request whose URL contains the value. Returns {ok, url, title}.",
 			args: map[string]browserArgSpec{
 				"selector":    arg("string", "CSS selector to wait for"),
 				"text":        arg("string", "visible page text to wait for"),
 				"url":         arg("string", "URL substring to wait for"),
 				"networkIdle": arg("boolean", "wait until no requests are in flight for a short quiet window"),
+				"stable":      arg("boolean", "wait until the page markup and URL stop changing for half a second; use after a click instead of a fixed sleep"),
 				"response":    arg("string", "wait for a completed request whose URL contains this (must arrive after the wait starts)"),
 				"timeoutMs":   arg("integer", "wait budget, default 10000, max 60000"),
 				"tabId":       arg("string", "target tab id"),
@@ -467,10 +474,16 @@ func browserCatalog() []browserMethodDef {
 			sample:  `{minStatus: 404}`,
 		},
 		{
-			name: "screenshot", description: "Capture the target tab as an image; fullPage captures beyond the viewport. Make it the final expression so the image is attached.",
+			name: "screenshot", description: "Capture the target tab as an image and return one object {tabId, url, title, width, height, clip?, image} where image is {type:\"image\", data, mimeType}. With a locator ({selector}, {ref}, {text}, {role, name} or {handle}) it captures just that element, scrolling it into view first. Make it the final expression so the image reaches you. To show it to the user, call showMedia(result.image) yourself.",
 			args: map[string]browserArgSpec{
-				"fullPage": arg("boolean", "capture the full page height, not just the viewport"),
-				"clip":     arg("object", "region {x, y, width, height} in viewport pixels"),
+				"fullPage": arg("boolean", "capture the full page height, not just the viewport; exclusive with clip and locators"),
+				"clip":     arg("object", "region {x, y, width, height} in viewport CSS pixels; exclusive with locators and fullPage"),
+				"ref":      arg("string", "ref from the latest browser.snapshot; capture that element"),
+				"selector": arg("string", "CSS selector, first visible match; capture that element"),
+				"text":     arg("string", "exact visible text, falling back to substring; capture that element"),
+				"role":     arg("string", "ARIA role such as button, link or img; capture that element"),
+				"name":     arg("string", "accessible name to go with role"),
+				"handle":   arg("string", "handle from browser.find; capture that element"),
 				"tabId":    arg("string", "target tab id"),
 			},
 			handler: (*JSRuntime).screenshot,
@@ -1118,24 +1131,79 @@ func (r *JSRuntime) query(ctx context.Context, args map[string]any) (any, error)
 	return decoded, nil
 }
 
-// screenshot captures the target tab's visible viewport and returns it
-// as an image object. jskernel promotes image-shaped objects in the completion
-// to provider image parts, so the model receives the picture, not base64 text.
+// screenshot captures the target tab as an image and returns it as one
+// object: {tabId, url, title, width, height, clip?, image:{type, data,
+// mimeType}}. With a locator (ref, selector, text, role+name or handle) it
+// captures just that element, scrolling it into view first; with clip it
+// captures a viewport region; fullPage captures beyond the viewport. The
+// three modes are mutually exclusive. jskernel promotes the image shape to a
+// provider image part when the result is the final expression, so the model
+// receives the picture, not base64 text.
 func (r *JSRuntime) screenshot(ctx context.Context, args map[string]any) (any, error) {
-	row, err := r.resolveTarget(ctx, argStringOr(args, "tabId", ""))
+	tabID := argStringOr(args, "tabId", "")
+	fullPage := argBoolOr(args, "fullPage", false)
+	_, hasClip := args["clip"]
+	locatorGiven := false
+	for _, key := range []string{"ref", "selector", "text", "role", "handle"} {
+		if _, ok := args[key]; ok {
+			locatorGiven = true
+			break
+		}
+	}
+	if fullPage && (hasClip || locatorGiven) {
+		return nil, jskernel.Errorf("browser.screenshot {fullPage} cannot be combined with {clip} or a locator ({selector}, {ref}, {text}, {role, name}, {handle}); pick one")
+	}
+	if hasClip && locatorGiven {
+		return nil, jskernel.Errorf("browser.screenshot {clip} cannot be combined with a locator ({selector}, {ref}, {text}, {role, name}, {handle}); pick one")
+	}
+
+	var clip *tools.BrowserClip
+	clamped := false
+	var elLabel string
+	if locatorGiven {
+		selector, ref, resolvedTab, err := r.actionTarget(ctx, "screenshot", args)
+		if err != nil {
+			return nil, err
+		}
+		if resolvedTab != "" {
+			tabID = resolvedTab
+		}
+		row, err := r.resolveTarget(ctx, tabID)
+		if err != nil {
+			return nil, err
+		}
+		found, err := r.locateEl(ctx, row.ID, selector, ref)
+		if err != nil {
+			return nil, err
+		}
+		if found.Rect == nil {
+			return nil, jskernel.Errorf("browser.screenshot could not measure %s in the viewport", found.Label)
+		}
+		clip = &tools.BrowserClip{X: found.Rect.X, Y: found.Rect.Y, Width: found.Rect.Width, Height: found.Rect.Height}
+		clamped = found.Clamped
+		elLabel = found.Label
+		tabID = row.ID
+	} else {
+		row, err := r.resolveTarget(ctx, tabID)
+		if err != nil {
+			return nil, err
+		}
+		tabID = row.ID
+		if raw, ok := args["clip"]; ok {
+			m, _ := raw.(map[string]any)
+			x, y, w, h := argFloatPtr(m, "x"), argFloatPtr(m, "y"), argFloatPtr(m, "width"), argFloatPtr(m, "height")
+			if x == nil || y == nil || w == nil || h == nil || *w <= 0 || *h <= 0 {
+				return nil, jskernel.Errorf("browser.screenshot {clip} needs numeric x, y, width and height, with positive width and height")
+			}
+			clip = &tools.BrowserClip{X: *x, Y: *y, Width: *w, Height: *h}
+		}
+	}
+
+	row, err := r.resolveTarget(ctx, tabID)
 	if err != nil {
 		return nil, err
 	}
-	var clip *tools.BrowserClip
-	if raw, ok := args["clip"]; ok {
-		m, _ := raw.(map[string]any)
-		x, y, w, h := argFloatPtr(m, "x"), argFloatPtr(m, "y"), argFloatPtr(m, "width"), argFloatPtr(m, "height")
-		if x == nil || y == nil || w == nil || h == nil || *w <= 0 || *h <= 0 {
-			return nil, jskernel.Errorf("browser.screenshot {clip} needs numeric x, y, width and height, with positive width and height")
-		}
-		clip = &tools.BrowserClip{X: *x, Y: *y, Width: *w, Height: *h}
-	}
-	res, err := r.callAction(ctx, tools.BrowserActionRequest{Action: "screenshot", TabID: row.ID, FullPage: argBoolOr(args, "fullPage", false), Clip: clip})
+	res, err := r.callAction(ctx, tools.BrowserActionRequest{Action: "screenshot", TabID: row.ID, FullPage: fullPage, Clip: clip})
 	if err != nil {
 		return nil, err
 	}
@@ -1149,16 +1217,50 @@ func (r *JSRuntime) screenshot(ctx context.Context, args map[string]any) (any, e
 	if title == "" {
 		title = row.Title
 	}
-	return map[string]any{
-		"tabId": row.ID,
-		"url":   liveURL,
-		"title": title,
+
+	// Measure what actually came back: a tiny result almost always means a
+	// hidden or template target was captured, so say so instead of handing
+	// back a plausible-looking sliver.
+	w, h := 0, 0
+	if raw, decErr := base64.StdEncoding.DecodeString(res.ImageBase64); decErr == nil {
+		if payload, fitErr := imageutil.Fit(raw, res.ImageMime); fitErr == nil {
+			w, h = payload.Width, payload.Height
+		}
+	}
+	var warnings []string
+	if w > 0 && h > 0 && (w < minScreenshotEdge || h < minScreenshotEdge) {
+		warnings = append(warnings, fmt.Sprintf("captured image is only %dx%d; the target may be a hidden or template element — try a visible selector, ref or handle", w, h))
+	}
+	if clamped {
+		what := "the element"
+		if elLabel != "" {
+			what = elLabel
+		}
+		warnings = append(warnings, fmt.Sprintf("%s extends beyond the viewport; the capture was clamped to what is visible", what))
+	}
+	out := map[string]any{
+		"tabId":  row.ID,
+		"url":    liveURL,
+		"title":  title,
+		"width":  w,
+		"height": h,
 		"image": map[string]any{
 			"type":     "image",
 			"data":     res.ImageBase64,
 			"mimeType": res.ImageMime,
 		},
-	}, nil
+	}
+	if clip != nil {
+		out["clip"] = map[string]any{"x": clip.X, "y": clip.Y, "width": clip.Width, "height": clip.Height}
+	}
+	if len(warnings) > 0 {
+		warning := strings.Join(warnings, "; ")
+		out["warning"] = warning
+		r.mu.Lock()
+		r.notes = append(r.notes, warning)
+		r.mu.Unlock()
+	}
+	return out, nil
 }
 
 // network reads completed requests from the tab buffer. Args are validated
@@ -1508,8 +1610,20 @@ func (r *JSRuntime) act(ctx context.Context, action string, args map[string]any)
 		AcceptDialog: argBoolOr(args, "acceptDialog", false),
 	}
 	r.takeNewTabs()
-	if _, err := r.callAction(ctx, req); err != nil {
+	clicking := action == "click"
+	before := ""
+	if clicking {
+		before = r.domSig(ctx, row.ID)
+	}
+	res, err := r.callAction(ctx, req)
+	if err != nil {
 		return nil, err
+	}
+	if i := strings.Index(res.Result, " ["); i >= 0 && strings.Contains(res.Result[i:], "elements match this text") {
+		end := strings.Index(res.Result[i:], "]")
+		if end > 0 {
+			r.addNote("click target is ambiguous:" + res.Result[i+1:i+end])
+		}
 	}
 	// The click may have navigated; read the live identity rather than
 	// trusting the tab's pre-action URL.
@@ -1522,10 +1636,45 @@ func (r *JSRuntime) act(ctx context.Context, action string, args map[string]any)
 		}
 	}
 	out := withStatus(map[string]any{"tabId": row.ID, "url": row.URL, "title": row.Title}, row.Status)
-	if opened := r.takeNewTabs(); len(opened) > 0 {
+	opened := r.takeNewTabs()
+	if len(opened) > 0 {
 		out["newTabs"] = opened
 	}
+	if clicking && before != "" {
+		changed := before != r.domSig(ctx, row.ID)
+		out["pageChanged"] = changed
+		if !changed && len(opened) == 0 {
+			r.addNote("the click did not change the page (no markup, URL or new tab change yet); it may be async, so try browser.waitFor({stable: true}) before concluding nothing happened")
+		}
+	}
 	return out, nil
+}
+
+var mutatingCall = regexp.MustCompile(`\.(click|type|press|paste|drag|rightClick|hover|evaluate|paginate|scroll)\s*\(`)
+
+// ReadOnlyCode reports whether a browser call's code only observes pages, so
+// it is safe to run before the agent has read the skill.
+func ReadOnlyCode(arguments json.RawMessage) bool {
+	var in browserInput
+	if err := json.Unmarshal(arguments, &in); err != nil || strings.TrimSpace(in.Code) == "" {
+		return false
+	}
+	return !mutatingCall.MatchString(in.Code)
+}
+
+// domSig is a cheap fingerprint of the page, "" when it cannot be read.
+func (r *JSRuntime) domSig(ctx context.Context, tabID string) string {
+	res, err := r.callAction(ctx, tools.BrowserActionRequest{Action: "domsig", TabID: tabID})
+	if err != nil {
+		return ""
+	}
+	return res.Result
+}
+
+func (r *JSRuntime) addNote(note string) {
+	r.mu.Lock()
+	r.notes = append(r.notes, note)
+	r.mu.Unlock()
 }
 
 func (r *JSRuntime) waitFor(ctx context.Context, args map[string]any) (any, error) {
@@ -1540,12 +1689,16 @@ func (r *JSRuntime) waitFor(ctx context.Context, args map[string]any) (any, erro
 	if err != nil {
 		return nil, jskernel.Errorf("browser.waitFor %v", err)
 	}
+	stable, err := argBoolStrict(args, "stable", false)
+	if err != nil {
+		return nil, jskernel.Errorf("browser.waitFor %v", err)
+	}
 	response, err := argStringStrict(args, "response", "")
 	if err != nil {
 		return nil, jskernel.Errorf("browser.waitFor %v", err)
 	}
-	if selector == "" && text == "" && url == "" && !networkIdle && response == "" {
-		return nil, jskernel.Errorf("browser.waitFor needs at least one of {selector}, {text}, {url}, {networkIdle} or {response}")
+	if selector == "" && text == "" && url == "" && !networkIdle && !stable && response == "" {
+		return nil, jskernel.Errorf("browser.waitFor needs at least one of {selector}, {text}, {url}, {networkIdle}, {stable} or {response}")
 	}
 	timeoutMs := int(argIntOr(args, "timeoutMs", defaultWaitTimeoutMs))
 	if timeoutMs <= 0 {
@@ -1556,7 +1709,7 @@ func (r *JSRuntime) waitFor(ctx context.Context, args map[string]any) (any, erro
 	}
 	if _, err := r.callAction(ctx, tools.BrowserActionRequest{
 		Action: "wait_for", TabID: row.ID, Selector: selector, Text: text,
-		URLContains: url, TimeoutMs: timeoutMs, WaitNetworkIdle: networkIdle, WaitResponse: response,
+		URLContains: url, TimeoutMs: timeoutMs, WaitNetworkIdle: networkIdle, WaitStable: stable, WaitResponse: response,
 	}); err != nil {
 		return nil, err
 	}
@@ -1943,18 +2096,36 @@ func (r *JSRuntime) find(ctx context.Context, args map[string]any) (any, error) 
 	return map[string]any{"handle": id, "tabId": row.ID, "url": row.URL, "target": target}, nil
 }
 
+// locatedElement is what the driver reports for a locate: the element label,
+// whether it is disabled, its viewport box (when measured), and whether that
+// box had to be clamped to what the viewport shows.
+type locatedElement struct {
+	Label    string             `json:"label"`
+	Disabled bool               `json:"disabled"`
+	Rect     *tools.BrowserClip `json:"rect,omitempty"`
+	Clamped  bool               `json:"clamped,omitempty"`
+}
+
+// locateEl resolves a locator (selector xor ref) to its element, reporting
+// the viewport box the driver measured after scrolling it into view.
+func (r *JSRuntime) locateEl(ctx context.Context, tabID, selector, ref string) (locatedElement, error) {
+	res, err := r.callAction(ctx, tools.BrowserActionRequest{Action: "locate", TabID: tabID, Selector: selector, Ref: ref})
+	if err != nil {
+		return locatedElement{}, err
+	}
+	var found locatedElement
+	if err := json.Unmarshal([]byte(res.Result), &found); err != nil {
+		return locatedElement{}, jskernel.Errorf("browser could not read the located element: %v", err)
+	}
+	return found, nil
+}
+
 // locate checks that a locator matches a visible element, without acting on
 // it, and reports whether that element is disabled.
 func (r *JSRuntime) locate(ctx context.Context, tabID, selector string) (disabled bool, err error) {
-	res, err := r.callAction(ctx, tools.BrowserActionRequest{Action: "locate", TabID: tabID, Selector: selector})
+	found, err := r.locateEl(ctx, tabID, selector, "")
 	if err != nil {
 		return false, err
-	}
-	var found struct {
-		Disabled bool `json:"disabled"`
-	}
-	if err := json.Unmarshal([]byte(res.Result), &found); err != nil {
-		return false, jskernel.Errorf("browser could not read the located element: %v", err)
 	}
 	return found.Disabled, nil
 }

@@ -151,10 +151,10 @@ export class ServerHandle {
 	forkChat = (sessionId: string, messageId: string) =>
 		this.#added(this.client.sessions.fork(sessionId, messageId));
 
-	/** The network may be back: try again now instead of after the current wait. */
+	/** The network may be back, or the tab visible again: refresh open chats
+	 * at once, which also reports a run that finished while away as read. */
 	wake() {
 		this.#bus.wake();
-		if (!this.#wasDown) return;
 		for (const chat of this.#chats.values()) chat.resume();
 	}
 
@@ -227,8 +227,14 @@ export class ServerHandle {
 					break;
 				}
 				const header = data && headerFrom(data);
-				if (!header || header.id !== id) break;
-				if (this.sessions.upsert(header)) this.#chats.get(id)?.noteHeader(header);
+				if (header && header.id === id) {
+					if (this.sessions.upsert(header)) this.#chats.get(id)?.noteHeader(header);
+				} else {
+					// No usable payload rode along; ask for the header itself rather
+					// than dropping the change (a finished run lost this way stayed
+					// unread on screen even while being watched).
+					void this.#fetchHeader(id);
+				}
 				break;
 			}
 			case "message": {
@@ -284,9 +290,21 @@ export class ServerHandle {
 			this.#chats.get(notification.sessionId)?.noteSuggestions(notification.items);
 		} else if (notification.kind === "session_deleted") {
 			this.sessions.remove(notification.sessionId);
+		} else if (notification.kind === "read_state") {
+			// Another device read or unread this chat: follow its header
+			// instead of toasting. For the open chat, noteHeader re-reports
+			// a chat that is unread here but shown here.
+			void this.#fetchHeader(notification.sessionId);
 		} else {
 			this.#notification.set(notification);
 		}
+	}
+
+	/** Fetches one chat header and adopts it, telling its open chat. */
+	async #fetchHeader(id: string) {
+		const header = await this.client.sessions.header(id).catch(() => undefined);
+		if (header && header.id === id && this.sessions.upsert(header))
+			this.#chats.get(id)?.noteHeader(header);
 	}
 }
 

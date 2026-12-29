@@ -111,6 +111,8 @@ pub async fn get_or_create_tunnel(node_id: &str) -> Result<Arc<console_iroh::Tun
 #[derive(Clone)]
 pub struct HttpTransport {
     base_url: Arc<RwLock<String>>,
+    /// The tunnel `base_url` points at, replaced if its port stops.
+    tunnel: Arc<RwLock<Option<(String, Arc<console_iroh::Tunnel>)>>>,
     is_tunneled: Arc<RwLock<bool>>,
     auth_token: Arc<RwLock<Option<String>>>,
 }
@@ -127,6 +129,7 @@ impl HttpTransport {
 
         Self {
             base_url: Arc::new(RwLock::new(resolved_url)),
+            tunnel: Arc::new(RwLock::new(None)),
             is_tunneled: Arc::new(RwLock::new(false)),
             auth_token: Arc::new(RwLock::new(auth_token)),
         }
@@ -142,11 +145,14 @@ impl HttpTransport {
     /// stale server.
     pub async fn set_base_url(&self, url: impl Into<String>) {
         let url = url.into();
+        let mut current = None;
         let (resolved, tunneled) = match console_shared::pairing::iroh_node_id(&url) {
             Some(node_id) => match self.tunnel_for(node_id).await {
                 Ok(tunnel) => {
                     tunnel.warm_up();
-                    (tunnel.base_url(), true)
+                    let base = tunnel.base_url();
+                    current = Some((node_id.to_string(), tunnel));
+                    (base, true)
                 }
                 Err(err) => {
                     log::warn!("iroh tunnel to {node_id} failed: {err:#}");
@@ -156,7 +162,28 @@ impl HttpTransport {
             None => (url, false),
         };
         *self.is_tunneled.write().await = tunneled;
+        *self.tunnel.write().await = current;
         *self.base_url.write().await = resolved;
+    }
+
+    /// Move to a new tunnel port when the one in use has stopped.
+    async fn revive_tunnel(&self) {
+        let dead = match self.tunnel.read().await.as_ref() {
+            Some((node_id, tunnel)) if !tunnel.is_alive() => node_id.clone(),
+            _ => return,
+        };
+        match get_or_create_tunnel(&dead).await {
+            Ok(tunnel) => {
+                let base = tunnel.base_url();
+                super::sync_log::note(format!(
+                    "iroh {}: port stopped; moved to {base}",
+                    &dead[..dead.len().min(10)]
+                ));
+                *self.tunnel.write().await = Some((dead, tunnel));
+                *self.base_url.write().await = base;
+            }
+            Err(error) => log::warn!("iroh tunnel to {dead} could not be rebuilt: {error:#}"),
+        }
     }
 
     /// True when `base_url` points at a local tunnel (e.g. iroh) to a remote server.
@@ -169,6 +196,7 @@ impl HttpTransport {
     }
 
     pub async fn base_url(&self) -> String {
+        self.revive_tunnel().await;
         self.base_url.read().await.clone()
     }
 
@@ -212,6 +240,7 @@ impl HttpTransport {
     }
 
     pub async fn url(&self, path: &str) -> String {
+        self.revive_tunnel().await;
         let base = self.base_url.read().await;
         format!("{}{}", base.trim_end_matches('/'), path)
     }

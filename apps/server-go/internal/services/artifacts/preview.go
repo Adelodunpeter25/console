@@ -32,11 +32,11 @@ type previewInput struct {
 
 // NewPreviewTool returns the preview tool bound to opts and the session's
 // desktop browser bridge. When browser is nil (no desktop connected), calls
-// return a clear error telling the model it can still publish with render.
+// return a clear error telling the model it can still publish with createArtifact.
 func NewPreviewTool(opts Options, browser tools.BrowserHandler) tools.Tool {
 	return tools.NewTool(
 		"preview",
-		"Verify an HTML page before calling render: opens it in the desktop browser, optionally clicks/types to test interactivity, and returns a screenshot PNG, measured contentHeight, and any console errors.",
+		"Verify an HTML page before calling createArtifact or updateArtifact: opens it in the desktop browser, optionally clicks/types to test interactivity, and returns a screenshot PNG, measured contentHeight, and any console errors.",
 		tools.TierRead,
 		func(ctx context.Context, in previewInput) (any, error) {
 			return executePreview(ctx, opts, browser, in)

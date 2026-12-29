@@ -12,16 +12,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -37,7 +37,9 @@ import com.console.mobile.ui.components.common.new.PageHeader
 import com.console.mobile.ui.components.common.new.PageHeaderHeight
 import com.console.mobile.ui.components.common.new.ProvideHazeState
 import com.console.mobile.ui.components.common.new.SectionCard
+import com.console.mobile.ui.components.common.new.PendingToggle
 import com.console.mobile.ui.components.common.new.SectionDivider
+import com.console.mobile.ui.components.common.new.ToggleSwitch
 import com.console.mobile.ui.theme.NewTheme
 import dev.chrisbanes.haze.hazeSource
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
@@ -52,13 +54,11 @@ private class ExperimentalFeatures(
     /** Null when the last request left them unclear, or the server is too old to list them. */
     var features by mutableStateOf<List<ExperimentalFeature>?>(null)
     var outdated by mutableStateOf(false)
-    var busy by mutableStateOf(false)
+    var loading by mutableStateOf(false)
     var error by mutableStateOf<String?>(null)
 
-    /** The running request is a change, which a new read must not overtake. */
-    private var changing = false
-
-    /** Counts requests, so a late reply cannot undo a newer one. */
+    /** The one toggle change still running, and any tapped while it ran. */
+    val toggles = PendingToggle()
     private var revision = 0
 
     /** Reads the features, or turns the one called [id] on or off first. */
@@ -66,12 +66,28 @@ private class ExperimentalFeatures(
         id: String? = null,
         enabled: Boolean = false,
     ) {
-        if (changing) return
-        val api = AppContainer.settingsServers.api(serverId) ?: return
+        if (id != null && toggles.pendingId != null) {
+            toggles.begin(id, enabled)
+            // Show the flip at once; its own request re-applies it when it starts.
+            features = features?.map { if (it.id == id) it.copy(enabled = enabled) else it }
+            return
+        }
+        if (id == null && toggles.pendingId != null) return
+        toggles.clear()
+        if (id != null) toggles.begin(id, enabled)
+        val api = AppContainer.settingsServers.api(serverId)
+        if (api == null) {
+            loading = false
+            error = "That server is no longer saved."
+            return
+        }
         val asked = ++revision
-        busy = true
-        changing = id != null
+        loading = true
         error = null
+        // Flip the tapped row now; the answer below replaces the list, or a failed read reverts it.
+        if (id != null) {
+            features = features?.map { if (it.id == id) it.copy(enabled = enabled) else it }
+        }
         AppContainer.actionScope.launch {
             var failed: String? = null
 
@@ -93,11 +109,52 @@ private class ExperimentalFeatures(
             outdated = answer.isSuccess && features == null
             // Saved after all, so there is nothing to report.
             error = failed.takeUnless { features.orEmpty().any { it.id == id && it.enabled == enabled } }
-            busy = false
-            changing = false
+            loading = false
+            // A toggle tapped while this one ran goes next.
+            toggles.finish()?.let { (nextId, nextEnabled) -> startChange(nextId, nextEnabled) } ?: toggles.clear()
+        }
+    }
+
+    /** Start a queued toggle change; its row already shows the flipped value. */
+    private fun startChange(
+        id: String,
+        enabled: Boolean,
+    ) {
+        val api = AppContainer.settingsServers.api(serverId)
+        if (api == null) {
+            loading = false
+            toggles.clear()
+            error = "That server is no longer saved."
+            return
+        }
+        val asked = ++revision
+        loading = true
+        error = null
+        AppContainer.actionScope.launch {
+            var failed: String? = null
+
+            suspend fun attempt(send: suspend () -> List<ExperimentalFeature>?): Result<List<ExperimentalFeature>?> =
+                try {
+                    Result.success(send())
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    if (failed == null) failed = e.message ?: "Could not reach the server."
+                    Result.failure(e)
+                }
+
+            var answer = attempt { api.setExperimentalFeature(id, enabled) }
+            if (answer.isFailure) answer = attempt { api.experimentalFeatures() }
+            if (asked != revision) return@launch
+            features = answer.getOrNull()
+            outdated = answer.isSuccess && features == null
+            error = failed.takeUnless { features.orEmpty().any { it.id == id && it.enabled == enabled } }
+            loading = false
+            toggles.finish()?.let { (nextId, nextEnabled) -> startChange(nextId, nextEnabled) } ?: toggles.clear()
         }
     }
 }
+
 
 private val featuresByServer = mutableMapOf<String, ExperimentalFeatures>()
 
@@ -127,6 +184,30 @@ fun ExperimentalSettings(onBack: () -> Unit) {
                         fontSize = 14.sp,
                         modifier = Modifier.padding(horizontal = 12.dp).padding(top = 8.dp),
                     )
+                    var showSaved by remember { mutableStateOf(AppContainer.preferencesStore.showSavedCopies) }
+                    Text(
+                        "This device",
+                        color = NewTheme.TextSecondary,
+                        fontSize = 13.sp,
+                        modifier = Modifier.padding(horizontal = 12.dp).padding(top = 16.dp),
+                    )
+                    SectionCard {
+                        FeatureRow(
+                            feature =
+                                ExperimentalFeature(
+                                    id = "showSavedCopies",
+                                    name = "Keep copies of chats on this device",
+                                    description = "Keeps the chat lists and opened chats on this device so they show instantly and only changes download. While off nothing is kept between launches, and reopening a chat this session still downloads only what changed.",
+                                    enabled = showSaved,
+                                ),
+                            pending = false,
+                            onEnabled = {
+                                AppContainer.preferencesStore.showSavedCopies = it
+                                showSaved = it
+                                if (!it) AppContainer.savedCopies.clearCopies()
+                            },
+                        )
+                    }
                     state?.error?.let { Banner(it, modifier = Modifier.padding(top = 16.dp)) }
                     val features = state?.features
                     if (features != null) {
@@ -134,16 +215,18 @@ fun ExperimentalSettings(onBack: () -> Unit) {
                             features.forEachIndexed { index, feature ->
                                 FeatureRow(
                                     feature = feature,
-                                    busy = state.busy,
+                                    pending = state.toggles.isPending(feature.id),
                                     onEnabled = { state.request(feature.id, it) },
                                 )
                                 if (index < features.lastIndex) SectionDivider()
                             }
                         }
-                    } else if (state?.busy == true) {
+                    } else if (state?.loading == true) {
                         LoadingState("Loading features…")
                     } else if (state?.outdated == true) {
                         EmptyView(title = "Update this server to use experimental features")
+                    } else if (state == null) {
+                        EmptyView(title = "Add a server to use experimental features")
                     }
                 }
                 PageHeader(
@@ -160,7 +243,7 @@ fun ExperimentalSettings(onBack: () -> Unit) {
 @Composable
 private fun FeatureRow(
     feature: ExperimentalFeature,
-    busy: Boolean,
+    pending: Boolean,
     onEnabled: (Boolean) -> Unit,
 ) {
     Row(
@@ -168,7 +251,7 @@ private fun FeatureRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Column(modifier = Modifier.weight(1f)) {
+        Column(modifier = Modifier.weight(1f).alpha(if (pending) 0.5f else 1f)) {
             Text(feature.name, color = NewTheme.TextPrimary, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
                 feature.description,
@@ -177,16 +260,6 @@ private fun FeatureRow(
                 modifier = Modifier.padding(top = 2.dp),
             )
         }
-        Switch(
-            checked = feature.enabled,
-            onCheckedChange = onEnabled,
-            enabled = !busy,
-            thumbContent =
-                if (feature.enabled) {
-                    { Icon(TablerIcons.Outline.Check, contentDescription = null, modifier = Modifier.size(SwitchDefaults.IconSize)) }
-                } else {
-                    null
-                },
-        )
+        ToggleSwitch(checked = feature.enabled, pending = pending, onCheckedChange = onEnabled)
     }
 }

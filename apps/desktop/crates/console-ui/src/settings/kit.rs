@@ -2,13 +2,14 @@
 //! cards of rows, and the few controls that sit in them.
 
 use crate::primitives::icons::{IconName, app_icon};
+use crate::primitives::motion;
 use crate::theme::Theme;
 use gpui::prelude::FluentBuilder;
 use gpui::{
     AnyElement, App, Div, ElementId, FontWeight, Hsla, InteractiveElement, IntoElement,
-    MouseButton, ParentElement, SharedString, Stateful, Styled, Window, div, px,
+    MouseButton, ParentElement, SharedString, Stateful, StatefulInteractiveElement, Styled, Window,
+    div, px,
 };
-
 /// A page's column, starting with its title, one line about it and its main action.
 pub fn page(
     theme: &Theme,
@@ -307,6 +308,41 @@ pub fn switch(theme: &Theme, on: bool) -> Div {
         .when(on, |el| el.justify_end().bg(theme.success))
         .when(!on, |el| el.bg(theme.border_strong))
         .child(div().size(px(14.0)).rounded_full().bg(theme.text))
+}
+
+/// A switch row: the label dims while its own change is running and its
+/// switch is replaced by a spinner, while every other row stays live.
+pub fn toggle_switch(
+    theme: &Theme,
+    on: bool,
+    pending: bool,
+    id: impl Into<ElementId>,
+    on_toggle: impl Fn(&mut Window, &mut App) + 'static,
+) -> Div {
+    // The fixed width reserves the spinner space, so the row does not jump when it appears.
+    div()
+        .flex_none()
+        .w(px(54.0))
+        .flex()
+        .items_center()
+        .justify_end()
+        .gap(px(8.0))
+        .when(pending, |el| {
+            el.child(motion::spin(
+                IconName::LoaderCircle,
+                14.0,
+                theme.text_secondary,
+            ))
+        })
+        .child(
+            switch(theme, on)
+                .id(id)
+                .when(!pending, |el| {
+                    el.cursor_pointer()
+                        .on_click(move |_, window, cx| on_toggle(window, cx))
+                })
+                .when(pending, |el| el.opacity(0.5)),
+        )
 }
 
 pub fn input_box(theme: &Theme, input: impl IntoElement) -> Div {

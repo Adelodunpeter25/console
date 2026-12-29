@@ -73,6 +73,7 @@ console-server-*
 
 # `make build-server` output & source maps (root-level byproducts)
 /console
+/console-box-exec
 /console.exe
 *.js.map
 # Local Sentry build config (DSNs are not source)

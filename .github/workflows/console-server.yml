@@ -108,6 +108,15 @@ jobs:
           -X github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport.release=console-server@${CONSOLE_BUILD_NUMBER}"
           -o ../../${{ matrix.bin }} ./cmd/console
 
+      # Tiny Linux Landlock helper re-execed per boxed command; kept separate so
+      # boxed spawns cost ~1ms instead of booting the 61MB multi-call binary.
+      - name: Build box-exec helper (Linux only)
+        if: matrix.goos == 'linux'
+        shell: bash
+        env:
+          CGO_ENABLED: "0"
+        run: go -C apps/server-go build -trimpath -ldflags="-s -w" -o ../../console-box-exec-${{ matrix.os-suffix }} ./cmd/boxexec
+
       # Stage the native sidecars dlopened at runtime: fff (file search)
       # ships as a raw file, the cua driver (computer-use) inside a .tgz.
       # The fetch scripts only cover the runner's own platform, so both are
@@ -150,6 +159,14 @@ jobs:
             ${{ matrix.lib-asset }}
             ${{ matrix.cua-asset }}
             ${{ matrix.voxl-asset }}
+          if-no-files-found: error
+
+      - name: Upload box-exec helper (Linux only)
+        if: matrix.goos == 'linux'
+        uses: actions/upload-artifact@v7
+        with:
+          name: console-${{ matrix.os-suffix }}
+          path: console-box-exec-${{ matrix.os-suffix }}
           if-no-files-found: error
 
   # Manual runs only ("Run workflow"); pushes skip these.
@@ -332,7 +349,7 @@ jobs:
           if (( ${#bins[@]} == 6 )); then
             echo "${{ github.sha }}" > console-server.commit
           fi
-          files=(console-linux-* console-macos-* console-windows-* libfff_c-* libcua_driver_sdk-* cua_driver_sdk-* libvoxl-*)
+          files=(console-linux-* console-macos-* console-windows-* console-box-exec-* libfff_c-* libcua_driver_sdk-* cua_driver_sdk-* libvoxl-*)
           sha256sum "${files[@]}" > ../built.sha256
           curl -fsSL --retry 5 --retry-all-errors "$RELEASE_URL/console-server.sha256" -o ../previous.sha256
           awk '!seen[$2]++' ../built.sha256 ../previous.sha256 > console-server.sha256
@@ -351,7 +368,7 @@ jobs:
           cd dist
           shopt -s nullglob
           files=(console-server*.commit console-server.sha256
-                 console-linux-* console-macos-* console-windows-*
+                 console-linux-* console-macos-* console-windows-* console-box-exec-*
                  libfff_c-* libcua_driver_sdk-* cua_driver_sdk-* libvoxl-*)
           gh release view console-server >/dev/null 2>&1 || \
             gh release create console-server --title "console-server (latest)" --notes ""

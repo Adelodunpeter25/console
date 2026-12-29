@@ -56,6 +56,7 @@ mod page_title;
 pub mod server_auth_store;
 pub mod sse_reader;
 pub mod step_text;
+pub mod sync_log;
 pub mod wake;
 
 pub use desktop_paths::{

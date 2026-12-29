@@ -22,8 +22,8 @@ on:
     branches: [main]
     paths:
       - "apps/android/**"
-      - "apps/desktop/crates/**"
-      - "apps/desktop/Cargo.lock"
+      - "apps/desktop/crates/console-shared/**"
+      - "apps/desktop/crates/console-iroh/**"
       - "proto/**"
       - "rust-toolchain.toml"
       - ".github/workflows/console-android.yml"

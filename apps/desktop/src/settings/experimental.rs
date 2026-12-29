@@ -11,13 +11,16 @@ use gpui::{App, Context, IntoElement, Window};
 
 use crate::settings_window::SettingsWindow;
 
+const SAVED_COPIES: &str = "showSavedCopies";
+
 #[derive(Default)]
 pub struct ExperimentalTabState {
     features: Option<Vec<ExperimentalFeature>>,
     /// The client the list came from, so a change cannot reach another server.
     client: Option<ConsoleClient>,
     loading: bool,
-    saving: bool,
+    /// The one toggle change still running, and any tapped while it ran.
+    toggles: console_ui::settings::PendingToggle,
     error: Option<String>,
     /// Tells a reply that is still wanted from one that came too late.
     revision: u64,
@@ -33,7 +36,7 @@ impl ExperimentalTabState {
     }
 
     pub fn fetch(&mut self, client: ConsoleClient, cx: &mut Context<SettingsWindow>) {
-        if self.saving {
+        if self.toggles.pending.is_some() {
             return;
         }
         self.error = None;
@@ -41,15 +44,24 @@ impl ExperimentalTabState {
     }
 
     fn toggle(&mut self, id: String, enabled: bool, cx: &mut Context<SettingsWindow>) {
-        let Some(client) = self.client.clone().filter(|_| !self.saving) else {
+        if id == SAVED_COPIES {
+            crate::persistence::cache::set_shows_saved_copies(enabled);
+            cx.notify();
+            return;
+        }
+        let Some(client) = self.client.clone() else {
             return;
         };
+        // Flip the tapped row now; the answer below replaces the list, or a failed read reverts it.
         for feature in self.features.iter_mut().flatten() {
             if feature.id == id {
                 feature.enabled = enabled;
             }
         }
-        self.saving = true;
+        if self.toggles.begin(id.clone(), enabled).is_none() {
+            cx.notify();
+            return;
+        }
         self.error = None;
         self.request(client, Some((id, enabled)), cx);
     }
@@ -87,7 +99,7 @@ impl ExperimentalTabState {
                     return;
                 }
                 state.loading = false;
-                state.saving = false;
+                state.toggles.pending = None;
                 state.error = error;
                 match answer {
                     Ok(features) => {
@@ -108,6 +120,9 @@ impl ExperimentalTabState {
                     }
                 }
                 cx.notify();
+                if let Some((next_id, next_enabled)) = state.toggles.finish() {
+                    state.toggle(next_id, next_enabled, cx);
+                }
             });
         })
         .detach();
@@ -117,7 +132,14 @@ impl ExperimentalTabState {
         let entity = cx.entity();
         ExperimentalPage {
             features: self.features.clone(),
+            device_features: vec![ExperimentalFeature {
+                id: SAVED_COPIES.to_string(),
+                name: "Keep copies of chats on this device".to_string(),
+                description: "Keeps the chat lists and opened chats on this device so they show instantly and only changes download. While off nothing is kept between launches, and reopening a chat this session still downloads only what changed.".to_string(),
+                enabled: crate::persistence::cache::shows_saved_copies(),
+            }],
             loading: self.loading || self.client.is_none(),
+            pending: self.toggles.pending.clone(),
             error: self.error.clone(),
             on_toggle: Rc::new(
                 move |id: String, enabled: bool, _: &mut Window, cx: &mut App| {

@@ -16,6 +16,22 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/sysproc"
 )
 
+// captureBufPool reuses the 32 KiB drain buffers allocated per stream per
+// command. Agent tools spawn constantly; pooling removes two large
+// allocations (stdout+stderr) from every call. Buffers are reset to full
+// length on Get and returned on every exit path of the drain loops.
+var captureBufPool = sync.Pool{New: func() any { b := make([]byte, 32*1024); return &b }}
+
+func getCaptureBuf() []byte {
+	b := captureBufPool.Get().(*[]byte)
+	if len(*b) != 32*1024 {
+		*b = make([]byte, 32*1024)
+	}
+	return *b
+}
+
+func putCaptureBuf(b []byte) { captureBufPool.Put(&b) }
+
 const bashCaptureDefaultMaxBytes = 10 * 1024 * 1024
 
 // SpawnCaptureOptions configures one synchronous command run.
@@ -44,7 +60,8 @@ type SpawnCaptureResult struct {
 // pipe and unblocks Read with EOF — not via a cancellation channel here.
 func readCapped(r io.Reader, maxBytes int) (output string, truncated bool) {
 	decoder := newUTF8Decoder()
-	buf := make([]byte, 32*1024)
+	buf := getCaptureBuf()
+	defer putCaptureBuf(buf)
 	var out strings.Builder
 	total := 0
 	for {

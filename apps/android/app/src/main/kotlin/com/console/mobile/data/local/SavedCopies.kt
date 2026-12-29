@@ -9,6 +9,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 
 /** Composer text the server has not confirmed yet. */
@@ -44,11 +45,20 @@ class SavedLists(
  */
 class SavedCopies(
     context: Context,
+    /** False while copies are turned off: nothing is written to or read from disk. */
+    private val keepCopies: () -> Boolean = { true },
 ) {
     private val root = File(context.noBackupFilesDir, "saved")
     private val drafts = File(root, "drafts")
     private val files = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
     private val scope = CoroutineScope(SupervisorJob() + files)
+
+    /** Chats opened this session, keyed by server and session id. Kept either
+     *  way so reopening a chat still downloads only what changed; only the
+     *  copy on disk waits for [keepCopies]. Least recently saved is dropped
+     *  past the same limits as the files. */
+    private val memoryChats = ConcurrentHashMap<Pair<String, String>, SavedReply>()
+    private val memoryOrder = ArrayDeque<Pair<String, String>>()
 
     private fun name(id: String): String = id.replace(Regex("[^A-Za-z0-9_-]"), "_")
 
@@ -64,15 +74,22 @@ class SavedCopies(
     fun saveSessionList(
         serverId: String,
         raw: String,
-    ) = inBackground { write(File(serverDir(serverId), "sessions.json"), raw.toByteArray()) }
+    ) {
+        if (!keepCopies()) return
+        inBackground { write(File(serverDir(serverId), "sessions.json"), raw.toByteArray()) }
+    }
 
     fun saveProjects(
         serverId: String,
         raw: String,
-    ) = inBackground { write(File(serverDir(serverId), "projects.json"), raw.toByteArray()) }
+    ) {
+        if (!keepCopies()) return
+        inBackground { write(File(serverDir(serverId), "projects.json"), raw.toByteArray()) }
+    }
 
     suspend fun readLists(serverId: String): SavedLists =
         withContext(files) {
+            if (!keepCopies()) return@withContext SavedLists(null, null)
             SavedLists(
                 sessions = read(File(serverDir(serverId), "sessions.json"))?.toString(Charsets.UTF_8),
                 projects = read(File(serverDir(serverId), "projects.json"))?.toString(Charsets.UTF_8),
@@ -84,33 +101,49 @@ class SavedCopies(
         sessionId: String,
         contentType: String,
         bytes: ByteArray,
-    ) = inBackground {
-        val (proto, json) = chatFiles(serverId, sessionId)
+    ) {
         if (bytes.size > MAX_CHAT_BYTES) {
-            proto.delete()
-            json.delete()
-            return@inBackground
+            forgetMemoryChat(serverId, sessionId)
+            if (!keepCopies()) return
+            inBackground {
+                val (proto, json) = chatFiles(serverId, sessionId)
+                proto.delete()
+                json.delete()
+            }
+            return
         }
-        val isProto = contentType.startsWith(PROTO_TYPE)
-        write(if (isProto) proto else json, bytes)
-        if (isProto) json.delete() else proto.delete()
-        trimChats()
+        rememberChat(serverId, sessionId, SavedReply(contentType, bytes))
+        if (!keepCopies()) return
+        inBackground {
+            val (proto, json) = chatFiles(serverId, sessionId)
+            val isProto = contentType.startsWith(PROTO_TYPE)
+            write(if (isProto) proto else json, bytes)
+            if (isProto) json.delete() else proto.delete()
+            trimChats()
+        }
     }
 
     suspend fun readChat(
         serverId: String,
         sessionId: String,
-    ): SavedReply? =
-        withContext(files) {
+    ): SavedReply? {
+        memoryChats[serverId to sessionId]?.let { return it }
+        if (!keepCopies()) return null
+        return withContext(files) {
             val file = chatFiles(serverId, sessionId).firstOrNull { it.exists() } ?: return@withContext null
             val bytes = read(file) ?: return@withContext null
             // Trimming drops the chats not opened for longest.
             file.setLastModified(System.currentTimeMillis())
-            SavedReply(if (file.name.endsWith(PROTO)) PROTO_TYPE else "application/json", bytes)
+            val reply = SavedReply(if (file.name.endsWith(PROTO)) PROTO_TYPE else "application/json", bytes)
+            rememberChat(serverId, sessionId, reply)
+            reply
         }
+    }
 
     /** A chat is gone for good: its copy and draft go with it. */
-    fun forgetChat(sessionId: String) =
+    fun forgetChat(sessionId: String) {
+        memoryChats.keys.removeIf { it.second == sessionId }
+        synchronized(memoryOrder) { memoryOrder.removeAll { it.second == sessionId } }
         inBackground {
             root.listFiles().orEmpty().filter { it.name.startsWith("server-") }.forEach { dir ->
                 File(dir, "chats/" + name(sessionId) + PROTO).delete()
@@ -118,14 +151,58 @@ class SavedCopies(
             }
             draftFile(sessionId).delete()
         }
+    }
 
-    fun forgetServer(serverId: String) =
+    fun forgetServer(serverId: String) {
+        memoryChats.keys.removeIf { it.first == serverId }
+        synchronized(memoryOrder) { memoryOrder.removeAll { it.first == serverId } }
         inBackground {
             serverDir(serverId).deleteRecursively()
             drafts.listFiles().orEmpty().forEach { if (readDraftFile(it)?.serverId == serverId) it.delete() }
         }
+    }
 
-    fun clear() = inBackground { root.deleteRecursively() }
+    fun clear() {
+        memoryChats.clear()
+        synchronized(memoryOrder) { memoryOrder.clear() }
+        inBackground { root.deleteRecursively() }
+    }
+
+    /** Copies were just turned off: drop every saved list and chat from disk.
+     *  Drafts stay, and what is in memory stays for this session's delta. */
+    fun clearCopies() =
+        inBackground {
+            root.listFiles().orEmpty().filter { it.name.startsWith("server-") }.forEach { dir ->
+                dir.deleteRecursively()
+            }
+        }
+
+    private fun rememberChat(
+        serverId: String,
+        sessionId: String,
+        reply: SavedReply,
+    ) {
+        val key = serverId to sessionId
+        memoryChats[key] = reply
+        synchronized(memoryOrder) {
+            memoryOrder.remove(key)
+            memoryOrder.addLast(key)
+            var total = memoryChats.values.sumOf { it.bytes.size.toLong() }
+            while (memoryOrder.size > MAX_CHATS || total > MAX_TOTAL_BYTES) {
+                val oldest = memoryOrder.removeFirst()
+                total -= memoryChats.remove(oldest)?.bytes?.size?.toLong() ?: 0L
+            }
+        }
+    }
+
+    private fun forgetMemoryChat(
+        serverId: String,
+        sessionId: String,
+    ) {
+        val key = serverId to sessionId
+        memoryChats.remove(key)
+        synchronized(memoryOrder) { memoryOrder.remove(key) }
+    }
 
     fun saveDraft(
         key: String,

@@ -92,6 +92,7 @@ web-build:
 build-server:
 ifeq ($(IS_WINDOWS),)
 	go -C apps/server-go build -ldflags="-s -w" -trimpath -o ../../console ./cmd/console
+	CGO_ENABLED=0 go -C apps/server-go build -ldflags="-s -w" -trimpath -o ../../console-box-exec ./cmd/boxexec
 else
 	go -C apps/server-go build -ldflags="-s -w" -trimpath -o ../../console$(EXEEXT) ./cmd/console
 endif
@@ -119,6 +120,7 @@ install: build-server
 		"$(INSTALL_DIR)/console$(EXEEXT)" stop; \
 	fi; \
 	mv ./console$(EXEEXT) "$(INSTALL_DIR)/console$(EXEEXT)"; \
+	if [ -x ./console-box-exec ]; then mv ./console-box-exec "$(INSTALL_DIR)/console-box-exec"; fi; \
 	touch "$(INSTALL_DIR)/.console-pinned"; \
 	echo "Installed $(INSTALL_DIR)/console$(EXEEXT) (auto-update paused; 'console upgrade' resumes it)"; \
 	if [ "$$was_running" = "1" ]; then \

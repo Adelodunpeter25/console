@@ -18,6 +18,7 @@ pub mod prompts_page;
 pub mod providers_page;
 pub mod settings_shell;
 pub mod stt_section;
+pub mod toggle;
 pub mod updates_page;
 pub mod usage_page;
 pub mod usage_stats_view;
@@ -39,6 +40,7 @@ pub use prompts_page::*;
 pub use providers_page::*;
 pub use settings_shell::*;
 pub use stt_section::*;
+pub use toggle::*;
 pub use updates_page::*;
 pub use usage_page::*;
 

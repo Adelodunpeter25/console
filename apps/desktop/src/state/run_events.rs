@@ -471,6 +471,11 @@ impl ConsoleDesktopApp {
                         t.finish_streaming(cx);
                     });
                 }
+                // As on SessionEnd: a run that fails in front of the user was
+                // seen failing, so it must not light up unread either.
+                if pane_shows_run && self.is_window_active {
+                    self.schedule_read_after_finish(run_session_id, cx);
+                }
                 let message = error.message.trim();
                 if !message.is_empty() {
                     self.set_error_for_session(

@@ -68,7 +68,6 @@ func validatePage(opts Options, pathArg, htmlArg string) (absPath string, html s
 }
 
 // resolveWorkspacePath resolves a tool input path against the session cwd.
-
 func resolveWorkspacePath(cwd, p string) string {
 	p = fs.ResolvePath(p)
 	if filepath.IsAbs(p) {

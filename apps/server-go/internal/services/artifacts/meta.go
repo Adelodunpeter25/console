@@ -11,11 +11,16 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/tools"
 )
+
+// storeMu serializes artifact writes: slug allocation on create and the
+// read-modify-write of an update. Writes are rare, so one lock is enough.
+var storeMu sync.Mutex
 
 // Revision is one published state of an artifact.
 type Revision struct {

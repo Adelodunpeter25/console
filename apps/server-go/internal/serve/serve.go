@@ -217,6 +217,15 @@ func Run() error {
 	// sync.Once and would miss anything set later.
 	utils.ApplyEnvFile()
 
+	// Repair a stale daemon PATH (e.g. launched before mise/nvm was
+	// activated) from the user's login-interactive shell, PATH only. Every
+	// spawn path derives env from os.Environ(), so this one Setenv fixes
+	// agent bash, background jobs, project scripts, and the PTY base env
+	// alike. Before the first terminal spawn and before gitconfig below,
+	// for the same PtyManager-cache reason as ApplyEnvFile. Best-effort:
+	// any harvest failure keeps the inherited PATH.
+	utils.ResolveLoginPath()
+
 	// Teach git about the GitHub credential helper before anything can spawn:
 	// PtyManager caches os.Environ() in a sync.Once on first use, so a
 	// Setenv after the first terminal spawn would silently miss every shell.

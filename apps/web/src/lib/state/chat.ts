@@ -112,7 +112,6 @@ export class ChatController {
 	/** The saved copy of a finished run is being fetched, so its last messages need no reload. */
 	#settling = false;
 	#loaded = false;
-	#visible = true;
 	#changesPartial = false;
 	/** Questions answered from here, which a page read just before may still hold. */
 	readonly #answered = new Set<string>();
@@ -338,12 +337,6 @@ export class ChatController {
 		if (card) this.composer.restore(card);
 	}
 
-	/** Whether the user can see the chat; seeing it marks it as read. */
-	setVisible(visible: boolean) {
-		this.#visible = visible;
-		if (visible) this.#reportRead(false);
-	}
-
 	/** Stops following the chat. The run goes on at the server. */
 	close() {
 		if (this.#closed.signal.aborted) return;
@@ -470,6 +463,10 @@ export class ChatController {
 		this.#sessions.upsert(page.header);
 		this.settings.apply(page.header);
 		this.#transcript.setPage(page);
+		// A fresh page landing is seeing the newest state -
+		// returning to the tab refreshes exactly this way. Report from the
+		// header itself, not the list row it just replaced.
+		if (page.header.unread && page.header.status !== "working") this.#reportRead(true);
 	}
 
 	#loadContext() {
@@ -644,6 +641,9 @@ export class ChatController {
 			this.#finish();
 			this.#sessions.upsert(page.header);
 			this.settings.apply(page.header);
+			// The sessionEnd timer covers the streamed path; this covers endings
+			// that never delivered one to this client.
+			if (page.header.unread && page.header.status !== "working") this.#reportRead(true);
 			if (!this.#transcript.adopt(page)) {
 				const full = await this.#page(PAGE_TURNS);
 				if (!isCurrent()) return;
@@ -845,14 +845,24 @@ export class ChatController {
 	/** Clears the unread mark on every device. `force` skips asking whether there is one. */
 	#reportRead(force: boolean) {
 		const item = this.#sessions.find(this.sessionId);
-		if (!this.#visible || this.#isClosed) return;
+		if (typeof document !== "undefined" && document.hidden) return;
+		if (this.#isClosed) return;
 		if (!force && !(item && needsReadReport(item))) return;
 		const isOver = item?.status === "needs_attention" && !this.#isRunning && !this.#question.get();
+		const before = item ? { unread: item.unread, status: item.status } : undefined;
 		this.#sessions.patch(this.sessionId, { unread: false, ...(isOver && { status: "done" }) });
 		this.#client.sessions.markRead(this.sessionId).then(
 			(header) => header && this.#sessions.upsert(header),
-			// The mark then goes with the next list.
-			() => {},
+			// Put the dot back: cleared locally, the needs-report gate would
+			// block the next return from retrying, and no list reload reports.
+			() => {
+				if (!before) return;
+				const now = this.#sessions.find(this.sessionId);
+				this.#sessions.patch(this.sessionId, {
+					unread: before.unread,
+					...(isOver && now?.status === "done" && { status: before.status }),
+				});
+			},
 		);
 	}
 }

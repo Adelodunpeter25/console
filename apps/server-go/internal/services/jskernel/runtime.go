@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/MoeForge/moejs"
+	moejsEngine "github.com/MoeForge/moejs/engine"
 	"github.com/MoeForge/moejs/eventloop"
 )
 
@@ -78,7 +79,8 @@ type rawValueKey struct{}
 
 // WithRawValue asks the kernel evaluated under ctx for its final value itself.
 // Text written for a model cannot be turned back into it: [] and "[]" look the
-// same. An evaluation that printed or produced images still returns parts.
+// same. An evaluation that printed output still returns parts; image shapes
+// in the value ride along raw, and the caller records them as media.
 func WithRawValue(ctx context.Context) context.Context {
 	return context.WithValue(ctx, rawValueKey{}, true)
 }
@@ -341,6 +343,21 @@ func (r *Runtime) RunInitScript(code string) error {
 func (r *Runtime) print(realm *moejs.Realm, this moejs.Value, args []moejs.Value) (moejs.Value, error) {
 	parts := make([]string, 0, len(args))
 	for _, arg := range args {
+		// Scalar fast path: print mostly narrates strings and numbers,
+		// which need no ToGo walk. Rendering matches the ToGo path below.
+		switch arg.Type() {
+		case moejsEngine.TypeString:
+			parts = append(parts, arg.AsString().GoString())
+			continue
+		case moejsEngine.TypeNull:
+			parts = append(parts, "null")
+			continue
+		case moejsEngine.TypeNumber, moejsEngine.TypeBoolean:
+			if raw, err := r.rt.AppendJSON(nil, arg); err == nil {
+				parts = append(parts, string(raw))
+				continue
+			}
+		}
 		val, err := r.rt.ToGo(arg)
 		if err != nil {
 			parts = append(parts, fmt.Sprint(arg))
@@ -954,8 +971,8 @@ func (r *Runtime) Eval(ctx context.Context, code string, timeout time.Duration) 
 	if completionErr != nil {
 		return nil, r.failure("JavaScript error: %s", jsErrorText(completionErr))
 	}
-	if raw, _ := ctx.Value(rawValueKey{}).(bool); raw && len(r.output) == 0 && len(r.surfaced) == 0 {
-		if value, err := r.rt.ToGo(completion); err == nil && len(findImageShapes(value)) == 0 {
+	if raw, _ := ctx.Value(rawValueKey{}).(bool); raw && len(r.output) == 0 {
+		if value, err := r.rt.ToGo(completion); err == nil && value != nil {
 			return RawValue{Value: value}, nil
 		}
 	}
@@ -1061,6 +1078,32 @@ func (r *Runtime) capText(text string) string {
 // stringifyCompletion renders the completion value as JSON, which is how the
 // model reads structured observations back.
 func (r *Runtime) stringifyCompletion(completion moejs.Value) string {
+	// Fast path: scalars render without a ToGo walk of the value graph.
+	// Strings honor RawStrings; numbers/bools/null go through AppendJSON.
+	// Objects/arrays keep the ToGo path so stripImageData still blanks
+	// base64 image payloads already extracted as parts.
+	switch completion.Type() {
+	case moejsEngine.TypeString:
+		text := completion.AsString().GoString()
+		if r.opts.RawStrings {
+			return text
+		}
+		raw, err := json.Marshal(text)
+		if err != nil {
+			return fmt.Sprintf("[result not shown: could not encode the final value as JSON: %v]", err)
+		}
+		return string(raw)
+	case moejsEngine.TypeNumber, moejsEngine.TypeBoolean, moejsEngine.TypeNull:
+		raw, err := r.rt.AppendJSON(nil, completion)
+		if err != nil {
+			return fmt.Sprintf("[result not shown: could not encode the final value as JSON: %v]", err)
+		}
+		text := string(raw)
+		if text == "null" {
+			return ""
+		}
+		return text
+	}
 	exported, err := r.rt.ToGo(completion)
 	if err != nil {
 		return fmt.Sprintf("[result not shown: could not convert the final value: %v]", err)
@@ -1184,9 +1227,37 @@ func findImageShapes(value any) []imageShape {
 			for _, item := range v {
 				walk(item)
 			}
+		case []map[string]any:
+			for _, item := range v {
+				walk(item)
+			}
 		}
 	}
 	walk(value)
+	return out
+}
+
+// ImagePartsToContentParts extracts the image parts a raw value carries, in
+// the harness part shape media-merging callers expect. A caller that hands a
+// nested kernel raw result back to a script records these as that call's media,
+// so an image in the value still reaches the model even though the script got
+// the value itself. At most max parts are returned; max <= 0 means no cap.
+// Shapes whose data is not valid base64 are skipped, never sent corrupt.
+func ImagePartsToContentParts(value any, max int) []map[string]any {
+	var out []map[string]any
+	for _, shape := range findImageShapes(value) {
+		if max > 0 && len(out) >= max {
+			break
+		}
+		if _, err := base64.StdEncoding.DecodeString(shape.data); err != nil {
+			continue
+		}
+		mimeType := shape.mimeType
+		if mimeType == "" {
+			mimeType = "image/png"
+		}
+		out = append(out, map[string]any{"type": "image", "data": shape.data, "mimeType": mimeType})
+	}
 	return out
 }
 

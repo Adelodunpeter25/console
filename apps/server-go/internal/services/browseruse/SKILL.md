@@ -26,7 +26,11 @@ actions too, since every low-level operation is a method here.
 - Real input: `rightClick`, `drag` (text selection or drag and drop, from a
   locator or `x`/`y` pixels to `toSelector`/`toX`/`toY`), `press({key: "Shift+Tab"})`
   for keys and shortcuts, and `paste({text})` for a real paste event into the
-  focused element. `screenshot({clip: {x, y, width, height}})` captures a region.
+  focused element. `screenshot({clip: {x, y, width, height}})` captures a region;
+  `screenshot({selector})` (or `{ref}`, `{text}`, `{role, name}`, `{handle}`) captures
+  just that element, scrolling it into view first. The capture modes (locator,
+  `clip`, `fullPage`) are mutually exclusive.
+- After a click, `browser.waitFor({stable: true})` waits for the page markup to stop changing; use it instead of fixed sleeps. `click` reports `pageChanged` and notes when nothing changed yet.
 - `browser.waitFor({networkIdle: true})` waits for in-flight requests to
   settle; `{response: "/api/"}` waits for a matching request to complete.
   Both combine with the selector/text/url conditions (all must hold), and
@@ -37,8 +41,17 @@ actions too, since every low-level operation is a method here.
   the user asked for exactly what the dialog confirms; otherwise ask first.
 - `open` and `goto` return the HTTP `status`. A missing page still opens, so
   check for 404 or 500 before trusting what it says.
-- `browser.performance()` reads timing, Web Vitals and slowest resources;
+- To measure load time, call `browser.performance()` rather than timing with `evaluate`; it reads timing, Web Vitals and slowest resources;
   `browser.screenshot({fullPage: true})` captures beyond the viewport.
+  A screenshot returns ONE object `{tabId, url, title, width, height, clip?, image}`
+  where `image` is `{type: "image", data, mimeType}` — make the call the final
+  expression so the picture reaches you, and keep the object in a variable when you
+  need it again: `var shot = browser.screenshot({selector: ".card"})`, then
+  `shot.image`. To show a screenshot to the user, call `showMedia(shot.image)`
+  yourself (add `{title}` as a second argument if you want one); screenshots never
+  display on their own. A `warning` field (and a matching `Note`) means the capture
+  came back tiny or clamped — likely a hidden/template target; retry with a visible
+  selector, ref or handle instead of trusting the picture.
 - `browser.network()` and `browser.console()` read requests and console
   output/errors captured since page load; pass a previous read's `next`
   as `since` to poll incrementally. Failed requests and page errors during
