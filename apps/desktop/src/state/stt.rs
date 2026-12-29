@@ -359,8 +359,7 @@ impl ConsoleDesktopApp {
                                     .stt_recording_started_at
                                     .map(|at| at.elapsed().as_secs() as u32)
                                     .unwrap_or(0);
-                                // The server rejects >4 MB audio; 120s at
-                                // 16 kHz mono 16-bit is ~3.8 MB.
+                                // Stop at the cap; a compressed 120s take is ~0.5 MB.
                                 if u64::from(elapsed) >= crate::recording::MAX_RECORD_SECONDS {
                                     this.stt_recording_secs = elapsed;
                                     this.stop_speech_recording(cx);
@@ -423,7 +422,7 @@ impl ConsoleDesktopApp {
     }
 
     /// Stop the take and transcribe it. The audio never touches disk: it is
-    /// encoded to WAV in memory, sent once, and dropped.
+    /// encoded to Opus in memory, sent once, and dropped.
     fn stop_speech_recording(&mut self, cx: &mut Context<Self>) {
         let Some(recorder) = self.stt_recorder.take() else {
             return;
@@ -433,8 +432,8 @@ impl ConsoleDesktopApp {
         self.stt_recording_started_at = None;
         self.stt_recording_secs = 0;
 
-        let wav = match recorder.stop_into_wav() {
-            Ok(wav) if !wav.is_empty() => wav,
+        let audio = match recorder.stop_into_opus() {
+            Ok(audio) if !audio.is_empty() => audio,
             Ok(_) => {
                 self.set_mic_error(
                     "Nothing was recorded — check the microphone and try again.".to_string(),
@@ -452,7 +451,7 @@ impl ConsoleDesktopApp {
         cx.notify();
         let client = self.client_for_selected_server();
         cx.spawn(async move |entity, cx| {
-            let result = client.stt.transcribe(&wav).await;
+            let result = client.stt.transcribe(&audio).await;
             let _ = cx.update(|cx| {
                 if let Some(app) = entity.upgrade() {
                     app.update(cx, |this, cx| {

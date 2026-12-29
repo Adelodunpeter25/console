@@ -135,14 +135,14 @@ impl SttService {
         }
     }
 
-    /// `POST /api/stt/transcribe` — transcribe one recorded WAV clip. The
+    /// `POST /api/stt/transcribe` — transcribe one recorded Opus clip. The
     /// audio lives only for this request: it is sent once and dropped, and
     /// nothing here retains it.
-    pub async fn transcribe(&self, wav: &[u8]) -> Result<SttTranscript> {
+    pub async fn transcribe(&self, audio: &[u8]) -> Result<SttTranscript> {
         let url = self.transport.url("/api/stt/transcribe?async=1").await;
-        let part = reqwest::multipart::Part::bytes(wav.to_vec())
-            .file_name("dictation.wav")
-            .mime_str("audio/wav")
+        let part = reqwest::multipart::Part::bytes(audio.to_vec())
+            .file_name("dictation.ogg")
+            .mime_str("audio/ogg")
             .context("Unsupported audio type")?;
         let form = reqwest::multipart::Form::new().part("audio", part);
         // The shared headers carry Content-Type: application/json, which

@@ -105,7 +105,7 @@ func (c *Client) TranscribeFile(ctx context.Context, audio []byte, contentType, 
 	}
 	switch creds.Provider {
 	case ProviderGroq:
-		return transcribeGroq(ctx, c.http, c.groqBaseURL, creds.APIKey, audio)
+		return transcribeGroq(ctx, c.http, c.groqBaseURL, creds.APIKey, audio, contentType, filename)
 	case ProviderOpenAI:
 		return transcribeOpenAI(ctx, c.http, c.openaiBaseURL, creds.APIKey, audio, filenameFor(contentType, filename))
 	case ProviderCloudflare:
@@ -154,10 +154,10 @@ func transcribeCloudflare(ctx context.Context, client *http.Client, baseURL, acc
 // transcribeGroq uses the OpenAI-compatible multipart endpoint. A short hint
 // keeps code-editor jargon (file names, CLI flags, library names) in the
 // model's vocabulary without changing what the transcript means.
-func transcribeGroq(ctx context.Context, client *http.Client, baseURL, apiKey string, audio []byte) (string, error) {
+func transcribeGroq(ctx context.Context, client *http.Client, baseURL, apiKey string, audio []byte, contentType, filename string) (string, error) {
 	var body bytes.Buffer
 	writer := multipart.NewWriter(&body)
-	part, err := writer.CreateFormFile("file", "dictation.wav")
+	part, err := writer.CreateFormFile("file", filenameFor(contentType, filename))
 	if err != nil {
 		return "", err
 	}
@@ -209,7 +209,7 @@ func transcribeGroq(ctx context.Context, client *http.Client, baseURL, apiKey st
 
 // filenameFor picks the upload filename for the multipart providers. An
 // explicit client filename wins; otherwise the extension follows the
-// declared content type, defaulting to WAV (the desktop recorder's format).
+// declared content type, defaulting to WAV.
 func filenameFor(contentType, filename string) string {
 	filename = strings.TrimSpace(filename)
 	if filename != "" {
