@@ -302,6 +302,20 @@ func browserCatalog() []browserMethodDef {
 			sample:  `{role: "button", name: "Log in"}`,
 		},
 		{
+			name: "hover", description: "Move the real pointer over one element so CSS :hover styles, menus and tooltips appear.",
+			args: map[string]browserArgSpec{
+				"ref":      arg("string", "ref from the latest browser.snapshot"),
+				"selector": arg("string", "CSS selector, first visible match"),
+				"text":     arg("string", "exact visible text, falling back to substring"),
+				"role":     arg("string", "ARIA role such as button, link or textbox"),
+				"name":     arg("string", "accessible name to go with role"),
+				"handle":   arg("string", "handle from browser.find"),
+				"tabId":    arg("string", "target tab id"),
+			},
+			handler: (*JSRuntime).hover,
+			sample:  `{role: "button", name: "Account"}`,
+		},
+		{
 			name: "type", description: "Clear and fill a text field; submit: true presses Enter.",
 			args: map[string]browserArgSpec{
 				"text":         arg("string", "text to type|required"),
@@ -744,7 +758,7 @@ func traceTarget(req tools.BrowserActionRequest) string {
 	switch req.Action {
 	case "navigate":
 		return req.URL
-	case "click", "type", "snapshot", "get_content", "query", "wait_for", "locate":
+	case "click", "hover", "type", "snapshot", "get_content", "query", "wait_for", "locate":
 		if req.Ref != "" {
 			return req.Ref
 		}
@@ -1188,6 +1202,10 @@ func (r *JSRuntime) click(ctx context.Context, args map[string]any) (any, error)
 	return r.act(ctx, "click", args)
 }
 
+func (r *JSRuntime) hover(ctx context.Context, args map[string]any) (any, error) {
+	return r.act(ctx, "hover", args)
+}
+
 func (r *JSRuntime) typeText(ctx context.Context, args map[string]any) (any, error) {
 	if _, ok := args["text"]; !ok {
 		return nil, jskernel.Errorf("browser.type needs {text} and a target: {ref}, {selector}, {role, name} or {handle}")
@@ -1208,7 +1226,7 @@ func (r *JSRuntime) actionTarget(ctx context.Context, action string, args map[st
 			given = append(given, key)
 		}
 	}
-	if action == "click" {
+	if action == "click" || action == "hover" {
 		if _, ok := args["text"]; ok {
 			given = append(given, "text")
 		}
@@ -1234,7 +1252,7 @@ func (r *JSRuntime) actionTarget(ctx context.Context, action string, args map[st
 	case "text":
 		text := argStringOr(args, "text", "")
 		if strings.TrimSpace(text) == "" {
-			return "", "", "", jskernel.Errorf("browser.click {text} must be a non-empty string")
+			return "", "", "", jskernel.Errorf("browser.%s {text} must be a non-empty string", action)
 		}
 		selector = encodeTextLocator(text)
 	case "role":

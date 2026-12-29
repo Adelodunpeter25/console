@@ -20,6 +20,9 @@ actions too, since every low-level operation is a method here.
   its stringified result (capped at 30k chars). Scripts may use top-level
   `return` and `await`; they are wrapped automatically. Use it to read page
   state no method above can express; prefer the methods above when they can.
+- `browser.hover({role, name})` (or ref, selector, text, handle) moves the real
+  pointer over an element, so CSS `:hover` styles and hover menus show.
+  Snapshot or screenshot afterwards to see what appeared.
 - `browser.waitFor({networkIdle: true})` waits for in-flight requests to
   settle; `{response: "/api/"}` waits for a matching request to complete.
   Both combine with the selector/text/url conditions (all must hold), and
