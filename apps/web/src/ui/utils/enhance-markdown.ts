@@ -1,5 +1,7 @@
 import { mount, unmount } from "svelte";
 import type { Attachment } from "svelte/attachments";
+import { copyText } from "./clipboard.ts";
+import { iconUrl } from "./icon-urls.ts";
 import { faviconHost, faviconUrl } from "$lib/shared/markdown/favicon.ts";
 import { hasValidWebHost, isFileLink, resolveFileLink, stripLineSuffix } from "$lib/shared/markdown/file-links.ts";
 import FileLinkMenu from "../components/FileLinkMenu.svelte";
@@ -66,6 +68,25 @@ export const enhanceMarkdown =
 			);
 		};
 
+		// The copy button of a code block; the check shows for 3 seconds, as on the desktop.
+		const onCopy = async (event: MouseEvent) => {
+			const button = (event.target as HTMLElement).closest<HTMLButtonElement>("[data-copy-code]");
+			const code = button?.closest(".code-block")?.querySelector("pre")?.textContent;
+			if (!button || code === undefined || !(await copyText(code.replace(/\n$/, "")))) return;
+			const glyph = button.querySelector<HTMLElement>(".ui-icon");
+			const was = glyph?.style.getPropertyValue("--icon") ?? "";
+			glyph?.style.setProperty("--icon", `url("${iconUrl("check")}")`);
+			button.title = "Copied!";
+			clearTimeout(Number(button.dataset.timer));
+			button.dataset.timer = String(
+				setTimeout(() => {
+					glyph?.style.setProperty("--icon", was);
+					button.title = "Copy code";
+				}, 3000),
+			);
+		};
+		root.addEventListener("click", onCopy);
+
 		for (const image of root.querySelectorAll<HTMLImageElement>("img[data-local-image]")) {
 			const path = full(image.dataset.localImage ?? "");
 			fs?.imageUrl(path).then(
@@ -98,6 +119,7 @@ export const enhanceMarkdown =
 		}
 
 		return () => {
+			root.removeEventListener("click", onCopy);
 			stale = true;
 			closeMenu();
 			for (const instance of mounted) void unmount(instance);
