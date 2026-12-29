@@ -799,7 +799,7 @@ func splitMedia(content any) (forScript any, media []map[string]any) {
 		case "file":
 			media = append(media, part)
 			files++
-			item = map[string]any{"type": "text", "text": fmt.Sprintf("[%v %v is attached to this result for you to read]", part["mimeType"], part["name"])}
+			item = map[string]any{"type": "text", "text": fmt.Sprintf("[%v %v is attached to this result for you to read; shown to you only, call showMedia to display it to the user]", part["mimeType"], part["name"])}
 		}
 		out = append(out, item)
 	}
@@ -836,6 +836,20 @@ func attachMedia(content, media []map[string]any) []map[string]any {
 		added = append(added, part)
 	}
 	slices.Reverse(added)
+	shown := 0
+	for _, part := range content {
+		if part["type"] == "image" {
+			shown++
+		}
+	}
+	for _, part := range added {
+		if part["type"] == "image" {
+			shown++
+		}
+	}
+	if shown > 0 {
+		content = append(content, map[string]any{"type": "text", "text": "[image(s) shown to you only; the user cannot see them. Call showMedia to display]"})
+	}
 	if omitted := files - maxResultFiles; omitted > 0 {
 		content = append(content, map[string]any{"type": "text", "text": fmt.Sprintf("[%d earlier file(s) not attached; view at most %d per call]", omitted, maxResultFiles)})
 	}

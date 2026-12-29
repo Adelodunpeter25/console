@@ -861,7 +861,13 @@ impl ConsoleDesktopApp {
             .cloned()
             .unwrap_or_default();
         // One-shot: scroll to the revealed row on the next painted frame.
-        let reveal_path = self.file_tree_reveal_path.take();
+        // Kept until the row exists: the tree may still be loading.
+        let reveal_path = self.file_tree_reveal_path.clone().filter(|path| {
+            console_ui::FileTreeView::row_index_for_path(&tree, path, &expanded, "").is_some()
+        });
+        if reveal_path.is_some() {
+            self.file_tree_reveal_path = None;
+        }
         let entity = cx.entity().downgrade();
         let entity_for_select = entity.clone();
         let on_toggle_folder: Rc<dyn Fn(String, &mut Window, &mut App)> = {

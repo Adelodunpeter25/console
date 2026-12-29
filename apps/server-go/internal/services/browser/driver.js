@@ -1186,6 +1186,7 @@
     if (op === 'hover') {
       const { hit, x, y } = scrollAndHit(el);
       if (!covers(el, hit)) throw new Error('Could not hover ' + label + ': ' + hitError(el, hit));
+      if (req.point) return JSON.stringify({ label, x, y });
       const win = (el.ownerDocument && el.ownerDocument.defaultView) || window;
       const base = { bubbles: true, cancelable: true, composed: true, clientX: x, clientY: y };
       el.dispatchEvent(new win.MouseEvent('mouseover', base));

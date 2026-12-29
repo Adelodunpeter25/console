@@ -347,17 +347,18 @@ fun applyChatEvent(
 
         "queueUpdated" -> {
             val queued =
-                (event.queuedPrompts?.firstOrNull() ?: event.queuedPrompt)?.let {
-                    runCatching { queuedPromptJson.fromJson(it.toString()) }.getOrNull()
-                }
+                (event.queuedPrompts?.mapNotNull { runCatching { queuedPromptJson.fromJson(it.toString()) }.getOrNull() }
+                    ?: event.queuedPrompt?.let { listOfNotNull(runCatching { queuedPromptJson.fromJson(it.toString()) }.getOrNull()) })
+                    ?: emptyList()
             // A queued, edited, deleted or cleared queue is the server's list.
-            if (!event.drained) return session.copy(queuedPrompt = queued)
+            if (!event.drained) return session.copy(queuedPrompts = queued)
             // Drained: the front prompt just started running as the next turn on
             // this same stream (a steer, or a queued prompt the settle drained).
-            // The card is gone and the chat keeps working until that turn's
-            // turnStart paints its bubble, so running must stay true — the
-            // stream still has events to deliver.
-            session.copy(queuedPrompt = null, running = true)
+            // That card is gone, but the rest of the queue is still staged behind
+            // it. The chat keeps working until that turn's turnStart paints its
+            // bubble, so running must stay true — the stream still has events
+            // to deliver.
+            session.copy(queuedPrompts = queued, running = true)
         }
 
         "subagentStart" -> {
@@ -612,6 +613,6 @@ fun toChatSnapshot(session: ChatSessionState): ChatSnapshot {
         subagents = session.subagents,
         backgroundWork = session.backgroundWork,
         running = session.running,
-        queuedPrompt = session.queuedPrompt,
+        queuedPrompts = session.queuedPrompts,
     )
 }

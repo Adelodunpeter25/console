@@ -5,6 +5,7 @@ use gpui::{
     Animation, AnimationExt, AnyElement, App, ElementId, IntoElement, WeakEntity, div, prelude::*,
     px,
 };
+use std::collections::HashMap;
 use std::time::Duration;
 
 use crate::chat::message_bubble::{AssistantMessageBubble, UserMessageBubble};
@@ -347,46 +348,6 @@ fn render_run_block(
     live: bool,
     cx: &App,
 ) -> AnyElement {
-    #[expect(clippy::needless_collect)]
-    let visuals: Vec<_> = block
-        .events
-        .iter()
-        .filter_map(|event| match event {
-            ActivityEvent::ToolCall(entry) => entry
-                .result
-                .as_ref()
-                .and_then(|result| result.visual.clone())
-                .map(|visual| (entry.call.id.clone(), visual)),
-            _ => None,
-        })
-        .collect();
-    #[expect(clippy::needless_collect)]
-    let htmls: Vec<_> = block
-        .events
-        .iter()
-        .filter_map(|event| match event {
-            ActivityEvent::ToolCall(entry) => entry
-                .result
-                .as_ref()
-                .and_then(|result| result.html.clone())
-                .map(|html| (entry.call.id.clone(), html)),
-            _ => None,
-        })
-        .collect();
-    #[expect(clippy::needless_collect)]
-    let mcp_apps: Vec<_> = block
-        .events
-        .iter()
-        .filter_map(|event| match event {
-            ActivityEvent::ToolCall(entry) => entry.result.as_ref().and_then(|result| {
-                result
-                    .mcp_app
-                    .clone()
-                    .map(|app| (entry.call.id.clone(), app, result.result_message_id.clone()))
-            }),
-            _ => None,
-        })
-        .collect();
     let visual_selection = view_ref.selection.clone();
     let visual_session_id = view_ref.session_id.clone();
     let on_open_browser = view_ref.on_open_html_browser.clone();
@@ -402,6 +363,65 @@ fn render_run_block(
         media_wheel_list.set_follow_mode(gpui::FollowMode::Normal);
         media_wheel_list.scroll_by(px(dy));
     });
+    let mut inline_cards: HashMap<String, Vec<AnyElement>> = HashMap::new();
+    for event in &block.events {
+        let ActivityEvent::ToolCall(entry) = event else {
+            continue;
+        };
+        let Some(result) = entry.result.as_ref() else {
+            continue;
+        };
+        let call_id = entry.call.id.clone();
+        let mut cards = Vec::new();
+        if let Some(visual) = result.visual.clone() {
+            cards.push(
+                crate::chat::visual::VisualCard::new(
+                    call_id.clone(),
+                    visual,
+                    visual_selection.clone(),
+                )
+                .session_id(visual_session_id.clone())
+                .on_wheel(Some(media_on_wheel.clone()))
+                .into_any_element(),
+            );
+        }
+        if let Some(html) = result.html.clone() {
+            cards.push(
+                crate::chat::html::HtmlCard::new(
+                    format!(
+                        "{}:{call_id}",
+                        visual_session_id.as_deref().unwrap_or_default()
+                    ),
+                    visual_session_id.clone(),
+                    html,
+                )
+                .on_open_browser(on_open_browser.clone())
+                .on_remeasure(Some(on_remeasure.clone()))
+                .on_wheel(Some(on_wheel.clone()))
+                .live(live)
+                .into_any_element(),
+            );
+        }
+        if let Some(app) = result.mcp_app.clone() {
+            cards.push(
+                crate::chat::mcp_app::McpAppCard::new(
+                    format!(
+                        "{}:{call_id}",
+                        visual_session_id.as_deref().unwrap_or_default()
+                    ),
+                    visual_session_id.clone(),
+                    app,
+                )
+                .stored_result(call_id.clone(), result.result_message_id.clone())
+                .on_wheel(Some(on_wheel.clone()))
+                .live(live)
+                .into_any_element(),
+            );
+        }
+        if !cards.is_empty() {
+            inline_cards.insert(call_id, cards);
+        }
+    }
     let run_id = block.run_id.clone();
     let mut segment = div().w_full().flex().flex_col().gap(px(6.0));
     if let Some(label) = block.divider_label {
@@ -416,6 +436,7 @@ fn render_run_block(
             block.elapsed,
             view_ref.tool_calls_state.clone(),
         )
+        .inline_cards(inline_cards)
         .cwd(view_ref.session_cwd.clone())
         .selection(view_ref.selection.clone())
         .link_handler(link_handler)
@@ -433,42 +454,6 @@ fn render_run_block(
         .flex_col()
         .gap(px(6.0))
         .child(segment)
-        .children(visuals.into_iter().map(|(call_id, visual)| {
-            crate::chat::visual::VisualCard::new(call_id, visual, visual_selection.clone())
-                .session_id(visual_session_id.clone())
-                .on_wheel(Some(media_on_wheel.clone()))
-        }))
-        .children(htmls.into_iter().map(|(call_id, html)| {
-            crate::chat::html::HtmlCard::new(
-                format!(
-                    "{}:{call_id}",
-                    view_ref.session_id.as_deref().unwrap_or_default()
-                ),
-                view_ref.session_id.clone(),
-                html,
-            )
-            .on_open_browser(on_open_browser.clone())
-            .on_remeasure(Some(on_remeasure.clone()))
-            .on_wheel(Some(on_wheel.clone()))
-            .live(live)
-        }))
-        .children(
-            mcp_apps
-                .into_iter()
-                .map(|(call_id, app, result_message_id)| {
-                    crate::chat::mcp_app::McpAppCard::new(
-                        format!(
-                            "{}:{call_id}",
-                            view_ref.session_id.as_deref().unwrap_or_default()
-                        ),
-                        view_ref.session_id.clone(),
-                        app,
-                    )
-                    .stored_result(call_id, result_message_id)
-                    .on_wheel(Some(on_wheel.clone()))
-                    .live(live)
-                }),
-        )
         .into_any_element()
 }
 

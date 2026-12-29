@@ -269,7 +269,7 @@ class ChatRepository(
         chats.update(sessionId) {
             it.copy(
                 backgroundWork = if (it.backgroundWork == b.backgroundWork) it.backgroundWork else b.backgroundWork,
-                queuedPrompt = b.queuedPrompts.firstOrNull(),
+                queuedPrompts = b.queuedPrompts,
                 // The server's list is authoritative: a missed questionResolved must not leave a stale prompt.
                 pendingQuestions = bootstrapQuestions,
             )
@@ -1370,10 +1370,10 @@ class ChatRepository(
     ) = queue.queuePrompt(sessionId, promptText, clearComposer)
 
     /** Discard staged prompt from server (DELETE /api/sessions/:id/queue). */
-    fun deleteQueuedPrompt(sessionId: String) = queue.deleteQueuedPrompt(sessionId)
+    fun deleteQueuedPrompt(sessionId: String, queueId: String) = queue.deleteQueuedPrompt(sessionId, queueId)
 
     /** Pop queued prompt back into composer for editing. */
-    fun editQueuedPrompt(sessionId: String) = queue.editQueuedPrompt(sessionId)
+    fun editQueuedPrompt(sessionId: String, queueId: String) = queue.editQueuedPrompt(sessionId, queueId)
 
     /**
      * Steer the active turn with the freshly typed composer text (POST
@@ -1386,7 +1386,7 @@ class ChatRepository(
     fun steerComposerPrompt(sessionId: String) = queue.steerComposerPrompt(sessionId)
 
     /** Steer active turn immediately with the queued prompt (POST /api/sessions/:id/steer/:queueId). */
-    fun steerQueuedPrompt(sessionId: String) = queue.steerQueuedPrompt(sessionId)
+    fun steerQueuedPrompt(sessionId: String, queueId: String) = queue.steerQueuedPrompt(sessionId, queueId)
 
     /**
      * The server reports the chat settled while this device still thinks it runs:
@@ -1395,7 +1395,7 @@ class ChatRepository(
      */
     fun settleStaleRun(sessionId: String): Boolean {
         val current = chats.get(sessionId)
-        if (!isRunning(sessionId) || pendingRuns.containsKey(sessionId) || current.queuedPrompt != null) return false
+        if (!isRunning(sessionId) || pendingRuns.containsKey(sessionId) || current.queuedPrompts.isNotEmpty()) return false
         val startedAt =
             current.turns
                 .lastOrNull()

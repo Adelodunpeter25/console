@@ -141,7 +141,8 @@ impl ConsoleDesktopApp {
             state.chats = chat_ref_candidates(&active_sessions, session_id, chat_scope_project_id);
         }
         let session_for_request = (!session_key.is_empty()).then(|| session_key.clone());
-        let command_key = session_key.clone();
+        let command_key = format!("{session_key}\u{0}{project_root}");
+        let command_root = (!project_root.is_empty()).then(|| project_root.clone());
         let load_commands = if trigger.kind == console_ui::AutocompleteKind::Command
             && state.command_key.as_deref() != Some(command_key.as_str())
         {
@@ -177,7 +178,7 @@ impl ConsoleDesktopApp {
             cx.spawn(async move |_, cx| {
                 let commands = client
                     .assist
-                    .list_commands(session_for_request.as_deref())
+                    .list_commands(session_for_request.as_deref(), command_root.as_deref())
                     .await
                     .unwrap_or_default();
                 cx.update(|cx| {

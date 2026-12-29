@@ -243,9 +243,15 @@ const bootstrapScript = `
         return await callNow({ tool: "unshareArtifact", input: input });
     };
     globalThis.showMedia = async function(pathOrOpts, opts) {
-        const input = typeof pathOrOpts === "object" && pathOrOpts !== null
+        let input = typeof pathOrOpts === "object" && pathOrOpts !== null
             ? pathOrOpts
             : Object.assign({ path: String(pathOrOpts || "") }, opts || {});
+        if (!input.path && typeof input.data === "string") {
+            const mime = input.mimeType || input.mime_type || "image/png";
+            const title = input.title;
+            input = { path: input.data.startsWith("data:") ? input.data : "data:" + mime + ";base64," + input.data };
+            if (title) input.title = title;
+        }
         return await callNow({ tool: "showMedia", input: input });
     };
     globalThis.renderImage = globalThis.showMedia;

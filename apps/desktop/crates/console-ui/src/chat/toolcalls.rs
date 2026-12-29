@@ -124,6 +124,9 @@ pub struct ToolCalls {
     selection: TranscriptSelection,
     on_action: Option<Rc<dyn Fn(ToolCallsAction, &mut Window, &mut App) + 'static>>,
     link_handler: Option<LinkHandler>,
+    /// Visual, HTML, and MCP App cards keyed by the tool call that produced
+    /// them, so each card renders at that call's place in the timeline.
+    inline_cards: HashMap<String, Vec<AnyElement>>,
 }
 
 impl ToolCalls {
@@ -146,6 +149,7 @@ impl ToolCalls {
             selection: TranscriptSelection::default(),
             on_action: None,
             link_handler: None,
+            inline_cards: HashMap::new(),
         }
     }
 
@@ -171,6 +175,25 @@ impl ToolCalls {
     pub fn link_handler(mut self, handler: Option<LinkHandler>) -> Self {
         self.link_handler = handler;
         self
+    }
+
+    pub fn inline_cards(mut self, cards: HashMap<String, Vec<AnyElement>>) -> Self {
+        self.inline_cards = cards;
+        self
+    }
+
+    fn take_cards(cards: &mut HashMap<String, Vec<AnyElement>>, call_id: &str) -> Vec<AnyElement> {
+        cards.remove(call_id).unwrap_or_default()
+    }
+
+    fn ordered_cards(&self, cards: &mut HashMap<String, Vec<AnyElement>>) -> Vec<AnyElement> {
+        let mut children = Vec::new();
+        for event in &self.events {
+            if let ActivityEvent::ToolCall(entry) = event {
+                children.extend(Self::take_cards(cards, &entry.call.id));
+            }
+        }
+        children
     }
 
     fn groups(entries: &[ToolCallEntry]) -> Vec<ToolGroup> {
@@ -767,6 +790,7 @@ impl ToolCalls {
     /// and consecutive tool calls of the same name collapse into one group.
     fn timeline_children(
         &self,
+        cards: &mut HashMap<String, Vec<AnyElement>>,
         theme: Theme,
         window: &mut Window,
         cx: &mut App,
@@ -788,7 +812,14 @@ impl ToolCalls {
                     }
                     children.push(self.text_row(id, text, theme, is_streaming));
                 }
-                ActivityEvent::ToolCall(entry) => pending.push((**entry).clone()),
+                ActivityEvent::ToolCall(entry) => {
+                    pending.push((**entry).clone());
+                    let cards_for_call = Self::take_cards(cards, &entry.call.id);
+                    if !cards_for_call.is_empty() {
+                        children.extend(self.flush_tool_groups(&mut pending, theme, window, cx));
+                        children.extend(cards_for_call);
+                    }
+                }
             }
         }
         children.extend(self.flush_tool_groups(&mut pending, theme, window, cx));
@@ -829,7 +860,7 @@ impl ToolCalls {
 }
 
 impl RenderOnce for ToolCalls {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         if self.events.is_empty() {
             return div().into_any_element();
         }
@@ -943,13 +974,14 @@ impl RenderOnce for ToolCalls {
         }
 
         let working = self.working;
+        let mut cards = std::mem::take(&mut self.inline_cards);
         let mut container = div().w_full();
         if !working {
             container = container.child(header.into_any_element());
         }
         if expanded {
             const VISIBLE_TAIL: usize = 40;
-            let mut children = self.timeline_children(theme, window, cx);
+            let mut children = self.timeline_children(&mut cards, theme, window, cx);
             let hidden_count = if !show_all && children.len() > VISIBLE_TAIL {
                 let cut = children.len() - VISIBLE_TAIL;
                 children.drain(0..cut);
@@ -991,6 +1023,17 @@ impl RenderOnce for ToolCalls {
             );
         }
 
+        let leftover = self.ordered_cards(&mut cards);
+        if !leftover.is_empty() {
+            container = container.child(
+                div()
+                    .w_full()
+                    .flex()
+                    .flex_col()
+                    .gap(px(6.0))
+                    .children(leftover),
+            );
+        }
         container.into_any_element()
     }
 }

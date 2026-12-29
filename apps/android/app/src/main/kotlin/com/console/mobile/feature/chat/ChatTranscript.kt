@@ -96,10 +96,12 @@ internal fun ChatTranscript(
                 val isLastTurn = index == turns.lastIndex
                 val isWorking = isLastTurn && running && run.status == RunStatus.Working
                 if (!isWorking) row++
+                val groups = groupsByRun[run.runId] ?: groupEvents(run.events)
                 if (isRunExpanded(run, isLastTurn, running, awaitingAnswer, expandedRuns)) {
-                    row += (groupsByRun[run.runId] ?: groupEvents(run.events)).size
+                    row += groups.size
+                } else {
+                    row += groups.count { it is RenderGroup.ResultCards }
                 }
-                row++
             }
             row += turn.responses.size
         }
@@ -170,26 +172,48 @@ internal fun ChatTranscript(
                                     )
                                 }
                             }
+                            val groups = groupsByRun[run.runId] ?: groupEvents(run.events)
+                            val cardGroups = groups.filterIsInstance<RenderGroup.ResultCards>()
                             if (expanded) {
-                                val groups = groupsByRun[run.runId] ?: groupEvents(run.events)
-                                items(groups, key = { g -> "run-${run.runId}-${g.id}-$sessionId" }, contentType = { "runGroup" }) { g ->
-                                    RunActivityGroupItem(
-                                        group = g,
+                                items(
+                                    groups,
+                                    key = { g -> TranscriptKeys.runGroup(run.runId, g.id, sessionId) },
+                                    contentType = { g -> if (g is RenderGroup.ResultCards) "runResultCards" else "runGroup" },
+                                ) { g ->
+                                    if (g is RenderGroup.ResultCards) {
+                                        RunResultCards(
+                                            callId = g.callId,
+                                            result = g.result,
+                                            sessionId = sessionId,
+                                            live = isLastTurn && running,
+                                            expandedHtml = expandedHtml,
+                                            onOpenHtmlPreview = onOpenHtmlPreview,
+                                        )
+                                    } else {
+                                        RunActivityGroupItem(
+                                            group = g,
+                                            sessionId = sessionId,
+                                            fileChanges = sessionChanges,
+                                            cwd = cwd,
+                                            onExpandToolCall = onExpandToolCall,
+                                        )
+                                    }
+                                }
+                            } else {
+                                items(
+                                    cardGroups,
+                                    key = { g -> TranscriptKeys.runGroup(run.runId, g.id, sessionId) },
+                                    contentType = { "runResultCards" },
+                                ) { g ->
+                                    RunResultCards(
+                                        callId = g.callId,
+                                        result = g.result,
                                         sessionId = sessionId,
-                                        fileChanges = sessionChanges,
-                                        cwd = cwd,
-                                        onExpandToolCall = onExpandToolCall,
+                                        live = isLastTurn && running,
+                                        expandedHtml = expandedHtml,
+                                        onOpenHtmlPreview = onOpenHtmlPreview,
                                     )
                                 }
-                            }
-                            item(key = TranscriptKeys.runVisuals(run.runId, sessionId), contentType = "runVisuals") {
-                                RunVisuals(
-                                    activity = run,
-                                    sessionId = sessionId,
-                                    live = isLastTurn && running,
-                                    expandedHtml = expandedHtml,
-                                    onOpenHtmlPreview = onOpenHtmlPreview,
-                                )
                             }
                         }
 

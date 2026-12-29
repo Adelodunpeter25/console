@@ -84,7 +84,7 @@ data class ChatSessionState(
     val activeToolCalls: List<ToolCall> = emptyList(),
     val subagents: List<SubagentInfo> = emptyList(),
     val backgroundWork: List<BackgroundWork> = emptyList(),
-    val queuedPrompt: console.v1.QueuedPrompt? = null,
+    val queuedPrompts: List<console.v1.QueuedPrompt> = emptyList(),
     val suggestions: List<String> = emptyList(),
     val context: ContextSnapshot? = null,
     val attachments: List<ImageAttachment> = emptyList(),
@@ -114,7 +114,7 @@ data class ChatSnapshot(
     val subagents: List<SubagentInfo> = emptyList(),
     val backgroundWork: List<BackgroundWork> = emptyList(),
     val running: Boolean = false,
-    val queuedPrompt: console.v1.QueuedPrompt? = null,
+    val queuedPrompts: List<console.v1.QueuedPrompt> = emptyList(),
 )
 
 fun createChatSessionState(): ChatSessionState = ChatSessionState()

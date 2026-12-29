@@ -1,5 +1,5 @@
 //! Microphone capture for speech-to-text dictation. Pure client-side: records
-//! into memory, hands the WAV bytes to the caller, and drops everything when
+//! into memory, hands the compressed Ogg Opus bytes to the caller, and drops everything when
 //! the call ends — nothing touches disk.
 
 use std::sync::{Arc, Mutex};
@@ -9,13 +9,12 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{SampleFormat, Stream, SupportedStreamConfig};
 
 /// The sample rate the server expects whisper input at. Whisper resamples
-/// internally, but sending 16 kHz mono keeps a 2-minute dictation at ~3.8 MB —
-/// under both the Whisper input cap and the server's 4 MB upload cap, which
-/// a native 48 kHz stereo stream would blow past in ~20 seconds.
+/// internally; 16 kHz mono is also an Opus-supported rate, so the capture
+/// is downmixed to it before encoding (see OPUS_BITRATE).
 pub const TARGET_SAMPLE_RATE: u32 = 16_000;
 
-/// Recording longer than this is pointless: at 16 kHz mono 16-bit it would
-/// exceed the server's 4 MB audio cap.
+/// Recording longer than this is pointless for dictation; the compressed
+/// take stays far under the server's 4 MB audio cap either way.
 pub const MAX_RECORD_SECONDS: u64 = 120;
 
 pub struct Recorder {
@@ -119,15 +118,15 @@ impl Recorder {
         peak
     }
 
-    /// Stop capture and encode the take as a 16 kHz mono 16-bit WAV.
-    pub fn stop_into_wav(self) -> Result<Vec<u8>> {
+    /// Stop capture and encode the take as Ogg Opus at 32 kbps.
+    pub fn stop_into_opus(self) -> Result<Vec<u8>> {
         drop(self._stream);
         if let Some(err) = self.error.lock().unwrap().take() {
             bail!("Recording stopped early: {err}");
         }
         let samples = std::mem::take(&mut *self.samples.lock().unwrap());
         let mono16 = resample_to(&samples, self.source_rate, TARGET_SAMPLE_RATE);
-        write_wav(&mono16)
+        encode_opus(&mono16)
     }
 }
 
@@ -170,35 +169,154 @@ fn resample_to(samples: &[f32], source_rate: u32, target: u32) -> Vec<i16> {
     out
 }
 
-/// Encode 16 kHz mono 16-bit PCM as a WAV in memory. The header is written
-/// by hand because the input is fixed-format (hound can't hand back the
-/// buffer, and its Seek dance buys nothing for one layout).
-fn write_wav(samples: &[i16]) -> Result<Vec<u8>> {
-    let data_size = (samples.len() * 2) as u32;
-    let mut out = Vec::with_capacity(44 + samples.len() * 2);
-    out.extend_from_slice(b"RIFF");
-    push_u32(&mut out, 36 + data_size);
-    out.extend_from_slice(b"WAVE");
-    out.extend_from_slice(b"fmt ");
-    push_u32(&mut out, 16); // PCM chunk size
-    push_u16(&mut out, 1); // PCM format
-    push_u16(&mut out, 1); // mono
-    push_u32(&mut out, TARGET_SAMPLE_RATE);
-    push_u32(&mut out, TARGET_SAMPLE_RATE * 2); // byte rate
-    push_u16(&mut out, 2); // block align
-    push_u16(&mut out, 16); // bits per sample
-    out.extend_from_slice(b"data");
-    push_u32(&mut out, data_size);
-    for &s in samples {
-        out.extend_from_slice(&s.to_le_bytes());
+/// Opus bitrate for dictation: 32 kbps mono is comfortably intelligible
+/// for Whisper and matches the Android recorder, so a 2-minute take is
+/// ~0.5 MB instead of the ~3.8 MB an uncompressed WAV would be.
+const OPUS_BITRATE: i32 = 32_000;
+
+/// Encode 16 kHz mono samples as Ogg Opus at 32 kbps. Opus only accepts
+/// 8/12/16/24/48 kHz, so 16 kHz wideband covers a voice comfortably.
+fn encode_opus(samples: &[i16]) -> Result<Vec<u8>> {
+    let mut encoder = opus::Encoder::new(
+        TARGET_SAMPLE_RATE,
+        opus::Channels::Mono,
+        opus::Application::Audio,
+    )
+    .context("Could not initialize the speech encoder.")?;
+    encoder
+        .set_bitrate(opus::Bitrate::Bits(OPUS_BITRATE))
+        .context("Could not set the speech encoder bitrate.")?;
+    // 20 ms frames: a sane packet count over a long take.
+    let frame = (TARGET_SAMPLE_RATE / 50) as usize;
+    let mut packets: Vec<Vec<u8>> = Vec::new();
+    let mut chunk_start = 0;
+    while chunk_start < samples.len() {
+        let chunk_end = (chunk_start + frame).min(samples.len());
+        let mut padded = vec![0i16; frame];
+        padded[..chunk_end - chunk_start].copy_from_slice(&samples[chunk_start..chunk_end]);
+        let mut out = [0u8; 4096];
+        let n = encoder
+            .encode(&padded, &mut out)
+            .context("Speech encoding failed.")?;
+        packets.push(out[..n].to_vec());
+        chunk_start = chunk_end;
     }
-    Ok(out)
+    Ok(mux_ogg_opus(packets))
 }
 
-fn push_u16(out: &mut Vec<u8>, v: u16) {
-    out.extend_from_slice(&v.to_le_bytes());
+/// Wrap Opus packets in an Ogg container. Page headers plus the OpusHead
+/// and OpusTags packets come first; audio pages carry ~4 KB each and
+/// chain through the granule count (each page's last packet ends 20 ms
+/// after the previous page) and page sequence.
+fn mux_ogg_opus(packets: Vec<Vec<u8>>) -> Vec<u8> {
+    let mut out: Vec<u8> = Vec::new();
+    let mut sequence: u32 = 0;
+    // OpusHead: version 1, mono, 16 kHz, no mapping. The input sample
+    // rate the decoder cares about is the 48 kHz output rate.
+    let mut head: Vec<u8> = Vec::new();
+    head.extend_from_slice(b"OpusHead");
+    head.push(1); // version
+    head.push(1); // channels
+    head.extend_from_slice(&0u16.to_le_bytes()); // pre-skip
+    head.extend_from_slice(&48_000u32.to_le_bytes()); // output sample rate
+    head.extend_from_slice(&0i16.to_le_bytes()); // output gain
+    head.push(0); // channel mapping family
+    write_ogg_page(&mut out, &mut sequence, 0, 0x02, &head);
+    // OpusTags: vendor string only, no comments.
+    let mut tags: Vec<u8> = Vec::new();
+    tags.extend_from_slice(b"OpusTags");
+    tags.extend_from_slice(&7u32.to_le_bytes());
+    tags.extend_from_slice(b"console");
+    tags.extend_from_slice(&0u32.to_le_bytes()); // comment count
+    write_ogg_page(&mut out, &mut sequence, 0, 0x00, &tags);
+    let mut granule: u64 = 0;
+    let mut packets_in_page: u64 = 0;
+    let mut buf: Vec<u8> = Vec::new();
+    let mut segments: Vec<u8> = Vec::new();
+    for packet in &packets {
+        let mut segment_lengths: Vec<u8> = Vec::new();
+        let mut rest: &[u8] = packet;
+        while rest.len() > 255 {
+            segment_lengths.push(255);
+            rest = &rest[255..];
+        }
+        segment_lengths.push(rest.len() as u8);
+        buf.extend_from_slice(packet);
+        segments.extend_from_slice(&segment_lengths);
+        packets_in_page += 1;
+        if buf.len() >= 4096 {
+            granule += 960 * (packets_in_page as u64);
+            write_ogg_page_with_segments(&mut out, &mut sequence, granule, 0x00, &buf, &segments);
+            packets_in_page = 0;
+            buf.clear();
+            segments.clear();
+        }
+    }
+    if !buf.is_empty() || packets.is_empty() {
+        granule += 960 * packets_in_page.max(1);
+        write_ogg_page_with_segments(&mut out, &mut sequence, granule, 0x04, &buf, &segments);
+        buf.clear();
+        segments.clear();
+    }
+    out
 }
 
-fn push_u32(out: &mut Vec<u8>, v: u32) {
-    out.extend_from_slice(&v.to_le_bytes());
+/// One Ogg page holding `body` whole. `flags` is the header-type byte:
+/// 0x02 begins a stream, 0x04 ends one. The CRC covers the whole page
+/// with the CRC field zeroed, so it is filled in after assembly.
+fn write_ogg_page_with_segments(
+    out: &mut Vec<u8>,
+    sequence: &mut u32,
+    granule: u64,
+    flags: u8,
+    body: &[u8],
+    seg_table: &[u8],
+) {
+    const SERIAL: u32 = 0x434f_4e53; // "CONS", arbitrary for a one-shot file.
+    let segments: &[u8] = seg_table;
+    let mut page: Vec<u8> = Vec::with_capacity(27 + segments.len() + body.len());
+    page.extend_from_slice(b"OggS");
+    page.push(0); // version
+    page.push(flags);
+    page.extend_from_slice(&granule.to_le_bytes());
+    page.extend_from_slice(&SERIAL.to_le_bytes());
+    page.extend_from_slice(&sequence.to_le_bytes());
+    page.extend_from_slice(&0u32.to_le_bytes()); // CRC, filled below
+    page.push(segments.len() as u8);
+    page.extend_from_slice(&segments);
+    page.extend_from_slice(body);
+    let crc = ogg_crc(&page);
+    page[22..26].copy_from_slice(&crc.to_le_bytes());
+    out.extend_from_slice(&page);
+    *sequence += 1;
+}
+
+/// One Ogg page holding a single packet (`body`): lacing is computed
+/// from the body the way any one-packet page needs it.
+fn write_ogg_page(out: &mut Vec<u8>, sequence: &mut u32, granule: u64, flags: u8, body: &[u8]) {
+    let mut segments: Vec<u8> = Vec::new();
+    let mut rest = body;
+    while rest.len() > 255 {
+        segments.push(255);
+        rest = &rest[255..];
+    }
+    segments.push(rest.len() as u8);
+    write_ogg_page_with_segments(out, sequence, granule, flags, body, &segments);
+}
+
+/// Ogg CRC-32: polynomial 0x04c11db7, no reflection, no final xor.
+fn ogg_crc(data: &[u8]) -> u32 {
+    let mut crc: u32 = 0;
+    for &b in data {
+        crc ^= u32::from(b) << 24;
+        for _ in 0..8 {
+            crc = (crc << 1)
+                ^ if crc & 0x8000_0000 != 0 {
+                    0x04c11db7
+                } else {
+                    0
+                };
+        }
+    }
+    crc
 }

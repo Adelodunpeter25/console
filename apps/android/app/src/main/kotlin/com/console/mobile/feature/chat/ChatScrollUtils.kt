@@ -31,10 +31,17 @@ internal object TranscriptKeys {
         sessionId: String,
     ) = "run-header-$runId-$sessionId"
 
-    fun runVisuals(
+    fun runGroup(
         runId: String,
+        groupId: String,
         sessionId: String,
-    ) = "run-visuals-$runId-$sessionId"
+    ) = "run-$runId-$groupId-$sessionId"
+
+    fun runCards(
+        runId: String,
+        callId: String,
+        sessionId: String,
+    ) = runGroup(runId, "cards-$callId", sessionId)
 
     fun response(
         turnId: String,
@@ -60,7 +67,11 @@ internal fun collapsedTranscriptKeys(
         if (run != null && run.events.any { it is ActivityEvent.ToolCallEvent }) {
             val isWorking = index == turns.lastIndex && running && run.status == RunStatus.Working
             if (!isWorking) keys += TranscriptKeys.runHeader(run.runId, sessionId)
-            keys += TranscriptKeys.runVisuals(run.runId, sessionId)
+            groupEvents(run.events).forEach { group ->
+                if (group is RenderGroup.ResultCards) {
+                    keys += TranscriptKeys.runCards(run.runId, group.callId, sessionId)
+                }
+            }
         }
         turn.responses.indices.forEach { keys += TranscriptKeys.response(turn.id, it, sessionId) }
     }
