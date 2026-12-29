@@ -26,7 +26,9 @@
 	--inverse: #f4ede5;
 	--on-inverse: #2a2520;
 	--danger-soft: rgba(226, 114, 106, 0.1);
+	--overlay: rgba(225, 228, 232, 0.05);
 	--overlay-strong: rgba(225, 228, 232, 0.09);
+	--menu: #0e0e0e;
 	--hover: rgba(240, 240, 240, 0.06);
 	--border-strong: rgba(225, 228, 232, 0.14);
 	--font-sans: "Inter Variable", Inter, system-ui, sans-serif;

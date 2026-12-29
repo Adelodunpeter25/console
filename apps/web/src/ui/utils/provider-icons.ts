@@ -12,3 +12,7 @@ export function providerIconUrl(provider: string): string | undefined {
 	const svg = icons[`../../assets/providers/provider-${ALIASES[name] ?? name}.svg`];
 	return svg && `data:image/svg+xml,${encodeURIComponent(svg)}`;
 }
+
+/** The colour of a provider's mark; the rest are drawn in the text colour. */
+export const providerColor = (provider: string): string | undefined =>
+	({ antigravity: "#e2795b", claude: "#d97757", anthropic: "#d97757", deepseek: "#4d6bfe" })[provider.toLowerCase()];

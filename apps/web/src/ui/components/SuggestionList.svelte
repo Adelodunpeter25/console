@@ -1,101 +1,158 @@
 <script lang="ts">
-	import { Bot, CornerDownRight, MessageSquare, Slash } from "@lucide/svelte";
+	import { Folder, MessageCircle } from "@lucide/svelte";
 	import type { Suggestion } from "$lib/index.ts";
+	import { formatModelName } from "$lib/shared/format.ts";
 	import FileIcon from "./FileIcon.svelte";
 	import ProviderIcon from "./ProviderIcon.svelte";
+	import { providerColor } from "../utils/provider-icons.ts";
 
+	/** The composer's suggestion popup, as the desktop draws it: one row per match, the chosen row lit. */
 	let {
 		items,
 		active,
+		loading = false,
 		onpick,
-	}: { items: readonly Suggestion[]; active: number; onpick: (index: number) => void } = $props();
+	}: { items: readonly Suggestion[]; active: number; loading?: boolean; onpick: (index: number) => void } = $props();
 
-	const title = (item: Suggestion) =>
-		item.kind === "file" ? item.file.relativePath || item.file.absolutePath
-		: item.kind === "slash" ? `/${item.command.name}`
-		: item.kind === "chat" ? item.session.title || "Untitled chat"
-		: item.model.id;
-	const detail = (item: Suggestion) =>
-		item.kind === "slash" ? item.command.description : item.kind === "model" ? item.model.provider : undefined;
+	let list = $state<HTMLElement>();
 
+	// Follow the chosen row, but only when it or the list changed, so wheel scrolling is left alone.
 	$effect(() => {
-		document.querySelector(`[data-suggestion="${active}"]`)?.scrollIntoView({ block: "nearest" });
+		active;
+		items;
+		list?.querySelector(`[data-index="${active}"]`)?.scrollIntoView({ block: "nearest" });
 	});
 </script>
 
-<ul class="list" role="listbox">
+<div class="popup" bind:this={list} role="listbox" aria-label="Suggestions">
+	{#if loading && items.length === 0}<div class="searching">Searching…</div>{/if}
 	{#each items as item, index (index)}
-		<li role="option" aria-selected={index === active} data-suggestion={index}>
-			<button type="button" class={["row", index === active && "active"]} onmousedown={(e) => e.preventDefault()} onclick={() => onpick(index)}>
+		<button
+			type="button"
+			role="option"
+			aria-selected={index === active}
+			data-index={index}
+			class={["row", index === active && "active"]}
+			onmousedown={(event) => event.preventDefault()}
+			onclick={() => onpick(index)}
+		>
+			{#if item.kind === "slash"}
+				<span class="name">{item.command.name}</span>
+				{#if item.command.description}<span class="description">{item.command.description}</span>{/if}
+			{:else if item.kind === "chat"}
+				<span class="glyph"><MessageCircle size={13} /></span>
+				<span class="name grow">{item.session.title}</span>
+			{:else if item.kind === "model"}
+				<span class="glyph" style:color={providerColor(item.model.provider)}><ProviderIcon provider={item.model.provider} size={13} /></span>
+				<span class="name grow">{item.model.id}</span>
+				<span class="detail">{item.model.provider} · {formatModelName(item.model.id)}</span>
+			{:else}
 				<span class="glyph">
-					{#if item.kind === "file"}<FileIcon path={item.file.relativePath} size={14} />
-					{:else if item.kind === "slash"}<Slash size={14} />
-					{:else if item.kind === "chat"}<MessageSquare size={14} />
-					{:else}<ProviderIcon provider={item.model.provider} size={14} />{/if}
+					{#if item.file.isDir}<Folder size={13} />{:else}<FileIcon path={item.file.relativePath || item.file.absolutePath} size={13} />{/if}
 				</span>
-				<span class="title">{title(item)}</span>
-				{#if detail(item)}<span class="detail">{detail(item)}</span>{/if}
-			</button>
-		</li>
-	{:else}
-		<li class="empty">Nothing matches</li>
+				<span class="path grow">{item.file.relativePath || item.file.absolutePath}</span>
+			{/if}
+		</button>
 	{/each}
-</ul>
+</div>
 
 <style>
-	.list {
-		margin: 0;
-		padding: 5px;
-		list-style: none;
-		max-height: 260px;
+	.popup {
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+		max-height: 220px;
 		overflow-y: auto;
+		overscroll-behavior: contain;
+		padding: 4px;
+		border: 1px solid var(--border-strong);
+		border-radius: 10px;
+		background: var(--menu);
+		box-shadow: 0 20px 40px rgba(0, 0, 0, 0.5);
+	}
+
+	.searching {
+		display: flex;
+		align-items: center;
+		height: 30px;
+		padding: 0 8px;
+		font-size: 11.5px;
+		color: var(--text-tertiary);
 	}
 
 	.row {
 		display: flex;
 		align-items: center;
+		flex: none;
 		gap: 8px;
-		width: 100%;
-		height: 30px;
-		padding: 0 8px;
+		min-height: 28px;
+		padding: 4px 8px;
 		border: 0;
 		border-radius: 6px;
 		background: transparent;
 		text-align: left;
-		font-size: 12.5px;
-		color: var(--text);
-		cursor: pointer;
+		cursor: default;
+	}
+
+	.row:hover:not(.active) {
+		background: var(--overlay);
 	}
 
 	.active {
-		background: var(--hover);
+		background: var(--overlay-strong);
 	}
 
 	.glyph {
 		display: flex;
-		width: 14px;
+		flex: none;
 		color: var(--text-tertiary);
 	}
 
-	.title {
+	.name {
+		flex: none;
+		min-width: 0;
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
+		font-size: 12.5px;
+		font-weight: 600;
+		color: var(--text-secondary);
 	}
 
-	.detail {
+	.path {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		font-size: 12.5px;
+		color: var(--text-secondary);
+	}
+
+	.grow {
+		flex: 1;
+	}
+
+	.description {
 		flex: 1;
 		min-width: 0;
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
-		font-size: 11.5px;
-		color: var(--text-ghost);
-	}
-
-	.empty {
-		padding: 8px;
 		font-size: 12px;
 		color: var(--text-tertiary);
+	}
+
+	.detail {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		font-size: 11.5px;
+		color: var(--text-tertiary);
+	}
+
+	.active .name,
+	.active .path {
+		color: var(--text);
 	}
 </style>

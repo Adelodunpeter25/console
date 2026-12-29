@@ -7,6 +7,7 @@
 	import SelectionBar from "../components/SelectionBar.svelte";
 	import { type ScrollFollow, stickToBottom } from "../utils/stick-to-bottom.ts";
 	import { useReadable } from "../utils/use-readable.svelte.ts";
+	import WorkingIndicator from "../components/WorkingIndicator.svelte";
 	import TranscriptSkeleton from "./TranscriptSkeleton.svelte";
 	import TurnView from "./TurnView.svelte";
 
@@ -14,6 +15,12 @@
 
 	const view = useReadable(() => chat.transcript);
 	const transcript = $derived(view.current);
+	const run = useReadable(() => chat.run);
+	// The row at the end while a run goes, from the moment of sending: the model may take a while to answer.
+	const working = $derived(run.current && run.current.status !== "idle" ? run.current : undefined);
+	const toolCalls = $derived(
+		(transcript?.turns.at(-1)?.run?.events ?? []).filter((event) => event.type === "toolCall").length,
+	);
 
 	let column = $state<HTMLElement>();
 	let preview = $state<string>();
@@ -59,6 +66,12 @@
 			{:else}
 				<EmptyState title="Nothing here yet" hint="Send a message to start this chat." />
 			{/each}
+			{#if working}
+				<div class="working">
+					<WorkingIndicator startedAt={working.startedAt} />
+					{#if toolCalls}<span class="calls">· {toolCalls} {toolCalls === 1 ? "tool call" : "tool calls"}</span>{/if}
+				</div>
+			{/if}
 		{/if}
 	</div>
 </div>
@@ -75,6 +88,18 @@
 {#if preview}<Lightbox src={preview} onclose={() => (preview = undefined)} />{/if}
 
 <style>
+	.working {
+		display: flex;
+		align-items: center;
+		gap: 7px;
+		padding: 4px 2px;
+	}
+
+	.calls {
+		font-size: 11.5px;
+		color: var(--text-ghost);
+	}
+
 	.frame {
 		position: relative;
 		display: flex;

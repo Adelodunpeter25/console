@@ -5,7 +5,6 @@
 	import Markdown from "../components/Markdown.svelte";
 	import ThinkingBlock from "../components/ThinkingBlock.svelte";
 	import ToolRow from "../components/ToolRow.svelte";
-	import WorkingIndicator from "../components/WorkingIndicator.svelte";
 
 	let {
 		run,
@@ -53,7 +52,6 @@
 {#if working}
 	<div class="live">
 		{@render steps()}
-		{#if run.startedAt}<WorkingIndicator startedAt={run.startedAt} />{/if}
 	</div>
 {:else if run.events.length}
 	<Disclosure bind:open>

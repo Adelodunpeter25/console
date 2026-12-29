@@ -4,6 +4,7 @@
 	import { useChat } from "../utils/chat-context.ts";
 	import FileIcon from "./FileIcon.svelte";
 	import MessageActions from "./MessageActions.svelte";
+	import PlanStripes from "./PlanStripes.svelte";
 
 	let { message, onpreview }: { message: UserMessage; onpreview?: (url: string) => void } = $props();
 
@@ -57,8 +58,7 @@
 		</div>
 	{/if}
 	{#if message.displayText.trim()}
-		<div class="bubble" data-selectable>
-			<div class="body" style:max-height={folded ? `${FOLDED_LINES * LINE_PX}px` : undefined}>
+		<div class="bubble" data-selectable>{#if message.approvalMode === "plan-mode"}<PlanStripes radius={11} />{/if}<div class="body" style:max-height={folded ? `${FOLDED_LINES * LINE_PX}px` : undefined}>
 				{#each segments as segment, index (index)}
 					{#if segment.type === "chip"}
 						<span class="chip">
@@ -107,6 +107,8 @@
 	}
 
 	.bubble {
+		position: relative;
+		isolation: isolate;
 		max-width: 540px;
 		padding: 10px 14px;
 		border: 1px solid var(--user-bubble-border);

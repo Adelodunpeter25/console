@@ -2,10 +2,12 @@
 	import { Box, Folder, GitBranch, Plus, X } from "@lucide/svelte";
 	import { type ServerHandle, thinkingLevelLabel } from "$lib/index.ts";
 	import { mentionKind } from "$lib/shared/composer/mentions.ts";
+	import { detectTrigger } from "$lib/shared/composer/trigger.ts";
 	import { isLargePaste } from "$lib/shared/composer/paste.ts";
 	import type { Suggestion } from "$lib/index.ts";
 	import AttachmentChip from "./AttachmentChip.svelte";
 	import DropdownMenu, { type Choice } from "./DropdownMenu.svelte";
+	import PlanStripes from "./PlanStripes.svelte";
 	import Kbd from "./Kbd.svelte";
 	import MenuChip from "./MenuChip.svelte";
 	import ModelPicker from "./ModelPicker.svelte";
@@ -28,7 +30,10 @@
 
 	let area = $state<HTMLTextAreaElement>();
 	let picker = $state<HTMLInputElement>();
-	let suggestions = $state<{ items: Suggestion[]; trigger: { start: number } }>();
+	let suggestions = $state<{ items: Suggestion[]; trigger: { start: number; kind: string } }>();
+	let searching = $state(false);
+	/** Where the trigger Escape closed the popup for starts. */
+	let dismissed: number | undefined;
 	let active = $state(0);
 	let drag = $state(false);
 	let lookup: AbortController | undefined;
@@ -83,13 +88,30 @@
 
 	async function suggest(value: string, cursor: number) {
 		lookup?.abort();
-		lookup = new AbortController();
+		const mine = (lookup = new AbortController());
+		const trigger = detectTrigger(value, cursor);
+		if (!trigger) {
+			suggestions = undefined;
+			searching = false;
+			dismissed = undefined;
+			return;
+		}
+		// Escape closes the popup for this word; it stays closed until the word changes to another trigger.
+		if (dismissed === trigger.start) {
+			suggestions = undefined;
+			searching = false;
+			return;
+		}
+		suggestions = { items: suggestions?.trigger.kind === trigger.kind ? suggestions.items : [], trigger };
+		searching = true;
 		try {
-			const found = await chat.autocomplete(value, cursor, lookup.signal);
+			const found = await chat.autocomplete(value, cursor, mine.signal);
 			suggestions = found && { items: found.items, trigger: found.trigger };
 			active = 0;
 		} catch {
 			// A newer word replaced this one; the list just closes.
+		} finally {
+			if (lookup === mine) searching = false;
 		}
 	}
 
@@ -137,6 +159,7 @@
 			if (event.key === "Escape") {
 				event.preventDefault();
 				event.stopPropagation();
+				dismissed = suggestions.trigger.start;
 				return void (suggestions = undefined);
 			}
 		}
@@ -201,7 +224,7 @@
 		ondragleave={() => (drag = false)}
 		ondrop={(event) => { event.preventDefault(); drag = false; void attach(event.dataTransfer?.files ?? []); }}
 	>
-		{#if planMode}<span class="stripes" aria-hidden="true"></span>{/if}
+		{#if planMode}<PlanStripes radius={12} />{/if}
 
 		<div class="header">
 			<DropdownMenu heading="Project" side="bottom" choices={projectChoices} selected={now?.projectId ?? ""} onchoose={(value) => chat.chooseProject(value || undefined)}>
@@ -261,8 +284,8 @@
 				onpaste={paste}
 				onblur={() => setTimeout(() => (suggestions = undefined), 120)}
 			></textarea>
-			{#if suggestions}
-				<div class="popup"><SuggestionList items={suggestions.items} {active} onpick={choose} /></div>
+			{#if suggestions && (suggestions.items.length || searching)}
+				<div class="popup"><SuggestionList items={suggestions.items} {active} loading={searching} onpick={choose} /></div>
 			{/if}
 		</div>
 
@@ -300,6 +323,7 @@
 
 	.card {
 		position: relative;
+		isolation: isolate;
 		width: 680px;
 		max-width: calc(100% - 24px);
 		border: 1px solid var(--border-strong);
@@ -312,16 +336,6 @@
 
 	.drag {
 		border-color: var(--accent);
-	}
-
-	.stripes {
-		position: absolute;
-		inset: 0;
-		border-radius: 13px;
-		pointer-events: none;
-		background: repeating-linear-gradient(135deg, rgba(226, 121, 91, 0.24) 0 1.5px, transparent 1.5px 7px);
-		mask-image: linear-gradient(to bottom, #000 0, transparent 6px);
-		-webkit-mask-image: linear-gradient(to bottom, #000 0, transparent 6px);
 	}
 
 	.header {
@@ -412,10 +426,6 @@
 		left: 0;
 		right: 0;
 		z-index: 30;
-		border: 1px solid var(--border-strong);
-		border-radius: 10px;
-		background: var(--raised);
-		box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
 	}
 
 	.error {
