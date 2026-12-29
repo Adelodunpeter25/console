@@ -383,6 +383,10 @@ const bootstrapScript = `
         const input = typeof slug === "object" && slug !== null ? slug : { slug: String(slug || "") };
         return await callNow({ tool: "unshareArtifact", input: input });
     };
+    globalThis.deleteArtifact = async function(slug) {
+        const input = typeof slug === "object" && slug !== null ? slug : { slug: String(slug || "") };
+        return await callNow({ tool: "deleteArtifact", input: input });
+    };
     globalThis.showMedia = async function(pathOrOpts, opts) {
         let input = typeof pathOrOpts === "object" && pathOrOpts !== null
             ? Object.assign({}, pathOrOpts, opts || {})

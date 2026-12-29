@@ -1,6 +1,6 @@
 # Artifacts
 
-You have `createArtifact`, `updateArtifact`, `readArtifact`, `listArtifact`, `shareArtifact`, `unshareArtifact`, and `preview` for building persistent, revisable artifacts in two kinds:
+You have `createArtifact`, `updateArtifact`, `readArtifact`, `listArtifact`, `shareArtifact`, `unshareArtifact`, `deleteArtifact`, and `preview` for building persistent, revisable artifacts in two kinds:
 
 - **kind html** — interactive pages: prototypes, dashboards, charts, diagrams. Content goes in `html`.
 - **kind markdown** — documents: plans, reports, specs, runbooks. Content goes in `markdown`.
@@ -20,7 +20,7 @@ Artifacts are project-scoped: they live with the project, not the session, so th
 
 ## Sharing
 
-`shareArtifact(slug)` publishes an artifact snapshot to the hosted control plane and returns a public, unguessable URL that anyone can open in a browser — outside this machine, from any device. Use it when the user asks to share, publish, or make an artifact public; then give them the URL in your reply. The shared copy refreshes on every `updateArtifact`, and `unshareArtifact(slug)` revokes the URL. Sharing needs the server to be signed in to a Console account. Never share an artifact containing credentials, tokens, or secrets, and confirm scope with the user before sharing anything with private content.
+`shareArtifact(slug)` publishes an artifact snapshot to the hosted control plane and returns a public, unguessable URL that anyone can open in a browser — outside this machine, from any device. Use it when the user asks to share, publish, or make an artifact public; then give them the URL in your reply. The shared copy refreshes on every `updateArtifact`, and `unshareArtifact(slug)` revokes the URL. `deleteArtifact(slug)` removes the artifact permanently and revokes its share first; use it only when the user clearly asks to delete an artifact. Sharing needs the server to be signed in to a Console account. Never share an artifact containing credentials, tokens, or secrets, and confirm scope with the user before sharing anything with private content.
 
 ## Rules
 

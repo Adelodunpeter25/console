@@ -5,6 +5,7 @@ package artifacts
 
 import (
 	"context"
+	"os"
 	"strings"
 	"time"
 
@@ -46,6 +47,18 @@ func NewUnshareArtifactTool(root string, sharer Sharer) tools.Tool {
 		tools.TierWrite,
 		func(ctx context.Context, in shareInput) (any, error) {
 			return executeUnshare(ctx, root, sharer, in)
+		},
+	)
+}
+
+// NewDeleteArtifactTool removes an artifact permanently.
+func NewDeleteArtifactTool(root string, sharer Sharer) tools.Tool {
+	return tools.NewTool(
+		"deleteArtifact",
+		"Permanently delete an artifact: its file and history are removed, and its public share URL is revoked. Only when the user asks to delete one.",
+		tools.TierWrite,
+		func(ctx context.Context, in shareInput) (any, error) {
+			return executeDelete(ctx, root, sharer, in)
 		},
 	)
 }
@@ -142,4 +155,36 @@ func refreshShare(ctx context.Context, sharer Sharer, slug, kind, doc string, me
 	meta.Share.URL = url
 	meta.Share.At = time.Now().UTC()
 	return ""
+}
+
+// executeDelete removes an artifact's document and sidecar, revoking its
+// public share first when one exists.
+func executeDelete(ctx context.Context, root string, sharer Sharer, in shareInput) (any, error) {
+	slug := strings.TrimSpace(in.Slug)
+	if slug == "" {
+		return nil, tools.NewToolError("slug is required")
+	}
+	meta, err := readMeta(root, slug)
+	if err != nil {
+		return nil, err
+	}
+	if meta.Share != nil {
+		if sharer == nil {
+			return nil, tools.NewToolError("%q is shared; sharing is unavailable on this server, so its public URL cannot be revoked — unshare it from a session with sharing", slug)
+		}
+		if err := sharer.UnshareArtifact(ctx, meta.Share.Token); err != nil {
+			return nil, tools.NewToolError("revoking the public share failed: %v", err)
+		}
+	}
+	if err := os.Remove(docPath(root, slug, meta.Kind)); err != nil && !os.IsNotExist(err) {
+		return nil, tools.NewToolError("%v", err)
+	}
+	if err := os.Remove(metaPath(root, slug)); err != nil && !os.IsNotExist(err) {
+		return nil, tools.NewToolError("%v", err)
+	}
+	return map[string]any{
+		"slug":    slug,
+		"deleted": true,
+		"message": "Deleted artifact " + slug + ".",
+	}, nil
 }

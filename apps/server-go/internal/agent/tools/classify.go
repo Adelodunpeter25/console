@@ -64,6 +64,8 @@ func builtinLabel(name string) string {
 		return "List Artifacts"
 	case "shareArtifact", "unshareArtifact":
 		return "Share Artifact"
+	case "deleteArtifact":
+		return "Delete Artifact"
 	case "showMedia":
 		return "Show Media"
 	case "viewMedia":
@@ -295,7 +297,7 @@ func ToolIconKey(name string) string {
 		return "search"
 	case "webSearch", "webFetch", "browser", "browserReset":
 		return "globe"
-	case "createArtifact", "updateArtifact", "readArtifact", "listArtifact", "shareArtifact", "unshareArtifact", "renderImage", "showMedia", "preview":
+	case "createArtifact", "updateArtifact", "readArtifact", "listArtifact", "shareArtifact", "unshareArtifact", "deleteArtifact", "renderImage", "showMedia", "preview":
 		return "chart"
 	case "viewMedia":
 		return "file"
@@ -393,7 +395,7 @@ func ToolKindFlags(name string) uint32 {
 // it was called from inside a code script.
 var innerCallNames = map[string]string{
 	"bash": "shell", "readFile": "read", "writeFile": "write", "editFile": "edit",
-	"listDir": "list", "webFetch": "fetch", "createArtifact": "artifact", "updateArtifact": "artifact", "readArtifact": "artifact", "listArtifact": "list artifacts", "shareArtifact": "share artifact", "unshareArtifact": "unshare artifact", "preview": "visualise preview",
+	"listDir": "list", "webFetch": "fetch", "createArtifact": "artifact", "updateArtifact": "artifact", "readArtifact": "artifact", "listArtifact": "list artifacts", "shareArtifact": "share artifact", "unshareArtifact": "unshare artifact", "deleteArtifact": "delete artifact", "preview": "visualise preview",
 }
 
 // innerCallHiddenKeys never appear in a row: they hold whole documents.
