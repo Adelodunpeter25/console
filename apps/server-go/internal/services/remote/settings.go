@@ -9,14 +9,32 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/utils"
 )
 
-// EnvFlag turns the whole feature on. Without it the protocol is not served,
-// nothing extra is sent to the account, and the agent is told nothing.
-const EnvFlag = "CONSOLE_REMOTE_SERVERS"
+// Feature is the name under which the whole feature is saved as on or off, and
+// EnvFlag what decides until something is saved. While it is off, every request
+// from another server is refused, nothing extra is sent to the account, and the
+// agent is told nothing.
+const (
+	Feature = "remoteServers"
+	EnvFlag = "CONSOLE_REMOTE_SERVERS"
+)
 
-// Enabled reports whether the remoteServers feature flag is on.
-func Enabled() bool { return os.Getenv(EnvFlag) == "1" }
+// ErrOff answers a call for another server while the feature is off here.
+var ErrOff error = &Refused{Reason: "not run: working on other servers is turned off on this server. The user can turn it on with 'console servers enable'"}
+
+// Enabled reports whether the feature is on, on this server.
+func Enabled() bool { return EnabledIn(utils.ConsoleStorageDir()) }
+
+// EnabledIn is Enabled for the server that keeps its data in dir.
+func EnabledIn(dir string) bool {
+	if on, saved := utils.Feature(dir, Feature); saved {
+		return on
+	}
+	return os.Getenv(EnvFlag) == "1"
+}
 
 // Settings is what the operator chose on this server.
 type Settings struct {
@@ -49,31 +67,4 @@ func LoadSettings(dir string) (Settings, error) {
 	return s, nil
 }
 
-func SaveSettings(dir string, s Settings) error { return writeJSON(settingsPath(dir), s) }
-
-func writeJSON(path string, v any) error {
-	raw, err := json.MarshalIndent(v, "", "  ")
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	// Renamed into place, so the running server never reads half a file that
-	// the command line is writing.
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".tmp-*")
-	if err != nil {
-		return err
-	}
-	_, err = tmp.Write(raw)
-	if closeErr := tmp.Close(); err == nil {
-		err = closeErr
-	}
-	if err == nil {
-		err = os.Rename(tmp.Name(), path)
-	}
-	if err != nil {
-		_ = os.Remove(tmp.Name())
-	}
-	return err
-}
+func SaveSettings(dir string, s Settings) error { return utils.WriteJSON(settingsPath(dir), s) }

@@ -14,6 +14,7 @@ import (
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/cloudauth"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/utils"
 )
 
 // Service is both ends: ServeStream when another server works here, Call and
@@ -30,6 +31,9 @@ type Service struct {
 	Peers func() []cloudauth.Peer
 	// Refresh fetches the peer list again.
 	Refresh func(context.Context)
+	// Announce tells the account, without waiting, that what this server allows
+	// has changed.
+	Announce func()
 	// Runner runs tools here for other servers.
 	Runner Runner
 	// Facts reports whether Plan mode commands and screen control work here,
@@ -59,6 +63,13 @@ type Service struct {
 
 	switches sync.Map // chat -> Choice
 
+	// outgoing are the requests to other servers that are under way.
+	outgoing map[*request]context.CancelCauseFunc
+
+	enforceMu sync.Mutex
+	// was is what the last Enforce found.
+	was struct{ known, on, shared bool }
+
 	applyMu sync.Mutex
 	logMu   sync.Mutex
 	repos   sync.Map // hub path -> *sync.Mutex
@@ -74,7 +85,9 @@ func (s *Service) Start() {
 	s.tasks, s.guests = map[string]*task{}, map[string]*guest{}
 	s.probes, s.links = map[string]*probe{}, map[string]*link{}
 	s.heard, s.jobs = map[string]time.Time{}, map[string]cloudauth.Peer{}
+	s.outgoing = map[*request]context.CancelCauseFunc{}
 	s.mu.Unlock()
+	s.Enforce()
 	go func() {
 		defer crashreport.Recover()
 		s.tend()
@@ -101,6 +114,26 @@ func (s *Service) SetOpener(open func(nodeID string) (net.Conn, error)) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.open = open
+}
+
+// On reports whether the feature is on here.
+func (s *Service) On() bool { return EnabledIn(s.Dir) }
+
+// SetOn turns the feature on or off, which takes effect at once.
+func (s *Service) SetOn(on bool) error {
+	if err := utils.SetFeature(s.Dir, Feature, on); err != nil {
+		return err
+	}
+	s.Enforce()
+	return nil
+}
+
+// permissions is what other servers may do here now: nothing while the feature
+// is off, whatever was allowed.
+func (s *Service) permissions() (Settings, error) {
+	settings, err := LoadSettings(s.Dir)
+	settings.Allow = settings.Allow && s.On()
+	return settings, err
 }
 
 // Change is a partial update; nil fields stay as they are.

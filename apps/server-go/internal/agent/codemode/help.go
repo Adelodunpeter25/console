@@ -133,8 +133,12 @@ var serverDocs = []builtinDoc{
 	{name: "console.server.list", group: "servers", signature: "await console.server.list()", doc: "The user's other servers: name, id, system, online, version, whether each has this project and where, and whether screen control and plan mode commands work there."},
 }
 
-func documentedBuiltins() []builtinDoc {
-	if !remote.Enabled() {
+// builtins documents what this REPL has and can use now.
+func (r *Runtime) builtins() []builtinDoc {
+	r.mu.Lock()
+	withServers := r.withServers
+	r.mu.Unlock()
+	if !withServers || !remote.Enabled() {
 		return builtinCatalog
 	}
 	return slices.Concat(builtinCatalog, serverDocs)
@@ -190,13 +194,13 @@ func builtinEntry(d builtinDoc) map[string]any {
 // bootstrap global, so they are only reachable as tools.<name>; without unioning
 // the registry, help() claimed they did not exist and the model would retry a
 // direct call that can never work.
-func helpHandler(args map[string]any, registered []registeredTool) (*jskernel.Result, error) {
+func helpHandler(args map[string]any, registered []registeredTool, builtins []builtinDoc) (*jskernel.Result, error) {
 	query, group := helpArgs(args)
 	if query == "" && group == "" {
-		return marshalDocs(helpIndex(registered))
+		return marshalDocs(helpIndex(registered, builtins))
 	}
 	var matches []builtinDoc
-	for _, d := range documentedBuiltins() {
+	for _, d := range builtins {
 		if group != "" && d.group != group {
 			continue
 		}
@@ -228,9 +232,9 @@ func helpHandler(args map[string]any, registered []registeredTool) (*jskernel.Re
 
 // helpIndex lists every name by group. The docs of all of them together would
 // be longer than most tasks need.
-func helpIndex(registered []registeredTool) map[string]any {
+func helpIndex(registered []registeredTool, builtins []builtinDoc) map[string]any {
 	groups := map[string][]string{}
-	for _, d := range documentedBuiltins() {
+	for _, d := range builtins {
 		groups[d.group] = append(groups[d.group], d.name)
 	}
 	names := make([]string, 0, len(registered))
@@ -312,17 +316,17 @@ func matchRegistered(registered []registeredTool, query, group string) []map[str
 }
 
 // findBuiltin looks a builtin up by its name or one of its aliases.
-func findBuiltin(name string) (builtinDoc, bool) {
+func findBuiltin(name string, builtins []builtinDoc) (builtinDoc, bool) {
 	// console.log and console.print are the plain ones, not session control.
 	if name == "print" || name == "console.log" || name == "console.print" {
 		name = "log"
 	}
-	for _, d := range documentedBuiltins() {
+	for _, d := range builtins {
 		if d.name == name {
 			return d, true
 		}
 	}
-	for _, d := range documentedBuiltins() {
+	for _, d := range builtins {
 		_, aliases, _ := strings.Cut(d.doc, "Aliases: ")
 		for _, alias := range strings.Split(strings.TrimSuffix(aliases, "."), ", ") {
 			if alias == name {

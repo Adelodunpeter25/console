@@ -520,6 +520,7 @@ const bootstrapScript = `
         const serverSwitch = new Proxy(consoleSubkernel.server, {
             get(target, prop) {
                 if (prop === "use") return useServer;
+                if (prop === "list") return async () => await callNow({ tool: "serverList" });
                 if (prop === "current") return async () => typeof here() === "string" ? { server: here() } : await callNow({ tool: "serverCurrent" });
                 return target[prop];
             }

@@ -77,7 +77,13 @@ func switchServer(ctx context.Context, servers tools.ServerCalls, tool string, i
 		return nil, nil, errors.New("other servers are not available here")
 	}
 	var out any
-	if tool == "serverUse" {
+	if tool == "serverList" {
+		list, err := servers.List(ctx)
+		if err != nil {
+			return nil, nil, err
+		}
+		out = list
+	} else if tool == "serverUse" {
 		name, _ := input["server"].(string)
 		note, err := servers.Use(ctx, name)
 		if err != nil {
@@ -102,6 +108,13 @@ func (r *Runtime) serverNote() string {
 		return ""
 	}
 	if id, name := servers.Current(); id != "" {
+		if !remote.Enabled() {
+			// The new REPL has nothing to switch back with.
+			if _, err := servers.Use(context.Background(), tools.LocalServer); err != nil {
+				return " " + err.Error()
+			}
+			return " Working on other servers is turned off, so calls run on this chat's own server now, not on " + name + "."
+		}
 		return fmt.Sprintf(" console.server.use(%q) is still on, so calls still run on %s.", name, name)
 	}
 	return ""

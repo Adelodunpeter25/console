@@ -11,6 +11,7 @@ import (
 	"sync"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/cloudauth"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/utils"
 )
 
 // The target's side of moving code. A chat of another server works in its own
@@ -290,7 +291,7 @@ func (s *Service) applySync(ctx context.Context, peer cloudauth.Peer, chat strin
 		}
 	}
 	ws.Base, ws.Head, ws.Branch, ws.Sub = in.Commit, in.Head, in.Branch, filepath.FromSlash(in.Sub)
-	if err := writeJSON(s.workspacePath(owner), ws); err != nil {
+	if err := utils.WriteJSON(s.workspacePath(owner), ws); err != nil {
 		return syncApplied{}, err
 	}
 	out := syncApplied{Dir: filepath.Join(ws.Dir, ws.Sub)}
@@ -417,7 +418,7 @@ func (s *Service) packChanges(ctx context.Context, peer cloudauth.Peer, chat str
 		return packedChanges{}, err
 	}
 	ws.Offered = commit
-	return out, writeJSON(s.workspacePath(owner), ws)
+	return out, utils.WriteJSON(s.workspacePath(owner), ws)
 }
 
 // changesAccepted records that the chat's own folder now holds these changes.
@@ -441,7 +442,7 @@ func (s *Service) changesAccepted(ctx context.Context, peer cloudauth.Peer, chat
 		return err
 	}
 	ws.Base, ws.Offered = commit, ""
-	return writeJSON(s.workspacePath(owner), ws)
+	return utils.WriteJSON(s.workspacePath(owner), ws)
 }
 
 func (s *Service) countChanged(ctx context.Context, owner string) (int, error) {
@@ -562,7 +563,7 @@ func (s *Service) keepProject(ctx context.Context, peerID string, hub workTree, 
 		}
 		mine.Head = in.Head
 		all[key] = mine
-		return "", writeJSON(s.keptPath(), all)
+		return "", utils.WriteJSON(s.keptPath(), all)
 	}
 
 	dir, err := freeDir(s.Projects, safeName(in.Project.Name))
@@ -607,7 +608,7 @@ func (s *Service) keepProject(ctx context.Context, peerID string, hub workTree, 
 		}
 	}
 	all[key] = kept{Dir: dir, Head: in.Head}
-	return dir, writeJSON(s.keptPath(), all)
+	return dir, utils.WriteJSON(s.keptPath(), all)
 }
 
 // freeDir creates a new folder under root, adding a number if the name is taken.

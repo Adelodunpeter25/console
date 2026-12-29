@@ -475,9 +475,7 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 		if work := s.backgroundContext(sessionID); work != "" {
 			parts = append(parts, "<background-work>\n"+work+"\n</background-work>")
 		}
-		if s.remote != nil {
-			parts = append(parts, s.remote.Reminder(s.remote.Switched(sessionID)), s.remote.Pending(sessionID))
-		}
+		parts = append(parts, s.remoteContext(sessionID, codeRuntime != nil && codeRuntime.LacksServers())...)
 		if warnFreshRuntime && codeRuntime != nil && codeRuntime.Fresh() {
 			parts = append(parts, "[The REPL was restarted since your earlier code calls: variables, helper functions, and store() values from those calls are gone. Define anything you need in the same script before using it. Files you edited earlier are unaffected \u2014 only in-memory state was lost.]")
 		}

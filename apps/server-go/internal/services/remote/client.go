@@ -47,7 +47,56 @@ type probe struct {
 	running chan struct{}
 }
 
+// exchange asks peer for something, which ends when the feature is turned off.
 func (s *Service) exchange(ctx context.Context, peer cloudauth.Peer, op string, in, out any, body io.Reader, size int64, sink io.Writer) error {
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	id := &request{Op: op}
+	s.mu.Lock()
+	if s.outgoing != nil {
+		s.outgoing[id] = cancel
+	}
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		delete(s.outgoing, id)
+		s.mu.Unlock()
+	}()
+	// Checked once the request is listed: turned off before this, it is seen
+	// here, and turned off later, it finds the request.
+	if !s.On() {
+		return ErrOff
+	}
+	err := s.send(ctx, peer, op, in, out, body, size, sink)
+	if err != nil && context.Cause(ctx) == ErrOff {
+		return ErrOff
+	}
+	return err
+}
+
+// stopOutgoing ends what chats here have on other servers, once the feature is
+// off. all is set the first time, when there may be work running there.
+func (s *Service) stopOutgoing(all bool) {
+	s.closeForwards(func(*Forward) bool { return true })
+	chats := map[string]bool{}
+	s.mu.Lock()
+	for _, cancel := range s.outgoing {
+		cancel(ErrOff)
+	}
+	if all {
+		for key := range s.links {
+			chat, _, _ := strings.Cut(key, "/")
+			chats[chat] = true
+		}
+		clear(s.jobs)
+	}
+	s.mu.Unlock()
+	for chat := range chats {
+		s.StopChat(chat)
+	}
+}
+
+func (s *Service) send(ctx context.Context, peer cloudauth.Peer, op string, in, out any, body io.Reader, size int64, sink io.Writer) error {
 	s.mu.Lock()
 	open := s.open
 	s.mu.Unlock()
@@ -76,7 +125,7 @@ func (s *Service) check(ctx context.Context, peer cloudauth.Peer) *probe {
 			var facts hello
 			err := s.exchange(ctx, peer, "hello", projectRef{}, &facts, nil, 0, nil)
 			s.mu.Lock()
-			p.at, p.online, p.running = time.Now(), err == nil || isRefused(err), nil
+			p.at, p.online, p.running = time.Now(), err == nil || isRefused(err) && err != ErrOff, nil
 			if err == nil {
 				p.facts = facts
 			}
@@ -105,6 +154,9 @@ func (s *Service) willing() []cloudauth.Peer {
 	}
 	return out
 }
+
+// Available reports whether there is another server to work on.
+func (s *Service) Available() bool { return s.On() && len(s.willing()) > 0 }
 
 // ServerInfo is one of the account's other servers as the agent sees it.
 type ServerInfo struct {
@@ -136,7 +188,10 @@ func systemName(os string) string {
 }
 
 // Servers describes them in detail, asking each one now.
-func (s *Service) Servers(ctx context.Context, cwd string) []ServerInfo {
+func (s *Service) Servers(ctx context.Context, cwd string) ([]ServerInfo, error) {
+	if !s.On() {
+		return nil, ErrOff
+	}
 	peers := s.willing()
 	out := make([]ServerInfo, len(peers))
 	var ref projectRef
@@ -170,7 +225,7 @@ func (s *Service) Servers(ctx context.Context, cwd string) []ServerInfo {
 		}()
 	}
 	wg.Wait()
-	return out
+	return out, nil
 }
 
 // cleanName keeps a server's name, which other machines choose, to one line.
@@ -188,6 +243,9 @@ func cleanName(name string) string {
 // is none it can use. It answers from what is known and checks again in the
 // background, waiting only for servers never asked before.
 func (s *Service) Describe(ctx context.Context) string {
+	if !s.On() {
+		return ""
+	}
 	peers := s.willing()
 	if len(peers) == 0 {
 		return ""
@@ -263,6 +321,9 @@ describe("server") and readSkill("console") say more.`
 
 // find resolves the name the agent used.
 func (s *Service) find(ctx context.Context, name string) (cloudauth.Peer, error) {
+	if !s.On() {
+		return cloudauth.Peer{}, ErrOff
+	}
 	match := func() []cloudauth.Peer {
 		var out []cloudauth.Peer
 		for _, p := range s.Peers() {
@@ -367,6 +428,9 @@ func (s *Service) do(ctx context.Context, peer cloudauth.Peer, chat, kind string
 			return context.Cause(ctx)
 		}
 		switch {
+		case errors.Is(err, ErrOff):
+			s.tell(peer, "cancel", taskRef{ID: id})
+			return err
 		case err == nil:
 			started, contact = true, time.Now()
 			s.heardFrom(peer)
@@ -409,7 +473,8 @@ func (s *Service) tellWhile(peer cloudauth.Peer, op string, ref taskRef, wanted 
 			if !wanted() {
 				return
 			}
-			err := s.exchange(context.Background(), peer, op, ref, nil, nil, 0, nil)
+			// Also while the feature is off: it only ends things there.
+			err := s.send(context.Background(), peer, op, ref, nil, nil, 0, nil)
 			if err == nil || isRefused(err) {
 				return
 			}

@@ -529,7 +529,7 @@ func (s *Service) remember(chat string, peer cloudauth.Peer) error {
 	if slices.Contains(used, peer.ID) {
 		return nil
 	}
-	return writeJSON(path, append(used, peer.ID))
+	return utils.WriteJSON(path, append(used, peer.ID))
 }
 
 // Forget removes a deleted chat's folders here and on the servers it used.

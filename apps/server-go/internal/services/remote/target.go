@@ -148,7 +148,7 @@ func ownerOf(peerID, chat string) string { return "remote-" + peerID + "-" + cha
 
 // admit decides whether nodeID, which iroh has authenticated, may work here.
 func (s *Service) admit(ctx context.Context, nodeID string) (cloudauth.Peer, error) {
-	settings, err := LoadSettings(s.Dir)
+	settings, err := s.permissions()
 	if err != nil || !settings.Allow {
 		return cloudauth.Peer{}, refusedf("remote access is off on that server")
 	}
@@ -263,7 +263,7 @@ func (s *Service) handle(ctx context.Context, peer cloudauth.Peer, req request, 
 	case "cancel":
 		var in taskRef
 		if err = decode(&in); err == nil {
-			s.cancelTask(peer.ID, in.ID)
+			s.cancelTask(peer, in.ID)
 		}
 	case "stop", "job", "killJob", "forget":
 		var in taskRef
@@ -356,7 +356,7 @@ func (s *Service) startTask(ctx context.Context, peer cloudauth.Peer, in taskSta
 
 	// Checked again now that the task is listed: a switch turned off before
 	// this point is seen here, and one turned off later finds the task.
-	if settings, err := LoadSettings(s.Dir); err != nil || !settings.permits(peer.ID) {
+	if settings, err := s.permissions(); err != nil || !settings.permits(peer.ID) {
 		cancel(errStopped)
 	}
 	go func() {
@@ -482,13 +482,21 @@ func (s *Service) awaitTask(ctx context.Context, peer cloudauth.Peer, id string)
 	return out, nil
 }
 
-func (s *Service) cancelTask(peerID, id string) {
-	s.mu.Lock()
-	t := s.tasks[peerID+"/"+id]
-	s.mu.Unlock()
-	if t != nil {
-		t.cancel(errStopped)
+func (s *Service) cancelTask(peer cloudauth.Peer, id string) {
+	if !idPattern.MatchString(id) {
+		return
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t := s.tasks[peer.ID+"/"+id]
+	if t == nil {
+		// It may have overtaken the request that starts the work, which then
+		// finds it stopped already.
+		t = &task{peer: peer, started: time.Now(), finished: time.Now(), err: errStopped, done: make(chan struct{}), cancel: func(error) {}}
+		close(t.done)
+		s.tasks[peer.ID+"/"+id] = t
+	}
+	t.cancel(errStopped)
 }
 
 // stopGuest ends everything a guest chat is running here.
@@ -515,9 +523,12 @@ func (t *task) running() bool {
 
 // Enforce stops work that the settings or the account no longer allow. It runs
 // when either changes, and every few seconds because the command line changes
-// the settings file from another process.
+// the settings files from another process.
 func (s *Service) Enforce() {
-	settings, err := LoadSettings(s.Dir)
+	s.enforceMu.Lock()
+	defer s.enforceMu.Unlock()
+	on := s.On()
+	settings, err := s.permissions()
 	peers := s.Peers()
 	type stop struct{ owner, why string }
 	var stops []stop
@@ -542,6 +553,14 @@ func (s *Service) Enforce() {
 	s.mu.Unlock()
 	for _, x := range stops {
 		s.stopGuest(x.owner, x.why)
+	}
+	was := s.was
+	s.was.known, s.was.on, s.was.shared = true, on, settings.Allow
+	if !on {
+		s.stopOutgoing(was.on)
+	}
+	if was.known && (was.on != on || was.shared != settings.Allow) && s.Announce != nil {
+		s.Announce()
 	}
 	s.mu.Lock()
 	for key, t := range s.tasks {

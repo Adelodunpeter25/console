@@ -144,7 +144,7 @@ func New(cfg Config) (*fiber.App, *run.Service, func()) {
 	app.Use(RequireDeviceToken(authManager))
 	RegisterAccountRoutes(app, cfg.Account, func() string { return cfg.Identity.Name }, cfg.StorageDir)
 	RegisterEgressRoutes(app, cfg.Egress, cfg.Account)
-	RegisterRemoteServerRoutes(app, cfg.Remote, cfg.Account)
+	RegisterRemoteServerRoutes(app, cfg.Remote)
 
 	RegisterFavoriteRoutes(app, favorite.NewService(cfg.DB))
 	promptStore := prompt.NewService(cfg.DB)

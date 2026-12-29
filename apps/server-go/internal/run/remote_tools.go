@@ -30,8 +30,38 @@ func (s *Service) SetRemote(r *remote.Service) {
 // ForgetRemote removes what a deleted chat left on other servers.
 func (s *Service) ForgetRemote(sessionID string) {
 	if s.remote != nil {
+		s.leftServers.Delete(sessionID)
 		s.remote.Forget(sessionID)
 	}
+}
+
+// remoteContext is what the agent is told about its other servers before its
+// next step. stale is set when its REPL started before the feature was on.
+func (s *Service) remoteContext(sessionID string, stale bool) []string {
+	if s.remote == nil {
+		return nil
+	}
+	on := s.remote.Switched(sessionID)
+	if !s.remote.On() {
+		if on.ID != "" {
+			if err := s.remote.SwitchTo(sessionID, remote.Choice{}); err != nil {
+				slog.Warn("remote: cannot switch a chat back", "session", sessionID, "error", err)
+				return nil
+			}
+			s.leftServers.Store(sessionID, on.Name)
+		}
+		left, ok := s.leftServers.Load(sessionID)
+		if !ok {
+			return nil
+		}
+		return []string{fmt.Sprintf("Working on other servers was turned off, and what ran on %q was stopped. From now on every call runs on this chat's own server.", left)}
+	}
+	s.leftServers.Delete(sessionID)
+	parts := []string{s.remote.Reminder(on), s.remote.Pending(sessionID)}
+	if stale && s.remote.Available() {
+		parts = append(parts, "Working on other servers was turned on after this REPL started, so server(...) and console.server do not exist in it yet. If you need another server, call codeReset first. That clears every variable and store() value, so keep what you still need.")
+	}
+	return parts
 }
 
 // serversSection tells the agent about the other servers, when there are any.
@@ -84,6 +114,11 @@ func (c *chatServers) Run(ctx context.Context, server string, call tools.ToolCal
 	var err error
 	switch call.Name {
 	case "showMedia", "render", "preview":
+		if !c.s.remote.On() {
+			// Without a file from there, nothing else would refuse it.
+			err = remote.ErrOff
+			break
+		}
 		res, err = c.show(ctx, server, call)
 	case "serverPort":
 		res, err = c.port(ctx, server, call)
@@ -219,6 +254,10 @@ func (c *chatServers) Current() (id, name string) {
 	return now.ID, now.Name
 }
 
+func (c *chatServers) List(ctx context.Context) (any, error) {
+	return c.s.remote.Servers(ctx, c.lc.cwd)
+}
+
 func (c *chatServers) JobServer(jobID string) string {
 	return c.s.remote.JobServer(c.lc.sessionID, jobID)
 }
@@ -304,6 +343,9 @@ func (s *Service) callServer(ctx context.Context, lc *loadContext, turn turnRef,
 		res.Content = out
 		return res, nil
 	case "browser", "computer", "sim":
+		if !s.remote.On() {
+			return res, remote.ErrOff
+		}
 		if err := s.readSkillFirst(lc, call.Name); err != nil {
 			return res, err
 		}

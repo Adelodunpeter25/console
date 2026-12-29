@@ -78,7 +78,7 @@ func (s *Service) serveTunnel(peer cloudauth.Peer, chat string, conn, upstream n
 		s.mu.Unlock()
 	}()
 	// Turned off while it connected: nothing else would end it.
-	if settings, err := LoadSettings(s.Dir); err != nil || !settings.permits(peer.ID) {
+	if settings, err := s.permissions(); err != nil || !settings.permits(peer.ID) {
 		_ = upstream.Close()
 		return
 	}
@@ -185,6 +185,11 @@ func (s *Service) ForwardPort(ctx context.Context, server, chat string, port int
 		s.mu.Unlock()
 		closed(f.Local)
 	}()
+	// Turned off while it was set up: it was not listed yet to be closed.
+	if !s.On() {
+		f.cancel()
+		return nil, ErrOff
+	}
 	return f, nil
 }
 

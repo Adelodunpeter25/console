@@ -10,13 +10,17 @@ import (
 
 // ServersFunc describes the account's other servers; cwd names the project to
 // look for on each.
-type ServersFunc func(ctx context.Context, cwd string) []remote.ServerInfo
+type ServersFunc func(ctx context.Context, cwd string) ([]remote.ServerInfo, error)
 
 func (r *Runtime) serversList(ctx context.Context, _ map[string]any) (*jskernel.Result, error) {
 	if r.servers == nil {
 		return nil, errors.New("other servers are not available here")
 	}
-	return marshalResult(r.servers(ctx, r.cwd))
+	list, err := r.servers(ctx, r.cwd)
+	if err != nil {
+		return nil, err
+	}
+	return marshalResult(list)
 }
 
 // serverInCode answers a call from inside the console kernel, which cannot

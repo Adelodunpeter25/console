@@ -294,13 +294,9 @@ func Run() error {
 		if err := egress.SavePeers(utils.ConsoleStorageDir(), peers); err != nil {
 			slog.Warn("could not save the peer list", "error", err)
 		}
-		if remoteService != nil {
-			remoteService.Enforce()
-		}
+		remoteService.Enforce()
 	}
-	if remote.Enabled() {
-		remoteService = newRemoteService(manager, account)
-	}
+	remoteService = newRemoteService(manager, account)
 	home, _ := os.UserHomeDir()
 	skillSync := &skillsync.Service{Account: account, Home: home, StateDir: utils.ConsoleStorageDir()}
 	account.OnSkills = skillSync.Notify
@@ -317,15 +313,13 @@ func Run() error {
 		Egress: egressService, Remote: remoteService, CrashedAt: crashedAt,
 	})
 	runs.BrowserManager().Proxy = egressService.ProxyURL
-	if remoteService != nil {
-		remoteService.Start()
-	}
+	remoteService.Start()
 	go browser.CleanLeftovers()
 	egressService.Start()
 	// Keeps the server on the latest release, restarting only while idle.
 	// Its routes must exist before the listener starts.
 	updater := commands.StartAutoUpdate(commands.AutoUpdateOptions{
-		Busy:     func() bool { return runs.Busy() || remoteService != nil && remoteService.Busy() },
+		Busy:     func() bool { return runs.Busy() || remoteService.Busy() },
 		Announce: func(commit string) { notifications.Push(run.ServerUpdatingNotification(commit)) },
 	})
 	routes.RegisterUpdateRoutes(app, updater.Status, updater.Update)
@@ -411,9 +405,7 @@ func Run() error {
 	<-quit
 	slog.Info("shutting down")
 	stopTunnel()
-	if remoteService != nil {
-		remoteService.Close()
-	}
+	remoteService.Close()
 	// SSE streams never go idle on their own, and fasthttp's graceful
 	// shutdown waits for exactly that. Ending them first turns a shutdown
 	// that would sit out the full timeout into an immediate one.
@@ -447,7 +439,7 @@ func remoteAccessDisabled() bool {
 func startRemoteAccess(listenAddr string, ports *terminal.PortRegistry) func() {
 	if remoteAccessDisabled() {
 		slog.Info("remote access is off (CONSOLE_REMOTE)")
-		if remoteService != nil {
+		if remote.Enabled() {
 			slog.Warn("your other servers cannot be used either: they are reached over remote access")
 		}
 		return func() {}
@@ -462,15 +454,13 @@ func startRemoteAccess(listenAddr string, ports *terminal.PortRegistry) func() {
 	dir := filepath.Join(utils.ConsoleStorageDir(), "tunnel")
 	webhooks, portLinks := webhookTunnelEnabled(), portLinksEnabled()
 	if tunnel.IrohSelected() {
-		peers := []tunnel.Protocol{{ALPN: egress.ALPN, Serve: egressService.ServeStream}}
-		if remoteService != nil {
-			peers = append(peers, tunnel.Protocol{ALPN: remote.ALPN, Serve: remoteService.ServeStream})
+		peers := []tunnel.Protocol{
+			{ALPN: egress.ALPN, Serve: egressService.ServeStream},
+			{ALPN: remote.ALPN, Serve: remoteService.ServeStream},
 		}
 		stopIroh, err := tunnel.StartIroh(dir, target, peers, func(id string, open tunnel.Opener) {
 			egressService.SetOpener(open.For(egress.ALPN))
-			if remoteService != nil {
-				remoteService.SetOpener(open.For(remote.ALPN))
-			}
+			remoteService.SetOpener(open.For(remote.ALPN))
 			// Record the backend before announcing readiness, so a pairing
 			// process reads iroh rather than a fallback's stale address.
 			_ = tunnel.SetBackend(dir, tunnel.BackendIroh)
@@ -507,7 +497,7 @@ var accountService *cloudauth.Service
 
 var egressService *egress.Service
 
-// remoteService is nil unless the remoteServers flag is on.
+// remoteService refuses everything while the feature is off.
 var remoteService *remote.Service
 
 // newRemoteService builds what lets chats work on the account's other servers.
@@ -516,7 +506,7 @@ func newRemoteService(manager *db.DB, account *cloudauth.Service) *remote.Servic
 	projects := projectssvc.NewProjectService(manager)
 	return &remote.Service{
 		Dir: utils.ConsoleStorageDir(), Workspaces: utils.RemoteWorkspacesDir(), Projects: utils.ProjectsDir(),
-		Peers: account.Peers, Refresh: account.Sync,
+		Peers: account.Peers, Refresh: account.Sync, Announce: account.Refresh,
 		ProjectKey: func(origin, dir string) string { return projectssvc.ProjectKey(origin, utils.InstallID(), dir) },
 		ListProjects: func() ([]remote.Project, error) {
 			list, err := projects.List()

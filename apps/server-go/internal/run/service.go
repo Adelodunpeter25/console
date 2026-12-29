@@ -155,11 +155,14 @@ type Service struct {
 	snapshots *writeSnapshots
 	// suggestCancel aborts a session's in-flight suggestion generation.
 	suggestCancel map[string]context.CancelFunc
-	// remote reaches the account's other servers; nil unless that is on.
+	// remote reaches the account's other servers, and refuses while that is off.
 	remote *remote.Service
 	// remoteSkills holds the chats that have read a skill for use on another
 	// server, by session and capability.
 	remoteSkills sync.Map
+	// leftServers names, by chat, the server it worked on when working on other
+	// servers was turned off. The agent hears of it until that is on again.
+	leftServers sync.Map
 	// Lookup resolves a provider id to a backend (overridable in tests).
 	Lookup func(id string) (loop.Provider, error)
 	// WatchdogTimeout overrides defaultWatchdogTimeout. Zero uses the

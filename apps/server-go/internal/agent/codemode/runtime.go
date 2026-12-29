@@ -66,6 +66,8 @@ type Runtime struct {
 	// untracked is set once a script had an await that cannot be followed, whose
 	// functions later scripts may call.
 	untracked bool
+	// withServers is set when the kernel was built with other servers in it.
+	withServers bool
 	// notice is prepended to the next result.
 	notice string
 }
@@ -89,20 +91,21 @@ func NewRuntime(caller Caller, opts Options) (*Runtime, error) {
 		opts:   opts,
 		store:  make(map[string]any),
 	}
-	kernel, err := r.newKernel()
+	withServers := remote.Enabled()
+	kernel, err := r.newKernel(withServers)
 	if err != nil {
 		return nil, err
 	}
-	r.kernel = kernel
+	r.kernel, r.withServers = kernel, withServers
 	return r, nil
 }
 
 // newKernel builds an interpreter whose methods are bound to r. Reset must go
 // through it too: a kernel bound to any other Runtime would never see r's
 // later SetCaller calls and would keep running with a past turn's permissions.
-func (r *Runtime) newKernel() (*jskernel.Runtime, error) {
+func (r *Runtime) newKernel(withServers bool) (*jskernel.Runtime, error) {
 	methods := (&mcpBridge{manager: r.opts.MCP, mode: r.mcpMode, onApp: r.setMcpApp}).methods()
-	if remote.Enabled() {
+	if withServers {
 		for i := range methods {
 			methods[i].Call = r.mcpAnywhere(methods[i])
 		}
@@ -131,7 +134,7 @@ func (r *Runtime) newKernel() (*jskernel.Runtime, error) {
 		{
 			Name: "help",
 			Call: func(ctx context.Context, args map[string]any) (*jskernel.Result, error) {
-				return helpHandler(args, r.registeredTools())
+				return helpHandler(args, r.registeredTools(), r.builtins())
 			},
 		},
 		{
@@ -169,7 +172,7 @@ func (r *Runtime) newKernel() (*jskernel.Runtime, error) {
 			r.mu.Unlock()
 		},
 	}
-	if remote.Enabled() {
+	if withServers {
 		kernelOpts.TrackAwaits = true
 		kernelOpts.Untracked = func() {
 			r.mu.Lock()
@@ -182,7 +185,7 @@ func (r *Runtime) newKernel() (*jskernel.Runtime, error) {
 	if err != nil {
 		return nil, err
 	}
-	if remote.Enabled() {
+	if withServers {
 		if err := kernel.RunInitScript(remoteToolsScript()); err != nil {
 			return nil, fmt.Errorf("codemode bootstrap failed: %w", err)
 		}
@@ -259,7 +262,8 @@ func (r *Runtime) Fresh() bool {
 
 // Reset clears session-scoped store variables and rebuilds the kernel.
 func (r *Runtime) Reset() error {
-	kernel, err := r.newKernel()
+	withServers := remote.Enabled()
+	kernel, err := r.newKernel(withServers)
 	if err != nil {
 		return err
 	}
@@ -269,12 +273,44 @@ func (r *Runtime) Reset() error {
 	r.traces = nil
 	r.notice = ""
 	r.untracked = false
-	r.kernel = kernel
+	r.kernel, r.withServers = kernel, withServers
 	return nil
+}
+
+// followFeature rebuilds a kernel that holds nothing yet when working on other
+// servers was turned on or off since. One in use stays as it is, since a new one
+// would lose its variables.
+func (r *Runtime) followFeature() {
+	r.mu.Lock()
+	stale := r.evals == 0 && r.withServers != remote.Enabled()
+	r.mu.Unlock()
+	if !stale {
+		return
+	}
+	withServers := remote.Enabled()
+	kernel, err := r.newKernel(withServers)
+	if err != nil {
+		slog.Error("failed to rebuild codemode runtime", "error", err)
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.evals == 0 {
+		r.kernel, r.withServers = kernel, withServers
+	}
+}
+
+// LacksServers reports whether working on other servers was turned on too late
+// for this REPL, which needs a reset to have it.
+func (r *Runtime) LacksServers() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.evals > 0 && !r.withServers && remote.Enabled()
 }
 
 // Eval executes JavaScript code against the persistent session kernel.
 func (r *Runtime) Eval(ctx context.Context, code string, timeout time.Duration) (any, error) {
+	r.followFeature()
 	r.mu.Lock()
 	r.traces = nil
 	r.visual = nil
@@ -370,6 +406,9 @@ func (r *Runtime) evalNumber(context.Context, map[string]any) (*jskernel.Result,
 
 // canFollow reports whether server blocks can tell apart the code that runs.
 func (r *Runtime) canFollow(context.Context, map[string]any) (*jskernel.Result, error) {
+	if !remote.Enabled() {
+		return nil, remote.ErrOff
+	}
 	r.mu.Lock()
 	raw, _ := json.Marshal(!r.untracked)
 	r.mu.Unlock()
@@ -493,7 +532,7 @@ func (r *Runtime) runCall(ctx context.Context, args map[string]any) (result *jsk
 
 	servers := serversOf(caller)
 	switch toolName {
-	case "serverUse", "serverCurrent":
+	case "serverUse", "serverCurrent", "serverList":
 		return switchServer(ctx, servers, toolName, input)
 	}
 	asked, _ := args["server"].(string)
@@ -715,7 +754,7 @@ func (r *Runtime) describe(ctx context.Context, args map[string]any) (*jskernel.
 	if name == "" {
 		return nil, fmt.Errorf("describe needs a name, e.g. describe(\"edit\"); call help() to list names")
 	}
-	if d, ok := findBuiltin(name); ok {
+	if d, ok := findBuiltin(name, r.builtins()); ok {
 		return marshalDocs(builtinEntry(d))
 	}
 	registered := r.registeredTools()

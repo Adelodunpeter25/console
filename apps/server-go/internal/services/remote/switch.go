@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/cloudauth"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/utils"
 )
 
 // Choice is the server an agent has switched to. The zero value is its own.
@@ -50,7 +51,7 @@ func (s *Service) SwitchTo(chat string, c Choice) error {
 		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 			return err
 		}
-	} else if err := writeJSON(path, c); err != nil {
+	} else if err := utils.WriteJSON(path, c); err != nil {
 		return err
 	}
 	s.switches.Store(chat, c)
