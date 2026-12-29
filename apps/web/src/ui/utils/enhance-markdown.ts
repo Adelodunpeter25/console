@@ -1,6 +1,7 @@
 import { mount, unmount } from "svelte";
 import type { Attachment } from "svelte/attachments";
 import { isFileLink, resolveFileLink, stripLineSuffix } from "$lib/shared/markdown/file-links.ts";
+import FileLinkMenu from "../components/FileLinkMenu.svelte";
 import MediaBlock from "../components/MediaBlock.svelte";
 import { type ChatContext, chatContextMap } from "./chat-context.ts";
 import { fileIconUrl, hasKnownExtension, mediaKindOf } from "./file-icons.ts";
@@ -22,6 +23,21 @@ export const enhanceMarkdown =
 		const fs = context?.client.fs;
 		const full = (link: string) => resolveFileLink(link, context?.cwd);
 
+		let menu: Record<string, unknown> | undefined;
+		const closeMenu = () => {
+			if (menu) void unmount(menu);
+			menu = undefined;
+		};
+		const openMenu = (event: MouseEvent, path: string) => {
+			if (!context) return;
+			event.preventDefault();
+			closeMenu();
+			menu = mount(FileLinkMenu, {
+				target: document.body,
+				props: { chat: context, path, x: event.clientX, y: event.clientY, onclose: closeMenu },
+			});
+		};
+
 		const markFile = (element: HTMLElement, link: string) => {
 			const path = full(link);
 			fs?.exists(stripLineSuffix(path)).then((found) => {
@@ -33,6 +49,7 @@ export const enhanceMarkdown =
 				icon.alt = "";
 				icon.className = "file-icon";
 				element.prepend(icon);
+				element.addEventListener("contextmenu", (event) => openMenu(event, stripLineSuffix(path)));
 				const kind = mediaKindOf(path);
 				if (inlineMedia && kind && kind !== "image" && element.tagName === "A") showMedia(element, path, kind);
 			});
@@ -66,6 +83,7 @@ export const enhanceMarkdown =
 
 		return () => {
 			stale = true;
+			closeMenu();
 			for (const instance of mounted) void unmount(instance);
 		};
 	};
