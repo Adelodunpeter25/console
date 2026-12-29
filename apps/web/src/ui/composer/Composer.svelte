@@ -3,6 +3,7 @@
 	import { type Catalog, type ChatController, thinkingLevelLabel } from "$lib/index.ts";
 	import { formatModelName } from "$lib/shared/format.ts";
 	import { imageNumber, mentionKind } from "$lib/shared/composer/mentions.ts";
+	import { isLargePaste } from "$lib/shared/composer/paste.ts";
 	import type { Suggestion } from "$lib/index.ts";
 	import AttachmentChip from "../components/AttachmentChip.svelte";
 	import DropdownMenu, { type Choice } from "../components/DropdownMenu.svelte";
@@ -142,7 +143,7 @@
 		const pasted = event.clipboardData?.getData("text/plain") ?? "";
 		const area = event.currentTarget as HTMLTextAreaElement;
 		// A large paste becomes a chip, so the box does not fill with it.
-		if (pasted.split("\n").length < 30 && pasted.length < 4000) return;
+		if (!isLargePaste(pasted)) return;
 		event.preventDefault();
 		const caret = composer.paste(pasted, area.selectionStart, area.selectionEnd);
 		area.value = composer.state.get().text;

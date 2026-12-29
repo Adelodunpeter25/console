@@ -9,6 +9,17 @@
 
 	const chat = useChat();
 
+	// The desktop's rule: past 8 lines of about 64 characters, the text folds behind Show more.
+	const FOLDED_LINES = 8;
+	const CHARS_PER_LINE = 64;
+	const LINE_PX = 20;
+	const lineCount = (text: string) =>
+		text.split("\n").reduce((sum, line) => sum + Math.max(1, Math.ceil([...line].length / CHARS_PER_LINE)), 0);
+
+	let expanded = $state(false);
+
+	const foldable = $derived(lineCount(message.displayText) > FOLDED_LINES);
+	const folded = $derived(foldable && !expanded);
 	const segments = $derived(splitMentions(message.displayText, message.mentions));
 	const pictures = $derived(
 		message.attachments.flatMap(({ data, mimeType }) =>
@@ -47,14 +58,19 @@
 	{/if}
 	{#if message.displayText.trim()}
 		<div class="bubble" data-selectable>
-			{#each segments as segment, index (index)}
-				{#if segment.type === "chip"}
-					<span class="chip">
-						{#if segment.kind !== "image"}<FileIcon path={segment.label} size={12} />{/if}
-						{segment.label}
-					</span>
-				{:else}{segment.text}{/if}
-			{/each}
+			<div class="body" style:max-height={folded ? `${FOLDED_LINES * LINE_PX}px` : undefined}>
+				{#each segments as segment, index (index)}
+					{#if segment.type === "chip"}
+						<span class="chip">
+							{#if segment.kind !== "image"}<FileIcon path={segment.label} size={12} />{/if}
+							{segment.label}
+						</span>
+					{:else}{segment.text}{/if}
+				{/each}
+				</div>
+			{#if foldable}
+				<button type="button" class="toggle" onclick={() => (expanded = !expanded)}>{expanded ? "Show less" : "Show more"}</button>
+			{/if}
 		</div>
 	{/if}
 	<MessageActions text={message.content} createdAt={message.createdAt} align="end" />
@@ -100,6 +116,20 @@
 		line-height: 1.6;
 		white-space: pre-wrap;
 		overflow-wrap: anywhere;
+	}
+
+	.body {
+		overflow: hidden;
+	}
+
+	.toggle {
+		display: block;
+		padding: 4px 0 0;
+		border: 0;
+		background: transparent;
+		font-size: 12px;
+		color: var(--accent);
+		cursor: pointer;
 	}
 
 	.chip {
