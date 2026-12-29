@@ -161,9 +161,15 @@ export class Composer {
 		return this.replace(from, to, "");
 	}
 
-	/** The chip whose label ends at `cursor`, for Backspace to take whole. */
-	chipEndingAt(cursor: number): ComposerMention | undefined {
-		return this.#state.get().mentions.find(({ end }) => end === cursor);
+	/** The chip Backspace (`forward` false) or Delete would hit at `cursor`; either takes it whole. */
+	chipAtCaret(cursor: number, forward: boolean): ComposerMention | undefined {
+		const { text, mentions } = this.#state.get();
+		return mentions.find(({ start, end }) => {
+			const slot = text.slice(0, start).endsWith(CHIP_SLOT) ? start - CHIP_SLOT.length : start;
+			// The space after a chip is part of it, as on the desktop.
+			const tail = isSpace(charAt(text, end)) ? end + 1 : end;
+			return forward ? slot <= cursor && cursor < end : slot < cursor && cursor <= tail;
+		});
 	}
 
 	/** Pastes text over a selection. A large paste is uploaded and becomes a chip. */

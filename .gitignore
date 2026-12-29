@@ -90,3 +90,9 @@ node_modules/
 
 # Box-local caches
 .box-cache/
+
+# Local web test harness, screenshots and scratch files
+.console-harness-web/
+.screenshots/
+apps/web/scratch-*
+apps/web/package-lock.json

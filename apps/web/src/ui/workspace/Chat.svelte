@@ -48,6 +48,8 @@
 			const lead = caret > 0 && area.value[caret - 1] !== "\n" ? "\n" : "";
 			const after = chat.composer.replace(caret, caret, lead + quote);
 			area.value = chat.composer.state.get().text;
+			area.style.height = "auto";
+			area.style.height = `${Math.min(area.scrollHeight, 220)}px`;
 			area.focus();
 			area.setSelectionRange(after, after);
 		},

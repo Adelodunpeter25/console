@@ -129,6 +129,14 @@
 	}
 
 	function key(event: KeyboardEvent) {
+		const area0 = event.currentTarget as HTMLTextAreaElement;
+		if ((event.key === "Backspace" || event.key === "Delete") && area0.selectionStart === area0.selectionEnd) {
+			const chip = composer.chipAtCaret(area0.selectionStart, event.key === "Delete");
+			if (chip) {
+				event.preventDefault();
+				return removeChip(chip);
+			}
+		}
 		if (suggestions) {
 			const count = suggestions.items.length;
 			if (event.key === "ArrowDown") return step(event, 1, count);

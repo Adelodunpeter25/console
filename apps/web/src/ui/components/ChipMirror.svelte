@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { ComposerMention, MentionStatus } from "$lib/shared/composer/mentions.ts";
 	import { CHIP_SLOT } from "$lib/state/composer.ts";
+	import { mentionKind } from "$lib/shared/composer/mentions.ts";
 	import { splitMentions } from "../utils/mentions.ts";
 	import MentionIcon from "./MentionIcon.svelte";
 
@@ -49,6 +50,9 @@
 		}
 	}
 
+	/** Skills, chats and models keep their `/`, `$` or `#` in the text, but the chip shows only the name. */
+	const prefixed = (path: string) => mentionKind(path) !== "file" && mentionKind(path) !== "image";
+
 	$effect(() => {
 		const area = target;
 		if (!area) return;
@@ -81,7 +85,7 @@
 	{#each parts as part, at (at)}
 	{#if part.type === "chip"}
 		{#if part.slotted}
-			<mark data-index={part.index}>{CHIP_SLOT}{part.label}<span class="icon" style:left="3px"><MentionIcon path={part.path} size={iconSize} hovered={hovered === part.index} status={uploads.get(part.path)} /></span></mark>
+			<mark data-index={part.index}>{CHIP_SLOT}{#if prefixed(part.path)}<span class="prefix">{part.label[0]}</span>{part.label.slice(1)}{:else}{part.label}{/if}<span class="icon" style:left="3px"><MentionIcon path={part.path} size={iconSize} hovered={hovered === part.index} status={uploads.get(part.path)} /></span></mark>
 		{:else}
 			<mark data-index={part.index}>{part.label}</mark>
 		{/if}
@@ -100,6 +104,10 @@
 		color: var(--accent);
 		-webkit-box-decoration-break: clone;
 		box-decoration-break: clone;
+	}
+
+	.prefix {
+		color: transparent;
 	}
 
 	.icon {
