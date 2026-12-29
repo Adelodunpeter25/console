@@ -14,6 +14,7 @@ import { ServerTokens } from "$lib/core/server-token.ts";
 import { type Readable, Store } from "$lib/core/store.ts";
 import { browserName } from "$lib/shared/browser-name.ts";
 import { coalesce } from "./coalesce.ts";
+import { Layout } from "./layout.ts";
 import { ServerHandle } from "./server.ts";
 
 /** A server can get a new address at any time, for one when its tunnel restarts. */
@@ -30,6 +31,8 @@ export type ConsoleWebOptions = {
 /** The whole client. A UI makes one and reads everything from here. */
 export class ConsoleWeb {
 	readonly account: Account;
+	/** What the window shows, shared by the sidebar, the title bar and the shortcuts. */
+	readonly layout: Layout;
 	readonly #api: AccountApi;
 	readonly #tokens: ServerTokens;
 	readonly #connections: Connections;
@@ -48,6 +51,7 @@ export class ConsoleWeb {
 			get: () => this.#tokens.get(serverId),
 			drop: (token) => this.#tokens.drop(serverId, token),
 		}));
+		this.layout = new Layout(storage);
 		this.account = new Account({
 			storage,
 			api: this.#api,

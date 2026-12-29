@@ -7,7 +7,6 @@
 	import { windowShortcuts } from "./utils/shortcuts.ts";
 	import { createToggles } from "./utils/toggles.svelte.ts";
 	import { useReadable } from "./utils/use-readable.svelte.ts";
-	import type { PaneView } from "./workspace/pane.ts";
 	import Pane from "./workspace/Pane.svelte";
 
 	let { name, email }: { name: string; email: string } = $props();
@@ -16,9 +15,11 @@
 	const toggles = createToggles(localStorage, "console.sidebar");
 
 	let chosen = $state<string>();
-	let view = $state<PaneView>();
-	let creating = $state(false);
-	let hidden = $state(false);
+	const layout = app.layout;
+	const shown = useReadable(() => layout.state);
+	const view = $derived(shown.current?.view);
+	const creating = $derived(shown.current?.creating ?? false);
+	const hidden = $derived(shown.current?.sidebarHidden ?? false);
 
 	// The first server that can be reached from a browser, until the user picks one.
 	const serverId = $derived(
@@ -38,7 +39,7 @@
 			},
 			"$mod+b": (event) => {
 				event.preventDefault();
-				hidden = !hidden;
+				layout.toggleSidebar();
 			},
 		}),
 	);
@@ -47,12 +48,12 @@
 	function startChat(projectId?: string) {
 		if (!handle) return;
 		if (projectId !== undefined || !creating) handle.newChat.chooseProject(projectId ?? handle.newChat.choices.get().projectId);
-		creating = true;
+		layout.startCreating();
 	}
 
 	function selectServer(id: string) {
 		chosen = id;
-		view = undefined;
+		layout.close();
 	}
 </script>
 
@@ -66,25 +67,25 @@
 		{toggles}
 		account={{ name, email }}
 		onselectserver={selectServer}
-		onopen={(sessionId) => (view = { kind: "chat", sessionId })}
+		onopen={layout.openChat}
 		sessions={handle?.sessions}
 		onnew={startChat}
-		onhide={() => (hidden = true)}
-		ondeleted={(id) => view?.kind === "chat" && view.sessionId === id && (view = undefined)}
+		onhide={() => layout.setSidebarHidden(true)}
+		ondeleted={layout.closeIf}
 		onsignout={() => app.account.signOut()}
 	/>
 	{:else}
-		<span class="reveal"><IconButton icon={PanelLeft} label="Show sidebar" onclick={() => (hidden = false)} /></span>
+		<span class="reveal"><IconButton icon={PanelLeft} label="Show sidebar" onclick={() => layout.setSidebarHidden(false)} /></span>
 	{/if}
 	<Pane
 		{view}
 		{handle}
 		cwd={model.current && handle?.sessions.items.find((item) => item.id === (view?.kind === "chat" ? view.sessionId : ""))?.cwd}
-		onopen={(sessionId) => (view = { kind: "chat", sessionId })}
+		onopen={layout.openChat}
 	/>
 	{#if creating && handle}
 		{#key handle.id}
-			<NewChatCard {handle} onclose={() => (creating = false)} onopen={(sessionId) => (view = { kind: "chat", sessionId })} />
+			<NewChatCard {handle} onclose={layout.stopCreating} onopen={layout.openChat} />
 		{/key}
 	{/if}
 </div>

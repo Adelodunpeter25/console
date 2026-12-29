@@ -1,7 +1,6 @@
 <script lang="ts">
-	import type { ServerHandle } from "$lib/index.ts";
+	import type { PaneView, ServerHandle } from "$lib/index.ts";
 	import EmptyState from "../components/EmptyState.svelte";
-	import type { PaneView } from "./pane.ts";
 	import Chat from "./Chat.svelte";
 
 	let {

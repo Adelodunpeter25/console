@@ -1,7 +1,8 @@
 <script lang="ts">
-	import { ChevronRight } from "@lucide/svelte";
+	import { ChevronRight, ChevronUp } from "@lucide/svelte";
 	import type { Snippet } from "svelte";
 
+	/** A row that folds its body. The chevron follows the header text, and turns up while open, as on the desktop. */
 	let {
 		open = $bindable(false),
 		header,
@@ -11,8 +12,8 @@
 
 <div class="disclosure">
 	<button type="button" class="toggle" aria-expanded={open} onclick={() => (open = !open)}>
-		<span class={["chevron", open && "open"]}><ChevronRight size={12} /></span>
 		{@render header()}
+		<span class="chevron">{#if open}<ChevronUp size={12} />{:else}<ChevronRight size={12} />{/if}</span>
 	</button>
 	{#if open}
 		<div class="body">{@render children()}</div>
@@ -25,30 +26,22 @@
 		align-items: center;
 		gap: 7px;
 		width: 100%;
-		padding: 2px 0;
-		border: 0;
+		padding: 5px 2px;
+		border: 1px solid transparent;
+		border-radius: 6px;
 		background: transparent;
 		text-align: left;
+		font-size: 11.5px;
 		color: var(--text-tertiary);
-		font-size: 12px;
 		cursor: pointer;
-	}
-
-	.toggle:hover {
-		color: var(--text-secondary);
 	}
 
 	.chevron {
 		display: flex;
 		color: var(--text-ghost);
-		transition: transform 0.12s;
-	}
-
-	.open {
-		transform: rotate(90deg);
 	}
 
 	.body {
-		margin-top: 6px;
+		margin-top: 0;
 	}
 </style>
