@@ -10,7 +10,7 @@ export type StatusLook = {
 	spin?: boolean;
 };
 
-/** How each chat status reads in the sidebar; a quiet chat shows nothing. */
+/** How each chat status reads in the sidebar; a quiet chat is a dot, drawn apart. */
 export const STATUS_LOOK: Record<Exclude<RowStatus, "quiet">, StatusLook> = {
 	running: { icon: LoaderCircle, size: 16, color: "var(--accent)", label: "Running", spin: true },
 	needs_attention: { icon: CircleAlert, size: 15, color: "var(--danger)", label: "Needs attention" },

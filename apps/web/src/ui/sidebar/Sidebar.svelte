@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { PanelLeft, Search, SquarePen } from "@lucide/svelte";
+	import { PanelLeft, SquarePen } from "@lucide/svelte";
 	import type { ServerEntry, SidebarModel } from "$lib/index.ts";
 	import BrandMark from "../components/BrandMark.svelte";
 	import IconButton from "../components/IconButton.svelte";
@@ -7,7 +7,6 @@
 	import AccountFooter from "./AccountFooter.svelte";
 	import ServerSwitcher from "./ServerSwitcher.svelte";
 	import SessionSection from "./SessionSection.svelte";
-	import SidebarAction from "./SidebarAction.svelte";
 	import SidebarSkeleton from "./SidebarSkeleton.svelte";
 
 	let {
@@ -40,15 +39,11 @@
 		<BrandMark size={22} />
 		<span class="brand">Console</span>
 		<span class="spacer"></span>
+		<IconButton icon={SquarePen} label="New chat" onclick={() => {}} />
 		<IconButton icon={PanelLeft} label="Hide sidebar" onclick={() => {}} />
 	</div>
 
 	<ServerSwitcher {servers} selectedId={serverId} onselect={onselectserver} />
-
-	<div class="actions">
-		<SidebarAction icon={SquarePen} label="New chat" shortcut="Ctrl N" />
-		<SidebarAction icon={Search} label="Search chats" shortcut="Ctrl K" />
-	</div>
 
 	<nav class="list" aria-label="Chats">
 		{#if !server}
@@ -103,12 +98,6 @@
 
 	.spacer {
 		flex: 1;
-	}
-
-	.actions {
-		display: flex;
-		flex-direction: column;
-		margin-top: 4px;
 	}
 
 	.list {

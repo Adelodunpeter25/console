@@ -7,6 +7,7 @@
 		title,
 		status,
 		active = false,
+		settled = false,
 		pending = false,
 		draft = false,
 		onclick,
@@ -14,6 +15,7 @@
 		title: string;
 		status: RowStatus;
 		active?: boolean;
+		settled?: boolean;
 		/** The server is still choosing a name. */
 		pending?: boolean;
 		draft?: boolean;
@@ -22,7 +24,7 @@
 </script>
 
 <button type="button" class={["row", active && "active"]} {onclick}>
-	<StatusIcon {status} />
+	<StatusIcon {status} {settled} />
 	<span class={["title", pending && "pending"]}>{pending ? "Generating title…" : title}</span>
 	{#if draft}
 		<span class="draft" title="Unsent draft"><Pencil size={12} /></span>

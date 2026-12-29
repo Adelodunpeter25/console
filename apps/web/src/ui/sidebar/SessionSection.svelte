@@ -24,6 +24,7 @@
 		<SidebarRow
 			title={row.session.title}
 			status={row.status}
+			settled={section.kind === "settled"}
 			pending={row.titlePending}
 			draft={row.hasDraft}
 			active={row.session.id === activeId}
