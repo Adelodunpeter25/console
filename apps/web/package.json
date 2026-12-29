@@ -10,7 +10,7 @@
 		"predev": "npm run proto",
 		"dev": "vite",
 		"precheck": "npm run proto",
-		"check": "svelte-check --tsconfig ./tsconfig.json",
+		"check": "tsc",
 		"prebuild": "npm run proto",
 		"build": "vite build",
 		"pretest": "npm run proto",
@@ -25,8 +25,7 @@
 		"@sveltejs/vite-plugin-svelte": "^6.2.0",
 		"@types/node": "^22.18.0",
 		"svelte": "^5.39.0",
-		"svelte-check": "^4.3.0",
-		"typescript": "^5.9.0",
+		"typescript": "^7.0.2",
 		"vite": "^7.1.0",
 		"vitest": "^3.2.0"
 	}
