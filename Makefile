@@ -1,4 +1,4 @@
-.PHONY: dev-server dev-console dev-mobile dev-desktop build-desktop package-desktop build-server install build-android check proto help
+.PHONY: dev-server dev-console dev-mobile dev-desktop build-desktop package-desktop build-server install build-android check proto web-check web-build help
 
 # Where `console upgrade` and this target install the binary (matches
 # resolveUpgradeTarget's CONSOLE_INSTALL_DIR fallback in upgrade.go).
@@ -77,6 +77,14 @@ build-desktop:
 desktop-check:
 	cargo check --locked --manifest-path apps/desktop/Cargo.toml
 
+## web-check: Typecheck the web client (run bun install in apps/web first)
+web-check:
+	cd apps/web && bun run check
+
+## web-build: Build the web client for production
+web-build:
+	cd apps/web && bun run build
+
 ## build-server: Compile the multi-call `console` binary (Go CLI + agent server)
 ## (`console start` re-executes itself with CONSOLE_SERVE=1 to BE the daemon)
 ## On Windows the output is console.exe and the daemon is stopped first,
@@ -151,6 +159,8 @@ help:
 	@echo "  make package-desktop   - Package the GPUI desktop app for production (.app bundle)"
 	@echo "  make build-desktop     - Build the GPUI desktop app for production"
 	@echo "  make desktop-check     - Fast typecheck of the GPUI desktop app"
+	@echo "  make web-check         - Typecheck the web client"
+	@echo "  make web-build         - Build the web client for production"
 	@echo "  make build-server      - Compile the multi-call console binary (CLI + server)"
 	@echo "  make install           - Build from source, install/restart the daemon, and stage fff/cua sidecars (INSTALL_DIR=path)"
 	@echo "  make build-android     - Build the native Android app for release"

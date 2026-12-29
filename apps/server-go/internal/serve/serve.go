@@ -280,6 +280,9 @@ func Run() error {
 		if remote, ok := tunnel.ReadInfo(tunnelDir); ok {
 			info.NodeID, info.PublicURL = remote.NodeID, remote.URL
 		}
+		if info.PublicURL == "" {
+			info.PublicURL = browserURL(tunnelDir)
+		}
 		if settings, err := egress.LoadSettings(utils.ConsoleStorageDir()); err == nil {
 			info.ShareInternet = settings.Share
 		}
@@ -491,6 +494,20 @@ func webhookTunnelEnabled() bool {
 	return true
 }
 
+// browserURL is the https address a web client can call this server at: the
+// OpenTunnel hostname, once it is ready. iroh has no such address, so a server
+// running it reports one only while OpenTunnel runs beside it with the server
+// route on (CONSOLE_WEBHOOK_TUNNEL=off leaves it serving ports alone).
+func browserURL(tunnelDir string) string {
+	if tunnel.IrohSelected() && !webhookTunnelEnabled() {
+		return ""
+	}
+	if info, ok := opentunnel.ReadInfo(tunnelDir); ok && info.Ready {
+		return info.URL
+	}
+	return ""
+}
+
 // portLinksEnabled reports whether forwarded ports get their own OpenTunnel
 // hostname. CONSOLE_PORT_TUNNEL=off gives them no public URL.
 func portLinksEnabled() bool {
@@ -537,6 +554,8 @@ func startOpenTunnel(dir, target string, primary, portsOnly bool) (*opentunnel.M
 			if portsOnly {
 				return
 			}
+			// The account learns this address from the next heartbeat.
+			accountService.Refresh()
 			if primary {
 				slog.Info("remote access ready", "url", url)
 			} else {

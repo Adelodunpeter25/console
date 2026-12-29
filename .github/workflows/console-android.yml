@@ -88,16 +88,9 @@ jobs:
         with:
           workspaces: apps/android/shared-native
 
-      # libconsole_shared_android.so is gitignored on purpose (a binary is not
-      # a reviewable artifact) and produced by shared-native/build.sh, so
-      # without this step both APKs ship with no shared Rust logic at all.
-      # Pairing, diffs, tool labels and file icons then go inert at runtime,
-      # which is exactly why this runs: a silent downgrade on every released
-      # APK is not a fallback, it is a bug.
-      #
       # The NDK is resolved here instead of being left to Gradle, which installs
-      # one during the build — already too late for this step.
-      - name: Stage the shared native library
+      # one during the build — already too late to compile the Rust library.
+      - name: Resolve Android NDK
         working-directory: apps/android
         run: |
           set -euo pipefail
@@ -125,15 +118,36 @@ jobs:
             yes | "$SDKMANAGER" --install "ndk;$NDK_VERSION"
             NDK_DIR="$SDK/ndk/$NDK_VERSION"
           fi
-          echo "Staging the shared native library with NDK at $NDK_DIR"
-          ANDROID_ABIS=arm64-v8a ANDROID_NDK_HOME="$NDK_DIR" bash shared-native/build.sh
+          echo "NDK_DIR=$NDK_DIR" >> "$GITHUB_ENV"
 
+      # libconsole_shared_android.so is gitignored on purpose (a binary is not
+      # a reviewable artifact) and produced by shared-native/build.sh, so
+      # without it the APK ships with no shared Rust logic: pairing, diffs,
+      # tool labels and file icons then go inert at runtime. Compile it in
+      # parallel with Kotlin/C++, then run assembleRelease once it is staged
+      # so packaging cannot read a half-built library.
       - name: Build the release APK
         working-directory: apps/android
         env:
           SENTRY_DSN_ANDROID: ${{ secrets.SENTRY_DSN_ANDROID }}
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
-        run: ./gradlew assembleRelease -PbuildNumber=${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          ANDROID_ABIS=arm64-v8a ANDROID_NDK_HOME="$NDK_DIR" \
+            bash shared-native/build.sh > "$RUNNER_TEMP/native-build.log" 2>&1 &
+          native_pid=$!
+          ./gradlew :app:compileReleaseKotlin -PbuildNumber=${{ github.run_number }} \
+            > "$RUNNER_TEMP/gradle-compile.log" 2>&1 &
+          gradle_pid=$!
+          native_ok=0
+          gradle_ok=0
+          wait "$native_pid" && native_ok=1 || true
+          wait "$gradle_pid" && gradle_ok=1 || true
+          cat "$RUNNER_TEMP/native-build.log"
+          cat "$RUNNER_TEMP/gradle-compile.log"
+          (( native_ok == 1 )) || { echo "Rust native library build failed" >&2; exit 1; }
+          (( gradle_ok == 1 )) || { echo "Gradle compile failed" >&2; exit 1; }
+          ./gradlew assembleRelease -PbuildNumber=${{ github.run_number }}
 
       # The app runs without the library (every shared function goes inert), so
       # a packaging mistake here is invisible on the device — only pairing,

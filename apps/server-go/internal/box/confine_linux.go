@@ -39,6 +39,14 @@ func execChild(root string, argv []string) error {
 		unix.LANDLOCK_ACCESS_FS_MAKE_CHAR |
 		unix.LANDLOCK_ACCESS_FS_REMOVE_FILE |
 		unix.LANDLOCK_ACCESS_FS_REMOVE_DIR)
+	// ABI v2 added REFER, the right to link or rename a file into a
+	// different directory than its source. Without it the kernel answers
+	// such links with EXDEV ("Invalid cross-device link") even when both
+	// directories sit inside the box, which breaks cargo's hardlink-heavy
+	// builds. Grant it on the box rule below as well.
+	if landlockVersion() >= 2 {
+		access |= unix.LANDLOCK_ACCESS_FS_REFER
+	}
 	if landlockVersion() >= 3 {
 		access |= unix.LANDLOCK_ACCESS_FS_TRUNCATE
 	}
