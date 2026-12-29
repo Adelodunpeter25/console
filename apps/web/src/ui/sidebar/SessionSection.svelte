@@ -4,6 +4,7 @@
 	import ContextMenu, { type MenuEntry } from "../components/ContextMenu.svelte";
 	import GroupHeader from "../components/GroupHeader.svelte";
 	import SidebarRow from "../components/SidebarRow.svelte";
+	import SnoozeDialog from "../components/SnoozeDialog.svelte";
 	import { copyText } from "../utils/clipboard.ts";
 
 	let {
@@ -30,6 +31,8 @@
 	} = $props();
 
 	let renaming = $state<string>();
+	/** The chat whose custom snooze time is being picked. */
+	let snoozing = $state<string>();
 
 	/** Nine in the morning tomorrow, the usual meaning of "tomorrow" for a snooze. */
 	const tomorrow = () => {
@@ -68,6 +71,7 @@
 									{ label: "1 hour", onselect: () => sessions.snooze(id, later(60)) },
 									{ label: "3 hours", onselect: () => sessions.snooze(id, later(180)) },
 									{ label: "Tomorrow", onselect: () => sessions.snooze(id, tomorrow()) },
+									{ label: "Custom…", onselect: () => (snoozing = id) },
 								],
 							},
 						]),
@@ -129,4 +133,8 @@
 			/>
 		</ContextMenu>
 	{/each}
+{/if}
+
+{#if snoozing}
+	<SnoozeDialog onsnooze={(until) => snoozing && sessions.snooze(snoozing, until)} onclose={() => (snoozing = undefined)} />
 {/if}
