@@ -71,7 +71,7 @@ var ViewMedia = NewViewMediaTool(ViewMediaOptions{})
 func NewViewMediaTool(opts ViewMediaOptions) Tool {
 	return NewTool(
 		"viewMedia",
-		"Inspect a media file so you can answer questions about it. Images become viewable image parts. PDFs, audio, and video are sent natively when the active model accepts them; otherwise PDFs yield text and optional page images, audio is transcribed, and video yields sampled frames with an optional time range or crop. Use showMedia only when the user wants the file displayed in chat.",
+		"Inspect a media file so you can answer questions about it. Images become viewable image parts. PDFs, audio, and video are sent natively when the active model accepts them; otherwise PDFs yield text and optional page images, audio is transcribed, and video yields sampled frames with an optional time range or crop. The user does not see inspected media; call showMedia to display it when it matters.",
 		TierRead,
 		func(ctx context.Context, in viewMediaInput) (any, error) {
 			return viewMediaExecute(ctx, opts, in)

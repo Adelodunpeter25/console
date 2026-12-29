@@ -24,7 +24,7 @@ var ShowMedia = NewShowMediaTool("", "", nil)
 func NewShowMediaTool(cwd, sessionID string, store func(sessionID string, body []byte) (string, error)) Tool {
 	return NewTool(
 		"showMedia",
-		"Show media inline in the chat for the user: images, PDFs, audio, or video. Use this when the user asks to see or show a file; reading a file only makes it visible to you. Accepts a workspace path, file:// path, http(s):// URL, or data:image/... URI.",
+		"Show media inline in the chat for the user: images, PDFs, audio, or video. Images you read or receive from tools are visible only to you; call this to show them. Accepts a workspace path, file:// path, http(s):// URL, or data:image/... URI.",
 		TierRead,
 		func(_ context.Context, in showMediaInput) (any, error) {
 			return executeShowMedia(cwd, sessionID, store, in)
