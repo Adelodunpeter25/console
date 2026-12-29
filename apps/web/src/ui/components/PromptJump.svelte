@@ -152,7 +152,6 @@
 		bottom: 41px;
 		z-index: 21;
 		width: 340px;
-		max-width: 100%;
 		padding: 4px;
 		border: 1px solid var(--border);
 		border-radius: 12px;
