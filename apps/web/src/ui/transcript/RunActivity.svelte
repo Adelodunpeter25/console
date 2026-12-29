@@ -37,9 +37,9 @@
 				Show {hidden} earlier steps
 			</button>
 		{/if}
-		{#each shown as event (event.id)}
+		{#each shown as event, index (event.id)}
 			{#if event.type === "thinking"}
-				<ThinkingBlock text={event.text} />
+				<ThinkingBlock text={event.text} streaming={working && index === shown.length - 1} />
 			{:else if event.type === "text"}
 				<Markdown text={event.text} />
 			{:else}

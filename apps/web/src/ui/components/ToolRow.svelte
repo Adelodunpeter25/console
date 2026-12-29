@@ -38,12 +38,14 @@
 </script>
 
 <Disclosure bind:open>
-	{#snippet header()}
+	{#snippet glyph()}
 		<span class="glyph">
 			{#if isScript}<FileIcon iconKey="javascript" size={13} />
 			{:else if path}<FileIcon {path} size={13} />
 			{:else}<Icon size={13} />{/if}
 		</span>
+	{/snippet}
+	{#snippet header()}
 		<span class="label">{call.label}</span>
 		{#if summary && summary !== call.label}<span class="summary">{summary}</span>{/if}
 		<span class="status">
