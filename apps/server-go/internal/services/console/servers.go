@@ -18,3 +18,9 @@ func (r *Runtime) serversList(ctx context.Context, _ map[string]any) (*jskernel.
 	}
 	return marshalResult(r.servers(ctx, r.cwd))
 }
+
+// serverInCode answers a call from inside the console kernel, which cannot
+// change where the script around it runs.
+func (r *Runtime) serverInCode(context.Context, map[string]any) (*jskernel.Result, error) {
+	return nil, errors.New("call console.server.use(\"name\") and console.server.current() directly in code, not in a string passed to console(...)")
+}

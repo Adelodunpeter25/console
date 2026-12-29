@@ -20,13 +20,13 @@ func ServersCommand() *cobra.Command {
 	}
 	root.AddCommand(&cobra.Command{
 		Use:       "allow <on|off>",
-		Short:     "Let your other servers run commands and change files here",
+		Short:     "Let your other servers work here: commands, files, browser, screen, simulators, and this server's GitHub and MCP sign-ins",
 		Args:      cobra.MatchAll(cobra.ExactArgs(1), cobra.OnlyValidArgs),
 		ValidArgs: []string{"on", "off"},
 		RunE: func(_ *cobra.Command, args []string) error {
 			done := "Saved. Your other servers can no longer work here, and what they were running is being stopped."
 			if args[0] == "on" {
-				done = "Saved. Your other servers see it within a few minutes."
+				done = "Saved. Your other servers see it within a few minutes. Chats on them can run commands, change files, use the browser, screen and simulators here, and act with this server's GitHub and MCP sign-ins."
 			}
 			return serversSave(func(s *remote.Settings) { s.Allow = args[0] == "on" }, done)
 		},

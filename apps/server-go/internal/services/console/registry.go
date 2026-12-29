@@ -207,7 +207,11 @@ func consoleCatalog() []methodDef {
 		}, handler: (*Runtime).savedPromptsDelete},
 	}
 	if remote.Enabled() {
-		primaries = append(primaries, methodDef{name: "server.list", description: "List the user's other servers that you can work on with server(name): system, whether each is online, its version, whether it has this project and where, and whether screen control and plan mode commands work there.", handler: (*Runtime).serversList})
+		primaries = append(primaries,
+			methodDef{name: "server.use", description: "Make another of the user's servers the one that calls go to when they name none. It stays on in later code calls and turns until console.server.use(\"local\"). For one piece of work prefer await server(\"name\", async () => { ... }), which goes back by itself. Call it in code as console.server.use(\"name\").", args: map[string]ArgSpec{"server": str(true, "a server's name or id, or \"local\" for this chat's own")}, handler: (*Runtime).serverInCode},
+			methodDef{name: "server.current", description: "Where calls that name no server go now. Call it in code as console.server.current().", handler: (*Runtime).serverInCode},
+			methodDef{name: "server.list", description: "List the user's other servers that you can work on with server(name): system, whether each is online, its version, whether it has this project and where, and whether screen control and plan mode commands work there.", handler: (*Runtime).serversList},
+		)
 	}
 	return withPluralAliases(primaries)
 }

@@ -238,13 +238,20 @@ func (s *Service) Describe(ctx context.Context) string {
 const serversGuide = `
 Work on this server when it can do the job. When the job needs another system, pick an online server that fits, preferring one that already has the project, and say which one you used. If the user names a server, use that one. If none fits, say what you needed and which server is offline.
 
-In code, put server("name") in front of the functions you already know:
-- const mac = server("name"); await mac.$` + "`cargo build`" + `; await mac.bash("cargo build", {timeoutMs: 600000}); mac.file, mac.fileRaw, mac.write, mac.edit, mac.batchWrite, mac.glob, mac.grep, mac.list, mac.viewMedia, mac.bashJob, mac.browser and mac.cua work the same way, on that machine.
+In code there are three ways to choose where calls run. Names and ids both work:
+1. A block, the one to prefer. Everything inside runs there, and what follows runs here again, also after an error:
+   await server("name", async () => { await $` + "`cargo build`" + `; log(await file("build.log")); });
+2. One call: await server("name").$` + "`cargo build`" + `; await server("name").file("build.log").
+3. A switch, only when all the work is there: await console.server.use("name"). It STAYS ON in later code calls and turns until await console.server.use("local").
+server("local") is this server, also while a switch is on.
+
+- Results and errors say which server a call ran on. A call for a server that is offline fails; it never runs here instead.
+- Commands, files, viewMedia, bashJob, browser, cua, sim, fetch, webSearch, github, mcp, showMedia, render, console.port and spawnContext follow the chosen server. ask, plans, skills, sessions and the rest of console.* stay with this chat.
 - Commands and files there use this chat's own copy of the project. Before each call Console sends what changed here since last time, uncommitted work and .env files included; never push or clone for this. Use relative paths: absolute paths from this machine do not exist there.
-- Files you change there stay there until you bring them back: await mac.changes() shows the diff, await mac.pull() applies it to this chat's folder. node_modules and build output are not sent, so the first build there starts cold.
+- Files you change there stay there until you bring them back: await server("name").changes() shows the diff, await server("name").pull() applies it to this chat's folder. node_modules and build output are not sent, so the first build there starts cold.
 - Commands still running at their timeout, or started with {background: true}, become background jobs there. You are notified when they finish, as with local ones.
-- console.server.list() shows each server's version, whether it has the project, and whether screen control works.
-- In plan mode you can only look: read, search, and run read-only commands where that server can sandbox them. Nothing is sent in plan mode, so read that server's own copy of the project by the full path in project_dir from console.server.list().`
+- In plan mode you can only look: read, search, fetch, read GitHub, and run read-only commands where that server can sandbox them. Nothing is sent in plan mode, so read that server's own copy of the project by the full path in project_dir from console.server.list().
+describe("server") and readSkill("console") say more.`
 
 // find resolves the name the agent used.
 func (s *Service) find(ctx context.Context, name string) (cloudauth.Peer, error) {
