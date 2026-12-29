@@ -19,6 +19,11 @@
 	--code-wash: rgba(225, 228, 232, 0.08);
 	--user-bubble: #2a2520;
 	--user-bubble-border: rgba(255, 189, 84, 0.15);
+	--composer: #0a0a0a;
+	--inverse: #f4ede5;
+	--on-inverse: #2a2520;
+	--danger-soft: rgba(226, 114, 106, 0.1);
+	--overlay-strong: rgba(225, 228, 232, 0.09);
 	--hover: rgba(240, 240, 240, 0.06);
 	--border-strong: rgba(225, 228, 232, 0.14);
 	--font-sans: "Inter Variable", Inter, system-ui, sans-serif;
