@@ -21,6 +21,11 @@ import (
 func registerAssistRoutes(app *fiber.App, sessions *services.SessionService, fs *fssvc.FsService, skills *skills.Service) {
 	handleCommands := func(c fiber.Ctx) error {
 		cwd := resolveSessionCwd(c, sessions)
+		if c.Params("sessionId") == "" && c.Query("sessionId") == "" {
+			if root := c.Query("root"); root != "" {
+				cwd = root
+			}
+		}
 		commands := []*consolev1.SlashCommandInfo{}
 		for _, c := range run.CapabilityDescriptions() {
 			commands = append(commands, &consolev1.SlashCommandInfo{Name: c[0], Description: c[1], Builtin: true})

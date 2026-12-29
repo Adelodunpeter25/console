@@ -24,10 +24,11 @@ class AssistRepository(
     suspend fun listSlashCommands(
         sessionId: String,
         newChatServerId: String? = null,
+        root: String? = null,
     ): List<SlashCommandInfo> =
         withContext(Dispatchers.IO) {
             try {
-                apiFor(sessionId, newChatServerId)?.listSlashCommands(sessionId.takeUnless { isNewChatId(it) }) ?: emptyList()
+                apiFor(sessionId, newChatServerId)?.listSlashCommands(sessionId.takeUnless { isNewChatId(it) }, root) ?: emptyList()
             } catch (_: Exception) {
                 emptyList()
             }

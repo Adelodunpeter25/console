@@ -37,10 +37,10 @@ fun rememberAutocompleteState(
     projectIdArg: String?,
     sessionCwd: String?,
 ): AutocompleteState {
-    var slashCommands by remember(sessionId) { mutableStateOf<List<SlashCommandInfo>>(emptyList()) }
-    LaunchedEffect(sessionId, trigger is ComposerTrigger.Slash) {
+    var slashCommands by remember(sessionId, projectRoot) { mutableStateOf<List<SlashCommandInfo>>(emptyList()) }
+    LaunchedEffect(sessionId, projectRoot, trigger is ComposerTrigger.Slash) {
         if (trigger is ComposerTrigger.Slash && slashCommands.isEmpty()) {
-            slashCommands = AppContainer.assistRepository.listSlashCommands(sessionId, chatServer)
+            slashCommands = AppContainer.assistRepository.listSlashCommands(sessionId, chatServer, projectRoot)
         }
     }
     var chatRefSessions by remember(sessionId) { mutableStateOf<List<SessionListItem>>(emptyList()) }
