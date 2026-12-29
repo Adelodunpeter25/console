@@ -11,6 +11,7 @@ var Tools = []string{
 	"bash", "bashJob", "readFile", "writeFile", "editFile", "batchWrite", "glob", "grep", "listDir", "viewMedia",
 	"serverSync", "serverChanges", "serverPull",
 	"browser", "browserReset", "computer", "computerReset", "sim", "simReset",
+	"webFetch", "webSearch", "github", "githubReset", "mcp",
 }
 
 // Runs reports whether a call can run on another server.

@@ -401,6 +401,19 @@ func (s *Service) linksOf(chat string) []*link {
 	return out
 }
 
+// RepoOf is the owner/name on GitHub that the project in cwd comes from, or "".
+func (s *Service) RepoOf(ctx context.Context, cwd string) string {
+	p, err := s.inspect(ctx, cwd)
+	if err != nil {
+		return ""
+	}
+	name, ok := strings.CutPrefix(p.ref.Key, "remote:github.com/")
+	if !ok || strings.Count(name, "/") != 1 {
+		return ""
+	}
+	return name
+}
+
 // changesFiles reports whether a tool can change the project's files.
 func changesFiles(e Exec) bool {
 	switch e.Tool {

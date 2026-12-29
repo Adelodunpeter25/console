@@ -86,6 +86,13 @@ func (s *CredentialStore) write(file credentialFile) error {
 	return os.Rename(tmp, s.path)
 }
 
+func (s *CredentialStore) all() map[string]Credential {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	file, _ := s.load()
+	return file.Credentials
+}
+
 // Get returns the credential for ref; ok is false when none is stored.
 func (s *CredentialStore) Get(ref string) (Credential, bool, error) {
 	s.mu.Lock()

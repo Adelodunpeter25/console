@@ -37,6 +37,8 @@ type Exec struct {
 	Mode string          `json:"mode"`
 	Tool string          `json:"tool"`
 	Args json.RawMessage `json:"args,omitempty"`
+	// Repo is the owner/name on GitHub that the chat's project comes from.
+	Repo string `json:"repo,omitempty"`
 	// Value asks a kernel method for its value instead of rendered parts.
 	Value bool `json:"value,omitempty"`
 
@@ -570,12 +572,15 @@ func clip(text string, max int) string {
 // the contents of a file.
 func describeExec(e Exec) string {
 	var in struct {
-		Command, Cwd, Path, Root, Pattern, Action, JobID, Code string
-		Files                                                  []struct{ Path string }
+		Command, Cwd, Path, Root, Pattern, Action, JobID, Code, URL, Query, Method string
+		Files                                                                      []struct{ Path string }
+		Args                                                                       struct{ ID, Server, Tool, Name string }
 	}
 	_ = json.Unmarshal(e.Args, &in)
+	// A page's address can carry a key after its path.
+	address, _, _ := strings.Cut(in.URL, "?")
 	parts := []string{e.Tool}
-	for _, v := range []string{in.Command, in.Code, in.Action, in.JobID, in.Pattern, in.Path, in.Root, in.Cwd} {
+	for _, v := range []string{in.Command, in.Code, in.Action, in.JobID, in.Pattern, in.Path, in.Root, in.Cwd, address, in.Query, in.Method, in.Args.ID, in.Args.Server, in.Args.Tool, in.Args.Name} {
 		if v != "" {
 			parts = append(parts, v)
 		}

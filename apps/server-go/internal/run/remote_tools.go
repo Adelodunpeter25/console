@@ -192,8 +192,12 @@ func (s *Service) callServer(ctx context.Context, lc *loadContext, turn turnRef,
 			return res, err
 		}
 	}
+	repo := ""
+	if call.Name == "github" {
+		repo = s.remote.RepoOf(ctx, lc.cwd)
+	}
 	out, peer, err := s.remote.Call(ctx, server, remote.Exec{
-		Chat: lc.sessionID, Mode: string(mode), Tool: call.Name, Args: []byte(call.Arguments), Value: jskernel.WantsRawValue(ctx),
+		Chat: lc.sessionID, Mode: string(mode), Tool: call.Name, Args: []byte(call.Arguments), Value: jskernel.WantsRawValue(ctx), Repo: repo,
 	})
 	if err != nil {
 		return res, err

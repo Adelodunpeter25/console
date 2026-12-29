@@ -13,12 +13,15 @@ import (
 
 	"github.com/MoeForge/moego/json"
 
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/codemode"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/loop"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/permissions"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/tools"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/box"
+	githubauth "github.com/Adelodunpeter25/console/apps/server-go/internal/providers/github"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/browseruse"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/cua"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/github"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/jskernel"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/remote"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/simuse"
@@ -82,7 +85,8 @@ func (s *Service) RemoteFacts() (sandbox, screen, protected bool) {
 }
 
 // remotePlanTools is all a Plan mode chat may run on another server.
-var remotePlanTools = []string{"readFile", "listDir", "glob", "grep", "viewMedia", "bash"}
+// github and mcp refuse what changes something themselves, as they do here.
+var remotePlanTools = []string{"readFile", "listDir", "glob", "grep", "viewMedia", "bash", "webFetch", "webSearch", "github", "githubReset", "mcp"}
 
 func (r *remoteRunner) tools(e remote.Exec, mode permissions.Mode) ([]tools.Tool, error) {
 	images := tools.ViewMediaOptions{Cwd: e.Dir, CanSeeImages: true, SupportsPdfInput: true}
@@ -119,6 +123,14 @@ func (r *remoteRunner) tools(e remote.Exec, mode permissions.Mode) ([]tools.Tool
 		registry := tools.NewRegistry()
 		_, err := browseruse.NewLoader(r.s.browseruseManager, e.Owner, r.s.browserManager.HandlerFor(e.Owner)).Load(registry)
 		return registry.Tools(), err
+	case "webFetch":
+		return []tools.Tool{tools.Fetch}, nil
+	case "webSearch":
+		return []tools.Tool{tools.WebSearch}, nil
+	case "github":
+		return []tools.Tool{github.NewGuestGitHubTool(r.s.githubManager, e.Owner, e.Repo, func() string { return string(mode) })}, nil
+	case "githubReset":
+		return []tools.Tool{github.NewGitHubResetTool(r.s.githubManager, e.Owner)}, nil
 	case "sim":
 		return []tools.Tool{simuse.NewGuestSimTool(r.s.simManager, e.Owner)}, nil
 	case "simReset":
@@ -131,10 +143,39 @@ func (r *remoteRunner) tools(e remote.Exec, mode permissions.Mode) ([]tools.Tool
 	return nil, fmt.Errorf("%s does not run on another server", e.Tool)
 }
 
+// Exec runs a tool. The sign-ins Console keeps here never leave with its answer.
 func (r *remoteRunner) Exec(ctx context.Context, e remote.Exec) (remote.Result, error) {
+	out, err := r.exec(ctx, e)
+	out.Content, out.Data = []byte(r.redact(string(out.Content))), []byte(r.redact(string(out.Data)))
+	if err != nil {
+		err = errors.New(r.redact(err.Error()))
+	}
+	return out, err
+}
+
+func (r *remoteRunner) redact(text string) string {
+	text = githubauth.RedactSecrets(text)
+	if m := r.s.mcpManager(); m != nil {
+		text = m.Redact(text)
+	}
+	return text
+}
+
+func (r *remoteRunner) exec(ctx context.Context, e remote.Exec) (remote.Result, error) {
 	mode := permissions.Normalize(e.Mode)
 	if mode == permissions.PlanMode && !slices.Contains(remotePlanTools, e.Tool) {
 		return remote.Result{}, fmt.Errorf("plan mode is read-only on other servers too, so %s was not run", e.Tool)
+	}
+	if e.Tool == "mcp" {
+		var in struct {
+			Method string         `json:"method"`
+			Args   map[string]any `json:"args"`
+		}
+		if err := json.Unmarshal(e.Args, &in); err != nil {
+			return remote.Result{}, err
+		}
+		content, err := codemode.GuestMCP(ctx, r.s.mcpManager, mode, in.Method, in.Args)
+		return remote.Result{Content: []byte(content), Value: true}, err
 	}
 	list, err := r.tools(e, mode)
 	if err != nil {
@@ -298,6 +339,7 @@ func (r *remoteRunner) Drop(owner string) {
 	r.s.browseruseManager.DropSession(owner)
 	r.s.cuaManager.Drop(owner)
 	r.s.simManager.Drop(owner)
+	r.s.githubManager.Drop(owner)
 	_ = os.RemoveAll(utils.SpillDir(owner))
 }
 

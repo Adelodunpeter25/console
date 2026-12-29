@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strconv"
+	"strings"
 
 	"github.com/MoeForge/moego/json"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -29,6 +30,9 @@ func (r *Runtime) prRepo(args map[string]any) (string, string, error) {
 	owner, _ := args["owner"].(string)
 	repo, _ := args["repo"].(string)
 	if owner != "" && repo != "" {
+		return owner, repo, nil
+	}
+	if owner, repo, ok := strings.Cut(r.guestRepo, "/"); ok {
 		return owner, repo, nil
 	}
 	if r.projectID == "" {
@@ -115,7 +119,12 @@ func (r *Runtime) PrList(ctx context.Context, args map[string]any) (*jskernel.Re
 	base, _ := args["base"].(string)
 	author, _ := args["author"].(string)
 	cursor, _ := args["cursor"].(string)
-	list, err := pulls.List(ctx, scope, state, projectID, draft, head, base, author, cursor)
+	var list *consolev1.PullRequestListResponse
+	if owner, repo, ok := strings.Cut(r.guestRepo, "/"); ok && scope == "repo" && projectID == "" {
+		list, err = pulls.ListRepo(ctx, owner, repo, state, draft, head, base, author, cursor)
+	} else {
+		list, err = pulls.List(ctx, scope, state, projectID, draft, head, base, author, cursor)
+	}
 	if err != nil {
 		return nil, err
 	}
