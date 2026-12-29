@@ -1,13 +1,25 @@
 <script lang="ts">
 	import { useChat } from "../utils/chat-context.ts";
 	import { enhanceMarkdown } from "../utils/enhance-markdown.ts";
+	import { highlighter, loadHighlighter } from "../utils/highlighter.ts";
 	import { renderMarkdown } from "../utils/markdown.ts";
 
 	let { text, streaming = false }: { text: string; streaming?: boolean } = $props();
 
 	const chat = useChat();
 
-	const html = $derived(renderMarkdown(text, streaming));
+	// Code shows plain until the highlighter has arrived, then the text is drawn again with colour.
+	let colored = $state(!!highlighter());
+	const html = $derived(render(text, streaming, colored));
+
+	/** `colored` is only there to draw again once the highlighter has loaded. */
+	function render(source: string, live: boolean, _colored: boolean) {
+		return renderMarkdown(source, live);
+	}
+
+	$effect(() => {
+		if (!colored && html.includes("<pre")) void loadHighlighter().then(() => (colored = true));
+	});
 </script>
 
 {#key streaming ? "" : html}

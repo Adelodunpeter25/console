@@ -1,21 +1,23 @@
 import DOMPurify from "dompurify";
-import hljs from "highlight.js/lib/common";
+import { highlighter } from "./highlighter.ts";
 import { Marked } from "marked";
 import { markedHighlight } from "marked-highlight";
 import { closeHanging } from "$lib/shared/markdown/mend.ts";
 import { isWebUrl } from "$lib/shared/markdown/file-links.ts";
 
+const escape = (text: string) => text.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+
 const marked = new Marked(
 	markedHighlight({
 		emptyLangClass: "hljs",
 		langPrefix: "hljs language-",
-		highlight: (code, lang) =>
-			hljs.highlight(code, { language: hljs.getLanguage(lang) ? lang : "plaintext" }).value,
+		highlight: (code, lang) => {
+			const hljs = highlighter();
+			return hljs ? hljs.highlight(code, { language: hljs.getLanguage(lang) ? lang : "plaintext" }).value : escape(code);
+		},
 	}),
 	{ gfm: true },
 );
-
-const escape = (text: string) => text.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 
 marked.use({
 	renderer: {
