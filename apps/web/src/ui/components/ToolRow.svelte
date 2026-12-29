@@ -6,12 +6,26 @@
 	import { toolIcon } from "../utils/tool-icon.ts";
 	import CodeBlock from "./CodeBlock.svelte";
 	import Disclosure from "./Disclosure.svelte";
+	import { useChat } from "../utils/chat-context.ts";
+	import DiffBlock from "./DiffBlock.svelte";
 	import FileIcon from "./FileIcon.svelte";
+	import Markdown from "./Markdown.svelte";
+	import ReadResult from "./ReadResult.svelte";
 
 	let { call, result, onexpand }: { call: ToolCall; result?: ToolResult; onexpand?: () => void } =
 		$props();
 
 	let open = $state(false);
+
+	const chat = useChat();
+	// The server's record of what an edit or write changed is authoritative: arguments are never diffed here.
+	const changes = $derived(
+		(call.kindFlags & (TOOL_KIND.edit | TOOL_KIND.write)) !== 0 ? (chat?.changesOf?.(call.id) ?? []) : [],
+	);
+	const added = $derived(changes.reduce((sum, change) => sum + change.additions, 0));
+	const removed = $derived(changes.reduce((sum, change) => sum + change.deletions, 0));
+	const isRead = $derived((call.kindFlags & TOOL_KIND.read) !== 0);
+	const isSubagent = $derived((call.kindFlags & TOOL_KIND.subagent) !== 0);
 
 	const Icon = $derived(toolIcon(call.icon));
 	const failed = $derived(result?.isError ?? false);
@@ -48,6 +62,7 @@
 	{#snippet header()}
 		<span class="label">{call.label}</span>
 		{#if summary && summary !== call.label}<span class="summary">{summary}</span>{/if}
+		{#if changes.length}<span class="counts"><span class="plus">+{added}</span><span class="minus">-{removed}</span></span>{/if}
 		<span class="status">
 			{#if failed}
 				<span class="failed" title="Failed"><CircleX size={13} /></span>
@@ -59,16 +74,25 @@
 		</span>
 	{/snippet}
 	<div class="detail">
+		{#each changes as change (change.path + change.turnIndex)}
+			<DiffBlock {change} />
+		{/each}
 		{#if inner.length}
 			<span class="caption">Calls</span>
 			<CodeBlock code={inner.map((c) => `${c.isError ? "✗" : "›"} ${c.summary}`).join("\n")} />
-		{:else if args && args !== "{}"}
+		{:else if !changes.length && args && args !== "{}"}
 			<span class="caption">Arguments</span>
 			<CodeBlock code={loading && call.argumentsMessageId ? "Loading…" : args} />
 		{/if}
 		{#if output}
 			<span class="caption">{inner.length ? "Output" : "Result"}</span>
-			<CodeBlock code={output} />
+			{#if isRead && !inner.length}
+				<ReadResult raw={output} {path} />
+			{:else if isSubagent}
+				<div class="subagent"><Markdown text={output} /></div>
+			{:else}
+				<CodeBlock code={output} />
+			{/if}
 		{:else if result?.omittedSize}
 			<span class="caption">{result.resultMessageId ? "Loading…" : `Result omitted (${result.omittedSize} bytes)`}</span>
 		{/if}
@@ -96,6 +120,25 @@
 		font-family: var(--font-mono);
 		font-size: 11.5px;
 		color: var(--text-tertiary);
+	}
+
+	.counts {
+		display: flex;
+		gap: 4px;
+		font-size: 10px;
+		font-weight: 600;
+	}
+
+	.plus {
+		color: var(--success);
+	}
+
+	.minus {
+		color: var(--danger);
+	}
+
+	.subagent {
+		color: var(--text-secondary);
 	}
 
 	.status {

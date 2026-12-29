@@ -1,9 +1,10 @@
 <script lang="ts">
-	import type { TurnRun } from "$lib/index.ts";
+	import type { ToolCall, ToolResult, TurnRun } from "$lib/index.ts";
 	import { formatWorkingElapsed } from "$lib/shared/time.ts";
 	import Disclosure from "../components/Disclosure.svelte";
 	import Markdown from "../components/Markdown.svelte";
 	import ThinkingBlock from "../components/ThinkingBlock.svelte";
+	import ToolGroup from "../components/ToolGroup.svelte";
 	import ToolRow from "../components/ToolRow.svelte";
 
 	let {
@@ -21,6 +22,23 @@
 	const calls = $derived(run.events.filter((event) => event.type === "toolCall").length);
 	const hidden = $derived(showAll ? 0 : Math.max(0, run.events.length - VISIBLE_TAIL));
 	const shown = $derived(run.events.slice(hidden));
+
+	/** Consecutive calls of one tool are one row, as on the desktop; thinking and text break a run of them. */
+	type Step =
+		| { kind: "event"; event: (typeof run.events)[number] }
+		| { kind: "group"; id: string; entries: { id: string; call: ToolCall; result?: ToolResult }[] };
+	const rows = $derived.by(() => {
+		const out: Step[] = [];
+		for (const event of shown) {
+			const last = out.at(-1);
+			if (event.type === "toolCall" && last?.kind === "event" && last.event.type === "toolCall" && last.event.call.name === event.call.name) {
+				out[out.length - 1] = { kind: "group", id: last.event.id, entries: [last.event, event] };
+			} else if (event.type === "toolCall" && last?.kind === "group" && last.entries[0].call.name === event.call.name) {
+				last.entries.push(event);
+			} else out.push({ kind: "event", event });
+		}
+		return out;
+	});
 	const summary = $derived(
 		run.status === "aborted"
 			? "Stopped"
@@ -37,13 +55,15 @@
 				Show {hidden} earlier steps
 			</button>
 		{/if}
-		{#each shown as event, index (event.id)}
-			{#if event.type === "thinking"}
-				<ThinkingBlock text={event.text} streaming={working && index === shown.length - 1} />
-			{:else if event.type === "text"}
-				<Markdown text={event.text} />
+		{#each rows as step, index (step.kind === "group" ? step.id : step.event.id)}
+			{#if step.kind === "group"}
+				<ToolGroup entries={step.entries} onexpand={onexpandcall} />
+			{:else if step.event.type === "thinking"}
+				<ThinkingBlock text={step.event.text} streaming={working && index === rows.length - 1} />
+			{:else if step.event.type === "text"}
+				<Markdown text={step.event.text} />
 			{:else}
-				<ToolRow call={event.call} result={event.result} onexpand={() => onexpandcall?.(event.call.id)} />
+				<ToolRow call={step.event.call} result={step.event.result} onexpand={() => step.event.type === "toolCall" && onexpandcall?.(step.event.call.id)} />
 			{/if}
 		{/each}
 	</div>

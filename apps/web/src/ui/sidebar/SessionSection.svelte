@@ -34,6 +34,10 @@
 
 	let renaming = $state<string>();
 	const hover = rowHover();
+	// A row that goes away under the pointer, as a folded section's do, sends no leave.
+	$effect(() => {
+		if (collapsed) hover.dismiss();
+	});
 	/** The chat whose custom snooze time is being picked. */
 	let snoozing = $state<string>();
 

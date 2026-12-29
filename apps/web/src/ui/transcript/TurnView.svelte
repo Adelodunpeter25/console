@@ -90,7 +90,7 @@
 				<div class="footer">
 					{#if turn.changes.length}
 						<div class="changes">
-							{#each turn.changes.slice(0, showing) as change (change.path)}
+							{#each turn.changes.slice(0, showing) as change (change.path + ":" + change.turnIndex)}
 								<FileChip {change} />
 							{/each}
 							{#if folded > 0}

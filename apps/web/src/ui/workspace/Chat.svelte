@@ -40,6 +40,7 @@
 				// The server could not fork; the chat stays as it is.
 			}
 		},
+		changesOf: (callId) => chat.changes.get().files.filter((change) => change.toolCallId === callId),
 		cite: (quote) => {
 			const area = input;
 			if (!area) return;
