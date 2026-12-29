@@ -674,7 +674,7 @@ fun ChatScreen(
                                     .map { PromptChip(it.name, it.content) }
                             }
                         val promptChips =
-                            if (isNewChat || chat.running || chat.queuedPrompt != null) {
+                            if (isNewChat || chat.running || chat.queuedPrompts.isNotEmpty()) {
                                 emptyList()
                             } else {
                                 (savedChips + chat.suggestions.map { PromptChip(it, it) }).distinctBy { it.prompt }
@@ -724,12 +724,12 @@ fun ChatScreen(
                                     null
                                 },
                         )
-                        chat.queuedPrompt?.let { queued ->
+                        chat.queuedPrompts.forEach { queued ->
                             QueuedPromptCard(
                                 queued = queued,
-                                onSendNow = { AppContainer.chatRepository.steerQueuedPrompt(sessionId) },
-                                onEdit = { AppContainer.chatRepository.editQueuedPrompt(sessionId) },
-                                onDelete = { AppContainer.chatRepository.deleteQueuedPrompt(sessionId) },
+                                onSendNow = { AppContainer.chatRepository.steerQueuedPrompt(sessionId, queued.id) },
+                                onEdit = { AppContainer.chatRepository.editQueuedPrompt(sessionId, queued.id) },
+                                onDelete = { AppContainer.chatRepository.deleteQueuedPrompt(sessionId, queued.id) },
                             )
                         }
                         if (hasPending) {
