@@ -8,6 +8,8 @@
 	import AttachmentChip from "../components/AttachmentChip.svelte";
 	import DropdownMenu, { type Choice } from "../components/DropdownMenu.svelte";
 	import MenuChip from "../components/MenuChip.svelte";
+	import QueueCard from "../components/QueueCard.svelte";
+	import QuestionCard from "../components/QuestionCard.svelte";
 	import ModelPicker from "../components/ModelPicker.svelte";
 	import SendButton from "../components/SendButton.svelte";
 	import SuggestionList from "../components/SuggestionList.svelte";
@@ -26,6 +28,7 @@
 	const settings = useReadable(() => chat.settings.value);
 	const queue = useReadable(() => chat.queue);
 	const error = useReadable(() => chat.error);
+	const question = useReadable(() => chat.pendingQuestion);
 
 	let focused = $state(false);
 	let suggestions = $state<{ items: Suggestion[]; trigger: { start: number; kind: string; query: string } }>();
@@ -184,14 +187,16 @@
 		{#if (queue.current ?? []).length}
 			<div class="queue">
 				{#each queue.current ?? [] as card (card.id)}
-					<div class="queued">
-						<span class="queued-text">{card.displayText || card.prompt}</span>
-						<button type="button" onclick={() => chat.steer(card.id)}>Run now</button>
-						<button type="button" onclick={() => chat.editQueued(card.id)}>Edit</button>
-						<button type="button" aria-label="Remove" onclick={() => chat.removeQueued(card.id)}><X size={12} /></button>
-					</div>
+					<QueueCard prompt={card} onedit={() => chat.editQueued(card.id)} ondelete={() => chat.removeQueued(card.id)} onsteer={() => chat.steer(card.id)} />
 				{/each}
 			</div>
+		{/if}
+		{#if question.current}
+			<QuestionCard
+				question={question.current}
+				onanswer={(answer) => chat.answer(question.current?.requestId ?? "", answer)}
+				onskip={() => chat.answer(question.current?.requestId ?? "", "")}
+			/>
 		{/if}
 
 		<div class="wrap">
@@ -421,8 +426,7 @@
 		color: var(--danger);
 	}
 
-	.error button,
-	.queued button {
+	.error button {
 		border: 0;
 		background: transparent;
 		color: var(--text-tertiary);
@@ -432,25 +436,8 @@
 	.queue {
 		display: flex;
 		flex-direction: column;
-		gap: 4px;
-	}
-
-	.queued {
-		display: flex;
 		align-items: center;
-		gap: 8px;
-		padding: 6px 10px;
-		border: 1px solid var(--border);
-		border-radius: 9px;
-		font-size: 12px;
-		color: var(--text-secondary);
+		gap: 6px;
 	}
 
-	.queued-text {
-		flex: 1;
-		min-width: 0;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-	}
 </style>
