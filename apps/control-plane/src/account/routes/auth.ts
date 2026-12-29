@@ -55,6 +55,13 @@ export async function logout(request: Request): Promise<Response> {
 export async function me(request: Request): Promise<Response> {
 	const a = await authed(request);
 	if (!a) return signInRequired();
+	if (request.method === "DELETE") {
+		if (!(await directory().hit(`erase:${a.accountId}`, 10, HOUR))) return limited("attempts");
+		if (!(await account(a.accountId).erase(str((await readJson(request)).password))))
+			return fail(401, "invalid_credentials", "Password is incorrect.");
+		await directory().forget(a.accountId);
+		return ok({ ok: true });
+	}
 	if (request.method === "GET") return ok({ account: a.profile });
 	const name = await readName(request, "display_name");
 	return name ? ok({ account: await account(a.accountId).rename(name) }) : invalidDisplayName();

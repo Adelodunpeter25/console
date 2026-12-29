@@ -62,7 +62,7 @@ pub enum RowStatus {
     Unread,
     /// Finished and already seen: the check.
     Done,
-    /// Never run, or idle: the slot stays empty.
+    /// Never run, or idle: the gray dot.
     Quiet,
 }
 

@@ -1,0 +1,35 @@
+import { AssistService } from "./services/assist.ts";
+import { DraftService } from "./services/drafts.ts";
+import { EventsService } from "./services/events.ts";
+import { ProjectService } from "./services/project.ts";
+import { ProviderService } from "./services/provider.ts";
+import { RunService } from "./services/run.ts";
+import { SessionService } from "./services/session.ts";
+import { UsageService } from "./services/usage.ts";
+import { type TokenSource, Transport } from "./transport.ts";
+
+/** Every service of one server. A changed address gets a new client; this one never moves. */
+export class ServerClient {
+	readonly url: string;
+	readonly sessions: SessionService;
+	readonly runs: RunService;
+	readonly events: EventsService;
+	readonly providers: ProviderService;
+	readonly projects: ProjectService;
+	readonly assist: AssistService;
+	readonly drafts: DraftService;
+	readonly usage: UsageService;
+
+	constructor(url: string, tokens: TokenSource) {
+		const http = new Transport(url, tokens);
+		this.url = url;
+		this.sessions = new SessionService(http);
+		this.runs = new RunService(http);
+		this.events = new EventsService(http);
+		this.providers = new ProviderService(http);
+		this.projects = new ProjectService(http);
+		this.assist = new AssistService(http);
+		this.drafts = new DraftService(http);
+		this.usage = new UsageService(http);
+	}
+}

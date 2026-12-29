@@ -1,5 +1,5 @@
 import { checkCode, randomToken, sha256Hex } from "../crypto.ts";
-import { ServerStore } from "./store/servers.ts";
+import { SkillStore } from "./store/skills.ts";
 
 export const REQUEST_TTL_MS = 10 * 60 * 1000;
 
@@ -14,7 +14,7 @@ export type PendingEnrollment = {
 };
 
 /** One instance per account id: sessions and devices, then servers, then enrollment requests. */
-export class Account extends ServerStore {
+export class Account extends SkillStore {
 	/** An email-based enrollment request from a machine. Returns the polling token and the check code both sides display. */
 	async requestEnrollment(machineName: string, platform: string, ip: string, secretHash: string) {
 		const id = crypto.randomUUID().slice(0, 8);

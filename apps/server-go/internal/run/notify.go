@@ -201,25 +201,20 @@ func (s *Service) NotifySessionSettled(sessionID string) {
 	s.browseruseManager.CloseOwnedTabs(ctx, sessionID, s.browserManager.HandlerFor(sessionID), "session settled")
 }
 
-// NotifySessionDeleted closes the session's browser tabs, drops its kernel
+// NotifySessionDeleted stops the session's run, closes its browser tabs, drops its kernel
 // state (runtime, owned-tab set), and pushes the deletion signal. Best-effort
 // by nature: the signal reaches connected clients over the notification
 // stream; tabs a client had open while offline are closed when it processes
 // the event or never, depending on whether it was connected.
 func (s *Service) NotifySessionDeleted(sessionID string) {
+	// The run, detached shells and background/promoted subagents must not
+	// outlive the session that owns them.
+	s.abortAndClear(sessionID)
 	s.browseruseManager.DropSession(sessionID)
 	s.simManager.Drop(sessionID)
 	s.cuaManager.Drop(sessionID)
 	if s.browserManager != nil {
 		s.browserManager.DropSession(sessionID)
-	}
-	// Detached shells and background/promoted subagents must not outlive the
-	// session that owns them.
-	if jobs := s.bashJobManager(); jobs != nil {
-		jobs.KillOwnedBy(sessionID)
-	}
-	if work := s.BackgroundWorkManager(); work != nil {
-		work.CancelOwnedBy(sessionID)
 	}
 	s.forgetChat(sessionID)
 	if bus := s.notifier(); bus != nil {

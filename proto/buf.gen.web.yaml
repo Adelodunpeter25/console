@@ -1,0 +1,7 @@
+version: v1
+plugins:
+  # Run from apps/web by `npm run proto`, so `out` is relative to that folder
+  # and protoc-gen-es comes from its node_modules.
+  - plugin: es
+    out: src/lib/gen
+    opt: target=ts

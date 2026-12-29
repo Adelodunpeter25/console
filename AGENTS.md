@@ -7,14 +7,15 @@
 
 ## Tests & Verification
 - The only test suite is the cross-language golden-fixture decode tests: `proto/testdata/`
-  JSON blobs decoded by Go, Rust and Kotlin to prove the three proto implementations agree.
+  JSON blobs decoded by Go, Rust, Kotlin and TypeScript to prove the four proto implementations agree.
   There are no behaviour/unit tests.
 - When a proto message changes, update its fixture in `proto/testdata/<area>/` and run all
-  three decode suites:
+  four decode suites:
   - `cd apps/server-go && go test ./tests/api/ -run Proto -v`
   - `cd apps/desktop && cargo test -p console-proto`
   - `cd apps/android && ./gradlew :app:testDebugUnitTest --tests "*FixtureTest"`
-- **Do not create new test files anywhere** (server, desktop, Android), with one exception:
+  - `cd apps/web && npm test`
+- **Do not create new test files anywhere** (server, desktop, Android, web), with one exception:
   protobuf decoding tests that read a fixture from `proto/testdata/`. Anything else is
   verified by building. The behaviour tests that used to sit next to the fixture tests were
   removed, so only fixture decoding tests remain; do not bring behaviour tests back.
@@ -24,11 +25,13 @@
   - `make check` (Go vet) and `make build-server`
   - `make desktop-check` (`cargo check --locked`)
   - `cd apps/android && ./gradlew :app:assembleDebug`
+  - `make web-check` and `make web-build`
 - Never write inline `#[cfg(test)]` modules at the bottom of Rust source files; always place
   tests in dedicated `tests/` files. Same rule for Kotlin: no test functions inside
   `app/src/main` sources.
 - **Android tests live in `apps/android/tests/`** (one flat folder, wired into the `test`
   source set in `app/build.gradle.kts`).
+- **Web tests live in `apps/web/tests/`**, never next to the source.
 - CI builds the Android release APK on every push to main, but it does not run the
   Kotlin unit tests, so they are not enforced automatically.
 

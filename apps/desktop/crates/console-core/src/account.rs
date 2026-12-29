@@ -125,6 +125,53 @@ pub struct AccountDevice {
     pub current: bool,
 }
 
+/// One personal skill on the account.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct AccountSkill {
+    pub key: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub content: String,
+    #[serde(default)]
+    pub version: i64,
+    #[serde(default)]
+    pub updated_at: i64,
+    #[serde(default)]
+    pub updated_by: String,
+    /// How many of the account's servers have this version.
+    #[serde(default)]
+    pub servers_synced: usize,
+}
+
+/// What a server found on its own disk when it first joined the account.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SkillImport {
+    #[serde(default)]
+    pub added: Vec<String>,
+    #[serde(default)]
+    pub conflicts: Vec<SkillConflict>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SkillConflict {
+    pub name: String,
+    #[serde(default)]
+    pub from: String,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct AccountSkills {
+    #[serde(default)]
+    pub skills: Vec<AccountSkill>,
+    #[serde(default)]
+    pub servers_total: usize,
+    #[serde(default, rename = "import")]
+    pub import: Option<SkillImport>,
+}
+
 /// A machine waiting for this account to approve it.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct PendingEnrollment {
@@ -339,6 +386,35 @@ impl AccountApi {
                 &format!("/v1/app/devices/{device_id}/rename"),
                 Some(token),
                 Some(json!({ "name": name })),
+            )
+            .await?;
+        Ok(())
+    }
+
+    pub async fn skills(&self, token: &str) -> Result<AccountSkills> {
+        self.call(reqwest::Method::GET, "/v1/app/skills", Some(token), None)
+            .await
+    }
+
+    pub async fn delete_skill(&self, token: &str, key: &str) -> Result<()> {
+        let _: Value = self
+            .call(
+                reqwest::Method::POST,
+                &format!("/v1/app/skills/{key}/delete"),
+                Some(token),
+                Some(json!({})),
+            )
+            .await?;
+        Ok(())
+    }
+
+    pub async fn dismiss_skill_import(&self, token: &str) -> Result<()> {
+        let _: Value = self
+            .call(
+                reqwest::Method::POST,
+                "/v1/app/skills/import/dismiss",
+                Some(token),
+                Some(json!({})),
             )
             .await?;
         Ok(())

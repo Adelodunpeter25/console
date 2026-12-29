@@ -89,3 +89,11 @@ eq("revoked-by-id device is signed out", (await call("/v1/me", "GET", undefined,
 const l3 = await call("/v1/auth/login", "POST", { email, password: "hunter2hunter2" });
 eq("logout", (await call("/v1/auth/logout", "POST", {}, l3.json.token)).status, 200);
 eq("me after logout", (await call("/v1/me", "GET", undefined, l3.json.token)).status, 401);
+// Leave nothing behind: delete the account this run created.
+const l4 = await call("/v1/auth/login", "POST", { email, password: "hunter2hunter2" });
+eq("delete needs the password", (await call("/v1/me", "DELETE", { password: "wrong-wrong-wrong" }, l4.json.token)).status, 401);
+eq("delete account", (await call("/v1/me", "DELETE", { password: "hunter2hunter2" }, l4.json.token)).status, 200);
+eq("deleted account cannot sign in", (await call("/v1/auth/login", "POST", { email, password: "hunter2hunter2" })).status, 401);
+eq("email is free again", (await call("/v1/auth/signup", "POST", { email, password: "hunter2hunter2", display_name: "Smoke" })).status, 201);
+const l5 = await call("/v1/auth/login", "POST", { email, password: "hunter2hunter2" });
+eq("delete the new one too", (await call("/v1/me", "DELETE", { password: "hunter2hunter2" }, l5.json.token)).status, 200);

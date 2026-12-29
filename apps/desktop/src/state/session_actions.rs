@@ -365,9 +365,43 @@ impl ConsoleDesktopApp {
         self.set_settled(session_id, !settled, cx);
     }
 
+    /// Next/previous neighbour of `session_id` in the visible sidebar list,
+    /// preferring the same project group. Captured before the chat leaves
+    /// so settle and delete can hand the pane to it instead of blanking.
+    pub(crate) fn neighbour_session_id(&self, session_id: &str) -> Option<String> {
+        let (merged_sessions, merged_projects, _) = self.merged_sidebar_data();
+        let project_of = |id: &str| -> Option<String> {
+            merged_sessions
+                .iter()
+                .find(|s| s.id == id)
+                .and_then(|session| {
+                    merged_projects
+                        .iter()
+                        .find(|project| project.matches_session(session))
+                        .map(|project| project.id.clone())
+                })
+        };
+        let own_project = project_of(session_id);
+        let ids = self.visible_session_ids();
+        let pos = ids.iter().position(|id| id == session_id)?;
+        let same_project = |id: &str| project_of(id) == own_project;
+        ids[pos + 1..]
+            .iter()
+            .find(|id| same_project(id))
+            .or_else(|| ids[..pos].iter().rev().find(|id| same_project(id)))
+            .or_else(|| ids.get(pos + 1))
+            .or_else(|| ids[..pos].iter().rev().next())
+            .cloned()
+            .filter(|id| id != session_id)
+    }
+
     /// Delete a session. The server removes it first; only then do its tabs,
     /// workspace and cached state go, so a refused delete changes nothing.
     pub(crate) fn delete_session(&mut self, id: String, cx: &mut Context<Self>) {
+        let replacement = (self.selected_session_id.as_deref() == Some(id.as_str())
+            || self.focused_session_id().as_deref() == Some(id.as_str()))
+        .then(|| self.neighbour_session_id(&id))
+        .flatten();
         let client = self.client_for_session(&id);
         let del_id = id;
         cx.spawn(async move |entity, cx| {
@@ -382,7 +416,9 @@ impl ConsoleDesktopApp {
             }
             let _ = cx.update(|cx| {
                 if let Some(app) = entity.upgrade() {
-                    app.update(cx, |this, cx| this.finish_delete_session(del_id, cx));
+                    app.update(cx, |this, cx| {
+                        this.finish_delete_session(del_id, replacement, cx)
+                    });
                 }
             });
         })
@@ -390,7 +426,13 @@ impl ConsoleDesktopApp {
     }
 
     /// Local teardown for a session the server has already deleted.
-    fn finish_delete_session(&mut self, id: String, cx: &mut Context<Self>) {
+    fn finish_delete_session(
+        &mut self,
+        id: String,
+        replacement: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        let was_selected = self.selected_session_id.as_deref() == Some(&id);
         // The owning server is read first: once the chat leaves the lists and
         // its hint is dropped below, nothing says which server held it.
         if let Some(env_id) = self.env_id_for_session(&id) {
@@ -410,30 +452,56 @@ impl ConsoleDesktopApp {
         // Deleting a chat removes its own desk with it (worktree desks too,
         // once their last chat goes).
         self.sweep_dead_workspaces(Some(closed), cx);
+        // The sweep may have parked or emptied the desk: open the neighbour
+        // that was captured before the delete, unless a sibling tab took it.
+        if was_selected
+            && let Some(next_id) = replacement
+            && self.selected_session_id.as_deref() != Some(next_id.as_str())
+            && self
+                .selected_session_id
+                .as_deref()
+                .is_none_or(|selected| selected == id)
+            && self.sessions_iter().any(|session| session.id == next_id)
+        {
+            self.select_and_open_session(next_id, cx);
+        }
         // Drop all run-derived state for the deleted session.
         self.running_sessions.remove(&id);
         self.pending_questions.remove(&id);
         self.question_selected.remove(&id);
         self.agent_notices.remove(&id);
-        if self.selected_session_id.as_deref() == Some(&id) {
-            self.selected_session_id = self
+        // No sibling tab took the pane and no neighbour was opened above:
+        // blank it, as before.
+        if was_selected && self.selected_session_id.as_deref() == Some(&id) {
+            let next_id = self
                 .active_pane_id
                 .as_deref()
-                .and_then(|pane_id| self.active_session_for_pane(pane_id));
-            let pane_id = self
-                .active_pane_id
-                .clone()
-                .unwrap_or_else(|| "pane-main".to_string());
-            let composer = self.composer_for_pane(&pane_id);
-            let transcript = self.transcript_for_pane(&pane_id);
-            composer.update(cx, |input, cx| {
-                input.set_prompt_history(Vec::new(), cx);
-            });
-            transcript.update(cx, |t, cx| {
-                t.set_turns(Vec::new(), cx);
-            });
-            if let Some(next_id) = self.selected_session_id.clone() {
-                self.load_session_messages_for_pane(pane_id, next_id, cx);
+                .and_then(|pane_id| self.active_session_for_pane(pane_id))
+                .filter(|next| next != &id);
+            match next_id {
+                Some(next_id) => {
+                    self.selected_session_id = Some(next_id.clone());
+                    self.load_session_messages_for_pane(
+                        self.active_pane_id
+                            .clone()
+                            .unwrap_or_else(|| "pane-main".to_string()),
+                        next_id,
+                        cx,
+                    );
+                }
+                None => {
+                    self.selected_session_id = None;
+                    let pane_id = self
+                        .active_pane_id
+                        .clone()
+                        .unwrap_or_else(|| "pane-main".to_string());
+                    self.composer_for_pane(&pane_id).update(cx, |input, cx| {
+                        input.set_prompt_history(Vec::new(), cx);
+                    });
+                    self.transcript_for_pane(&pane_id).update(cx, |t, cx| {
+                        t.set_turns(Vec::new(), cx);
+                    });
+                }
             }
         }
         self.refresh_file_tree(cx);
@@ -489,30 +557,7 @@ impl ConsoleDesktopApp {
             && (self.selected_session_id.as_deref() == Some(session_id.as_str())
                 || self.focused_session_id().as_deref() == Some(session_id.as_str()))
         {
-            let (merged_sessions, merged_projects, _) = self.merged_sidebar_data();
-            let project_of = |id: &str| -> Option<String> {
-                merged_sessions
-                    .iter()
-                    .find(|s| s.id == id)
-                    .and_then(|session| {
-                        merged_projects
-                            .iter()
-                            .find(|project| project.matches_session(session))
-                            .map(|project| project.id.clone())
-                    })
-            };
-            let own_project = project_of(&session_id);
-            let ids = self.visible_session_ids();
-            let pos = ids.iter().position(|id| id == &session_id);
-            let same_project = |id: &str| project_of(id) == own_project;
-            pos.and_then(|pos| {
-                ids[pos + 1..]
-                    .iter()
-                    .find(|id| same_project(id))
-                    .or_else(|| ids[..pos].iter().rev().find(|id| same_project(id)))
-            })
-            .cloned()
-            .filter(|id| id != &session_id)
+            self.neighbour_session_id(&session_id)
         } else {
             None
         };

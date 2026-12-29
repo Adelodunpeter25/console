@@ -107,6 +107,16 @@ export class SessionStore extends DurableObject {
 		};
 	}
 
+	/** Erases everything this account stores. False on a wrong password. */
+	async erase(password: string): Promise<boolean> {
+		const row = this.sql
+			.exec<{ password_hash: string }>("SELECT password_hash FROM accounts LIMIT 1")
+			.toArray()[0];
+		if (!row || !(await verifyPassword(password, row.password_hash))) return false;
+		await this.ctx.storage.deleteAll();
+		return true;
+	}
+
 	async authenticate(sessionId: string, secret: string): Promise<Profile | null> {
 		const hash = await sha256Hex(secret);
 		const row = this.sql

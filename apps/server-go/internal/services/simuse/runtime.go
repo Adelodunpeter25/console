@@ -30,6 +30,9 @@ func NewRuntime(m *Manager, sessionID string) (*Runtime, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := kernel.RunInitScript("globalThis.help = (a) => sim.help(a || {}); globalThis.describe = (a) => sim.describe(typeof a === 'string' ? {name: a} : a);"); err != nil {
+		return nil, err
+	}
 	r.kernel = kernel
 	return r, nil
 }

@@ -935,12 +935,30 @@ impl ConsoleDesktopApp {
         session_id: &str,
         cx: &mut Context<Self>,
     ) {
+        // Same handoff as a local delete: capture the neighbour before the
+        // chat leaves the lists, so being shown it does not blank the pane.
+        let was_selected = self.selected_session_id.as_deref() == Some(session_id);
+        let replacement = (was_selected
+            || self.focused_session_id().as_deref() == Some(session_id))
+        .then(|| self.neighbour_session_id(session_id))
+        .flatten();
         let closed = self.closed_chat(session_id);
         self.edit_server_sessions(env_id, |list| list.retain(|s| s.id != session_id));
         self.forget_session_caches(env_id, session_id);
         self.schedule_list_save(env_id, cx);
         self.sweep_dead_workspaces(Some(closed), cx);
         self.refresh_dock_badge();
+        if was_selected
+            && let Some(next_id) = replacement
+            && self.selected_session_id.as_deref() != Some(next_id.as_str())
+            && self
+                .selected_session_id
+                .as_deref()
+                .is_none_or(|selected| selected == session_id)
+            && self.sessions_iter().any(|session| session.id == next_id)
+        {
+            self.select_and_open_session(next_id, cx);
+        }
         cx.notify();
     }
 }

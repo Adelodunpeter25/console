@@ -46,10 +46,10 @@ func simCatalog() []methodDef {
 		{name: "help", description: "List sim methods, or search them by query.", args: map[string]ArgSpec{"query": str(false, "words to search names, descriptions and argument docs")}, handler: helpHandler},
 		{name: "describe", description: "Full argument docs for one method.", args: map[string]ArgSpec{"name": str(true, "method name, e.g. tap or sim.tap")}, handler: describeHandler},
 		{name: "doctor", description: "Which toolchains this machine has (Xcode/simctl, adb, emulator) and free disk space.", args: map[string]ArgSpec{}, handler: (*Runtime).Doctor},
-		{name: "devices", description: "Every simulator and emulator with platform, id, name and state (booted, booting, shutdown).", args: map[string]ArgSpec{}, handler: (*Runtime).Devices},
+		{name: "devices", description: "Every simulator and emulator with platform, id, name and state (booted, booting, shutdown). Returns {devices: [...]}; the list is the devices property.", args: map[string]ArgSpec{}, handler: (*Runtime).Devices},
 		{name: "boot", description: "Boot a device and wait until it is ready (Android can take minutes). Returns immediately when already booted, with the live id and name. Slim by default; pass slim:false for everything enabled.", args: map[string]ArgSpec{
-			"platform": str(true, "ios or android"),
-			"id":       str(true, "device id or name from sim.devices()"),
+			"platform": str(false, "ios or android; looked up from id when omitted"),
+			"id":       str(true, "device id or name from sim.devices().devices"),
 			"slim":     boolean(false, "default true; disables ~45 bloat packages incl. Chrome/Play Store (Android) — sim.restore() re-enables them"),
 			"env":      {"object", false, "per-boot env overrides for this boot only (Android): SIM_GO_ANDROID_GPU (host, lavapipe, swiftshader_indirect; default host on macOS, lavapipe on Linux when supported), SIM_GO_ANDROID_RAM_MB, SIM_GO_ANDROID_COLD (set to force cold boot), SIM_GO_ANDROID_BOOT_TIMEOUT (Go duration), ANDROID_HOME. Values are strings."},
 		}, handler: (*Runtime).Boot},

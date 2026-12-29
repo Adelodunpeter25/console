@@ -7,8 +7,8 @@
 
 use super::ConsoleDesktopApp;
 use console_core::account::{
-    self, AccountApi, AccountDevice, AccountServer, AccountSession, EnrollCode, PendingEnrollment,
-    ServerAddress,
+    self, AccountApi, AccountDevice, AccountServer, AccountSession, AccountSkills, EnrollCode,
+    PendingEnrollment, ServerAddress,
 };
 use console_ui::input::ComposerInput;
 use gpui::{AppContext, Context, Entity, Window};
@@ -56,6 +56,10 @@ pub struct AccountState {
     pub rename_server: Option<ServerRename>,
     /// The server whose page is showing.
     pub open_server: Option<String>,
+    pub skills: AccountSkills,
+    /// The skills list is showing; the key is the one selected.
+    pub skills_open: bool,
+    pub skill_selected: Option<String>,
     pub updates: HashMap<String, console_ui::settings::ServerUpdateState>,
     pub internet: HashMap<String, console_ui::settings::InternetSettings>,
     pub busy: bool,
@@ -473,10 +477,11 @@ impl ConsoleDesktopApp {
         });
         cx.spawn(async move |entity, cx| {
             let api = AccountApi::default();
-            let (servers, devices_now, pending) = futures::join!(
+            let (servers, devices_now, pending, skills_now) = futures::join!(
                 api.servers(&session.token),
                 api.devices(&session.token),
-                api.pending(&session.token)
+                api.pending(&session.token),
+                api.skills(&session.token)
             );
             let _ = cx.update(|cx| {
                 let Some(app) = entity.upgrade() else { return };
@@ -500,6 +505,9 @@ impl ConsoleDesktopApp {
                             }
                             if let Ok(pending) = pending {
                                 state.pending = pending;
+                            }
+                            if let Ok(skills) = skills_now {
+                                state.skills = skills;
                             }
                             state.loading = false;
                             cx.notify();
@@ -1010,6 +1018,66 @@ impl ConsoleDesktopApp {
                     });
                 });
             }
+        })
+        .detach();
+    }
+
+    pub fn show_skills_page(&mut self, open: bool, cx: &mut Context<Self>) {
+        self.account.update(cx, |state, cx| {
+            state.skills_open = open;
+            state.skill_selected = None;
+            cx.notify();
+        });
+        if open {
+            self.refresh_account_forced(cx);
+        }
+    }
+
+    pub fn select_skill(&mut self, key: Option<String>, cx: &mut Context<Self>) {
+        self.account.update(cx, |state, cx| {
+            state.skill_selected = key;
+            cx.notify();
+        });
+    }
+
+    /// `action` is `delete` or `restore`.
+    pub fn delete_skill(&mut self, key: String, cx: &mut Context<Self>) {
+        let Some(session) = self.account.read(cx).session.clone() else {
+            return;
+        };
+        cx.spawn(async move |entity, cx| {
+            let result = AccountApi::default()
+                .delete_skill(&session.token, &key)
+                .await;
+            let _ = cx.update(|cx| {
+                if let Some(app) = entity.upgrade() {
+                    app.update(cx, |this, cx| {
+                        if let Err(error) = result {
+                            this.account_failed(error, cx);
+                        } else {
+                            this.account
+                                .update(cx, |state, _| state.skill_selected = None);
+                        }
+                        this.refresh_account_forced(cx);
+                    });
+                }
+            });
+        })
+        .detach();
+    }
+
+    pub fn dismiss_skill_import(&mut self, cx: &mut Context<Self>) {
+        let Some(session) = self.account.read(cx).session.clone() else {
+            return;
+        };
+        self.account.update(cx, |state, cx| {
+            state.skills.import = None;
+            cx.notify();
+        });
+        cx.spawn(async move |_, _| {
+            let _ = AccountApi::default()
+                .dismiss_skill_import(&session.token)
+                .await;
         })
         .detach();
     }

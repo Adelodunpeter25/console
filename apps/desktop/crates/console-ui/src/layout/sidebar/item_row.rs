@@ -39,8 +39,7 @@ pub fn row_container(id: ElementId, is_active: bool, theme: Theme) -> Stateful<D
         })
 }
 
-/// Fixed-width leading slot. Empty on rows with no status, so titles stay
-/// aligned with rows that show one.
+/// Fixed-width leading slot, so titles stay aligned across status marks.
 pub fn status_slot() -> Div {
     div()
         .size(px(STATUS_SLOT))
