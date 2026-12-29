@@ -146,9 +146,9 @@ func (s *Service) Create(opts types.CreateSessionOptions) (types.SessionHeader, 
 	if _, err := s.manager.Global().Exec(`
 		INSERT INTO sessions
 			(id, title, cwd, project_id, model_id, provider, message_count, status, approval_mode, thinking_level, created_at, updated_at,
-				worktree_path, worktree_branch, worktree_repo, box_path, box_source, box_name)
+				worktree_path, worktree_branch, worktree_repo, box_path, box_source, box_name, parent_session_id)
 		VALUES (?, ?, ?, ?, ?, ?, 0, 'idle', ?, ?, ?, ?,
-			?, ?, ?, ?, ?, ?)`,
+			?, ?, ?, ?, ?, ?, ?)`,
 		id, title, cwd, projectID, modelID, provider, approvalMode, opts.ThinkingLevel, now, now,
 		worktreeCol(opts.ResolvedWorktree, func(w *types.SessionWorktree) string { return w.Path }),
 		worktreeCol(opts.ResolvedWorktree, func(w *types.SessionWorktree) string { return w.Branch }),
@@ -156,6 +156,7 @@ func (s *Service) Create(opts types.CreateSessionOptions) (types.SessionHeader, 
 		boxCol(opts.ResolvedBox, func(b *types.SessionBox) string { return b.Path }),
 		boxCol(opts.ResolvedBox, func(b *types.SessionBox) string { return b.Source }),
 		boxCol(opts.ResolvedBox, func(b *types.SessionBox) string { return b.Name }),
+		opts.ParentSessionID,
 	); err != nil {
 		return types.SessionHeader{}, err
 	}
@@ -179,8 +180,9 @@ func (s *Service) Create(opts types.CreateSessionOptions) (types.SessionHeader, 
 		ModelID: modelID, Provider: provider, ApprovalMode: approvalMode,
 		ThinkingLevel: opts.ThinkingLevel,
 		CreatedAt:     now, UpdatedAt: now, MessageCount: 0, Status: "idle",
-		Worktree: opts.ResolvedWorktree,
-		Box:      opts.ResolvedBox,
+		Worktree:        opts.ResolvedWorktree,
+		Box:             opts.ResolvedBox,
+		ParentSessionID: opts.ParentSessionID,
 	}, nil
 }
 
@@ -213,13 +215,15 @@ type ListFilter struct {
 
 const sessionColumns = `id, title, cwd, project_id, model_id, provider, approval_mode,
 	thinking_level, pinned_at, settled_at, snoozed_until, created_at, updated_at, message_count, status, deleted_at,
-	worktree_path, worktree_branch, worktree_repo, box_path, box_source, box_name, last_activity_at, last_read_at`
+	worktree_path, worktree_branch, worktree_repo, box_path, box_source, box_name, last_activity_at, last_read_at,
+	parent_session_id, temporary, conductor`
 
 // sessionListColumns is the subset the sidebar list and its unread derivation
 // need. Header reads use sessionColumns, which also carries model settings.
 const sessionListColumns = `id, title, cwd, project_id, pinned_at, settled_at, snoozed_until,
 	last_activity_at, last_read_at, created_at, updated_at, message_count, status, deleted_at,
-	worktree_path, worktree_branch, worktree_repo, box_path, box_source, box_name, provider`
+	worktree_path, worktree_branch, worktree_repo, box_path, box_source, box_name, provider,
+	parent_session_id, temporary, conductor`
 
 const sessionListOrder = `ORDER BY pinned_at IS NULL, pinned_at DESC, updated_at DESC`
 
@@ -313,20 +317,21 @@ func scanSessionRows(rows *sql.Rows) ([]types.SessionHeader, error) {
 	out := make([]types.SessionHeader, 0)
 	for rows.Next() {
 		var h types.SessionHeader
-		var projectID, thinkingLevel sql.NullString
+		var projectID, thinkingLevel, parentID sql.NullString
 		var pinnedAt, settledAt, snoozedUntil, deletedAt, lastActivityAt, lastReadAt sql.NullInt64
 		var wtPath, wtBranch, wtRepo sql.NullString
 		var bxPath, bxSource, bxName sql.NullString
 		if err := rows.Scan(&h.ID, &h.Title, &h.Cwd, &projectID, &h.ModelID, &h.Provider,
 			&h.ApprovalMode, &thinkingLevel, &pinnedAt, &settledAt, &snoozedUntil, &h.CreatedAt, &h.UpdatedAt, &h.MessageCount, &h.Status, &deletedAt,
-			&wtPath, &wtBranch, &wtRepo, &bxPath, &bxSource, &bxName, &lastActivityAt, &lastReadAt); err != nil {
+			&wtPath, &wtBranch, &wtRepo, &bxPath, &bxSource, &bxName, &lastActivityAt, &lastReadAt,
+			&parentID, &h.Temporary, &h.Conductor); err != nil {
 			return nil, err
 		}
 		if thinkingLevel.Valid && thinkingLevel.String != "" {
 			v := thinkingLevel.String
 			h.ThinkingLevel = &v
 		}
-		fillSessionHeader(&h, projectID, pinnedAt, settledAt, snoozedUntil, deletedAt, lastActivityAt, lastReadAt, wtPath, wtBranch, wtRepo, bxPath, bxSource, bxName)
+		fillSessionHeader(&h, projectID, parentID, pinnedAt, settledAt, snoozedUntil, deletedAt, lastActivityAt, lastReadAt, wtPath, wtBranch, wtRepo, bxPath, bxSource, bxName)
 		h.Unread = IsUnread(h)
 		out = append(out, h)
 	}
@@ -337,26 +342,31 @@ func scanSessionListRows(rows *sql.Rows) ([]types.SessionHeader, error) {
 	out := make([]types.SessionHeader, 0)
 	for rows.Next() {
 		var h types.SessionHeader
-		var projectID sql.NullString
+		var projectID, parentID sql.NullString
 		var pinnedAt, settledAt, snoozedUntil, lastActivityAt, lastReadAt, deletedAt sql.NullInt64
 		var wtPath, wtBranch, wtRepo sql.NullString
 		var bxPath, bxSource, bxName sql.NullString
 		if err := rows.Scan(&h.ID, &h.Title, &h.Cwd, &projectID, &pinnedAt, &settledAt, &snoozedUntil,
 			&lastActivityAt, &lastReadAt, &h.CreatedAt, &h.UpdatedAt, &h.MessageCount, &h.Status, &deletedAt,
-			&wtPath, &wtBranch, &wtRepo, &bxPath, &bxSource, &bxName, &h.Provider); err != nil {
+			&wtPath, &wtBranch, &wtRepo, &bxPath, &bxSource, &bxName, &h.Provider,
+			&parentID, &h.Temporary, &h.Conductor); err != nil {
 			return nil, err
 		}
-		fillSessionHeader(&h, projectID, pinnedAt, settledAt, snoozedUntil, deletedAt, lastActivityAt, lastReadAt, wtPath, wtBranch, wtRepo, bxPath, bxSource, bxName)
+		fillSessionHeader(&h, projectID, parentID, pinnedAt, settledAt, snoozedUntil, deletedAt, lastActivityAt, lastReadAt, wtPath, wtBranch, wtRepo, bxPath, bxSource, bxName)
 		h.Unread = IsUnread(h)
 		out = append(out, h)
 	}
 	return out, rows.Err()
 }
 
-func fillSessionHeader(h *types.SessionHeader, projectID sql.NullString, pinnedAt, settledAt, snoozedUntil, deletedAt, lastActivityAt, lastReadAt sql.NullInt64, wtPath, wtBranch, wtRepo, bxPath, bxSource, bxName sql.NullString) {
+func fillSessionHeader(h *types.SessionHeader, projectID, parentID sql.NullString, pinnedAt, settledAt, snoozedUntil, deletedAt, lastActivityAt, lastReadAt sql.NullInt64, wtPath, wtBranch, wtRepo, bxPath, bxSource, bxName sql.NullString) {
 	if projectID.Valid && projectID.String != "" && projectID.String != "scratch" {
 		id := projectID.String
 		h.ProjectID = &id
+	}
+	if parentID.Valid && parentID.String != "" {
+		v := parentID.String
+		h.ParentSessionID = &v
 	}
 	if pinnedAt.Valid {
 		v := pinnedAt.Int64

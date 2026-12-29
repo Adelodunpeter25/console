@@ -134,6 +134,7 @@ func sessionListItemToProto(h types.SessionHeader, active bool) *consolev1.Sessi
 		}
 	}
 	out.Box = sessionBoxToProto(h.Box)
+	out.ParentSessionId, out.Temporary, out.Conductor = h.ParentSessionID, h.Temporary, h.Conductor
 	if launch := services.WorktreeLaunches.Get(h.ID); launch != nil &&
 		((h.Worktree == nil && h.Box == nil) || launch.State != services.LaunchProvisioning) {
 		state := launch.State
@@ -198,6 +199,7 @@ func sessionHeaderToProto(h types.SessionHeader, active bool) *consolev1.Session
 		}
 	}
 	out.Box = sessionBoxToProto(h.Box)
+	out.ParentSessionId, out.Temporary, out.Conductor = h.ParentSessionID, h.Temporary, h.Conductor
 	return out
 }
 

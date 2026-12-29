@@ -101,6 +101,13 @@ func (r *Runtime) sessionsCreate(ctx context.Context, args map[string]any) (*jsk
 			callingHeader = h
 		}
 	}
+	var parentID *string
+	if callingHeader != nil && session.ConductorEnabled() {
+		if callingHeader.ParentSessionID != nil {
+			return nil, fmt.Errorf("this session was started by another session, so it cannot start sessions itself; use spawnContext for a helper, or say in your final reply what still needs a session")
+		}
+		parentID = &callingHeader.ID
+	}
 
 	// When model is omitted, inherit the calling session's model, provider,
 	// and thinking level.
@@ -193,7 +200,7 @@ func (r *Runtime) sessionsCreate(ctx context.Context, args map[string]any) (*jsk
 			return nil, fmt.Errorf("box provisioning is unavailable")
 		}
 	}
-	header, err := r.sessions.Create(types.CreateSessionOptions{Title: "", Cwd: cwd, ProjectID: projectPtr, ModelID: model, Provider: provider, ApprovalMode: approval, ThinkingLevel: thinkingPtr, Worktree: worktree, ResolvedWorktree: sharedWorktree})
+	header, err := r.sessions.Create(types.CreateSessionOptions{Title: "", Cwd: cwd, ProjectID: projectPtr, ModelID: model, Provider: provider, ApprovalMode: approval, ThinkingLevel: thinkingPtr, Worktree: worktree, ResolvedWorktree: sharedWorktree, ParentSessionID: parentID})
 	if err != nil {
 		return nil, err
 	}

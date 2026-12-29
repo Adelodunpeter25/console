@@ -199,6 +199,40 @@ run_prompt "$SID3" "trigger"
 AFTER="$(grep -c 'compaction applied' "$WORK/logs/server.log")"
 [[ "$AFTER" -eq "$BEFORE" ]] && ok "no compaction for the same text without usage (estimate fallback)" || bad "compacted without reported usage although the estimate is under the threshold"
 
+echo "== conductor: the switch and parent links"
+feature() { curl -fsS -X PUT -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data "{\"id\":\"conductor\",\"enabled\":$1}" "$API/api/features" | jq -r '.features[] | select(.id=="conductor") | .enabled'; }
+sessions() { get "/api/sessions" | jq -r '.data[].id' | sort; }
+run_code() { # session script -> the agent of that session runs the script
+  jq -n --arg c "$2" '{code:$c}' | curl -sS "$FAKE/__ctl" -X POST --data @- >/dev/null
+  run_prompt "$1" "run the script"
+}
+start_child() { # session -> sets CHILD to the session its agent started
+  local before; before="$(sessions)"
+  run_code "$1" 'await console.session.create({prompt: "hello"})'
+  sleep 3
+  CHILD="$(comm -13 <(echo "$before") <(sessions))"
+}
+parent_of() { get "/api/sessions" | jq -r --arg s "$1" '.data[] | select(.id==$s) | .parentSessionId // "none"'; }
+PARENT="$(curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  --data "{\"title\":\"parent\",\"cwd\":\"$PROJ_DIR\",\"projectId\":\"$PROJECT\",\"provider\":\"opencode\",\"modelId\":\"fake-model\",\"parentSessionId\":\"$SID\"}" "$API/api/sessions" | jq -r .data.id)"
+check "off by default" "$(get /api/features | jq -r '.features[] | select(.id=="conductor") | .enabled')" false
+start_child "$PARENT"
+[[ -n "$CHILD" ]] && ok "a session starts another" || bad "no session was started"
+check "off: no parent" "$(parent_of "$CHILD")" none
+check "switch on" "$(feature true)" true
+start_child "$PARENT"
+check "on: parent saved" "$(parent_of "$CHILD")" "$PARENT"
+check "a client cannot name a parent" "$(parent_of "$PARENT")" none
+GRANDPARENT="$CHILD"; start_child "$GRANDPARENT"
+check "a child cannot start sessions" "$CHILD" ""
+grep -q "cannot start sessions itself" "$FAKE_LOG" && ok "and is told why" || bad "the refusal did not reach the agent"
+stop_server; start_server
+check "link survives a restart" "$(parent_of "$GRANDPARENT")" "$PARENT"
+check "switch off without a restart" "$(feature false)" false
+start_child "$PARENT"
+[[ -n "$CHILD" ]] && ok "sessions still start with the switch off" || bad "no session was started with the switch off"
+check "off again: no parent" "$(parent_of "$CHILD")" none
+
 echo "== cache warming"
 stop_server
 CACHE_WARMING=on CACHE_WARMING_TTL=14 start_server

@@ -92,6 +92,9 @@ func TestSessionHeaderProtoMatchesFixtures(t *testing.T) {
 	if strings.TrimSpace(string(list)) != sessionFixture(t, "list.json") {
 		t.Fatalf("list drifted:\n got %s\nwant %s", list, sessionFixture(t, "list.json"))
 	}
+	child := canonicalHeader()
+	child.ParentSessionId, child.Temporary, child.Conductor = strptr("s0"), true, true
+	check("header_child.json", child)
 	check("delete.json", &consolev1.SessionDeleteResponse{Id: "s1", Deleted: true})
 	check("restore.json", &consolev1.SessionRestoreResponse{Id: "s1", Restored: true})
 	check("settle.json", &consolev1.SessionSettleResponse{Id: "s1", Settled: true})

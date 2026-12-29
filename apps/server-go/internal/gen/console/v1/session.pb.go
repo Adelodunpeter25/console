@@ -193,7 +193,13 @@ type SessionHeader struct {
 	LaunchKind *string     `protobuf:"bytes,25,opt,name=launch_kind,json=launchKind,proto3,oneof" json:"launch_kind,omitempty"`
 	// Snooze deadline (epoch millis). Set = the chat sits in the Snoozed
 	// section and stays quiet until this time or a prompt is sent to it.
-	SnoozedUntil  *int64 `protobuf:"varint,26,opt,name=snoozed_until,json=snoozedUntil,proto3,oneof" json:"snoozed_until,omitempty"`
+	SnoozedUntil *int64 `protobuf:"varint,26,opt,name=snoozed_until,json=snoozedUntil,proto3,oneof" json:"snoozed_until,omitempty"`
+	// The session that started this one. Unset = top level.
+	ParentSessionId *string `protobuf:"bytes,28,opt,name=parent_session_id,json=parentSessionId,proto3,oneof" json:"parent_session_id,omitempty"`
+	// Deleted as soon as its report has reached its parent.
+	Temporary bool `protobuf:"varint,29,opt,name=temporary,proto3" json:"temporary,omitempty"`
+	// A project's conductor chat.
+	Conductor     bool `protobuf:"varint,30,opt,name=conductor,proto3" json:"conductor,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -410,6 +416,27 @@ func (x *SessionHeader) GetSnoozedUntil() int64 {
 	return 0
 }
 
+func (x *SessionHeader) GetParentSessionId() string {
+	if x != nil && x.ParentSessionId != nil {
+		return *x.ParentSessionId
+	}
+	return ""
+}
+
+func (x *SessionHeader) GetTemporary() bool {
+	if x != nil {
+		return x.Temporary
+	}
+	return false
+}
+
+func (x *SessionHeader) GetConductor() bool {
+	if x != nil {
+		return x.Conductor
+	}
+	return false
+}
+
 // Lightweight row returned by GET /api/sessions. The detail/bootstrap
 // endpoints keep the full SessionHeader.
 type SessionListItem struct {
@@ -438,9 +465,13 @@ type SessionListItem struct {
 	Box        *SessionBox `protobuf:"bytes,19,opt,name=box,proto3" json:"box,omitempty"`
 	LaunchKind *string     `protobuf:"bytes,20,opt,name=launch_kind,json=launchKind,proto3,oneof" json:"launch_kind,omitempty"`
 	// Snooze deadline (epoch millis); see SessionHeader.snoozed_until.
-	SnoozedUntil  *int64 `protobuf:"varint,21,opt,name=snoozed_until,json=snoozedUntil,proto3,oneof" json:"snoozed_until,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	SnoozedUntil *int64 `protobuf:"varint,21,opt,name=snoozed_until,json=snoozedUntil,proto3,oneof" json:"snoozed_until,omitempty"`
+	// See the same fields of SessionHeader.
+	ParentSessionId *string `protobuf:"bytes,23,opt,name=parent_session_id,json=parentSessionId,proto3,oneof" json:"parent_session_id,omitempty"`
+	Temporary       bool    `protobuf:"varint,24,opt,name=temporary,proto3" json:"temporary,omitempty"`
+	Conductor       bool    `protobuf:"varint,25,opt,name=conductor,proto3" json:"conductor,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *SessionListItem) Reset() {
@@ -618,6 +649,27 @@ func (x *SessionListItem) GetSnoozedUntil() int64 {
 		return *x.SnoozedUntil
 	}
 	return 0
+}
+
+func (x *SessionListItem) GetParentSessionId() string {
+	if x != nil && x.ParentSessionId != nil {
+		return *x.ParentSessionId
+	}
+	return ""
+}
+
+func (x *SessionListItem) GetTemporary() bool {
+	if x != nil {
+		return x.Temporary
+	}
+	return false
+}
+
+func (x *SessionListItem) GetConductor() bool {
+	if x != nil {
+		return x.Conductor
+	}
+	return false
 }
 
 type SessionDeleteResponse struct {
@@ -2136,7 +2188,7 @@ const file_console_v1_session_proto_rawDesc = "" +
 	"SessionBox\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x16\n" +
 	"\x06source\x18\x02 \x01(\tR\x06source\x12\x12\n" +
-	"\x04name\x18\x03 \x01(\tR\x04name\"\xaa\b\n" +
+	"\x04name\x18\x03 \x01(\tR\x04name\"\xad\t\n" +
 	"\rSessionHeader\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x10\n" +
@@ -2173,7 +2225,10 @@ const file_console_v1_session_proto_rawDesc = "" +
 	"\vlaunch_kind\x18\x19 \x01(\tH\tR\n" +
 	"launchKind\x88\x01\x01\x12(\n" +
 	"\rsnoozed_until\x18\x1a \x01(\x03H\n" +
-	"R\fsnoozedUntil\x88\x01\x01B\r\n" +
+	"R\fsnoozedUntil\x88\x01\x01\x12/\n" +
+	"\x11parent_session_id\x18\x1c \x01(\tH\vR\x0fparentSessionId\x88\x01\x01\x12\x1c\n" +
+	"\ttemporary\x18\x1d \x01(\bR\ttemporary\x12\x1c\n" +
+	"\tconductor\x18\x1e \x01(\bR\tconductorB\r\n" +
 	"\v_project_idB\x11\n" +
 	"\x0f_thinking_levelB\x10\n" +
 	"\x0e_message_countB\r\n" +
@@ -2185,7 +2240,8 @@ const file_console_v1_session_proto_rawDesc = "" +
 	"\r_launch_errorB\x0e\n" +
 	"\f_read_actionB\x0e\n" +
 	"\f_launch_kindB\x10\n" +
-	"\x0e_snoozed_until\"\xb8\x06\n" +
+	"\x0e_snoozed_untilB\x14\n" +
+	"\x12_parent_session_id\"\xbb\a\n" +
 	"\x0fSessionListItem\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x10\n" +
@@ -2216,7 +2272,10 @@ const file_console_v1_session_proto_rawDesc = "" +
 	"\x03box\x18\x13 \x01(\v2\x16.console.v1.SessionBoxR\x03box\x12$\n" +
 	"\vlaunch_kind\x18\x14 \x01(\tH\x06R\n" +
 	"launchKind\x88\x01\x01\x12(\n" +
-	"\rsnoozed_until\x18\x15 \x01(\x03H\aR\fsnoozedUntil\x88\x01\x01B\r\n" +
+	"\rsnoozed_until\x18\x15 \x01(\x03H\aR\fsnoozedUntil\x88\x01\x01\x12/\n" +
+	"\x11parent_session_id\x18\x17 \x01(\tH\bR\x0fparentSessionId\x88\x01\x01\x12\x1c\n" +
+	"\ttemporary\x18\x18 \x01(\bR\ttemporary\x12\x1c\n" +
+	"\tconductor\x18\x19 \x01(\bR\tconductorB\r\n" +
 	"\v_project_idB\r\n" +
 	"\v_deleted_atB\f\n" +
 	"\n" +
@@ -2225,7 +2284,8 @@ const file_console_v1_session_proto_rawDesc = "" +
 	"\r_launch_stateB\x0e\n" +
 	"\f_read_actionB\x0e\n" +
 	"\f_launch_kindB\x10\n" +
-	"\x0e_snoozed_until\"A\n" +
+	"\x0e_snoozed_untilB\x14\n" +
+	"\x12_parent_session_id\"A\n" +
 	"\x15SessionDeleteResponse\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
 	"\adeleted\x18\x02 \x01(\bR\adeleted\"D\n" +

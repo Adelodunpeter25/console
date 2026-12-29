@@ -215,7 +215,7 @@ var movedTables = []struct {
 
 // notCarried are the columns of a chat that belong to the server it is on.
 var notCarried = []string{"id", "cwd", "project_id", "deleted_at", "worktree_path", "worktree_branch", "worktree_repo",
-	"box_path", "box_source", "box_name", "moved_to", "moved_from"}
+	"box_path", "box_source", "box_name", "moved_to", "moved_from", "parent_session_id"}
 
 // movedFile is an attachment: the path that messages name it by, and its name
 // in the archive, under uploads or pastes.
