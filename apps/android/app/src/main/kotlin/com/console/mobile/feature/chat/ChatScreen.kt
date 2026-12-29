@@ -688,16 +688,10 @@ fun ChatScreen(
                                 sessionAutomations.any { it.status == "active" } || sessionWebhooks.any { it.status == "active" },
                             changes = changeTotals,
                             pullRequests = linkedPullRequests,
-                            hasAgentBrowser = agentBrowserTabs.isNotEmpty() && !agentBrowserSheet,
-                            // The pill brings a hidden card back, and opens the full view
-                            // once the card is already there.
-                            onWatchLive = {
-                                if (BrowserCards.modes[sessionId] == BrowserCardMode.Open) {
-                                    agentBrowserSheet = true
-                                } else {
-                                    BrowserCards.modes[sessionId] = BrowserCardMode.Open
-                                }
-                            },
+                            hasAgentBrowser = agentBrowserTabs.isNotEmpty() && !agentBrowserSheet && cardMode != BrowserCardMode.Open,
+                            // The pill brings a hidden card back. While the card is
+                            // open there is nothing for it to do, so it stays hidden.
+                            onWatchLive = { BrowserCards.modes[sessionId] = BrowserCardMode.Open },
                             onOpenPullRequest = { pr ->
                                 onOpenPullRequest(AppContainer.chatServerRouter.serverOrDefault(sessionId).orEmpty(), pr.repo_owner, pr.repo_name, pr.number)
                             },
