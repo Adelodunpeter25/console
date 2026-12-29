@@ -179,6 +179,7 @@ func (m *Manager) dispatch(ctx context.Context, sessionID string, req tools.Brow
 		out, err := m.callDriver(ctx, entry, map[string]any{
 			"op":       "locate",
 			"selector": strings.TrimSpace(req.Selector),
+			"ref":      strings.TrimSpace(req.Ref),
 		})
 		if err != nil {
 			return tools.BrowserActionResult{Error: fmt.Sprintf("[tab %s] %v", entry.id, err)}, nil

@@ -793,6 +793,27 @@
     }
     return hitAt(el);
   };
+  // locateResult answers a locate request: the element is scrolled into view
+  // first so off-screen content measures correctly, then its box is reported
+  // clamped to the viewport in CSS pixels (the units screenshot clips use).
+  const locateResult = (el, label) => {
+    scrollAndHit(el);
+    const r = el.getBoundingClientRect();
+    const win = (el.ownerDocument && el.ownerDocument.defaultView) || window;
+    const x = Math.max(0, r.left);
+    const y = Math.max(0, r.top);
+    const right = Math.min(win.innerWidth, r.right);
+    const bottom = Math.min(win.innerHeight, r.bottom);
+    const disabled = !!el.disabled || el.getAttribute('aria-disabled') === 'true';
+    if (right <= x || bottom <= y) {
+      throw new Error('Element ' + label + ' has no visible box in the viewport.');
+    }
+    const rect = { x, y, width: right - x, height: bottom - y };
+    const clamped =
+      x !== r.left || y !== r.top || rect.width !== r.width || rect.height !== r.height;
+    return JSON.stringify({ label, disabled, rect, clamped });
+  };
+
 
   // --- actions ------------------------------------------------------------
 
@@ -1116,6 +1137,7 @@
       const entry = resolved.entry || {};
       const role = roleOf(el) || entry.role || 'element';
       label = describe(el, role, accessibleName(el, role));
+      if (req.op === 'locate') return locateResult(el, label);
       if (el.disabled || el.getAttribute('aria-disabled') === 'true') {
         throw new Error('Element ' + label + ' is disabled.');
       }
@@ -1147,10 +1169,7 @@
         const role = roleOf(el) || 'element';
         label = describe(el, role, accessibleName(el, role)) + ' (selector ' + quote(selector) + ')';
       }
-      if (req.op === 'locate') {
-        const disabled = !!el.disabled || el.getAttribute('aria-disabled') === 'true';
-        return JSON.stringify({ label, disabled });
-      }
+      if (req.op === 'locate') return locateResult(el, label);
       if (el.disabled || el.getAttribute('aria-disabled') === 'true') {
         throw new Error('Element ' + label + ' is disabled.');
       }

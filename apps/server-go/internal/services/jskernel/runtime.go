@@ -78,7 +78,8 @@ type rawValueKey struct{}
 
 // WithRawValue asks the kernel evaluated under ctx for its final value itself.
 // Text written for a model cannot be turned back into it: [] and "[]" look the
-// same. An evaluation that printed or produced images still returns parts.
+// same. An evaluation that printed output still returns parts; image shapes
+// in the value ride along raw, and the caller records them as media.
 func WithRawValue(ctx context.Context) context.Context {
 	return context.WithValue(ctx, rawValueKey{}, true)
 }
@@ -954,8 +955,8 @@ func (r *Runtime) Eval(ctx context.Context, code string, timeout time.Duration) 
 	if completionErr != nil {
 		return nil, r.failure("JavaScript error: %s", jsErrorText(completionErr))
 	}
-	if raw, _ := ctx.Value(rawValueKey{}).(bool); raw && len(r.output) == 0 && len(r.surfaced) == 0 {
-		if value, err := r.rt.ToGo(completion); err == nil && len(findImageShapes(value)) == 0 {
+	if raw, _ := ctx.Value(rawValueKey{}).(bool); raw && len(r.output) == 0 {
+		if value, err := r.rt.ToGo(completion); err == nil && value != nil {
 			return RawValue{Value: value}, nil
 		}
 	}
@@ -1184,9 +1185,37 @@ func findImageShapes(value any) []imageShape {
 			for _, item := range v {
 				walk(item)
 			}
+		case []map[string]any:
+			for _, item := range v {
+				walk(item)
+			}
 		}
 	}
 	walk(value)
+	return out
+}
+
+// ImagePartsToContentParts extracts the image parts a raw value carries, in
+// the harness part shape media-merging callers expect. A caller that hands a
+// nested kernel raw result back to a script records these as that call's media,
+// so an image in the value still reaches the model even though the script got
+// the value itself. At most max parts are returned; max <= 0 means no cap.
+// Shapes whose data is not valid base64 are skipped, never sent corrupt.
+func ImagePartsToContentParts(value any, max int) []map[string]any {
+	var out []map[string]any
+	for _, shape := range findImageShapes(value) {
+		if max > 0 && len(out) >= max {
+			break
+		}
+		if _, err := base64.StdEncoding.DecodeString(shape.data); err != nil {
+			continue
+		}
+		mimeType := shape.mimeType
+		if mimeType == "" {
+			mimeType = "image/png"
+		}
+		out = append(out, map[string]any{"type": "image", "data": shape.data, "mimeType": mimeType})
+	}
 	return out
 }
 

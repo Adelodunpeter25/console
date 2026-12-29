@@ -385,7 +385,7 @@ const bootstrapScript = `
     };
     globalThis.showMedia = async function(pathOrOpts, opts) {
         let input = typeof pathOrOpts === "object" && pathOrOpts !== null
-            ? pathOrOpts
+            ? Object.assign({}, pathOrOpts, opts || {})
             : Object.assign({ path: String(pathOrOpts || "") }, opts || {});
         if (!input.path && typeof input.data === "string") {
             const mime = input.mimeType || input.mime_type || "image/png";
