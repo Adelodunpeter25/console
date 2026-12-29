@@ -21,21 +21,21 @@ func SetConductor(on bool) error {
 	return utils.SetFeature(utils.ConsoleStorageDir(), ConductorFeature, on)
 }
 
-// ConductorOf returns a project's conductor chat, the oldest if it has several,
-// or nil.
-func (s *Service) ConductorOf(projectID string) (*types.SessionHeader, error) {
-	var id string
-	err := s.manager.Global().QueryRow(`
-		SELECT id FROM sessions
-		WHERE project_id = ? AND conductor = 1 AND deleted_at IS NULL
-		ORDER BY created_at LIMIT 1`, projectID).Scan(&id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
+// ConductorOf returns the oldest of a project's conductor chats, or nil, and how
+// many it has, those in the trash included.
+func (s *Service) ConductorOf(projectID string) (first *types.SessionHeader, count int, err error) {
+	var id sql.NullString
+	err = s.manager.Global().QueryRow(`
+		SELECT COUNT(*), (
+			SELECT id FROM sessions
+			WHERE project_id = ? AND conductor = 1 AND deleted_at IS NULL
+			ORDER BY created_at LIMIT 1)
+		FROM sessions WHERE project_id = ? AND conductor = 1`, projectID, projectID).Scan(&count, &id)
+	if err != nil || !id.Valid {
+		return nil, count, err
 	}
-	if err != nil {
-		return nil, err
-	}
-	return s.Header(id)
+	first, err = s.Header(id.String)
+	return first, count, err
 }
 
 // LatestModel returns what the project's most recent chat runs on, or the most

@@ -244,6 +244,11 @@ COND="$(jq -r .data.id "$WORK/resp.json")"
 check "marked as conductor" "$(jq -r .data.conductor "$WORK/resp.json")" true
 post "/api/projects/$PROJECT/conductor" >/dev/null
 check "opens the same chat again" "$(jq -r .data.id "$WORK/resp.json")" "$COND"
+post "/api/projects/$PROJECT/conductor" '{"new":true}' >/dev/null
+SECOND="$(jq -r .data.id "$WORK/resp.json")"
+check "a second conductor is another chat" "$([ "$SECOND" != "$COND" ] && jq -r '.data | "\(.conductor) \(.title)"' "$WORK/resp.json")" "true Conductor 2"
+post "/api/projects/$PROJECT/conductor" >/dev/null
+check "opening still goes to the first" "$(jq -r .data.id "$WORK/resp.json")" "$COND"
 check "unknown project -> 404" "$(post /api/projects/nope/conductor)" 404
 send() { post "/api/sessions/$1/send" "$(jq -n --arg p "$2" '{prompt:$p,provider:"opencode",modelId:"fake-model",approvalMode:"full-access"}')"; }
 # Whether MESSAGE reached the model before the answer to START was finished.
@@ -280,6 +285,8 @@ check "conductor: first message" "$(how_sent "start conductor" "first conductor"
 check "conductor: second message" "$(how_sent "start conductor" "second conductor")" joined
 check "conductor: queue is empty" "$(sdb "$COND" 'select count(*) from session_queue')" 0
 check "conductor: each message saved once" "$(sdb "$COND" "select count(*) from messages where role='user' and (text like '%first conductor%' or text like '%second conductor%')")" 2
+two_messages "$SECOND" another
+check "second conductor: joins too" "$(how_sent "start another" "first another")" joined
 two_messages "$PARENT" ordinary
 check "ordinary chat: queued as before" "$(how_sent "start ordinary" "first ordinary")" "own turn"
 feature false >/dev/null

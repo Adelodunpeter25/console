@@ -5,6 +5,7 @@ package services
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -125,24 +126,29 @@ func (s *SessionService) Create(opts types.CreateSessionOptions) (types.SessionH
 // first time from creating two.
 var conductorMu sync.Mutex
 
-// OpenConductor returns the project's conductor chat, creating it the first
-// time. It starts on what the project's latest chat uses.
-func (s *SessionService) OpenConductor(project types.ProjectInfo) (types.SessionHeader, error) {
+// OpenConductor returns the project's first conductor chat, or creates one when
+// there is none or another is asked for. A new one starts on what the project's
+// latest chat uses.
+func (s *SessionService) OpenConductor(project types.ProjectInfo, another bool) (types.SessionHeader, error) {
 	conductorMu.Lock()
 	defer conductorMu.Unlock()
-	existing, err := s.inner.ConductorOf(project.ID)
+	existing, made, err := s.inner.ConductorOf(project.ID)
 	if err != nil {
 		return types.SessionHeader{}, err
 	}
-	if existing != nil {
+	if existing != nil && !another {
 		return *existing, nil
+	}
+	title := "Conductor"
+	if made > 0 {
+		title = fmt.Sprintf("Conductor %d", made+1)
 	}
 	modelID, provider, thinking, err := s.inner.LatestModel(project.ID)
 	if err != nil {
 		return types.SessionHeader{}, err
 	}
 	return s.Create(types.CreateSessionOptions{
-		Title: "Conductor", Cwd: project.Path, ProjectID: &project.ID,
+		Title: title, Cwd: project.Path, ProjectID: &project.ID,
 		ModelID: modelID, Provider: provider, ThinkingLevel: thinking, Conductor: true,
 	})
 }

@@ -25,9 +25,17 @@ func conductorOnly(handler fiber.Handler) fiber.Handler {
 }
 
 func RegisterConductorRoutes(app *fiber.App, projects *projectssvc.ProjectService, sessions *services.SessionService, runs *run.Service) {
-	// POST /api/projects/:id/conductor — open the project's conductor chat,
-	// creating it the first time.
+	// POST /api/projects/:id/conductor — open the project's first conductor chat,
+	// creating it when there is none. Body {"new": true} always creates another.
 	app.Post("/api/projects/:id/conductor", conductorOnly(func(c fiber.Ctx) error {
+		var body struct {
+			New bool `json:"new"`
+		}
+		if len(c.Body()) > 0 {
+			if err := json.Unmarshal(c.Body(), &body); err != nil {
+				return sessionError(c, fiber.StatusBadRequest, "Invalid request body.")
+			}
+		}
 		project, err := projects.Get(c.Params("id"))
 		if errors.Is(err, sql.ErrNoRows) {
 			return sessionError(c, fiber.StatusNotFound, "Project not found.")
@@ -35,7 +43,7 @@ func RegisterConductorRoutes(app *fiber.App, projects *projectssvc.ProjectServic
 		if err != nil {
 			return sessionError(c, fiber.StatusInternalServerError, err.Error())
 		}
-		header, err := sessions.WithOrigin(deviceOrigin(c)).OpenConductor(project)
+		header, err := sessions.WithOrigin(deviceOrigin(c)).OpenConductor(project, body.New)
 		if errors.Is(err, session.ErrCwdMissing) {
 			return sessionError(c, fiber.StatusBadRequest, err.Error())
 		}
