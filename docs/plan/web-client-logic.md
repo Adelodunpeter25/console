@@ -163,13 +163,13 @@ Sessions (list with cursor, header, bootstrap in binary, older turns, tool resul
 
 Transcript assembly (turns from bootstrap plus live events plus finalize), sidebar model, composer logic, `createConsoleWeb`. Accept when the surface in section 6 exists, typechecks, and the scratch end-to-end script runs through sign-in, server list, sidebar, open chat, send, stream, answer a question, abort.
 
-## 8. Server prerequisites (not part of this task; tracked separately)
+## 8. Server prerequisites (done)
 
-Needed before the UI can work from a browser tab. The Node scratch scripts above do not need them.
+Needed before the UI can work from a browser tab; none of it blocks the Node scratch scripts.
 
-1. CORS on the Go server. There is none today. Add a middleware next to compress and recover in `apps/server-go/internal/routes/routes.go`, registered before `RequireDeviceToken` so preflights are answered before auth. Origins from an env var (Pages domain and the Vite dev origin); allow GET POST PUT PATCH DELETE OPTIONS; allow headers `Authorization`, `Content-Type`, `Accept`, `X-Ping-Seconds`, `X-Text-Once`; expose `X-Ping-Seconds`. Check whether Chrome needs `Access-Control-Allow-Private-Network` when a public page calls `http://localhost`.
-2. CORS on the control plane (`apps/control-plane/src/index.ts`): handle OPTIONS and add the headers to every response, same allowlist.
-3. Public address in the heartbeat. `serve.go` fills `PublicURL` from `tunnel.ReadInfo`, which for iroh carries only the node ID, so the control plane stores an empty `public_url` and the web client has nothing to call. Report the OpenTunnel URL (`opentunnel.ReadInfo`, as `webhookBaseURLFromDir` in `routes/webhooks.go` already does) when it is ready. It runs next to iroh by default; `CONSOLE_WEBHOOK_TUNNEL=off` removes it, and then that server is unreachable from the web.
+1. Go server CORS: `apps/server-go/internal/routes/cors.go`, registered first in `routes.New` so a preflight needs no token. Origins come from `CONSOLE_WEB_ORIGINS` (comma separated `scheme://host[:port]`, set it in `~/.console/env`; unset allows none). Allowed request headers: `Authorization`, `Content-Type`, `Accept`, `X-Ping-Seconds`, `X-Text-Once`. `X-Ping-Seconds` is exposed. Private-network preflights are answered, for a public page calling a server on a private address.
+2. Control plane CORS: `apps/control-plane/src/cors.ts`, wrapped around every response in `index.ts`. Any origin, because every route uses bearer tokens and none uses cookies.
+3. Public address: the heartbeat now carries the OpenTunnel address when iroh has none (`browserURL` in `serve.go`), and a ready tunnel wakes the heartbeat. A server with iroh and `CONSOLE_WEBHOOK_TUNNEL=off` reports none, so the web cannot reach it. Servers running an older build report none until upgraded.
 4. Later: accept `?token=` on `/api/terminals` (add it to `deviceStreamPath` in `device_auth.go`) when the terminal is added.
 
 ## 9. Verification
