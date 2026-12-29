@@ -1,12 +1,18 @@
 <script lang="ts">
+	import { useChat } from "../utils/chat-context.ts";
+	import { enhanceMarkdown } from "../utils/enhance-markdown.ts";
 	import { renderMarkdown } from "../utils/markdown.ts";
 
 	let { text, streaming = false }: { text: string; streaming?: boolean } = $props();
 
+	const chat = useChat();
+
 	const html = $derived(renderMarkdown(text, streaming));
 </script>
 
-<div class="markdown">{@html html}</div>
+{#key streaming ? "" : html}
+	<div class="markdown" {@attach enhanceMarkdown(chat, !streaming)}>{@html html}</div>
+{/key}
 
 <style>
 	.markdown {
@@ -129,6 +135,28 @@
 	.markdown :global(th) {
 		background: var(--raised);
 		text-align: left;
+	}
+
+	.markdown :global(.file-chip) {
+		display: inline-flex;
+		align-items: center;
+		gap: 5px;
+		color: var(--text);
+		cursor: default;
+	}
+
+	.markdown :global(.file-icon) {
+		width: 13px;
+		height: 13px;
+	}
+
+	.markdown :global(.media-slot) {
+		margin: 0 0 10px;
+	}
+
+	.markdown :global(.missing) {
+		color: var(--text-tertiary);
+		font-size: 12px;
 	}
 
 	.markdown :global(img) {
