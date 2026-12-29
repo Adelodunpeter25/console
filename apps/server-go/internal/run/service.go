@@ -30,6 +30,7 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/mcp"
 	projectssvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/projects"
 	promptsvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/prompt"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/remote"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/simuse"
 	terminalsvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/terminal"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/webhooks"
@@ -154,6 +155,11 @@ type Service struct {
 	snapshots *writeSnapshots
 	// suggestCancel aborts a session's in-flight suggestion generation.
 	suggestCancel map[string]context.CancelFunc
+	// remote reaches the account's other servers; nil unless that is on.
+	remote *remote.Service
+	// remoteSkills holds the chats that have read a skill for use on another
+	// server, by session and capability.
+	remoteSkills sync.Map
 	// Lookup resolves a provider id to a backend (overridable in tests).
 	Lookup func(id string) (loop.Provider, error)
 	// WatchdogTimeout overrides defaultWatchdogTimeout. Zero uses the
@@ -527,6 +533,9 @@ func (s *Service) Abort(sessionID string) bool {
 	}
 	if work := s.BackgroundWorkManager(); work != nil {
 		work.CancelOwnedBy(sessionID)
+	}
+	if s.remote != nil {
+		s.remote.StopChat(sessionID)
 	}
 	if ar == nil {
 		return false

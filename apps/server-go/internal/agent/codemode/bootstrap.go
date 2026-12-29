@@ -12,6 +12,21 @@ const bootstrapScript = `
     // The batch settles as a whole.
     let queue = [];
 
+    // The server that calls being made right now are for, null for this one.
+    // Every builtin makes its call before its first await, so setting this
+    // around a builtin's start is enough.
+    let activeServer = null;
+
+    function onServer(name, start) {
+        const before = activeServer;
+        activeServer = name;
+        try {
+            return start();
+        } finally {
+            activeServer = before;
+        }
+    }
+
     function flushQueue() {
         const evalID = queue.length ? bridge.evalID({}) : 0;
         // An interrupted script can leave calls behind; the next one must not
@@ -44,10 +59,12 @@ const bootstrapScript = `
     // finish first.
     function callNow(call) {
         flushQueue();
+        if (activeServer !== null) call.server = activeServer;
         return bridge.call(call);
     }
 
     function callTogether(call) {
+        if (activeServer !== null) call.server = activeServer;
         return new Promise((resolve, reject) => {
             queue.push({ call: call, resolve: resolve, reject: reject, evalID: bridge.evalID({}) });
             // A few turns of the microtask queue let sibling calls join, since
@@ -507,6 +524,8 @@ const bootstrapScript = `
             this.opts = opts || {};
             this._noThrow = false;
             this._promise = null;
+            // Commands start when awaited, after onServer has returned.
+            this._server = activeServer;
         }
 
         nothrow() {
@@ -525,11 +544,11 @@ const bootstrapScript = `
 
                     const startTime = Date.now();
                     if (this.opts.background) {
-                        return textOf(callNow({ tool: "bash", input: input }));
+                        return textOf(onServer(this._server, () => callNow({ tool: "bash", input: input })));
                     }
                     let data;
                     try {
-                        data = await callTogether({ tool: "bash", input: input, data: true });
+                        data = await onServer(this._server, () => callTogether({ tool: "bash", input: input, data: true }));
                     } catch (err) {
                         // The command gave no result: refused, cancelled or timed out.
                         if (!this._noThrow) throw err;
@@ -591,5 +610,50 @@ const bootstrapScript = `
         const cmd = buildCmd(first, rest);
         return new CommandPromise(cmd, {});
     };
+
+    // server(name): the builtins above, run on another of the user's servers.
+    if (globalThis.__remoteServers) {
+        delete globalThis.__remoteServers;
+        const names = ["file", "readFile", "fileRaw", "readRaw", "write", "writeFile", "edit", "editFile", "batchWrite",
+            "glob", "grep", "list", "listDir", "viewMedia", "bashJob", "computer"];
+        const builtins = {};
+        for (const name of names) builtins[name] = globalThis[name];
+        const run = globalThis.$;
+        const objects = { browser: globalThis.browser, cua: globalThis.cua, tools: globalThis.tools };
+
+        // Wraps a namespace so each call made through it goes to the server.
+        function bind(server, target) {
+            return new Proxy(target, {
+                get(t, prop) {
+                    const v = t[prop];
+                    return typeof v === "function" ? bind(server, v) : v;
+                },
+                apply(t, self, args) {
+                    return onServer(server, () => t(...args));
+                }
+            });
+        }
+
+        globalThis.server = function(name) {
+            const server = reqStr(name, "server name");
+            const out = {
+                name: server,
+                $(first, ...rest) {
+                    const made = onServer(server, () => run(first, ...rest));
+                    if (typeof made !== "function") return made;
+                    return (strings, ...values) => onServer(server, () => made(strings, ...values));
+                },
+                bash(command, opts) {
+                    return onServer(server, () => new CommandPromise(reqStr(command, "bash command"), opts));
+                },
+                async sync(opts) { return onServer(server, () => callNow({ tool: "serverSync", input: Object.assign({}, opts) })); },
+                async changes(opts) { return onServer(server, () => callNow({ tool: "serverChanges", input: Object.assign({}, opts) })); },
+                async pull(opts) { return onServer(server, () => callNow({ tool: "serverPull", input: Object.assign({}, opts) })); }
+            };
+            for (const key in builtins) out[key] = (...args) => onServer(server, () => builtins[key](...args));
+            for (const key in objects) out[key] = bind(server, objects[key]);
+            return out;
+        };
+    }
 })();
 `

@@ -8,6 +8,7 @@ import (
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/permissions"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/jskernel"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/remote"
 )
 
 // str is shorthand for a required-or-optional string argument spec.
@@ -204,6 +205,9 @@ func consoleCatalog() []methodDef {
 		{name: "savedPrompt.delete", description: "Delete a saved prompt by id.", args: map[string]ArgSpec{
 			"id": str(true, "saved prompt id"),
 		}, handler: (*Runtime).savedPromptsDelete},
+	}
+	if remote.Enabled() {
+		primaries = append(primaries, methodDef{name: "server.list", description: "List the user's other servers that you can work on with server(name): system, whether each is online, its version, whether it has this project and where, and whether screen control and plan mode commands work there.", handler: (*Runtime).serversList})
 	}
 	return withPluralAliases(primaries)
 }

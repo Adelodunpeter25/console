@@ -1,0 +1,260 @@
+package run
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"strings"
+
+	"github.com/MoeForge/moego/json"
+
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/permissions"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/tools"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/cloudauth"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/background"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/jskernel"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/remote"
+)
+
+// SetRemote attaches the account's other servers. Without it chats only work
+// on this one.
+func (s *Service) SetRemote(r *remote.Service) {
+	s.remote = r
+	s.consoleManager.SetServers(r.Servers)
+}
+
+// ForgetRemote removes what a deleted chat left on other servers.
+func (s *Service) ForgetRemote(sessionID string) {
+	if s.remote != nil {
+		s.remote.Forget(sessionID)
+	}
+}
+
+// serversSection tells the agent about the other servers, when there are any.
+func (s *Service) serversSection(ctx context.Context) map[string]string {
+	if s.remote == nil {
+		return nil
+	}
+	if text := s.remote.Describe(ctx); text != "" {
+		return map[string]string{"servers": text}
+	}
+	return nil
+}
+
+// onServer runs a chat's calls on another server.
+func (s *Service) onServer(lc *loadContext, turn turnRef, runID string) func(context.Context, string, tools.ToolCall) tools.ToolResult {
+	if s.remote == nil {
+		return nil
+	}
+	return func(ctx context.Context, server string, call tools.ToolCall) tools.ToolResult {
+		res, err := s.callServer(ctx, lc, turn, runID, server, call)
+		if err != nil {
+			res = tools.ToolResult{Content: err.Error(), IsError: true}
+		}
+		res.ToolCallID, res.ToolName, res.Args = call.ID, call.Name, call.Arguments
+		return res
+	}
+}
+
+func (s *Service) callServer(ctx context.Context, lc *loadContext, turn turnRef, runID, server string, call tools.ToolCall) (tools.ToolResult, error) {
+	mode := permissions.Normalize(lc.mode())
+	var res tools.ToolResult
+	var opts struct {
+		ConfirmLarge bool `json:"confirmLarge"`
+	}
+	switch call.Name {
+	case "serverSync", "serverPull":
+		if mode == permissions.PlanMode {
+			return res, fmt.Errorf("plan mode is read-only, so no code is moved between servers. Call await requestFullAccess('short reason') if the user asked you to do the work")
+		}
+	}
+	switch call.Name {
+	case "serverSync", "serverChanges", "serverPull":
+		if err := json.Unmarshal(call.Arguments, &opts); err != nil {
+			return res, err
+		}
+		// Moving code can take longer than a script may run.
+		defer jskernel.PauseTimeout(ctx)()
+	}
+	switch call.Name {
+	case "serverSync":
+		note, err := s.remote.Sync(ctx, server, lc.sessionID, lc.cwd, opts.ConfirmLarge)
+		if note == "" {
+			note = "The code there is up to date."
+		}
+		res.Content = note
+		return res, err
+	case "serverChanges":
+		in, err := s.remote.Changes(ctx, server, lc.sessionID, lc.cwd, opts.ConfirmLarge)
+		if err != nil {
+			return res, err
+		}
+		res.Content = map[string]any{"files": nonNil(in.Files), "conflicts": nonNil(in.Conflicts), "diff": in.Diff}
+		return res, nil
+	case "serverPull":
+		var paths []string
+		in, err := s.remote.Pull(ctx, server, lc.sessionID, lc.cwd, opts.ConfirmLarge, func(changing []string) {
+			paths = changing
+			s.snapshots.SnapshotWritePaths(lc.sessionID, changing)
+		})
+		for _, path := range paths {
+			if recordErr := s.recordNetChange(s.snapshots, lc.sessionID, path, call.ID, turn); recordErr != nil {
+				slog.Warn("record file change failed", "session", lc.sessionID, "path", path, "error", recordErr)
+			}
+		}
+		if err != nil {
+			return res, err
+		}
+		out := map[string]any{"files": nonNil(in.Files), "conflicts": nonNil(in.Conflicts)}
+		if len(in.Conflicts) > 0 {
+			out["note"] = "The files under conflicts were changed on both servers and now hold conflict markers here. Settle them before going on."
+		}
+		res.Content = out
+		return res, nil
+	case "browser", "computer":
+		if err := s.readSkillFirst(lc, call.Name); err != nil {
+			return res, err
+		}
+	}
+
+	switch call.Name {
+	case "bash", "readFile", "listDir", "glob", "grep", "viewMedia", "writeFile", "editFile", "batchWrite":
+		if mode == permissions.PlanMode {
+			break
+		}
+		resume := jskernel.PauseTimeout(ctx)
+		_, err := s.remote.Sync(ctx, server, lc.sessionID, lc.cwd, false)
+		resume()
+		if err != nil {
+			return res, err
+		}
+	}
+	out, peer, err := s.remote.Call(ctx, server, remote.Exec{
+		Chat: lc.sessionID, Mode: string(mode), Tool: call.Name, Args: []byte(call.Arguments), Value: jskernel.WantsRawValue(ctx),
+	})
+	if err != nil {
+		return res, err
+	}
+	res.IsError = out.IsError
+	content := decodeContent(out.Content)
+	if out.JobID != "" {
+		s.watchRemoteJob(peer, lc.sessionID, runID, call, out.JobID)
+		content = appendText(content, fmt.Sprintf("It runs on %s: use server(%q).bashJob to look at it or stop it.", peer.Name, peer.Name))
+	}
+	res.Content = content
+	if out.Value {
+		res.Content = jskernel.RawValue{Value: content}
+	}
+	if len(out.Data) > 0 {
+		var data any
+		if err := json.Unmarshal(out.Data, &data); err != nil {
+			return res, err
+		}
+		res.Data = data
+	}
+	return res, nil
+}
+
+// readSkillFirst does for another server what referenceGate does here: a blind
+// call could click something, so the first one answers with the instructions.
+func (s *Service) readSkillFirst(lc *loadContext, tool string) error {
+	name := map[string]string{"browser": "browser-use", "computer": "computer-use"}[tool]
+	if lc.caps.has(name) {
+		return nil
+	}
+	if _, read := s.remoteSkills.LoadOrStore(lc.sessionID+"/"+name, true); read {
+		return nil
+	}
+	c, ok := CapabilityByName(name)
+	if !ok {
+		return nil
+	}
+	return fmt.Errorf("Not run: you called %s before reading the %s skill. Here it is; read it and call again.\n\n%s", tool, name, c.Text())
+}
+
+// watchRemoteJob makes a command that goes on in the background on another
+// server a piece of background work here, so the chat is told when it ends.
+func (s *Service) watchRemoteJob(peer cloudauth.Peer, sessionID, runID string, call tools.ToolCall, jobID string) {
+	work := s.BackgroundWorkManager()
+	if work == nil {
+		return
+	}
+	var in struct {
+		Command string `json:"command"`
+	}
+	_ = json.Unmarshal(call.Arguments, &in)
+	item, err := work.Register(background.Options{
+		SessionID: sessionID, ParentRunID: runID, ParentCallID: call.ID, Kind: background.KindShell,
+		Metadata: map[string]string{"command": in.Command, "server": peer.Name},
+	})
+	if err != nil {
+		slog.Warn("remote: cannot follow a background command", "session", sessionID, "error", err)
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	_ = work.SetCancel(item.ID, func() {
+		cancel()
+		s.remote.KillJob(peer, sessionID, jobID)
+	})
+	go func() {
+		defer crashreport.Recover()
+		defer cancel()
+		state, err := s.remote.WaitJob(ctx, peer, sessionID, jobID)
+		status, failure := background.StatusCompleted, ""
+		switch {
+		case err != nil:
+			status, failure = background.StatusFailed, "lost the command: "+err.Error()
+		case state.Status == "killed":
+			status, failure = background.StatusCancelled, "Command was cancelled"
+		case state.Status == "expired":
+			status, failure = background.StatusTimedOut, "Command timed out"
+		case state.ExitCode != 0:
+			status, failure = background.StatusFailed, fmt.Sprintf("Command exited with code %d", state.ExitCode)
+		}
+		_, _ = work.Complete(item.ID, sessionID, status, state.Output, failure,
+			map[string]string{"exit_code": fmt.Sprint(state.ExitCode)})
+	}()
+}
+
+// decodeContent restores a tool's content after its trip as JSON: parts have
+// to be typed the way the rest of the run expects them.
+func decodeContent(raw []byte) any {
+	var parts []map[string]any
+	if len(raw) > 0 && raw[0] == '[' && json.Unmarshal(raw, &parts) == nil {
+		return parts
+	}
+	var content any
+	if json.Unmarshal(raw, &content) != nil {
+		return nil
+	}
+	return content
+}
+
+func contentText(content any) string {
+	if text, ok := content.(string); ok {
+		return text
+	}
+	var texts []string
+	parts, _ := content.([]map[string]any)
+	for _, part := range parts {
+		if text, ok := part["text"].(string); ok {
+			texts = append(texts, text)
+		}
+	}
+	return strings.Join(texts, "\n")
+}
+
+func appendText(content any, text string) any {
+	if old := contentText(content); old != "" {
+		text = old + "\n" + text
+	}
+	return []map[string]any{{"type": "text", "text": text}}
+}
+
+func nonNil(list []string) []string {
+	if list == nil {
+		return []string{}
+	}
+	return list
+}

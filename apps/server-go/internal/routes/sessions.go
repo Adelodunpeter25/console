@@ -869,6 +869,7 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 			return sessionError(c, fiber.StatusNotFound, "Deleted session '"+id+"' not found.")
 		}
 		runs.NotifySessionDeleted(id)
+		runs.ForgetRemote(id)
 		raw, err := protoMarshal.Marshal(&consolev1.SessionPermanentDeleteResponse{Id: id, PermanentlyDeleted: true})
 		if err != nil {
 			return sessionError(c, fiber.StatusInternalServerError, "encode failed")
@@ -890,6 +891,7 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 			deleted, err := sessions.PermanentDelete(id)
 			if deleted {
 				runs.NotifySessionDeleted(id)
+				runs.ForgetRemote(id)
 			}
 			return deleted, err
 		})

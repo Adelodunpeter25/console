@@ -83,6 +83,12 @@ func WithRawValue(ctx context.Context) context.Context {
 	return context.WithValue(ctx, rawValueKey{}, true)
 }
 
+// WantsRawValue reports whether ctx came from WithRawValue.
+func WantsRawValue(ctx context.Context) bool {
+	want, _ := ctx.Value(rawValueKey{}).(bool)
+	return want
+}
+
 // Method is one callable installed under the runtime's root object. Name may
 // contain dots ("sessions.read") to build nested objects.
 type Method struct {

@@ -19,6 +19,7 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/tools"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/jskernel"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/mcp"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/remote"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/utils"
 )
 
@@ -26,6 +27,11 @@ import (
 type Caller interface {
 	Execute(ctx context.Context, call tools.ToolCall) (tools.ToolResult, error)
 	Registry() *tools.Registry
+}
+
+// serverCaller is a Caller that can also run tools on another server.
+type serverCaller interface {
+	ExecuteOn(ctx context.Context, server string, call tools.ToolCall) (tools.ToolResult, error)
 }
 
 // CallTrace records one tool execution inside a script.
@@ -148,6 +154,11 @@ func (r *Runtime) newKernel() (*jskernel.Runtime, error) {
 	kernel, err := jskernel.New(kernelOpts, methods)
 	if err != nil {
 		return nil, err
+	}
+	if remote.Enabled() {
+		if err := kernel.RunInitScript("globalThis.__remoteServers = true;"); err != nil {
+			return nil, fmt.Errorf("codemode bootstrap failed: %w", err)
+		}
 	}
 	if err := kernel.RunInitScript(bootstrapScript); err != nil {
 		return nil, fmt.Errorf("codemode bootstrap failed: %w", err)
@@ -444,6 +455,19 @@ func (r *Runtime) runCall(ctx context.Context, args map[string]any) (result *jsk
 		return nil, nil, errors.New("tool caller not available")
 	}
 
+	execute := caller.Execute
+	server, _ := args["server"].(string)
+	if server != "" {
+		on, ok := caller.(serverCaller)
+		if !ok {
+			return nil, nil, errors.New("other servers are not available here")
+		}
+		execute = func(ctx context.Context, call tools.ToolCall) (tools.ToolResult, error) {
+			return on.ExecuteOn(ctx, server, call)
+		}
+		summary = server + ": " + summary
+	}
+
 	rawArgs, err := json.Marshal(input)
 	if err != nil {
 		return nil, nil, fmt.Errorf("marshal tool input: %w", err)
@@ -451,7 +475,7 @@ func (r *Runtime) runCall(ctx context.Context, args map[string]any) (result *jsk
 
 	// A name that is not in this run's registry cannot be reached by any
 	// spelling, so answer with the tool that was probably meant.
-	if registry := caller.Registry(); registry != nil {
+	if registry := caller.Registry(); registry != nil && server == "" {
 		if _, err := registry.Get(toolName); err != nil {
 			err = toolNameError(toolName, registry.Names())
 			return nil, &CallTrace{Tool: toolName, Summary: summary, IsError: true, ErrMsg: err.Error()}, err
@@ -471,7 +495,7 @@ func (r *Runtime) runCall(ctx context.Context, args map[string]any) (result *jsk
 
 	id := generateCallID()
 	start := time.Now()
-	res, execErr := caller.Execute(ctx, tools.ToolCall{
+	res, execErr := execute(ctx, tools.ToolCall{
 		ID:        id,
 		Name:      toolName,
 		Arguments: rawArgs,

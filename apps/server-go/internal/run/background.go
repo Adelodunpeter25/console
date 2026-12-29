@@ -51,6 +51,9 @@ func (s *Service) renderBackgroundWork(sessionID string, completed []background.
 		if command := item.Metadata["command"]; command != "" {
 			lines = append(lines, "Command: "+command)
 		}
+		if server := item.Metadata["server"]; server != "" {
+			lines = append(lines, "Server: "+server)
+		}
 		if device := item.Metadata["device"]; device != "" {
 			lines = append(lines, "Device: "+device)
 		}
