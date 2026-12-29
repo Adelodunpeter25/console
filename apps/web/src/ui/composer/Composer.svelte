@@ -1,13 +1,13 @@
 <script lang="ts">
 	import { Paperclip, Plus, X } from "@lucide/svelte";
-	import { APPROVAL_MODES, type Catalog, type ChatController, thinkingLevelLabel } from "$lib/index.ts";
+	import { type Catalog, type ChatController, thinkingLevelLabel } from "$lib/index.ts";
 	import { formatModelName } from "$lib/shared/format.ts";
 	import { imageNumber, mentionKind } from "$lib/shared/composer/mentions.ts";
 	import type { Suggestion } from "$lib/index.ts";
 	import AttachmentChip from "../components/AttachmentChip.svelte";
 	import DropdownMenu, { type Choice } from "../components/DropdownMenu.svelte";
 	import MenuChip from "../components/MenuChip.svelte";
-	import ProviderIcon from "../components/ProviderIcon.svelte";
+	import ModelPicker from "../components/ModelPicker.svelte";
 	import SendButton from "../components/SendButton.svelte";
 	import SuggestionList from "../components/SuggestionList.svelte";
 	import { splitMentions } from "../utils/mentions.ts";
@@ -23,7 +23,6 @@
 	const draft = useReadable(() => chat.composer.state);
 	const run = useReadable(() => chat.run);
 	const settings = useReadable(() => chat.settings.value);
-	const providers = useReadable(() => catalog.providers);
 	const queue = useReadable(() => chat.queue);
 	const error = useReadable(() => chat.error);
 
@@ -43,13 +42,7 @@
 	const levels = $derived(chat.settings.thinkingLevels);
 	const level = $derived(settings.current?.thinkingLevel ?? levels[0]);
 
-	const modelChoices = $derived<Choice[]>(
-		(providers.current ?? []).flatMap((provider) =>
-			provider.models.map((info) => ({ value: `${provider.name}:${info.id}`, label: formatModelName(info.id), hint: provider.displayName })),
-		),
-	);
 	const levelChoices = $derived<Choice[]>(levels.map((value) => ({ value, label: thinkingLevelLabel(value) })));
-	const modeChoices: Choice[] = APPROVAL_MODES.map(({ value, label, description }) => ({ value, label, hint: description }));
 
 	function input(event: Event & { currentTarget: HTMLTextAreaElement }) {
 		const area = event.currentTarget;
@@ -102,6 +95,12 @@
 				event.preventDefault();
 				return void (suggestions = undefined);
 			}
+		}
+		if (event.key === "Tab" && event.shiftKey) {
+			// Flips between Plan and Full access, as on the desktop; the striped edge shows which.
+			event.preventDefault();
+			chat.settings.setApprovalMode(planMode ? "full-access" : "plan-mode");
+			return;
 		}
 		if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
 			event.preventDefault();
@@ -243,18 +242,7 @@
 					</button>
 					<input bind:this={picker} type="file" multiple hidden onchange={(e) => { void attach(e.currentTarget.files ?? []); e.currentTarget.value = ""; }} />
 
-					<DropdownMenu
-						heading="Model"
-						choices={modelChoices}
-						selected={model ? `${model.provider}:${model.modelId}` : undefined}
-						onchoose={(value) => { const [provider, ...rest] = value.split(":"); chat.settings.setModel({ provider, modelId: rest.join(":") }); }}
-					>
-						{#snippet trigger({ open })}
-							<MenuChip label={model ? formatModelName(model.modelId) : "Select Model"} selected={open}>
-								{#snippet icon()}<ProviderIcon provider={model?.provider ?? ""} size={13} />{/snippet}
-							</MenuChip>
-						{/snippet}
-					</DropdownMenu>
+					<ModelPicker {catalog} selected={model} onchoose={(next) => chat.settings.setModel(next)} />
 
 					{#if levels.length}
 						<DropdownMenu
@@ -267,16 +255,6 @@
 						</DropdownMenu>
 					{/if}
 
-					<DropdownMenu
-						heading="Approval"
-						choices={modeChoices}
-						selected={settings.current?.approvalMode}
-						onchoose={(value) => chat.settings.setApprovalMode(value as "plan-mode" | "full-access")}
-					>
-						{#snippet trigger({ open })}
-							<MenuChip label={planMode ? "Plan" : "Full access"} selected={open} />
-						{/snippet}
-					</DropdownMenu>
 
 					<span class="spacer"></span>
 					<SendButton
