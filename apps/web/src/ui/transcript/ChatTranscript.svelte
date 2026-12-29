@@ -1,23 +1,43 @@
 <script lang="ts">
-	import type { ChatController } from "$lib/index.ts";
+	import type { Snippet } from "svelte";
+	import type { ChatController, SessionPrompt } from "$lib/index.ts";
 	import EmptyState from "../components/EmptyState.svelte";
 	import Lightbox from "../components/Lightbox.svelte";
+	import PromptJump from "../components/PromptJump.svelte";
 	import SelectionBar from "../components/SelectionBar.svelte";
-	import { stickToBottom } from "../utils/stick-to-bottom.ts";
+	import { type ScrollFollow, stickToBottom } from "../utils/stick-to-bottom.ts";
 	import { useReadable } from "../utils/use-readable.svelte.ts";
 	import TranscriptSkeleton from "./TranscriptSkeleton.svelte";
 	import TurnView from "./TurnView.svelte";
 
-	let { chat }: { chat: ChatController } = $props();
+	let { chat, pills }: { chat: ChatController; pills?: Snippet } = $props();
 
 	const view = useReadable(() => chat.transcript);
 	const transcript = $derived(view.current);
 
 	let column = $state<HTMLElement>();
 	let preview = $state<string>();
+	let atBottom = $state(true);
+	let follower: ScrollFollow | undefined;
+	let prompts = $state.raw<SessionPrompt[]>([]);
+	let hovered = $state(false);
+
+	async function loadPrompts() {
+		try {
+			prompts = await chat.prompts();
+		} catch {
+			// The list stays as it was; the popup keeps its last rows.
+		}
+	}
+
+	function jump(promptId: string) {
+		const target = document.querySelector(`[data-prompt-id="${CSS.escape(promptId)}"]`);
+		target?.scrollIntoView({ behavior: "smooth", block: "start" });
+	}
 </script>
 
-<div class="scroll" {@attach stickToBottom}>
+<div class="frame" role="presentation" onpointerenter={() => (hovered = true)} onpointerleave={() => (hovered = false)}>
+<div class="scroll" {@attach stickToBottom((value) => (atBottom = value), (value) => (follower = value))}>
 	<div class="column" bind:this={column}>
 		{#if !transcript || transcript.loading}
 			<TranscriptSkeleton />
@@ -43,10 +63,55 @@
 	</div>
 </div>
 
+	<div class="overlay">
+		<div class="overlay-column">
+			<div class="pills">{@render pills?.()}</div>
+			<PromptJump {prompts} {atBottom} visible={hovered} onrequest={loadPrompts} onjump={jump} ondown={() => follower?.follow()} />
+		</div>
+	</div>
+</div>
+
 <SelectionBar root={column} />
 {#if preview}<Lightbox src={preview} onclose={() => (preview = undefined)} />{/if}
 
 <style>
+	.frame {
+		position: relative;
+		display: flex;
+		flex: 1;
+		min-height: 0;
+	}
+
+	.overlay {
+		position: absolute;
+		right: 0;
+		bottom: 10px;
+		left: 0;
+		height: 31px;
+		padding: 0 20px;
+		pointer-events: none;
+	}
+
+	.overlay-column {
+		position: relative;
+		width: 768px;
+		max-width: 100%;
+		height: 31px;
+		margin: 0 auto;
+	}
+
+	.pills {
+		position: absolute;
+		inset: 0;
+		padding-right: 96px;
+		pointer-events: auto;
+	}
+
+	.overlay-column :global(.zone),
+	.overlay-column :global(.backdrop) {
+		pointer-events: auto;
+	}
+
 	.scroll {
 		flex: 1;
 		min-height: 0;
