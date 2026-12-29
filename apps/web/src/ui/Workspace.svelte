@@ -42,14 +42,19 @@
 		onopen={(sessionId) => (view = { kind: "chat", sessionId })}
 		onsignout={() => app.account.signOut()}
 	/>
-	<Pane {view} {handle} />
+	<Pane
+		{view}
+		{handle}
+		cwd={model.current && handle?.sessions.items.find((item) => item.id === (view?.kind === "chat" ? view.sessionId : ""))?.cwd}
+		onopen={(sessionId) => (view = { kind: "chat", sessionId })}
+	/>
 </div>
 
 <style>
 	.workspace {
 		display: flex;
-		flex: 1;
+		flex: none;
 		height: 100vh;
-		min-height: 0;
+		overflow: hidden;
 	}
 </style>
