@@ -232,7 +232,10 @@ export class Transcript {
 			else {
 				this.#editLast((turn) => ({
 					...turn,
-					responses: [...turn.responses, { ...message, createdAt: message.createdAt ?? Date.now() }],
+					responses: [
+						...turn.responses,
+						{ ...message, createdAt: message.createdAt ?? Date.now() },
+					],
 				}));
 			}
 		}
@@ -267,8 +270,7 @@ export class Transcript {
 		const { argumentsMessageId } = event.call;
 		const resultMessageId = event.result?.omittedSize ? event.result.resultMessageId : undefined;
 		const [call, result] = await Promise.all([
-			argumentsMessageId &&
-				this.#sessions.toolCall(this.#sessionId, argumentsMessageId, callId),
+			argumentsMessageId && this.#sessions.toolCall(this.#sessionId, argumentsMessageId, callId),
 			resultMessageId && this.#sessions.toolResult(this.#sessionId, resultMessageId, callId),
 		]);
 		const entry = holding();
@@ -378,7 +380,8 @@ export class Transcript {
 				if (part.type === "toolCall") events = this.#withCalls(events, [part.call]);
 				else if (part.type !== "image" && part.text.trim()) {
 					const { type, text } = part;
-					if (replayed && shown.some((event) => event.type === type && event.text === text)) continue;
+					if (replayed && shown.some((event) => event.type === type && event.text === text))
+						continue;
 					events = [...events, { type, id: `${run.id}-${type}-${events.length}`, text }];
 				}
 			}

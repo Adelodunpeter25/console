@@ -117,7 +117,14 @@ export type RunEvent =
 	/** The model's context was shortened; `summary` labels the turn that follows. */
 	| { type: "compaction"; summary: string }
 	| { type: "turnEnd" }
-	| { type: "subagentStart"; id: string; callId?: string; name: string; role: string; prompt: string }
+	| {
+			type: "subagentStart";
+			id: string;
+			callId?: string;
+			name: string;
+			role: string;
+			prompt: string;
+	  }
 	| {
 			type: "subagentActivity";
 			id: string;
@@ -268,7 +275,10 @@ export function runEventFrom(data: string): RunEvent | undefined {
 				drained: frame.drained === true,
 			};
 		case "contextUpdate":
-			return { type: "context", context: contextFrom(decode(ContextSnapshotSchema, frame.context)) };
+			return {
+				type: "context",
+				context: contextFrom(decode(ContextSnapshotSchema, frame.context)),
+			};
 		default:
 			return WORK_EVENTS.includes(frame.type)
 				? { type: "backgroundWork", work: decode(BackgroundWorkSchema, frame.work) }

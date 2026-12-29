@@ -11,7 +11,13 @@ export type Subagent = {
 	status: string;
 	summary?: string;
 	error?: string;
-	activities: { callId?: string; toolName?: string; args: unknown; status: string; error?: string }[];
+	activities: {
+		callId?: string;
+		toolName?: string;
+		args: unknown;
+		status: string;
+		error?: string;
+	}[];
 };
 
 type SubagentEvent = Extract<

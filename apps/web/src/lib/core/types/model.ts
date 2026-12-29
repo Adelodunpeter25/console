@@ -16,8 +16,7 @@ export function thinkingLevelFrom(value: string | undefined): ThinkingLevel | un
 	return LEVELS.find((known) => known === level) ?? LEVEL_ALIASES[level];
 }
 
-export const thinkingLevelLabel = (level: ThinkingLevel) =>
-	level[0].toUpperCase() + level.slice(1);
+export const thinkingLevelLabel = (level: ThinkingLevel) => level[0].toUpperCase() + level.slice(1);
 
 /** The provider and model a chat runs on. */
 export type SelectedModel = { provider: string; modelId: string };

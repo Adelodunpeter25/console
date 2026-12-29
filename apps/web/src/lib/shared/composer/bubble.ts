@@ -58,7 +58,11 @@ export function resolveBubble(
 		} else if (found) {
 			text = withPrefix(text, rest.slice(0, found.start));
 			const { needle, path } = found;
-			place(path, needle.startsWith("@") ? mentionLabel(path) : needle, found.start + needle.length);
+			place(
+				path,
+				needle.startsWith("@") ? mentionLabel(path) : needle,
+				found.start + needle.length,
+			);
 		} else {
 			text += rest;
 			break;

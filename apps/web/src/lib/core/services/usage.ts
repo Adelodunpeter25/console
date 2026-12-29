@@ -13,7 +13,10 @@ export class UsageService {
 
 	/** A signed-out provider has no report and is left out. */
 	async all(signal?: AbortSignal): Promise<UsageReport[]> {
-		const data = (await this.#http.data("/api/usage", { signal })) as Record<string, unknown> | null;
+		const data = (await this.#http.data("/api/usage", { signal })) as Record<
+			string,
+			unknown
+		> | null;
 		return Object.values(data ?? {}).flatMap(report);
 	}
 

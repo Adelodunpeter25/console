@@ -63,4 +63,5 @@ export const httpStatus = (error: unknown) =>
 /** True when the caller's own signal stopped the request. */
 export const isAbort = (error: unknown) => error instanceof Error && error.name === "AbortError";
 
-export const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
+export const errorText = (error: unknown) =>
+	error instanceof Error ? error.message : String(error);

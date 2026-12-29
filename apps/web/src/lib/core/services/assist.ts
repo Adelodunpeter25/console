@@ -1,4 +1,7 @@
-import { AssistFileSearchResponseSchema, SlashCommandInfoSchema } from "../../gen/console/v1/assist_pb";
+import {
+	AssistFileSearchResponseSchema,
+	SlashCommandInfoSchema,
+} from "../../gen/console/v1/assist_pb";
 import type { Transport } from "../transport.ts";
 import { decode, decodeList } from "../types/common.ts";
 

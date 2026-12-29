@@ -30,7 +30,8 @@ const KNOWN_BARE_NAMES =
 	/^(?:makefile|dockerfile|justfile|licen[sc]e|gemfile|rakefile|procfile|brewfile|vagrantfile|codeowners)$/i;
 
 /** An extensionless name common enough to treat as a file when it stands alone. */
-export const isKnownBareName = (name: string) => KNOWN_BARE_NAMES.test(stripLineSuffix(name.trim()));
+export const isKnownBareName = (name: string) =>
+	KNOWN_BARE_NAMES.test(stripLineSuffix(name.trim()));
 
 /** True for `api.example.com/v1/Thing.Info`, but not for `docs/v1.2/guide.md` or `.github/ci.yml`. */
 function hasAuthorityPrefix(link: string): boolean {
@@ -60,8 +61,7 @@ export function isFileLink(raw: string): boolean {
 }
 
 /** `foo.ts:12:3` -> `foo.ts`. */
-export const stripLineSuffix = (link: string) =>
-	link.replace(/(?::\d+){1,2}$/, "").trimEnd();
+export const stripLineSuffix = (link: string) => link.replace(/(?::\d+){1,2}$/, "").trimEnd();
 
 /** The 1-based line in a trailing `:line` or `:line:col`. */
 export function parseLineSuffix(link: string): number | undefined {
@@ -93,7 +93,9 @@ function percentDecode(text: string): string {
 /** A link that is only a file name, which callers look up in the project instead. */
 export function isBareFileName(link: string): boolean {
 	const name = stripLineSuffix(link.trim());
-	return !!name && !/[/\\]/.test(name) && !name.startsWith("~") && !link.trim().startsWith("file://");
+	return (
+		!!name && !/[/\\]/.test(name) && !name.startsWith("~") && !link.trim().startsWith("file://")
+	);
 }
 
 /** Of several files that share a name, the one closest to `cwd`; ties go to the shallower path. */
@@ -109,7 +111,8 @@ export function closestMatch(
 		return { path, depth: own.length, shared: split < 0 ? own.length : split };
 	});
 	ranked.sort(
-		(a, b) => b.shared - a.shared || a.depth - b.depth || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0),
+		(a, b) =>
+			b.shared - a.shared || a.depth - b.depth || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0),
 	);
 	return ranked[0]?.path;
 }

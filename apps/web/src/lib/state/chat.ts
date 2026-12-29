@@ -18,7 +18,13 @@ import { Autocomplete } from "./autocomplete.ts";
 import type { Catalog } from "./catalog.ts";
 import { ChatSettings } from "./chat-settings.ts";
 import { coalesce } from "./coalesce.ts";
-import { attachmentsOf, Composer, inlineImage, type StagedImage, type Submission } from "./composer.ts";
+import {
+	attachmentsOf,
+	Composer,
+	inlineImage,
+	type StagedImage,
+	type Submission,
+} from "./composer.ts";
 import { PromptQueue } from "./prompt-queue.ts";
 import { RunController } from "./run-controller.ts";
 import type { Sessions } from "./sessions.ts";
@@ -228,9 +234,7 @@ export class ChatController {
 				if (this.#active !== stopped || this.#isClosed) return;
 				if (isLast) {
 					this.#active = undefined;
-					this.#fail(
-						"The server could not be reached to stop this run, so it may still be going.",
-					);
+					this.#fail("The server could not be reached to stop this run, so it may still be going.");
 					return this.refresh();
 				}
 				await this.#sleep(250 * 2 ** attempt).catch(() => {});

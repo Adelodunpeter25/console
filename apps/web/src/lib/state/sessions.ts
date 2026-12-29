@@ -139,8 +139,11 @@ export class Sessions implements Readable<SidebarModel> {
 	}
 
 	settle = (id: string) =>
-		this.#change(id, { settledAt: Date.now(), pinnedAt: undefined, snoozedUntil: undefined }, "settle", () =>
-			this.#service.settle(id),
+		this.#change(
+			id,
+			{ settledAt: Date.now(), pinnedAt: undefined, snoozedUntil: undefined },
+			"settle",
+			() => this.#service.settle(id),
 		);
 
 	unsettle = (id: string) =>

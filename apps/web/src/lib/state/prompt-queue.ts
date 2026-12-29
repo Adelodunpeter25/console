@@ -95,7 +95,11 @@ export class PromptQueue {
 		}
 	}
 
-	async #send(localId: string, prompt: RunPrompt, pictures: Promise<ImageAttachment[] | undefined>) {
+	async #send(
+		localId: string,
+		prompt: RunPrompt,
+		pictures: Promise<ImageAttachment[] | undefined>,
+	) {
 		const ready = { ...prompt, attachments: await pictures };
 		if (this.#local.has(localId)) this.#local.set(localId, ready);
 		const queued = await this.#post(ready);
@@ -119,7 +123,9 @@ export class PromptQueue {
 	}
 
 	#putBack(card: QueuedPrompt) {
-		this.#cards.update((cards) => (cards.some(({ id }) => id === card.id) ? cards : [card, ...cards]));
+		this.#cards.update((cards) =>
+			cards.some(({ id }) => id === card.id) ? cards : [card, ...cards],
+		);
 	}
 
 	async #delete(id: string): Promise<boolean> {

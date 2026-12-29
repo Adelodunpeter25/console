@@ -205,10 +205,7 @@ export function annotationFrom(annotation: WireAnnotation): BrowserAnnotation {
 	return { ...rest, dimensions: { x, y, width, height } };
 }
 
-export function assistantMessageFrom(
-	message: WireAssistant,
-	createdAt?: bigint,
-): AssistantMessage {
+export function assistantMessageFrom(message: WireAssistant, createdAt?: bigint): AssistantMessage {
 	return {
 		id: message.id || undefined,
 		parts: message.content.flatMap(assistantPartFrom),

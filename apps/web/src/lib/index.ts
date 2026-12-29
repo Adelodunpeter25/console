@@ -1,4 +1,4 @@
-/** What a UI uses. Everything else is internal. */
+/** What a UI uses, with the display helpers in `shared/`. Everything else is internal. */
 export type { AccountProfile, AccountState, KeyValueStorage } from "./core/account.ts";
 export type { ServerEntry, ServerStatus } from "./core/connections.ts";
 export type { Readable } from "./core/store.ts";

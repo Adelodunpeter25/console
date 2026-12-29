@@ -111,12 +111,7 @@ export class RunService {
 		return (await this.#http.data(path(id, "/pastes"), options)) as PastedFile;
 	}
 
-	async upload(
-		id: string,
-		file: Blob,
-		name: string,
-		signal?: AbortSignal,
-	): Promise<UploadedFile> {
+	async upload(id: string, file: Blob, name: string, signal?: AbortSignal): Promise<UploadedFile> {
 		const body = new FormData();
 		body.append("file", file, name);
 		const options = { method: "POST", body, slow: true, signal };
