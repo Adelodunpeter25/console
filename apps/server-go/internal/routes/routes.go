@@ -110,6 +110,9 @@ func New(cfg Config) (*fiber.App, *run.Service, func()) {
 		},
 	}))
 
+	// Before every route and the auth gate, so a preflight carries no token.
+	app.Use(corsMiddleware())
+
 	app.Get("/health", func(c fiber.Ctx) error {
 		return c.JSON(fiber.Map{"status": "ok"})
 	})
