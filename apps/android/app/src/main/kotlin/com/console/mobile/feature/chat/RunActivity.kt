@@ -73,6 +73,12 @@ internal sealed interface RenderGroup {
         val calls: List<ToolCall>,
         val results: List<ToolResult>,
     ) : RenderGroup
+
+    data class ResultCards(
+        override val id: String,
+        val callId: String,
+        val result: ToolResult,
+    ) : RenderGroup
 }
 
 internal fun groupEvents(events: List<ActivityEvent>): List<RenderGroup> {
@@ -109,6 +115,11 @@ internal fun groupEvents(events: List<ActivityEvent>): List<RenderGroup> {
                 }
                 calls!!.add(e.call)
                 if (e.result != null) results!!.add(e.result)
+                val result = e.result
+                if (result != null && (result.visual != null || result.html != null || result.mcpApp != null)) {
+                    flushTools()
+                    groups.add(RenderGroup.ResultCards("cards-${e.call.id}", e.call.id, result))
+                }
             }
         }
     }
@@ -220,7 +231,7 @@ internal fun RunActivitySheet(
         skipPartiallyExpanded = true,
     ) {
         LazyColumn(modifier = Modifier.weight(1f, fill = false)) {
-            items(groups, key = { it.id }) { group ->
+            items(groups.filterNot { it is RenderGroup.ResultCards }, key = { it.id }) { group ->
                 RunActivityGroupItem(
                     group = group,
                     sessionId = sessionId,
@@ -253,6 +264,8 @@ internal fun RunActivityGroupItem(
                 selectable = false,
             )
         }
+
+        is RenderGroup.ResultCards -> return
 
         is RenderGroup.Tools -> {
             val byId = remember(group.results) { group.results.associateBy { it.toolCallId } }
@@ -490,46 +503,41 @@ private fun CollapsibleThinking(text: String) {
 }
 
 /**
- * Visual artifacts from a run's tool results. Rendered by the transcript as
- * its own item after the run block, not inside [RunActivity], so expanding or
- * collapsing the run never moves or hides the card.
+ * Visual, HTML, and MCP App cards from one tool result. Rendered in the
+ * transcript at the call's place in the run timeline, and kept outside a
+ * collapsed run's hidden detail so collapsing never hides the card.
  */
 @Composable
-fun RunVisuals(
-    activity: RunActivityState,
+fun RunResultCards(
+    callId: String,
+    result: ToolResult,
     sessionId: String = "",
     live: Boolean = false,
     expandedHtml: MutableMap<String, Boolean> = remember { mutableStateMapOf() },
     onOpenHtmlPreview: (com.console.mobile.data.model.HtmlArtifact) -> Unit = {},
-    onOpenHtmlEditor: (String) -> Unit = {},
 ) {
-    activity.events.forEach { e ->
-        if (e is ActivityEvent.ToolCallEvent) {
-            e.result?.visual?.let {
-                com.console.mobile.feature.chat.visual
-                    .VisualResultCard(it)
-            }
-            e.result?.html?.let {
-                com.console.mobile.feature.chat.html.HtmlResultCard(
-                    artifact = it,
-                    sessionId = sessionId,
-                    live = live,
-                    expandedHtml = expandedHtml,
-                    onOpenPreview = onOpenHtmlPreview,
-                    onOpenEditor = onOpenHtmlEditor,
-                )
-            }
-            e.result?.mcpApp?.let {
-                com.console.mobile.feature.chat.mcpapp.McpAppCard(
-                    artifact = it,
-                    cardKey = "mcp-app:${e.call.id}",
-                    sessionId = sessionId,
-                    live = live,
-                    expandedCards = expandedHtml,
-                    callId = e.call.id,
-                    resultMessageId = e.result?.resultMessageId,
-                )
-            }
-        }
+    result.visual?.let {
+        com.console.mobile.feature.chat.visual
+            .VisualResultCard(it)
+    }
+    result.html?.let {
+        com.console.mobile.feature.chat.html.HtmlResultCard(
+            artifact = it,
+            sessionId = sessionId,
+            live = live,
+            expandedHtml = expandedHtml,
+            onOpenPreview = onOpenHtmlPreview,
+        )
+    }
+    result.mcpApp?.let {
+        com.console.mobile.feature.chat.mcpapp.McpAppCard(
+            artifact = it,
+            cardKey = "mcp-app:$callId",
+            sessionId = sessionId,
+            live = live,
+            expandedCards = expandedHtml,
+            callId = callId,
+            resultMessageId = result.resultMessageId,
+        )
     }
 }

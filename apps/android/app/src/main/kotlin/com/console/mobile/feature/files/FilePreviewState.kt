@@ -200,7 +200,7 @@ class FilePreviewStateHolder internal constructor(
                             try {
                                 withContext(Dispatchers.IO) {
                                     dir.mkdirs()
-                                    AppContainer.fsRepository.readFileRawTo(context.serverId ?: error(NO_SERVER), path, target)
+                                    AppContainer.fsRepository.downloadFile(context.serverId ?: error(NO_SERVER), path, target)
                                 }
                             } catch (e: Exception) {
                                 target.delete()

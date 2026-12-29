@@ -74,6 +74,24 @@ pub enum WorkspaceTabConfig {
         #[serde(rename = "lastActiveAtMs")]
         last_active_at_ms: Option<i64>,
     },
+    /// A session artifact opened full page from its card. One tab per
+    /// artifact: the whole pane is the page — no address bar, no navigation
+    /// chrome — and the tab title is the artifact's own name.
+    #[serde(rename = "artifact")]
+    Artifact {
+        /// The chat session the artifact belongs to; its server serves the
+        /// page and the session's theme tints it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[serde(rename = "sessionId")]
+        session_id: Option<String>,
+        path: String,
+        title: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        project_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[serde(rename = "lastActiveAtMs")]
+        last_active_at_ms: Option<i64>,
+    },
     /// The "View all" changes review tab: every file the working tree or a
     /// chosen commit changed, stacked in one scrollable column.
     ///
@@ -187,6 +205,9 @@ impl WorkspaceTabConfig {
             Self::File { path, .. } => format!("file:{path}"),
             Self::Diff { path, .. } => format!("diff:{path}"),
             Self::Browser { browser_id, .. } => format!("browser:{browser_id}"),
+            Self::Artifact {
+                session_id, path, ..
+            } => format!("artifact:{}:{path}", session_id.as_deref().unwrap_or("")),
             // One tab per chat, not per selection: the commit is a filter the
             // tab holds, so switching it updates the tab in place. Keying on the
             // commit would open a second tab per pick.
@@ -228,6 +249,7 @@ impl WorkspaceTabConfig {
             | Self::File { title, .. }
             | Self::Diff { title, .. }
             | Self::Browser { title, .. }
+            | Self::Artifact { title, .. }
             | Self::ChangesReview { title, .. }
             | Self::FileTree { title, .. }
             | Self::Device { title, .. }
@@ -246,6 +268,7 @@ impl WorkspaceTabConfig {
             | Self::File { title: t, .. }
             | Self::Diff { title: t, .. }
             | Self::Browser { title: t, .. }
+            | Self::Artifact { title: t, .. }
             | Self::ChangesReview { title: t, .. }
             | Self::FileTree { title: t, .. }
             | Self::Device { title: t, .. }
@@ -263,6 +286,7 @@ impl WorkspaceTabConfig {
             | Self::File { project_id, .. }
             | Self::Diff { project_id, .. }
             | Self::Browser { project_id, .. }
+            | Self::Artifact { project_id, .. }
             | Self::ChangesReview { project_id, .. }
             | Self::FileTree { project_id, .. }
             | Self::Device { project_id, .. }
@@ -280,6 +304,7 @@ impl WorkspaceTabConfig {
             | Self::File { project_id: p, .. }
             | Self::Diff { project_id: p, .. }
             | Self::Browser { project_id: p, .. }
+            | Self::Artifact { project_id: p, .. }
             | Self::ChangesReview { project_id: p, .. }
             | Self::FileTree { project_id: p, .. }
             | Self::Device { project_id: p, .. }
@@ -305,6 +330,9 @@ impl WorkspaceTabConfig {
                 last_active_at_ms, ..
             }
             | Self::Browser {
+                last_active_at_ms, ..
+            }
+            | Self::Artifact {
                 last_active_at_ms, ..
             }
             | Self::ChangesReview {
@@ -346,6 +374,9 @@ impl WorkspaceTabConfig {
                 last_active_at_ms, ..
             }
             | Self::Browser {
+                last_active_at_ms, ..
+            }
+            | Self::Artifact {
                 last_active_at_ms, ..
             }
             | Self::ChangesReview {

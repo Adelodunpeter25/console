@@ -200,14 +200,25 @@ func SessionImagesDir(storageDir, projectID, sessionID string) string {
 	return filepath.Join(storageDir, "projects", "scratch", "sessions", sessionID+".images")
 }
 
-// SessionRendersDir is the folder holding one session's rendered HTML pages,
-// beside its database, keeping user workspaces clean while sharing the
-// session's lifecycle.
-func SessionRendersDir(storageDir, projectID, sessionID string) string {
-	if projectID != "" {
-		return filepath.Join(ProjectSessionsDir(storageDir, projectID), sessionID+".renders")
+// ProjectArtifactsDir is the folder holding a project's artifacts: named,
+// revisable HTML pages and markdown documents plus their JSON sidecars.
+// Artifacts belong to the project, not the session, so they outlive the
+// session that made them and deleting a session keeps them.
+func ProjectArtifactsDir(storageDir, projectID string) string {
+	if projectID == "" {
+		projectID = "scratch"
 	}
-	return filepath.Join(storageDir, "projects", "scratch", "sessions", sessionID+".renders")
+	return filepath.Join(ProjectStorageDir(storageDir, projectID), "artifacts")
+}
+
+// SweepLegacySessionRenders deletes pre-artifacts ".renders" folders left by
+// the retired render tool. Renders have no legacy support: nothing reads
+// those folders, so one startup pass removes the leftovers.
+func SweepLegacySessionRenders(storageDir string) {
+	matches, _ := filepath.Glob(filepath.Join(storageDir, "projects", "*", "sessions", "*.renders"))
+	for _, dir := range matches {
+		_ = os.RemoveAll(dir)
+	}
 }
 
 func ScratchSessionDBPath(storageDir, sessionID string) string {

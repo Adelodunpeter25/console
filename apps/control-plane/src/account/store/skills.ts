@@ -1,4 +1,4 @@
-import { ServerStore } from "./servers.ts";
+import { ShareStore } from "./shares.ts";
 
 const MAX_BYTES = 64 * 1024;
 const MAX_SKILLS = 300;
@@ -21,7 +21,7 @@ function describe(content: string): string {
 }
 
 /** The account's personal skills. A server uploads what it finds on disk and mirrors what comes back. */
-export class SkillStore extends ServerStore {
+export class SkillStore extends ShareStore {
 	private bump(): number {
 		const revision = (this.ctx.storage.kv.get<number>("skills_revision") ?? 0) + 1;
 		this.ctx.storage.kv.put("skills_revision", revision);

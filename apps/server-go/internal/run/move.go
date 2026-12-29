@@ -15,6 +15,7 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/remote"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/session"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/types"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/utils"
 )
 
 func (s *Service) moveLock(sessionID string) error {
@@ -170,6 +171,12 @@ func (m movableChats) Providers(ctx context.Context, provider, model string) (li
 }
 
 func (m movableChats) Prepare(ctx context.Context, a *remote.Arrival) error {
+	if a.Project != "" {
+		a.ProjectID = utils.RandomID()
+		if info, err := m.projects.GetByDir(a.Project); err == nil {
+			a.ProjectID = info.ID
+		}
+	}
 	return m.s.sessions.PrepareMoved(ctx, a)
 }
 
@@ -188,7 +195,7 @@ func (m movableChats) project(a *remote.Arrival) (string, error) {
 	}
 	info, err := m.projects.GetByDir(a.Project)
 	if err != nil {
-		info, err = m.projects.Create(projectssvc.CreateProjectOptions{Name: filepath.Base(a.Project), Dir: a.Project})
+		info, err = m.projects.Create(projectssvc.CreateProjectOptions{ID: a.ProjectID, Name: filepath.Base(a.Project), Dir: a.Project})
 	}
 	return info.ID, err
 }

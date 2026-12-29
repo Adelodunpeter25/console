@@ -233,6 +233,10 @@ func Run() error {
 	}
 	defer manager.Close()
 
+	// Renders were replaced by artifacts with no legacy support; remove the
+	// folders the old tool left behind.
+	utils.SweepLegacySessionRenders(manager.StorageDir())
+
 	watch, err := fssvc.NewFsWatchService()
 	if err != nil {
 		slog.Error("failed to start fs watcher", "error", err)
@@ -313,6 +317,7 @@ func Run() error {
 		Egress: egressService, Remote: remoteService, CrashedAt: crashedAt,
 	})
 	runs.BrowserManager().Proxy = egressService.ProxyURL
+	runs.SetCloud(account)
 	remoteService.Start()
 	go browser.CleanLeftovers()
 	egressService.Start()

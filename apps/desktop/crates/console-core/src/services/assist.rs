@@ -12,12 +12,19 @@ impl AssistService {
         Self { transport }
     }
 
-    pub async fn list_commands(&self, session_id: Option<&str>) -> Result<Vec<SlashCommandInfo>> {
+    pub async fn list_commands(
+        &self,
+        session_id: Option<&str>,
+        root: Option<&str>,
+    ) -> Result<Vec<SlashCommandInfo>> {
         let path = match session_id {
             Some(id) if !id.is_empty() => format!("/api/assist/{}/commands", id),
             _ => "/api/assist/commands".to_string(),
         };
-        let url = self.transport.url(&path).await;
+        let mut url = self.transport.url(&path).await;
+        if let Some(r) = root {
+            url.push_str(&format!("?root={}", urlencoding::encode(r)));
+        }
         let resp = self
             .transport
             .client()

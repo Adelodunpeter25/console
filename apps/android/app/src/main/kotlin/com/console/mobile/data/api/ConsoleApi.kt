@@ -605,7 +605,7 @@ interface ConsoleApi {
         projectId: String?,
     )
 
-    suspend fun listSlashCommands(sessionId: String?): List<console.v1.SlashCommandInfo>
+    suspend fun listSlashCommands(sessionId: String?, root: String? = null): List<console.v1.SlashCommandInfo>
 
     // Reusable prompts shown as title-only chips; projectId filters to global plus one project.
     suspend fun getPrompts(projectId: String? = null): List<Prompt>

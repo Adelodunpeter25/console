@@ -59,7 +59,7 @@ internal fun inlineWebViewMaxHeightDp(cap: Int): Int = minOf(cap, LocalConfigura
 
 /**
  * Transcript card for a `render` tool result. Renders the page live in a
- * sandboxed WebView; the menu opens it full screen or in the code editor.
+ * sandboxed WebView; the menu opens it full screen.
  */
 @Composable
 fun HtmlResultCard(
@@ -68,7 +68,6 @@ fun HtmlResultCard(
     live: Boolean = false,
     expandedHtml: MutableMap<String, Boolean> = remember { mutableStateMapOf() },
     onOpenPreview: (HtmlArtifact) -> Unit,
-    onOpenEditor: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val displayTitle = artifact.title.ifBlank { artifact.path.substringAfterLast('/') }
@@ -139,14 +138,6 @@ fun HtmlResultCard(
                             )
                         }
                         OverflowMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                            OverflowMenuItem(
-                                label = "Open in editor",
-                                icon = TablerIcons.Outline.Code,
-                                onClick = {
-                                    menuOpen = false
-                                    onOpenEditor(artifact.path)
-                                },
-                            )
                             OverflowMenuItem(
                                 label = "Open full screen",
                                 icon = TablerIcons.Outline.Maximize,

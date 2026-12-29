@@ -1,11 +1,10 @@
-// Package htmlrender owns the /render and /preview capabilities: agent-
+// Package artifacts owns the /artifacts capability: agent-authored HTML and
 // authored HTML pages that render inline in the transcript. Pages are plain
 // workspace files; this package validates them, injects the theme/bridge
 // bootstrap at serve time, and carries the artifact on the tool result.
-package htmlrender
+package artifacts
 
 import (
-	"fmt"
 	"github.com/MoeForge/moego/regexp"
 	"strings"
 )
@@ -20,10 +19,8 @@ const (
 )
 
 var (
-	htmlExtRe   = regexp.MustCompile(`(?i)\.html?$`)
-	docStartRe  = regexp.MustCompile(`^\s*<(?:!doctype\s+html|html)[\s>]`)
-	viewportRe  = regexp.MustCompile(`(?i)(?:\d+(?:\.\d+)?|\.\d+)[sld]?vh\b|(?:\d+(?:\.\d+)?|\.\d+)[sld]?vw\b`)
-	cssSourceRe = regexp.MustCompile(`(?s)<!--[\s\S]*?(?:-->|$)|<style\b[^>]*(?:>|$)([\s\S]*?)(?:</style\s*>|$)|\sstyle\s*=\s*(?:"([^"]*)(?:"|$)|'([^']*)(?:'|$)|([^\s>]+))`)
+	htmlExtRe  = regexp.MustCompile(`(?i)\.html?$`)
+	docStartRe = regexp.MustCompile(`^\s*<(?:!doctype\s+html|html)[\s>]`)
 )
 
 // IsHTMLPath reports whether path names an HTML document.
@@ -32,27 +29,6 @@ func IsHTMLPath(path string) bool { return htmlExtRe.MatchString(path) }
 // LooksLikeDocument reports whether content starts like an HTML document.
 // Renamed non-HTML files (a .env saved as .html) fail this check.
 func LooksLikeDocument(content string) bool { return docStartRe.MatchString(content) }
-
-// RejectViewportUnits fails when CSS uses viewport-relative units. The card
-// auto-fits its height to the page, so vh/vw would make it grow forever.
-func RejectViewportUnits(html string) error {
-	for _, m := range cssSourceRe.FindAllStringSubmatch(html, -1) {
-		css := m[1]
-		if css == "" {
-			css = m[2]
-		}
-		if css == "" {
-			css = m[3]
-		}
-		if css == "" {
-			css = m[4]
-		}
-		if found := viewportRe.FindString(css); found != "" {
-			return fmt.Errorf("page uses viewport unit %q; the frame fits the page height, so use fixed pixel heights or let content set the height", found)
-		}
-	}
-	return nil
-}
 
 // blankNonMarkup replaces the contents of script/style/template/etc. regions
 // with spaces so markup injection never lands inside a string literal. Same

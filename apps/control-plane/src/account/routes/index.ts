@@ -5,6 +5,7 @@ import { login, logout, me, signup } from "./auth.ts";
 import { deviceRoute, listDevices, revokeOtherDevices } from "./devices.ts";
 import { createCode, enrollRedeem, enrollRequest, enrollStatus } from "./enroll.ts";
 import { sendPush, setPushToken } from "./push.ts";
+import { serveShare } from "./shares.ts";
 import { dismissSkillImport, listSkills, skillRoute, syncSkills } from "./skills.ts";
 import {
 	enrollments,
@@ -13,6 +14,8 @@ import {
 	listServers,
 	serverAccessToken,
 	serverRoute,
+	shareArtifact,
+	unshareArtifact,
 } from "./servers.ts";
 
 const PUBLIC: Record<string, (request: Request) => Promise<Response>> = {
@@ -26,6 +29,8 @@ const PUBLIC: Record<string, (request: Request) => Promise<Response>> = {
 	"GET /v1/enroll/status": enrollStatus,
 	"POST /v1/enroll/code": enrollRedeem,
 	"POST /v1/servers/heartbeat": heartbeat,
+	"POST /v1/servers/artifacts/share": shareArtifact,
+	"POST /v1/servers/artifacts/unshare": unshareArtifact,
 	"POST /v1/servers/push": sendPush,
 	"POST /v1/servers/skills/sync": syncSkills,
 	"POST /v1/app/token": serverAccessToken,
@@ -81,7 +86,11 @@ export async function handleAccount(request: Request): Promise<Response | undefi
 		res.headers.set("cache-control", "public, max-age=300");
 		return res;
 	}
-	if (!pathname.startsWith("/v1/")) return undefined;
+	if (!pathname.startsWith("/v1/")) {
+		const share = /^\/s\/([0-9a-f]{32})$/.exec(pathname);
+		if (share && request.method === "GET") return serveShare(share[1]!);
+		return undefined;
+	}
 	const route = PUBLIC[`${request.method} ${pathname}`];
 	if (route) return route(request);
 	return pathname.startsWith("/v1/app/") ? appRoute(request, pathname) : noRoute();

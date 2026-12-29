@@ -18,7 +18,7 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/console"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/cua"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/github"
-	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/htmlrender"
+"github.com/Adelodunpeter25/console/apps/server-go/internal/services/artifacts"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/simuse"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/utils"
 )
@@ -127,9 +127,9 @@ var Capabilities = []Capability{
 		},
 	},
 	{
-		Name:           "render",
-		Description:    "Render an interactive HTML page (chart, dashboard, mockup) inline in the chat",
-		Text:           htmlrender.SkillText,
+		Name:           "artifacts",
+		Description:    "Create and revise persistent HTML artifacts: named pages the user can open full-page and the agent updates in place",
+		Text:           artifacts.SkillText,
 		AgentMayEnable: true,
 		AlwaysLoaded:   true,
 		Tier:           tools.TierRead,
@@ -138,12 +138,12 @@ var Capabilities = []Capability{
 			if s != nil && s.sessions != nil {
 				storageDir = s.sessions.StorageDir()
 			}
-			scratchDir := utils.SessionRendersDir(storageDir, c.projectID, c.sessionID)
+			artifactsDir := utils.ProjectArtifactsDir(storageDir, c.projectID)
 			previewBrowser := tools.BrowserHandler(nil)
 			if s != nil && s.previewBrowserManager != nil {
 				previewBrowser = s.previewBrowserManager.HandlerFor(c.sessionID)
 			}
-			_, err := htmlrender.NewLoader(htmlrender.Options{Cwd: c.cwd, ScratchDir: scratchDir}, previewBrowser).Load(registry)
+			_, err := artifacts.NewLoader(artifacts.Options{Cwd: c.cwd, ArtifactsDir: artifactsDir, SessionID: c.sessionID, Sharer: s.cloudAuth()}, previewBrowser).Load(registry)
 			return err
 		},
 	},

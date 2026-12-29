@@ -42,6 +42,10 @@ func htmlTicketURL(c fiber.Ctx) string {
 	if theme := c.Query("theme"); theme != "" {
 		q.Set("theme", theme)
 	}
+	// Card mode changes the served markup, so it must survive the ticket hop.
+	if viewport := c.Query("viewport"); viewport != "" {
+		q.Set("viewport", viewport)
+	}
 	q.Set("ticket", id)
 	return htmlPreviewPath + "?" + q.Encode()
 }

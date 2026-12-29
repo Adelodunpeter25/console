@@ -124,7 +124,7 @@ func (c *chatServers) Run(ctx context.Context, server string, call tools.ToolCal
 	var res tools.ToolResult
 	var err error
 	switch call.Name {
-	case "showMedia", "render", "preview":
+	case "showMedia", "preview":
 		if !c.s.remote.On() {
 			// Without a file from there, nothing else would refuse it.
 			err = remote.ErrOff

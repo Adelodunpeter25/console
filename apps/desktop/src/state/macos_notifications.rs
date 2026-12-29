@@ -19,7 +19,7 @@ mod imp {
     use objc2::runtime::{Bool, NSObject, NSObjectProtocol};
     use objc2::{ClassType, define_class};
     use objc2_app_kit::NSApplication;
-    use objc2_foundation::{MainThreadMarker, NSArray, NSDictionary, NSError, NSString};
+    use objc2_foundation::{MainThreadMarker, NSBundle, NSArray, NSDictionary, NSError, NSString};
     use objc2_user_notifications::{
         UNAuthorizationOptions, UNMutableNotificationContent, UNNotificationRequest,
         UNNotificationResponse, UNNotificationSound, UNUserNotificationCenter,
@@ -121,8 +121,12 @@ mod imp {
         let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<String>();
         txs.lock().unwrap_or_else(|e| e.into_inner()).push(tx);
 
-        // One-time native setup.
-        if DELEGATE.get().is_none() {
+        // One-time native setup. UNUserNotificationCenter throws an NSException
+        // at startup when the process has no bundle identifier (bare binary
+        // launches, e.g. the test harness), so degrade to no banners there.
+        if DELEGATE.get().is_none()
+            && unsafe { NSBundle::mainBundle().bundleIdentifier().is_some() }
+        {
             let center = UNUserNotificationCenter::currentNotificationCenter();
             let delegate: objc2::rc::Retained<ClickDelegate> =
                 unsafe { objc2::msg_send![ClickDelegate::class(), new] };
@@ -143,6 +147,9 @@ mod imp {
     }
 
     pub(crate) fn notify_session(session_id: &str, title: &str, subtitle: &str, body: &str) {
+        if unsafe { NSBundle::mainBundle().bundleIdentifier().is_none() } {
+            return;
+        }
         let center = UNUserNotificationCenter::currentNotificationCenter();
         let content = UNMutableNotificationContent::new();
         content.setTitle(&NSString::from_str(title));
@@ -174,6 +181,9 @@ mod imp {
     /// Remove a chat's delivered banner. The Dock badge is not touched: it
     /// follows the chat's unread state, which the caller updates separately.
     pub(crate) fn clear_for_session(session_id: &str) {
+        if unsafe { NSBundle::mainBundle().bundleIdentifier().is_none() } {
+            return;
+        }
         let center = UNUserNotificationCenter::currentNotificationCenter();
         let ns_ident = NSString::from_str(&notification_ident(session_id));
         let ids = NSArray::from_slice(&[&*ns_ident]);

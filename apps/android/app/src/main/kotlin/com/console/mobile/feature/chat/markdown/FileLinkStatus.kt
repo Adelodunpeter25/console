@@ -4,7 +4,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import com.console.mobile.AppContainer
+import com.console.mobile.SharedNative
 import com.console.mobile.core.chat.projectForSession
+import com.console.mobile.data.api.ConsoleApi
 import com.console.mobile.core.util.fileLinkTarget
 import com.console.mobile.core.util.filePathOrNull
 import com.console.mobile.core.util.resolveFilePath
@@ -19,6 +21,8 @@ import java.util.concurrent.ConcurrentHashMap
 private data class LinkScope(
     val serverId: String?,
     val root: String?,
+    val cwd: String?,
+    val projectPath: String?,
 )
 
 private sealed interface LinkState {
@@ -58,6 +62,8 @@ object FileLinkStatus {
         return LinkScope(
             serverId = serverId,
             root = sessionView?.sessionCwd?.takeIf { it.isNotBlank() } ?: project?.path,
+            cwd = sessionView?.sessionCwd?.takeIf { it.isNotBlank() },
+            projectPath = project?.path,
         )
     }
 
@@ -87,19 +93,53 @@ object FileLinkStatus {
         val scope = currentScope()
         val serverId = scope.serverId ?: return
         val api = AppContainer.settingsServers.api(serverId) ?: return
-        val resolved = resolveFilePath(fileLinkTarget(link) ?: link.trim(), scope.root)
+        // The open decision is shared code: Open paths are checked as-is;
+        // bare names are searched on the server first, like the desktop.
+        val plan = SharedNative.planFileLink(link, scope.cwd, scope.projectPath)
+        val resolved =
+            when (plan) {
+                is SharedNative.FileLinkPlan.Open -> plan.path
+                is SharedNative.FileLinkPlan.Search -> plan.fallback
+                null -> resolveFilePath(fileLinkTarget(link) ?: link.trim(), scope.root)
+            }
         this.scope.launch {
             val state =
                 try {
-                    val result = api.fsExists(resolved)
-                    val found = result.exists == true && result.is_dir != true
-                    if (found) LinkState.Found(resolved) else LinkState.Missing
+                    when (plan) {
+                        is SharedNative.FileLinkPlan.Search -> {
+                            val root = scope.root
+                            if (root.isNullOrBlank()) {
+                                LinkState.Missing
+                            } else {
+                                val candidates =
+                                    api.searchFiles(root, plan.name)
+                                        .filter { !it.is_dir }
+                                        .map { it.absolute_path }
+                                        .filter { path ->
+                                            path.substringAfterLast('/').equals(plan.name, ignoreCase = true)
+                                        }
+                                val chosen = candidates.firstOrNull { it == plan.fallback }
+                                    ?: SharedNative.closestMatch(scope.cwd, candidates)
+                                    ?: plan.fallback
+                                exists(api, chosen)
+                            }
+                        }
+                        else -> exists(api, resolved)
+                    }
                 } catch (_: Exception) {
                     LinkState.Missing
                 }
             states[key] = state
             version++
         }
+    }
+
+    private suspend fun exists(
+        api: ConsoleApi,
+        path: String,
+    ): LinkState {
+        val result = api.fsExists(path)
+        return if (result.exists == true && result.is_dir != true) LinkState.Found(path) else LinkState.Missing
     }
 
     private val BARE_PATH_PATTERN =

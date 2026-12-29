@@ -1470,9 +1470,10 @@ class OkHttpConsoleApi(
         http.unwrapOrRaw(raw, JsonElement.serializer(), "save project id")
     }
 
-    override suspend fun listSlashCommands(sessionId: String?): List<SlashCommandInfo> {
+    override suspend fun listSlashCommands(sessionId: String?, root: String?): List<SlashCommandInfo> {
         val path = if (sessionId != null) "/api/assist/${enc(sessionId)}/commands" else "/api/assist/commands"
-        val raw = http.get(path)
+        val params = root?.takeIf { it.isNotBlank() }?.let { mapOf("root" to it) } ?: emptyMap()
+        val raw = http.get(path, params)
         val items = http.unwrapOrRaw(raw, JsonArray.serializer(), "list slash commands")
         return items.mapNotNull { slashCommandAdapter.fromJson(it.toString()) }
     }

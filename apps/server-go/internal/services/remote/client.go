@@ -312,7 +312,7 @@ In code there are three ways to choose where calls run. Names and ids both work:
 server("local") is this server, also while a switch is on.
 
 - Results and errors say which server a call ran on. A call for a server that is offline fails; it never runs here instead.
-- Commands, files, viewMedia, bashJob, browser, cua, sim, fetch, webSearch, github, mcp, showMedia, render, console.port and spawnContext follow the chosen server. ask, plans, skills, sessions and the rest of console.* stay with this chat.
+- Commands, files, viewMedia, bashJob, browser, cua, sim, fetch, webSearch, github, mcp, showMedia, renderPreview, console.port and spawnContext follow the chosen server. Artifacts, ask, plans, skills, sessions and the rest of console.* stay with this chat.
 - Commands and files there use this chat's own copy of the project. Before each call Console sends what changed here since last time, uncommitted work and .env files included; never push or clone for this. Use relative paths: absolute paths from this machine do not exist there.
 - Files you change there stay there until you bring them back: await server("name").changes() shows the diff, await server("name").pull() applies it to this chat's folder. node_modules and build output are not sent, so the first build there starts cold.
 - Git there may have the recent commits only. Committing, pushing and opening pull requests work as usual. For older git log or blame, or a merge or rebase onto something older, first call await server("name").sync({fullHistory: true}).

@@ -362,13 +362,37 @@ const bootstrapScript = `
         return await callNow({ tool: "batchWrite", input: input });
     };
 
-    globalThis.render = async function(input) {
-        return await callNow({ tool: "render", input: input });
+    globalThis.createArtifact = async function(input) {
+        return await callNow({ tool: "createArtifact", input: input });
+    };
+    globalThis.updateArtifact = async function(input) {
+        return await callNow({ tool: "updateArtifact", input: input });
+    };
+    globalThis.readArtifact = async function(slug) {
+        const input = typeof slug === "object" && slug !== null ? slug : { slug: String(slug || "") };
+        return await callNow({ tool: "readArtifact", input: input });
+    };
+    globalThis.listArtifact = async function(input) {
+        return await callNow({ tool: "listArtifact", input: input || {} });
+    };
+    globalThis.shareArtifact = async function(slug) {
+        const input = typeof slug === "object" && slug !== null ? slug : { slug: String(slug || "") };
+        return await callNow({ tool: "shareArtifact", input: input });
+    };
+    globalThis.unshareArtifact = async function(slug) {
+        const input = typeof slug === "object" && slug !== null ? slug : { slug: String(slug || "") };
+        return await callNow({ tool: "unshareArtifact", input: input });
     };
     globalThis.showMedia = async function(pathOrOpts, opts) {
-        const input = typeof pathOrOpts === "object" && pathOrOpts !== null
+        let input = typeof pathOrOpts === "object" && pathOrOpts !== null
             ? pathOrOpts
             : Object.assign({ path: String(pathOrOpts || "") }, opts || {});
+        if (!input.path && typeof input.data === "string") {
+            const mime = input.mimeType || input.mime_type || "image/png";
+            const title = input.title;
+            input = { path: input.data.startsWith("data:") ? input.data : "data:" + mime + ";base64," + input.data };
+            if (title) input.title = title;
+        }
         return await callNow({ tool: "showMedia", input: input });
     };
     globalThis.renderImage = globalThis.showMedia;
@@ -770,7 +794,7 @@ const bootstrapScript = `
         }
         const names = ["file", "readFile", "fileRaw", "readRaw", "write", "writeFile", "edit", "editFile", "batchWrite",
             "glob", "grep", "list", "listDir", "viewMedia", "bashJob", "computer", "fetch", "webFetch", "webSearch",
-            "showMedia", "showImage", "renderImage", "render", "renderPreview", "spawnContext"];
+            "showMedia", "showImage", "renderImage", "renderPreview", "spawnContext"];
         const builtins = {};
         for (const name of names) builtins[name] = globalThis[name];
         const run = globalThis.$;

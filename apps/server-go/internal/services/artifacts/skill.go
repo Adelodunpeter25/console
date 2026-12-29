@@ -1,9 +1,9 @@
-package htmlrender
+package artifacts
 
 import _ "embed"
 
 //go:embed SKILL.md
 var skillMarkdown string
 
-// SkillText returns the /render instructions.
+// SkillText returns the /artifacts instructions.
 func SkillText() string { return skillMarkdown }

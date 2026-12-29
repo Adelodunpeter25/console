@@ -14,6 +14,7 @@ export class Directory extends DurableObject {
 			CREATE TABLE IF NOT EXISTS emails (email TEXT PRIMARY KEY, account_id TEXT NOT NULL);
 			CREATE TABLE IF NOT EXISTS codes (code_hash TEXT PRIMARY KEY, account_id TEXT NOT NULL, expires_at INTEGER NOT NULL);
 			CREATE TABLE IF NOT EXISTS servers (server_id TEXT PRIMARY KEY, account_id TEXT NOT NULL);
+			CREATE TABLE IF NOT EXISTS shares (token_hash TEXT PRIMARY KEY, account_id TEXT NOT NULL);
 			CREATE TABLE IF NOT EXISTS decoys (request_hash TEXT PRIMARY KEY, expires_at INTEGER NOT NULL);
 			CREATE TABLE IF NOT EXISTS rate (key TEXT PRIMARY KEY, window_start INTEGER NOT NULL, count INTEGER NOT NULL);`);
 	}
@@ -38,12 +39,40 @@ export class Directory extends DurableObject {
 		this.sql.exec("DELETE FROM emails WHERE account_id = ?", accountId);
 		this.sql.exec("DELETE FROM servers WHERE account_id = ?", accountId);
 		this.sql.exec("DELETE FROM codes WHERE account_id = ?", accountId);
+		this.sql.exec("DELETE FROM shares WHERE account_id = ?", accountId);
 	}
 
 	lookupEmail(email: string): string | null {
 		return (
 			this.sql
 				.exec<{ account_id: string }>("SELECT account_id FROM emails WHERE email = ?", email)
+				.toArray()[0]?.account_id ?? null
+		);
+	}
+
+	claimShare(tokenHash: string, accountId: string): void {
+		this.sql.exec(
+			"INSERT OR REPLACE INTO shares (token_hash, account_id) VALUES (?, ?)",
+			tokenHash,
+			accountId,
+		);
+	}
+
+	releaseShare(tokenHash: string, accountId: string): void {
+		this.sql.exec(
+			"DELETE FROM shares WHERE token_hash = ? AND account_id = ?",
+			tokenHash,
+			accountId,
+		);
+	}
+
+	lookupShare(tokenHash: string): string | null {
+		return (
+			this.sql
+				.exec<{ account_id: string }>(
+					"SELECT account_id FROM shares WHERE token_hash = ?",
+					tokenHash,
+				)
 				.toArray()[0]?.account_id ?? null
 		);
 	}

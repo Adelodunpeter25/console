@@ -22,7 +22,7 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/tools"
-	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/htmlrender"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/artifacts"
 )
 
 const (
@@ -340,7 +340,7 @@ func (m *Manager) RenderAppView(ctx context.Context, body []byte) ([]byte, error
 	if err != nil {
 		return nil, err
 	}
-	theme := htmlrender.ThemeFor(req.Theme)
+	theme := artifacts.ThemeFor(req.Theme)
 	vars := map[string]string{}
 	for key, src := range hostStyles {
 		if v, ok := theme.Variables[src]; ok {

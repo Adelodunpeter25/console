@@ -1,4 +1,4 @@
-package htmlrender
+package artifacts
 
 import (
 	"context"
@@ -46,17 +46,14 @@ func NewPreviewTool(opts Options, browser tools.BrowserHandler) tools.Tool {
 
 func executePreview(ctx context.Context, opts Options, browser tools.BrowserHandler, in previewInput) (any, error) {
 	if browser == nil {
-		return nil, tools.NewToolError("preview requires the desktop app to be connected; you can still publish directly with render")
+		return nil, tools.NewToolError("preview requires the desktop app to be connected; you can still publish directly with createArtifact")
 	}
 	_, rawHTML, _, err := validatePage(opts, in.Path, in.HTML)
 	if err != nil {
 		return nil, err
 	}
-	if err := RejectViewportUnits(rawHTML); err != nil {
-		return nil, tools.NewToolError("%v", err)
-	}
 	theme := ThemeFor(in.Appearance)
-	prepared := InjectBootstrap(rawHTML, BootstrapMarkup(theme))
+	prepared := InjectBootstrap(rawHTML, BootstrapMarkup(theme, false))
 	dataURL := "data:text/html;charset=utf-8;base64," + base64.StdEncoding.EncodeToString([]byte(prepared))
 
 	navRes, err := browser(ctx, tools.BrowserActionRequest{

@@ -38,76 +38,70 @@ impl ConsoleDesktopApp {
     /// pane project-path fallback, then open it as a workspace tab.
     pub fn open_file_link(&mut self, link: String, pane_id: &str, cx: &mut Context<Self>) {
         use console_shared::markdown::file_links as links;
-        let line = links::parse_line_suffix(&link);
         let cwd = self.transcript_for_pane(pane_id).read(cx).session_cwd();
         let project_path = self
             .selected_project_for_pane(pane_id)
             .map(|project| project.path);
-        let resolved = expand_link_home(links::resolve_file_link(
-            &link,
-            cwd.as_deref(),
-            project_path.as_deref(),
-        ));
-
-        // A bare name (`file_tree.rs`) only resolves when the file sits in the
-        // cwd itself. Open the direct guess when it exists; otherwise search
-        // the project for the name instead of opening a path that is not there.
-        // The split is created only when a tab is about to open in it: a bare
-        // name still needs a server-side search first, and an early split
-        // would sit on the chat empty state for that whole round trip.
-        let direct_exists = std::path::Path::new(&resolved).is_file();
-        if !links::is_bare_file_name(&link) || direct_exists {
-            let target_pane = self.target_subtab_pane_id();
-            if is_html_path(&resolved) {
-                self.open_html_in_browser_tab(&target_pane, resolved, cx);
+        // The plan comes from console-shared, decided without touching this
+        // machine's disk: non-bare links open directly (the fs endpoints
+        // resolve them server-side), bare names search the server's project
+        // first. The split is created only when a tab is about to open in
+        // it: a bare name still needs a server-side search first, and an
+        // early split would sit on the chat empty state for that whole round
+        // trip.
+        let open = |this: &mut Self, path: String, line: Option<u32>, cx: &mut Context<Self>| {
+            let target_pane = this.target_subtab_pane_id();
+            if is_html_path(&path) {
+                this.open_html_in_browser_tab(&target_pane, path, cx);
             } else if let Some(line) = line {
-                self.open_file_tab_at_line(&target_pane, resolved, line, None, cx);
+                this.open_file_tab_at_line(&target_pane, path, line, None, cx);
             } else {
-                self.open_file_tab_in_pane(&target_pane, resolved, cx);
+                this.open_file_tab_in_pane(&target_pane, path, cx);
             }
-            return;
-        }
-        let name = links::strip_line_suffix(link.trim()).to_owned();
-        let root = project_path.or_else(|| cwd.clone());
-        let client = self.client_for_pane(pane_id);
-        cx.spawn(async move |entity, cx| {
-            let found = client
-                .assist
-                .search_files(None, &name, root.as_deref(), false)
-                .await
-                .map(|response| response.items)
-                .unwrap_or_default();
-            // The search is fuzzy; keep only files actually named `name`.
-            let candidates: Vec<String> = found
-                .into_iter()
-                .filter(|item| !item.is_dir)
-                .map(|item| item.absolute_path)
-                .filter(|path| {
-                    std::path::Path::new(path)
-                        .file_name()
-                        .and_then(|n| n.to_str())
-                        .is_some_and(|n| n.eq_ignore_ascii_case(&name))
-                })
-                .collect();
-            let chosen = links::closest_match(cwd.as_deref(), &candidates)
-                .map(str::to_owned)
-                .unwrap_or(resolved);
-            cx.update(|cx| {
-                if let Some(app) = entity.upgrade() {
-                    app.update(cx, |this, cx| {
-                        let target_pane = this.target_subtab_pane_id();
-                        if is_html_path(&chosen) {
-                            this.open_html_in_browser_tab(&target_pane, chosen, cx);
-                        } else if let Some(line) = line {
-                            this.open_file_tab_at_line(&target_pane, chosen, line, None, cx);
-                        } else {
-                            this.open_file_tab_in_pane(&target_pane, chosen, cx);
+        };
+        match links::plan_file_link(&link, cwd.as_deref(), project_path.as_deref(), expand_link_home)
+        {
+            links::FileLinkPlan::Open { path, line } => open(self, path, line, cx),
+            links::FileLinkPlan::Search {
+                name,
+                fallback: resolved,
+                line,
+            } => {
+                let root = project_path.or_else(|| cwd.clone());
+                let client = self.client_for_pane(pane_id);
+                cx.spawn(async move |entity, cx| {
+                    let found = client
+                        .assist
+                        .search_files(None, &name, root.as_deref(), false)
+                        .await
+                        .map(|response| response.items)
+                        .unwrap_or_default();
+                    // The search is fuzzy; keep only files actually named `name`.
+                    let candidates: Vec<String> = found
+                        .into_iter()
+                        .filter(|item| !item.is_dir)
+                        .map(|item| item.absolute_path)
+                        .filter(|path| {
+                            std::path::Path::new(path)
+                                .file_name()
+                                .and_then(|n| n.to_str())
+                                .is_some_and(|n| n.eq_ignore_ascii_case(&name))
+                        })
+                        .collect();
+                    let chosen = links::closest_match(cwd.as_deref(), &candidates)
+                        .map(str::to_owned)
+                        .unwrap_or(resolved);
+                    cx.update(|cx| {
+                        if let Some(app) = entity.upgrade() {
+                            app.update(cx, |this, cx| {
+                                open(this, chosen, line, cx);
+                            });
                         }
                     });
-                }
-            });
-        })
-        .detach();
+                })
+                .detach();
+            }
+        }
     }
 
     /// Resolve a transcript file link and download that single file into this
@@ -174,9 +168,10 @@ impl ConsoleDesktopApp {
         self.open_file_tab_in_pane_force_editor(pane_id, path, cx);
     }
 
-    /// Open an HTML page in the embedded browser, resolving its URL against
-    /// the server that owns the chat session (the active pane may show another chat).
-    pub fn open_html_in_browser_tab_for_session(
+    /// Open an artifact full page in a dedicated Artifact tab: no address
+    /// bar, titled with the artifact's name. Only reachable from an artifact
+    /// card's "Open full page" action.
+    pub fn open_artifact_tab_for_session(
         &mut self,
         pane_id: &str,
         path: String,
@@ -185,6 +180,22 @@ impl ConsoleDesktopApp {
     ) {
         let is_dark = console_ui::theme::Theme::current(cx).is_dark;
         let pane_id = pane_id.to_string();
+        let title = std::path::Path::new(&path)
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("Artifact")
+            .to_string();
+        let tab = WorkspaceTabConfig::Artifact {
+            session_id: session_id.clone(),
+            path: path.clone(),
+            title,
+            project_id: self.pane_workspace_key(&pane_id),
+            last_active_at_ms: Some(chrono::Utc::now().timestamp_millis()),
+        };
+        let tab_id = tab.id();
+        workspace_ops::open_tab(&mut self.workspace_root, &pane_id, tab);
+        self.active_pane_id = Some(pane_id);
+        self.persist_workspaces();
         let (tx, rx) = tokio::sync::oneshot::channel();
         tokio::spawn(async move {
             let _ = tx.send(
@@ -192,6 +203,7 @@ impl ConsoleDesktopApp {
                     &path,
                     session_id.as_deref(),
                     is_dark,
+                    false,
                 )
                 .await,
             );
@@ -203,13 +215,10 @@ impl ConsoleDesktopApp {
             let _ = cx.update(|cx| {
                 if let Some(app) = entity.upgrade() {
                     app.update(cx, |this, cx| {
-                        let (browser_id, tab) =
-                            this.new_browser_tab(Some(url), None, None, &pane_id);
-                        workspace_ops::open_tab(&mut this.workspace_root, &pane_id, tab);
-                        this.active_pane_id = Some(pane_id);
+                        // The view is created lazily by the pane render arm,
+                        // which is where a live Window is available.
+                        this.artifact_urls.insert(tab_id.clone(), url);
                         this.sync_workspace_webviews(cx);
-                        this.persist_workspaces();
-                        let _ = browser_id;
                         cx.notify();
                     });
                 }
@@ -234,6 +243,7 @@ impl ConsoleDesktopApp {
                     &path,
                     session_id.as_deref(),
                     is_dark,
+                    false,
                 )
                 .await,
             );

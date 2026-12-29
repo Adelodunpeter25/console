@@ -16,6 +16,7 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/codemode"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/loop"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/tools"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/cloudauth"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/providers"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services"
@@ -99,6 +100,8 @@ type Service struct {
 	pending    map[string]Prompt
 	sends      map[string]*clientSend
 	sessions   *services.SessionService
+	// cloud is the server's control-plane client; artifact sharing rides it.
+	cloud      *cloudauth.Service
 	decisions  *Decisions
 	notify     *notification.Service
 	bashJobs   *terminalsvc.BashJobManager
@@ -202,6 +205,24 @@ func (s *Service) SetNotifications(n *notification.Service) {
 	s.mu.Lock()
 	s.notify = n
 	s.mu.Unlock()
+}
+
+// SetCloud attaches the control-plane client artifact sharing rides.
+func (s *Service) SetCloud(c *cloudauth.Service) {
+	s.mu.Lock()
+	s.cloud = c
+	s.mu.Unlock()
+}
+
+// cloudAuth returns the control-plane client, nil-safe for capability loads
+// that run without a service.
+func (s *Service) cloudAuth() *cloudauth.Service {
+	if s == nil {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.cloud
 }
 
 // SetBashJobs attaches the background-job manager backing the per-run

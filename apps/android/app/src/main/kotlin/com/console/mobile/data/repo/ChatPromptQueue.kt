@@ -58,7 +58,15 @@ internal class ChatPromptQueue(
         scope.launch {
             try {
                 val queued = withContext(Dispatchers.IO) { apiFor(sessionId).getQueuedPrompt(sessionId) }
-                chats.update(sessionId) { it.copy(queuedPrompt = queued) }
+                chats.update(sessionId) { current ->
+                    val list =
+                        when {
+                            queued == null -> current.queuedPrompts.drop(1)
+                            current.queuedPrompts.any { it.id == queued.id } -> current.queuedPrompts
+                            else -> listOf(queued) + current.queuedPrompts
+                        }
+                    current.copy(queuedPrompts = list)
+                }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 android.util.Log.w("ChatPromptQueue", "Queued prompt load failed", e)
@@ -139,7 +147,9 @@ internal class ChatPromptQueue(
                     drafts.flushSent(sessionId)
                 }
                 // A repeat is answered with the first try's prompt, which may have run by now.
-                if (tries > 1) loadQueuedPrompt(sessionId) else chats.update(sessionId) { it.copy(queuedPrompt = it.queuedPrompt ?: queued) }
+                if (tries > 1) loadQueuedPrompt(sessionId) else chats.update(sessionId) { current ->
+                    current.copy(queuedPrompts = if (current.queuedPrompts.any { it.id == queued.id }) current.queuedPrompts else current.queuedPrompts + queued)
+                }
             } catch (e: Exception) {
                 // Restore draft on failure. A chip never took the draft, so
                 // there is nothing to give back.
@@ -154,13 +164,12 @@ internal class ChatPromptQueue(
     }
 
     /** Discard staged prompt from server (DELETE /api/sessions/:id/queue). */
-    fun deleteQueuedPrompt(sessionId: String) {
-        val q = chats.get(sessionId).queuedPrompt ?: return
+    fun deleteQueuedPrompt(sessionId: String, queueId: String) {
+        val q = chats.get(sessionId).queuedPrompts.firstOrNull { it.id == queueId } ?: return
         scope.launch {
             try {
                 withContext(Dispatchers.IO) { apiFor(sessionId).deleteQueuedPrompt(sessionId, q.id) }
-                chats.update(sessionId) { it.copy(queuedPrompt = null) }
-                loadQueuedPrompt(sessionId)
+                chats.update(sessionId) { it.copy(queuedPrompts = it.queuedPrompts.filterNot { p -> p.id == q.id }) }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 deps.markError(sessionId, "Queued message not removed. " + (e.message ?: "Check the connection and try again."))
@@ -169,9 +178,9 @@ internal class ChatPromptQueue(
     }
 
     /** Pop queued prompt back into composer for editing. */
-    fun editQueuedPrompt(sessionId: String) {
+    fun editQueuedPrompt(sessionId: String, queueId: String) {
         val session = chats.get(sessionId)
-        val q = session.queuedPrompt ?: return
+        val q = session.queuedPrompts.firstOrNull { it.id == queueId } ?: return
         scope.launch {
             val attachments: List<ImageAttachment>
             try {
@@ -193,7 +202,7 @@ internal class ChatPromptQueue(
             loadQueuedPrompt(sessionId)
             chats.update(sessionId) { current ->
                 current.copy(
-                    queuedPrompt = null,
+                    queuedPrompts = current.queuedPrompts.filterNot { p -> p.id == q.id },
                     input = q.prompt,
                     attachments = attachments,
                     draftUpdatedAt = System.currentTimeMillis(),
@@ -280,14 +289,14 @@ internal class ChatPromptQueue(
     }
 
     /** Steer active turn immediately with the queued prompt (POST /api/sessions/:id/steer/:queueId). */
-    fun steerQueuedPrompt(sessionId: String) {
-        val q = chats.get(sessionId).queuedPrompt ?: return
+    fun steerQueuedPrompt(sessionId: String, queueId: String) {
+        val q = chats.get(sessionId).queuedPrompts.firstOrNull { it.id == queueId } ?: return
         scope.launch {
             try {
                 withContext(Dispatchers.IO) { apiFor(sessionId).steerQueued(sessionId, q.id) }
                 // The server popped the card; its queueUpdated follow and
                 // the full turnStart payload paint the rest.
-                chats.update(sessionId) { it.copy(queuedPrompt = null, running = true) }
+                chats.update(sessionId) { it.copy(queuedPrompts = it.queuedPrompts.filterNot { p -> p.id == q.id }, running = true) }
                 sessions.setStatus(sessionId, SessionStatus.Working)
                 if (!deps.isStreaming(sessionId)) {
                     // No local stream (a fresh send-now run, or the old
@@ -298,7 +307,7 @@ internal class ChatPromptQueue(
             } catch (_: Exception) {
                 // Gone server-side (another device drained or deleted it):
                 // drop the stale card and let the queue refetch settle it.
-                chats.update(sessionId) { it.copy(queuedPrompt = null) }
+                chats.update(sessionId) { it.copy(queuedPrompts = it.queuedPrompts.filterNot { p -> p.id == q.id }) }
                 loadQueuedPrompt(sessionId)
             }
         }

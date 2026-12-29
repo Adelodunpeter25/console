@@ -304,3 +304,47 @@ pub fn closest_match<'a>(cwd: Option<&str>, candidates: &'a [String]) -> Option<
         .min_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)).then(a.2.cmp(b.2)))
         .map(|(_, _, candidate)| candidate)
 }
+
+/// What opening a transcript file link should do. Decided purely from the
+/// link text and session context — never from client-local disk state — so
+/// desktop and mobile agree on when a link opens directly versus needs a
+/// server-side lookup first.
+pub enum FileLinkPlan {
+    /// Open this resolved path directly; the fs endpoints resolve it
+    /// server-side.
+    Open {
+        path: String,
+        line: Option<u32>,
+    },
+    /// A bare name only resolves when the file sits in the cwd, so search the
+    /// server's project for it and open the best match; `fallback` is the
+    /// cwd-resolved guess for when the search finds nothing.
+    Search {
+        name: String,
+        fallback: String,
+        line: Option<u32>,
+    },
+}
+
+/// Plan how to open a transcript file link. `expand_home` expands a leading
+/// `~/` with the client's home directory, since only the client knows it.
+pub fn plan_file_link(
+    link: &str,
+    cwd: Option<&str>,
+    project_path: Option<&str>,
+    expand_home: impl Fn(String) -> String,
+) -> FileLinkPlan {
+    let line = parse_line_suffix(link);
+    let resolved = expand_home(resolve_file_link(link, cwd, project_path));
+    if is_bare_file_name(link) {
+        return FileLinkPlan::Search {
+            name: strip_line_suffix(link.trim()).to_owned(),
+            fallback: resolved,
+            line,
+        };
+    }
+    FileLinkPlan::Open {
+        path: resolved,
+        line,
+    }
+}

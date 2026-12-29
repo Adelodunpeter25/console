@@ -1,4 +1,4 @@
-const VERSION = 4;
+const VERSION = 5;
 
 /** Creates and migrates the account tables. Skipped on wake once the version is stored. */
 export function migrate(storage: DurableObjectStorage): void {
@@ -35,6 +35,10 @@ export function migrate(storage: DurableObjectStorage): void {
 			id TEXT PRIMARY KEY, poll_hash TEXT NOT NULL, secret_hash TEXT NOT NULL, machine_name TEXT NOT NULL,
 			platform TEXT NOT NULL, ip TEXT NOT NULL, check_code TEXT NOT NULL, created_at INTEGER NOT NULL,
 			expires_at INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'pending', server_id TEXT
+		);
+		CREATE TABLE IF NOT EXISTS shares (
+			token_hash TEXT PRIMARY KEY, slug TEXT NOT NULL, title TEXT NOT NULL, kind TEXT NOT NULL,
+			content_type TEXT NOT NULL, content BLOB NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
 		);`);
 	const addColumn = (table: string, column: string, type: string) => {
 		const columns = sql.exec<{ name: string }>(`PRAGMA table_info(${table})`).toArray();

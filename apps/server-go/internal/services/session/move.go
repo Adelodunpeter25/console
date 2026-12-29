@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -273,13 +274,26 @@ func (s *Service) PackForMove(ctx context.Context, sessionID, dir string) ([]rem
 		}
 	}
 	storage := s.manager.StorageDir()
-	for name, at := range map[string]string{
-		"images":  utils.SessionImagesDir(storage, projectID, sessionID),
-		"renders": utils.SessionRendersDir(storage, projectID, sessionID),
-	} {
-		if info, err := os.Stat(at); err == nil && info.IsDir() {
-			items = append(items, remote.Item{Name: "chat/" + name, Path: at})
+	if images := utils.SessionImagesDir(storage, projectID, sessionID); isFolder(images) {
+		items = append(items, remote.Item{Name: "chat/images", Path: images})
+	}
+	// Artifacts belong to the project. The ones this chat made go along.
+	for _, m := range artifactsIn(utils.ProjectArtifactsDir(storage, projectID)) {
+		if m.text("session") != sessionID {
+			continue
 		}
+		add("artifacts", m.path(m.ext()), m.slug+m.ext())
+		// Whoever holds the share token can change the public page, so it stays.
+		delete(m.fields, "share")
+		raw, err := json.Marshal(m.fields)
+		if err != nil {
+			return nil, err
+		}
+		about := filepath.Join(dir, "artifact-"+m.slug+".json")
+		if err := os.WriteFile(about, raw, 0o600); err != nil {
+			return nil, err
+		}
+		add("artifacts", about, m.slug+".json")
 	}
 	raw, err := json.Marshal(out)
 	if err != nil {
@@ -312,6 +326,92 @@ func attachments(root, sessionID string, marked bool, each func(at, name string)
 		return nil
 	}
 	return err
+}
+
+func isFolder(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.IsDir()
+}
+
+// artifact is one artifact's description, with the fields that matter here and
+// all others as they are.
+type artifact struct {
+	dir, slug string
+	fields    map[string]json.RawMessage
+}
+
+var artifactName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
+
+func (m artifact) text(field string) (value string) {
+	_ = json.Unmarshal(m.fields[field], &value)
+	return value
+}
+
+func (m artifact) path(ext string) string { return filepath.Join(m.dir, m.slug+ext) }
+
+func (m artifact) ext() string {
+	if m.text("kind") == "markdown" {
+		return ".md"
+	}
+	return ".html"
+}
+
+// artifactsIn lists the complete artifacts in a folder.
+func artifactsIn(dir string) []artifact {
+	found, _ := filepath.Glob(filepath.Join(dir, "*.json"))
+	var out []artifact
+	for _, path := range found {
+		m := artifact{dir: dir, slug: strings.TrimSuffix(filepath.Base(path), ".json")}
+		raw, err := os.ReadFile(path)
+		if err != nil || !artifactName.MatchString(m.slug) || json.Unmarshal(raw, &m.fields) != nil || !statFile(m.path(m.ext())) {
+			continue
+		}
+		out = append(out, m)
+	}
+	return out
+}
+
+// moveArtifacts gives the artifacts that came with a chat to its new id. One
+// whose name another artifact has here gets a new name; an older state of the
+// same one is replaced. It returns the new name of each file.
+func moveArtifacts(a *remote.Arrival, places string) (map[string]string, error) {
+	names := map[string]string{}
+	taken := map[string]artifact{}
+	for _, m := range artifactsIn(places) {
+		taken[m.slug] = m
+	}
+	for _, m := range artifactsIn(filepath.Join(a.Dir, "artifacts")) {
+		old, ext := m.slug, m.ext()
+		for n := 2; ; n++ {
+			here, used := taken[m.slug]
+			if used && here.text("created") != m.text("created") {
+				m.slug = fmt.Sprintf("%s-%d", old, n)
+				continue
+			}
+			delete(m.fields, "share")
+			if share := here.fields["share"]; share != nil {
+				m.fields["share"] = share
+			}
+			break
+		}
+		taken[m.slug] = m
+		m.fields["session"], _ = json.Marshal(a.Chat)
+		m.fields["slug"], _ = json.Marshal(m.slug)
+		raw, err := json.MarshalIndent(m.fields, "", "  ")
+		if err != nil {
+			return nil, err
+		}
+		doc, err := os.ReadFile(filepath.Join(m.dir, old+ext))
+		if err != nil {
+			return nil, err
+		}
+		ready := artifact{dir: filepath.Join(a.Dir, "artifacts.ready"), slug: m.slug}
+		if err := errors.Join(os.MkdirAll(ready.dir, 0o700), os.WriteFile(ready.path(ext), doc, 0o644), os.WriteFile(ready.path(".json"), raw, 0o644)); err != nil {
+			return nil, err
+		}
+		names[old+ext], names[old+".json"] = m.slug+ext, m.slug+".json"
+	}
+	return names, nil
 }
 
 // rowsOf reads the rows of a table in which column is value. The names are ours.
@@ -360,14 +460,20 @@ func readMovedChat(dir string) (movedChat, error) {
 
 // movedPaths pairs the old path of each attachment with its new one, longest
 // first, so that one that begins like another is not cut short.
-func (in movedChat) paths(newID string) (old, now []string) {
+func (in movedChat) paths(newID, artifactsDir string, artifacts map[string]string) (old, now []string) {
 	files := slices.Clone(in.Files)
 	sort.Slice(files, func(i, j int) bool { return len(files[i].Old) > len(files[j].Old) })
 	for _, f := range files {
 		kind, name, _ := strings.Cut(f.Name, "/")
 		root := utils.UploadsSessionDir(newID)
-		if kind == "pastes" {
+		switch kind {
+		case "pastes":
 			root = utils.PastesSessionDir(newID)
+		case "artifacts":
+			root = artifactsDir
+			if name = artifacts[name]; name == "" {
+				continue
+			}
 		}
 		to := filepath.Join(root, filepath.FromSlash(name))
 		old, now = append(old, f.Old), append(now, to)
@@ -420,7 +526,12 @@ func (s *Service) PrepareMoved(ctx context.Context, a *remote.Arrival) error {
 			return err
 		}
 	}
-	if old, now := in.paths(a.Chat); len(old) > 0 {
+	places := utils.ProjectArtifactsDir(s.manager.StorageDir(), a.ProjectID)
+	artifacts, err := moveArtifacts(a, places)
+	if err != nil {
+		return err
+	}
+	if old, now := in.paths(a.Chat, places, artifacts); len(old) > 0 {
 		if err := movePaths(tx, old, now); err != nil {
 			return err
 		}
@@ -463,14 +574,15 @@ func moveChanges(tx *sql.Tx, old, now string) error {
 	return nil
 }
 
-// movePaths rewrites the attachments that the user's messages name.
+// movePaths rewrites the attachments and artifacts that messages name.
 func movePaths(tx *sql.Tx, old, now []string) error {
 	pairs := make([]string, 0, 2*len(old))
 	for i := range old {
 		pairs = append(pairs, old[i], now[i])
 	}
 	names := strings.NewReplacer(pairs...)
-	rows, err := tx.Query(`SELECT id, COALESCE(skeleton, ''), COALESCE(text, '') FROM messages WHERE role = 'user'`)
+	// What the assistant wrote stays as it was.
+	rows, err := tx.Query(`SELECT id, COALESCE(skeleton, ''), COALESCE(text, '') FROM messages WHERE role != 'assistant'`)
 	if err != nil {
 		return err
 	}
@@ -496,6 +608,36 @@ func movePaths(tx *sql.Tx, old, now []string) error {
 			return err
 		}
 	}
+	rows, err = tx.Query(`SELECT message_id, slot, body FROM message_parts WHERE kind = 'tool_result'`)
+	if err != nil {
+		return err
+	}
+	type part struct {
+		id   string
+		slot int
+		body []byte
+	}
+	var parts []part
+	for rows.Next() {
+		var p part
+		if err := rows.Scan(&p.id, &p.slot, &p.body); err != nil {
+			rows.Close()
+			return err
+		}
+		if body := names.Replace(string(p.body)); body != string(p.body) {
+			parts = append(parts, part{p.id, p.slot, []byte(body)})
+		}
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return err
+	}
+	for _, p := range parts {
+		if _, err := tx.Exec(`UPDATE message_parts SET body = ? WHERE message_id = ? AND slot = ?`, p.body, p.id, p.slot); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -509,7 +651,6 @@ func (s *Service) movedPlaces(a *remote.Arrival, projectID string) map[string]st
 	return map[string]string{
 		"chat.db": path,
 		"images":  utils.SessionImagesDir(storage, projectID, a.Chat),
-		"renders": utils.SessionRendersDir(storage, projectID, a.Chat),
 		"uploads": utils.UploadsSessionDir(a.Chat),
 		"pastes":  utils.PastesSessionDir(a.Chat),
 	}
@@ -544,6 +685,16 @@ func (s *Service) ActivateMoved(a *remote.Arrival, projectID string) error {
 			return err
 		}
 	}
+	// The page goes before its description, so that a list never shows one
+	// without the other.
+	artifacts := utils.ProjectArtifactsDir(s.manager.StorageDir(), projectID)
+	for _, m := range artifactsIn(filepath.Join(a.Dir, "artifacts.ready")) {
+		for _, ext := range []string{m.ext(), ".json"} {
+			if err := moveInto(m.path(ext), filepath.Join(artifacts, m.slug+ext)); err != nil {
+				return err
+			}
+		}
+	}
 	if !statFile(places["chat.db"]) {
 		return errors.New("the conversation did not arrive")
 	}
@@ -574,7 +725,7 @@ func (s *Service) ActivateMoved(a *remote.Arrival, projectID string) error {
 	if err := insertRow(tx, "sessions", row); err != nil {
 		return err
 	}
-	old, now := in.paths(a.Chat)
+	old, now := in.paths(a.Chat, "", nil)
 	for _, t := range movedTables {
 		for _, row := range in.Tables[t.name] {
 			row["session_id"] = a.Chat

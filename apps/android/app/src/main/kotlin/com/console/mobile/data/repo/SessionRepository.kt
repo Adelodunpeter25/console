@@ -1140,7 +1140,7 @@ class SessionRepository(
             if (detail.hasMore && detail.turns.none { it.id in loaded }) return loadDetail(sessionId)
             applyDetail(sessionId, detail)
             // A queued prompt may have started or been dropped while nothing was streaming.
-            if (chats.get(sessionId).queuedPrompt != null) chatRepo.loadQueuedPrompt(sessionId)
+            if (chats.get(sessionId).queuedPrompts.isNotEmpty()) chatRepo.loadQueuedPrompt(sessionId)
             detail.header
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e

@@ -13,7 +13,7 @@ var Tools = []string{
 	"browser", "browserReset", "computer", "computerReset", "sim", "simReset",
 	"webFetch", "webSearch", "github", "githubReset", "mcp",
 	// Shown here, from a file or a port there.
-	"showMedia", "render", "preview", "serverPort",
+	"showMedia", "preview", "serverPort",
 	// Runs here, but starts out working there.
 	"subagent",
 }

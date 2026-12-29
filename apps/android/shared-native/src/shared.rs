@@ -58,6 +58,10 @@ impl Frame {
         self.0.push(v);
         self
     }
+    fn i32(&mut self, v: i32) -> &mut Self {
+        self.0.extend_from_slice(&v.to_be_bytes());
+        self
+    }
     fn u32(&mut self, v: u32) -> &mut Self {
         self.0.extend_from_slice(&v.to_be_bytes());
         self
@@ -570,6 +574,55 @@ pub extern "system" fn Java_com_console_mobile_SharedNative_nativeResolveFileLin
             (!project.is_empty()).then_some(project.as_str()),
         );
         text(&mut env, Some(resolved))
+    })
+}
+
+/// `SharedNative.planFileLink(link, cwd, project)` — the shared open decision:
+/// frame `kind u8` (0 = Open, 1 = Search), `line i32` (-1 when absent), then
+/// for Open the resolved `path`, for Search the bare `name` and the resolved
+/// `fallback`.
+#[no_mangle]
+pub extern "system" fn Java_com_console_mobile_SharedNative_nativePlanFileLink(
+    mut env: JNIEnv,
+    _class: JClass,
+    link: JString,
+    cwd: JString,
+    project: JString,
+) -> jbyteArray {
+    crate::init_logging();
+    crate::guard(std::ptr::null_mut(), || {
+        let (Some(link), Some(cwd), Some(project)) = (
+            read(&mut env, &link),
+            read(&mut env, &cwd),
+            read(&mut env, &project),
+        ) else {
+            return frame(&mut env, Frame::new());
+        };
+        // Mobile has no home directory to expand: a leading `~/` stays as the
+        // server sees it, matching `resolveFilePath` today.
+        let plan = markdown::file_links::plan_file_link(
+            &link,
+            (!cwd.is_empty()).then_some(cwd.as_str()),
+            (!project.is_empty()).then_some(project.as_str()),
+            |path| path,
+        );
+        let mut out = Frame::new();
+        match plan {
+            markdown::file_links::FileLinkPlan::Open { path, line } => {
+                out.u8(0).i32(line.map_or(-1, |l| l as i32)).str(&path);
+            }
+            markdown::file_links::FileLinkPlan::Search {
+                name,
+                fallback,
+                line,
+            } => {
+                out.u8(1)
+                    .i32(line.map_or(-1, |l| l as i32))
+                    .str(&name)
+                    .str(&fallback);
+            }
+        }
+        frame(&mut env, out)
     })
 }
 

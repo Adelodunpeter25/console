@@ -632,6 +632,10 @@ pub struct ConsoleDesktopApp {
     /// `WorkspaceTabConfig::Browser { browser_id }`. Separate from the
     /// inspector's singleton `browser_view`.
     pub browser_views: std::collections::HashMap<String, Entity<console_ui::BrowserView>>,
+    /// Resolved serve URLs for artifact tabs, keyed by tab id. The tab config
+    /// carries no url; the resolve is async, so it is cached here for
+    /// rehydrated tabs to reuse after a restart.
+    pub artifact_urls: std::collections::HashMap<String, String>,
     /// Provider sign-in state for the Providers page. See state/auth.rs.
     pub auth: Entity<super::auth::ProviderAuthSettings>,
     /// GitHub git-credential state for the Providers page. Separate from

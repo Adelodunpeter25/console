@@ -122,6 +122,51 @@ impl ConsoleDesktopApp {
             });
             return div().size_full().child(view).into_any_element();
         }
+        // Artifact tab: render the artifact full page in a chromeless browser
+        // view (no toolbar), keyed by the tab's stable id. The URL is resolved
+        // once at open time and cached; a rehydrated tab resolves it on
+        // demand.
+        if let Some(console_core::WorkspaceTabConfig::Artifact { path, session_id, .. }) =
+            active_tab
+        {
+            let tab_id = active_tab.map(|t| t.id()).unwrap_or_default();
+            if let Some(view) = self.browser_views.get(&tab_id).cloned() {
+                view.update(cx, |v, cx| {
+                    v.sync_native_state(true, cx);
+                });
+                return div().size_full().child(view).into_any_element();
+            }
+            if let Some(url) = self.artifact_urls.get(&tab_id).cloned() {
+                let view = self.get_or_create_browser_view(&tab_id, Some(url), window, cx);
+                view.update(cx, |v, cx| {
+                    v.sync_native_state(true, cx);
+                });
+                return div().size_full().child(view).into_any_element();
+            }
+            let is_dark = console_ui::theme::Theme::current(cx).is_dark;
+            let path = path.clone();
+            let session_id = session_id.clone();
+            cx.spawn(async move |app, cx| {
+                let url = console_ui::chat::resolve_html_url_for_session(
+                    &path,
+                    session_id.as_deref(),
+                    is_dark,
+                    false,
+                )
+                .await;
+                if let Some(url) = url {
+                    let _ = app.update(cx, |this, cx| {
+                        if this.browser_views.contains_key(&tab_id) {
+                            return;
+                        }
+                        this.artifact_urls.insert(tab_id.clone(), url);
+                        cx.notify();
+                    });
+                }
+            })
+            .detach();
+            return div().size_full().into_any_element();
+        }
         // File tab: render full-page MarkdownViewer, FileViewer, ImagePreview, or BlockedFilePanel
         if let Some(console_core::WorkspaceTabConfig::File { path, .. }) = active_tab {
             return self.render_file_tab(pane_id, path, window, cx);
@@ -816,7 +861,13 @@ impl ConsoleDesktopApp {
             .cloned()
             .unwrap_or_default();
         // One-shot: scroll to the revealed row on the next painted frame.
-        let reveal_path = self.file_tree_reveal_path.take();
+        // Kept until the row exists: the tree may still be loading.
+        let reveal_path = self.file_tree_reveal_path.clone().filter(|path| {
+            console_ui::FileTreeView::row_index_for_path(&tree, path, &expanded, "").is_some()
+        });
+        if reveal_path.is_some() {
+            self.file_tree_reveal_path = None;
+        }
         let entity = cx.entity().downgrade();
         let entity_for_select = entity.clone();
         let on_toggle_folder: Rc<dyn Fn(String, &mut Window, &mut App)> = {

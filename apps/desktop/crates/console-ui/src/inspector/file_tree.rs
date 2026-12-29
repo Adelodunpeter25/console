@@ -149,7 +149,7 @@ impl FileTreeView {
     }
 
     /// Index of [path] among the rows render_node produces, in the same order.
-    fn row_index_for_path(
+    pub fn row_index_for_path(
         tree: &[FileTreeNode],
         path: &str,
         expanded: &HashSet<String>,
@@ -498,7 +498,21 @@ impl RenderOnce for FileTreeView {
                 &self.expanded_folders,
                 &self.search_query,
             ) {
-                handle.scroll_to_item(index);
+                // Row heights are fixed, so place the row directly: scroll_to_item
+                // needs bounds from a previous frame, which a freshly opened tab lacks.
+                let top = px(6.0 + index as f32 * 26.0);
+                let bottom = top + px(26.0);
+                let view = handle.bounds().size.height;
+                let offset = handle.offset();
+                let scrolled = -offset.y;
+                if top < scrolled || bottom > scrolled + view {
+                    let target = if view > px(0.0) {
+                        (top - (view - px(26.0)) / 2.0).max(px(0.0))
+                    } else {
+                        top
+                    };
+                    handle.set_offset(gpui::point(offset.x, -target));
+                }
             }
         }
 

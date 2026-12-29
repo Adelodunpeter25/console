@@ -58,22 +58,29 @@ pub(crate) fn client_for_session(session_id: Option<&str>) -> Option<ConsoleClie
 
 /// Build the authenticated `/api/fs/file/html` URL for `path` if a client is wired.
 /// `session_id` selects the chat's own server; `None` uses the shared client.
+/// `card_viewport` serves the page as a scaled fixed 1280×800 viewport for the
+/// chat card; the full-page tab omits it and lets the page use the whole webview.
 pub async fn resolve_html_url_for_session(
     path: &str,
     session_id: Option<&str>,
     is_dark: bool,
+    card_viewport: bool,
 ) -> Option<String> {
     let client = session_id
         .and_then(|id| SESSION_CLIENTS.lock().ok()?.get(id).cloned())
         .or_else(|| CLIENT.lock().ok()?.clone())?;
     let token = client.transport().auth_token().await;
     let theme = if is_dark { "dark" } else { "light" };
-    Some(client.fs.html_url(path, theme, token.as_deref()).await)
+    let mut url = client.fs.html_url(path, theme, token.as_deref()).await;
+    if card_viewport {
+        url.push_str("&viewport=card");
+    }
+    Some(url)
 }
 
 /// Build the URL with the shared client (used by workspace tabs with no chat).
 pub async fn resolve_html_url(path: &str, is_dark: bool) -> Option<String> {
-    resolve_html_url_for_session(path, None, is_dark).await
+    resolve_html_url_for_session(path, None, is_dark, false).await
 }
 
 /// Authenticated `/api/fs/file/media` URL for an inline chat player, bound to
@@ -159,7 +166,7 @@ fn ensure_url(
     let (tx, rx) = tokio::sync::oneshot::channel();
     tokio::spawn(async move {
         let _ = tx.send(
-            resolve_html_url_for_session(&path_owned, session_owned.as_deref(), is_dark).await,
+            resolve_html_url_for_session(&path_owned, session_owned.as_deref(), is_dark, true).await,
         );
     });
     cx.spawn(async move |cx| {
@@ -195,6 +202,7 @@ fn ensure_host(
     row: &str,
     url: &str,
     on_wheel: Option<WheelHandler>,
+    on_remeasure: Option<Rc<dyn Fn()>>,
     window: &mut Window,
     cx: &mut App,
 ) -> Option<Rc<WebviewHost>> {
@@ -240,11 +248,23 @@ fn ensure_host(
                         .and_then(|h| h.as_f64())
                     {
                         let clamped = (h as f32).clamp(80.0, 4000.0);
+                        let mut changed = false;
                         if let Ok(mut map) = CARDS.lock()
-                            && let Some(entry) = map.get_mut(&ipc_key) {
-                                entry.measured_height = Some(clamped);
+                            && let Some(entry) = map.get_mut(&ipc_key)
+                            && entry.measured_height != Some(clamped)
+                        {
+                            entry.measured_height = Some(clamped);
+                            changed = true;
+                        }
+                        // The webview reports its real size after the row was
+                        // laid out; without a remeasure the list keeps the
+                        // stale row height and cannot scroll to the header.
+                        if changed {
+                            if let Some(remeasure) = &on_remeasure {
+                                remeasure();
                             }
-                        let _ = ipc_cx.update(|cx| cx.refresh_windows());
+                            let _ = ipc_cx.update(|cx| cx.refresh_windows());
+                        }
                     }
                 }
                 "console/wheel" => {
@@ -327,7 +347,6 @@ fn ensure_host(
     Some(rc)
 }
 
-pub type HtmlActionHandler = Rc<dyn Fn(String, &mut Window, &mut App)>;
 /// Browser handler takes the page path and the chat session that owns it.
 pub type HtmlBrowserHandler = Rc<dyn Fn(String, Option<String>, &mut Window, &mut App)>;
 
@@ -338,8 +357,11 @@ pub struct HtmlCard {
     session_id: Option<String>,
     artifact: HtmlArtifact,
     on_open_browser: Option<HtmlBrowserHandler>,
-    on_open_editor: Option<HtmlActionHandler>,
     on_wheel: Option<WheelHandler>,
+    /// Called after the expand state toggles so the transcript can remeasure
+    /// the row: without it the list keeps the collapsed height and cannot
+    /// scroll to the header once the card grows past the viewport.
+    on_remeasure: Option<Rc<dyn Fn()>>,
     live: bool,
 }
 
@@ -353,8 +375,8 @@ impl HtmlCard {
             session_id,
             artifact,
             on_open_browser: None,
-            on_open_editor: None,
             on_wheel: None,
+            on_remeasure: None,
             live: false,
         }
     }
@@ -364,8 +386,8 @@ impl HtmlCard {
         self
     }
 
-    pub fn on_open_editor(mut self, handler: Option<HtmlActionHandler>) -> Self {
-        self.on_open_editor = handler;
+    pub fn on_remeasure(mut self, handler: Option<Rc<dyn Fn()>>) -> Self {
+        self.on_remeasure = handler;
         self
     }
 
@@ -436,9 +458,8 @@ impl RenderOnce for HtmlCard {
         });
 
         let row_toggle = self.row.clone();
-        let path_editor = self.artifact.path.clone();
-        let on_open_editor = self.on_open_editor.clone();
         let on_open_browser = self.on_open_browser.clone();
+        let on_remeasure = self.on_remeasure.clone();
 
         let header = div()
             .w_full()
@@ -510,25 +531,11 @@ impl RenderOnce for HtmlCard {
                                                 });
                                             }
                                         }
+                                        if let Some(remeasure) = &on_remeasure {
+                                            remeasure();
+                                        }
                                         cx.refresh_windows();
                                     }
-                                }),
-                        )
-                    })
-                    .when_some(on_open_editor, |el, handler| {
-                        el.child(
-                            div()
-                                .id(ElementId::Name(format!("html-edit-{}", self.row).into()))
-                                .px(px(8.0))
-                                .py(px(4.0))
-                                .rounded(px(6.0))
-                                .hover(|s| s.bg(theme.overlay))
-                                .cursor_pointer()
-                                .text_size(px(11.5))
-                                .text_color(theme.text_secondary)
-                                .child("Editor")
-                                .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                                    handler(path_editor.clone(), window, cx);
                                 }),
                         )
                     })
@@ -543,7 +550,7 @@ impl RenderOnce for HtmlCard {
                                 .cursor_pointer()
                                 .text_size(px(11.5))
                                 .text_color(theme.text_secondary)
-                                .child("Open in browser")
+                                .child("Open full page")
                                 .on_mouse_down(MouseButton::Left, {
                                     let path = self.artifact.path.clone();
                                     let sid = self.session_id.clone();
@@ -559,7 +566,14 @@ impl RenderOnce for HtmlCard {
             #[cfg(target_os = "macos")]
             {
                 if let Some(u) = &url {
-                    if let Some(host) = ensure_host(&self.row, u, self.on_wheel.clone(), window, cx)
+                    if let Some(host) = ensure_host(
+                        &self.row,
+                        u,
+                        self.on_wheel.clone(),
+                        self.on_remeasure.clone(),
+                        window,
+                        cx,
+                    )
                     {
                         let guarded = host.clone();
                         let paint_host = host.clone();

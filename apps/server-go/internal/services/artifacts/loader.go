@@ -1,4 +1,4 @@
-package htmlrender
+package artifacts
 
 import (
 	"sync"
@@ -6,7 +6,8 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/tools"
 )
 
-// Loader brings render and preview into a run when /render is active.
+// Loader brings the artifact tools and preview into a run when /artifacts is
+// active.
 type Loader struct {
 	opts    Options
 	browser tools.BrowserHandler
@@ -26,12 +27,19 @@ func (l *Loader) Loaded() bool {
 	return l.loaded
 }
 
-// Load appends render and preview to registry and marks the group loaded.
+// Load appends the artifact tools and preview to registry and marks the group loaded.
 func (l *Loader) Load(registry *tools.Registry) (int, error) {
-	registry.Add(NewRenderTool(l.opts))
+	registry.Add(NewCreateArtifactTool(l.opts.ArtifactsDir, l.opts.SessionID), NewUpdateArtifactTool(l.opts.ArtifactsDir, l.opts.SessionID, l.opts.Sharer), NewReadArtifactTool(l.opts.ArtifactsDir), NewListArtifactTool(l.opts.ArtifactsDir, l.opts.SessionID))
+	if l.opts.Sharer != nil {
+		registry.Add(NewShareArtifactTool(l.opts.ArtifactsDir, l.opts.Sharer), NewUnshareArtifactTool(l.opts.ArtifactsDir, l.opts.Sharer))
+	}
 	registry.Add(NewPreviewTool(l.opts, l.browser))
 	l.mu.Lock()
 	l.loaded = true
 	l.mu.Unlock()
-	return 2, nil
+	count := 5
+	if l.opts.Sharer != nil {
+		count = 7
+	}
+	return count, nil
 }

@@ -21,7 +21,7 @@ import (
 // before the payload is read.
 const readMaxImageBytes = 10 * 1024 * 1024
 
-const imageShowHint = " To show this image in the chat, call showMedia with its path."
+const imageShowHint = " This image is shown to you only, not the user; call showMedia with its path to display it."
 
 // ImageDescriber renders an image to prose for a run model that cannot see
 // one. A non-nil error means the attempt was made and failed, and its text

@@ -52,8 +52,10 @@ pbjson-build = "0.9"
 protoc-bin-vendored = "3.3"
 reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls", "multipart", "gzip", "http2"] }
 # Microphone capture for speech-to-text dictation; cpal (CoreAudio on macOS,
-# WASAPI on Windows) over HAL. WAV is encoded in memory (see recording.rs).
+# WASAPI on Windows) over HAL, encoded to Ogg Opus in memory (see
+# recording.rs). opusic-sys builds libopus from source via cmake.
 cpal = "0.15"
+opus = "0.4"
 futures-util = "0.3"
 tokio = { version = "1.0", features = ["full"] }
 tokio-tungstenite = { version = "0.26", features = ["rustls-tls-native-roots"] }

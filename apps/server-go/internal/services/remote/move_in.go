@@ -33,9 +33,11 @@ type Arrival struct {
 	Scratch bool   `json:"scratch,omitempty"`
 	// Project is the project's folder. New says that it came with the chat, so
 	// Console does not know it yet.
-	Project string    `json:"project,omitempty"`
-	New     bool      `json:"new,omitempty"`
-	Tree    *Worktree `json:"tree,omitempty"`
+	Project string `json:"project,omitempty"`
+	New     bool   `json:"new,omitempty"`
+	// ProjectID is set by Prepare, for a project that is only added later too.
+	ProjectID string    `json:"projectId,omitempty"`
+	Tree      *Worktree `json:"tree,omitempty"`
 
 	Provider string `json:"provider"`
 	Model    string `json:"model"`
