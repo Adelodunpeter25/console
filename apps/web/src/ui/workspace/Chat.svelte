@@ -2,6 +2,7 @@
 	import type { ChatController, ServerHandle } from "$lib/index.ts";
 	import Composer from "../composer/Composer.svelte";
 	import PillRow from "../composer/PillRow.svelte";
+	import WorkspaceFooter from "../composer/WorkspaceFooter.svelte";
 	import ChatTranscript from "../transcript/ChatTranscript.svelte";
 	import { provideChat } from "../utils/chat-context.ts";
 
@@ -59,3 +60,4 @@
 
 <ChatTranscript {chat} {pills} />
 <Composer {chat} catalog={handle.catalog} bind:inputRef={input} />
+<WorkspaceFooter {chat} {handle} sessionId={chat.sessionId} />

@@ -14,6 +14,7 @@ export {
 	thinkingLevelLabel,
 } from "./core/types/model.ts";
 export type { Notification } from "./core/types/notification.ts";
+export type { UsageLimit, UsageReport } from "./core/types/usage.ts";
 export type { Project } from "./core/types/project.ts";
 export type * from "./core/types/session.ts";
 export { type ConsoleWeb, type ConsoleWebOptions, createConsoleWeb } from "./state/app.ts";
