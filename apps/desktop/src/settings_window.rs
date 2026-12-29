@@ -2020,15 +2020,10 @@ impl Render for SettingsWindow {
             .track_focus(&self.focus_handle)
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, _window, cx| {
                 if event.keystroke.key == "escape" {
-                    // The speech-to-text dialog's state lives on the app, not
-                    // on this window, so it is checked first the same way as
-                    // rename.
-                    if this
-                        .app
-                        .upgrade()
-                        .map(|app| app.read(cx).stt.read(cx).form_open)
-                        .unwrap_or(false)
-                    {
+                    // The speech-to-text dialog's open flag is mirrored
+                    // onto this window by the observe callbacks above, so
+                    // it is checked first the same way as rename.
+                    if this.stt_form_open {
                         if let Some(app) = this.app.upgrade() {
                             app.update(cx, |app_state, cx| {
                                 app_state.set_stt_form_open(false, cx);
@@ -2058,14 +2053,9 @@ impl Render for SettingsWindow {
                         cx.notify();
                         return;
                     }
-                    // The rename dialog's state lives on the app, not on
-                    // this window, so it is checked first the same way.
-                    if this
-                        .app
-                        .upgrade()
-                        .map(|app| app.read(cx).auth.read(cx).rename_form.is_some())
-                        .unwrap_or(false)
-                    {
+                    // The rename dialog's open flag is mirrored the same
+                    // way.
+                    if this.rename_form_open {
                         if let Some(app) = this.app.upgrade() {
                             app.update(cx, |app_state, cx| {
                                 app_state.close_rename_form(cx);
