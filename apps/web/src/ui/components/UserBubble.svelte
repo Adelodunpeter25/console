@@ -2,7 +2,8 @@
 	import type { UserMessage } from "$lib/index.ts";
 	import { splitMentions } from "../utils/mentions.ts";
 	import { useChat } from "../utils/chat-context.ts";
-	import FileIcon from "./FileIcon.svelte";
+	import { mentionKind } from "$lib/shared/composer/mentions.ts";
+	import MentionIcon from "./MentionIcon.svelte";
 	import MessageActions from "./MessageActions.svelte";
 	import PlanStripes from "./PlanStripes.svelte";
 
@@ -16,6 +17,10 @@
 	const LINE_PX = 20;
 	const lineCount = (text: string) =>
 		text.split("\n").reduce((sum, line) => sum + Math.max(1, Math.ceil([...line].length / CHARS_PER_LINE)), 0);
+
+	// Skills, chats and models show only their name; the `/`, `$` or `#` stays in the text sent.
+	const chipName = (path: string, label: string) =>
+		mentionKind(path) === "file" || mentionKind(path) === "image" ? label : label.slice(1);
 
 	let expanded = $state(false);
 
@@ -58,7 +63,7 @@
 		</div>
 	{/if}
 	{#if message.displayText.trim()}
-		<div class="bubble" data-selectable>{#if message.approvalMode === "plan-mode"}<PlanStripes radius={11} />{/if}<div class="body" style:max-height={folded ? `${FOLDED_LINES * LINE_PX}px` : undefined}>{#each segments as segment, index (index)}{#if segment.type === "chip"}<span class="chip">{#if segment.kind !== "image"}<FileIcon path={segment.label} size={12} />{/if}{segment.label}</span>{:else}{segment.text}{/if}{/each}</div>
+		<div class="bubble" data-selectable>{#if message.approvalMode === "plan-mode"}<PlanStripes radius={11} />{/if}<div class="body" style:max-height={folded ? `${FOLDED_LINES * LINE_PX}px` : undefined}>{#each segments as segment, index (index)}{#if segment.type === "chip"}<span class="chip"><MentionIcon path={segment.path} size={11} /><span class="label">{chipName(segment.path, segment.label)}</span></span>{:else}{segment.text}{/if}{/each}</div>
 			{#if foldable}
 				<button type="button" class="toggle" onclick={() => (expanded = !expanded)}>{expanded ? "Show less" : "Show more"}</button>
 			{/if}
@@ -127,12 +132,23 @@
 
 	.chip {
 		display: inline-flex;
+		vertical-align: bottom;
 		align-items: center;
 		gap: 4px;
+		max-width: 100%;
 		padding: 1px 6px;
-		border-radius: 5px;
-		background: var(--code-wash);
-		font-size: 13px;
-		font-weight: 500;
+		border: 1px solid rgba(226, 121, 91, 0.28);
+		border-radius: 4px;
+		background: rgba(226, 121, 91, 0.1);
+		font-size: 12.5px;
+		line-height: 16px;
+		color: var(--accent);
+	}
+
+	.label {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 	}
 </style>
