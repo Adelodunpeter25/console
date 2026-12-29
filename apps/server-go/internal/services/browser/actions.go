@@ -153,6 +153,9 @@ func (m *Manager) dispatch(ctx context.Context, sessionID string, req tools.Brow
 			Result: formatTabHeader(entry.id, t, u) + "\nSwitched agent target to this tab.",
 		}, nil
 
+	case "hover":
+		return m.handleHover(ctx, sessionID, req)
+
 	case "snapshot", "click", "type":
 		return m.handleInteraction(ctx, sessionID, req)
 
@@ -461,6 +464,55 @@ func (m *Manager) handleInteraction(ctx context.Context, sessionID string, req t
 	return tools.BrowserActionResult{
 		Result: fmt.Sprintf("%s\n\n%s%s", header, out.Value, hint),
 	}, nil
+}
+
+// handleHover moves the real pointer so CSS :hover applies; synthetic DOM
+// events do not trigger it. The driver's JS events are the fallback.
+func (m *Manager) handleHover(ctx context.Context, sessionID string, req tools.BrowserActionRequest) (tools.BrowserActionResult, error) {
+	if strings.TrimSpace(req.Ref) == "" && strings.TrimSpace(req.Selector) == "" {
+		return tools.BrowserActionResult{Error: "'hover' needs a ref from a snapshot or a selector"}, nil
+	}
+	entry, err := m.pickTab(sessionID, req.TabID)
+	if err != nil {
+		return tools.BrowserActionResult{Error: err.Error()}, nil
+	}
+	call := func(point bool) (driverOutcome, tools.BrowserActionResult, bool) {
+		out, err := m.callDriver(ctx, entry, map[string]any{
+			"op":       "hover",
+			"ref":      strings.TrimSpace(req.Ref),
+			"selector": strings.TrimSpace(req.Selector),
+			"point":    point,
+		})
+		if err != nil {
+			return out, tools.BrowserActionResult{Error: fmt.Sprintf("[tab %s] %v%s", entry.id, err, mayHaveActed)}, false
+		}
+		if !out.OK {
+			return out, tools.BrowserActionResult{Error: fmt.Sprintf("[tab %s] %s", entry.id, out.Error)}, false
+		}
+		return out, tools.BrowserActionResult{}, true
+	}
+	out, failed, ok := call(true)
+	if !ok {
+		return failed, nil
+	}
+	var pt struct {
+		Label string  `json:"label"`
+		X     float64 `json:"x"`
+		Y     float64 `json:"y"`
+	}
+	if json.Unmarshal([]byte(out.Value), &pt) == nil {
+		moveErr := chromedp.Do(entry.ctx, chromedp.Func(func(c context.Context, t *chromedp.Target) error {
+			return mouseInput(c, t, Input{Kind: "move"}, pt.X, pt.Y)
+		}))
+		if moveErr == nil {
+			return tools.BrowserActionResult{Result: fmt.Sprintf("%s\n\nHovered %s.\n(Take a new snapshot if the page changed.)", formatTabHeader(entry.id, out.Title, out.URL), pt.Label)}, nil
+		}
+	}
+	out, failed, ok = call(false)
+	if !ok {
+		return failed, nil
+	}
+	return tools.BrowserActionResult{Result: fmt.Sprintf("%s\n\n%s\n(Take a new snapshot if the page changed.)", formatTabHeader(entry.id, out.Title, out.URL), out.Value)}, nil
 }
 
 func (m *Manager) handleWaitFor(ctx context.Context, sessionID string, req tools.BrowserActionRequest) (tools.BrowserActionResult, error) {
