@@ -9,8 +9,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -23,6 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -53,13 +56,12 @@ private class ExperimentalFeatures(
     /** Null when the last request left them unclear, or the server is too old to list them. */
     var features by mutableStateOf<List<ExperimentalFeature>?>(null)
     var outdated by mutableStateOf(false)
-    var busy by mutableStateOf(false)
+    var loading by mutableStateOf(false)
+    var pendingId by mutableStateOf<String?>(null)
     var error by mutableStateOf<String?>(null)
 
-    /** The running request is a change, which a new read must not overtake. */
-    private var changing = false
-
-    /** Counts requests, so a late reply cannot undo a newer one. */
+    /** A toggle tapped while another was running, waiting its turn. */
+    private var queued: Pair<String, Boolean>? = null
     private var revision = 0
 
     /** Reads the features, or turns the one called [id] on or off first. */
@@ -67,12 +69,29 @@ private class ExperimentalFeatures(
         id: String? = null,
         enabled: Boolean = false,
     ) {
-        if (changing) return
-        val api = AppContainer.settingsServers.api(serverId) ?: return
+        if (id != null && pendingId != null) {
+            queued = id to enabled
+            // Show the flip at once; its own request re-applies it when it starts.
+            features = features?.map { if (it.id == id) it.copy(enabled = enabled) else it }
+            return
+        }
+        if (id == null && pendingId != null) return
+        val api = AppContainer.settingsServers.api(serverId)
+        if (api == null) {
+            loading = false
+            pendingId = null
+            error = "That server is no longer saved."
+            return
+        }
         val asked = ++revision
-        busy = true
-        changing = id != null
+        loading = true
+        pendingId = id
         error = null
+        queued = null
+        // Flip the tapped row now; the answer below replaces the list, or a failed read reverts it.
+        if (id != null) {
+            features = features?.map { if (it.id == id) it.copy(enabled = enabled) else it }
+        }
         AppContainer.actionScope.launch {
             var failed: String? = null
 
@@ -94,8 +113,10 @@ private class ExperimentalFeatures(
             outdated = answer.isSuccess && features == null
             // Saved after all, so there is nothing to report.
             error = failed.takeUnless { features.orEmpty().any { it.id == id && it.enabled == enabled } }
-            busy = false
-            changing = false
+            loading = false
+            pendingId = null
+            // A toggle tapped while this one ran goes next.
+            queued?.let { (nextId, nextEnabled) -> request(nextId, nextEnabled) }
         }
     }
 }
@@ -144,7 +165,7 @@ fun ExperimentalSettings(onBack: () -> Unit) {
                                     description = "Shows the chat lists and chats saved last time until the server answers. They can be out of date.",
                                     enabled = showSaved,
                                 ),
-                            busy = false,
+                            pending = false,
                             onEnabled = {
                                 AppContainer.preferencesStore.showSavedCopies = it
                                 showSaved = it
@@ -158,16 +179,18 @@ fun ExperimentalSettings(onBack: () -> Unit) {
                             features.forEachIndexed { index, feature ->
                                 FeatureRow(
                                     feature = feature,
-                                    busy = state.busy,
+                                    pending = state.pendingId == feature.id,
                                     onEnabled = { state.request(feature.id, it) },
                                 )
                                 if (index < features.lastIndex) SectionDivider()
                             }
                         }
-                    } else if (state?.busy == true) {
+                    } else if (state?.loading == true) {
                         LoadingState("Loading features…")
                     } else if (state?.outdated == true) {
                         EmptyView(title = "Update this server to use experimental features")
+                    } else if (state == null) {
+                        EmptyView(title = "Add a server to use experimental features")
                     }
                 }
                 PageHeader(
@@ -184,7 +207,7 @@ fun ExperimentalSettings(onBack: () -> Unit) {
 @Composable
 private fun FeatureRow(
     feature: ExperimentalFeature,
-    busy: Boolean,
+    pending: Boolean,
     onEnabled: (Boolean) -> Unit,
 ) {
     Row(
@@ -192,7 +215,7 @@ private fun FeatureRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Column(modifier = Modifier.weight(1f)) {
+        Column(modifier = Modifier.weight(1f).alpha(if (pending) 0.5f else 1f)) {
             Text(feature.name, color = NewTheme.TextPrimary, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
                 feature.description,
@@ -201,16 +224,27 @@ private fun FeatureRow(
                 modifier = Modifier.padding(top = 2.dp),
             )
         }
-        Switch(
-            checked = feature.enabled,
-            onCheckedChange = onEnabled,
-            enabled = !busy,
-            thumbContent =
-                if (feature.enabled) {
-                    { Icon(TablerIcons.Outline.Check, contentDescription = null, modifier = Modifier.size(SwitchDefaults.IconSize)) }
-                } else {
-                    null
-                },
-        )
+        // The fixed width reserves the spinner space, so the row does not jump when it appears.
+        Box(modifier = Modifier.width(78.dp), contentAlignment = Alignment.CenterEnd) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (pending) {
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                }
+                Switch(
+                    checked = feature.enabled,
+                    onCheckedChange = onEnabled,
+                    enabled = !pending,
+                    thumbContent =
+                        if (feature.enabled) {
+                            { Icon(TablerIcons.Outline.Check, contentDescription = null, modifier = Modifier.size(SwitchDefaults.IconSize)) }
+                        } else {
+                            null
+                        },
+                )
+            }
+        }
     }
 }

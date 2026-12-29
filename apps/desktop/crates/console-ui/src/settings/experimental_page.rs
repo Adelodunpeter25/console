@@ -19,6 +19,8 @@ pub struct ExperimentalPage {
     /// Choices kept by this app, shown whatever the server says.
     pub device_features: Vec<ExperimentalFeature>,
     pub loading: bool,
+    /// Id of the one feature whose change is still running, if any.
+    pub pending: Option<String>,
     pub error: Option<String>,
     pub on_toggle: Rc<dyn Fn(String, bool, &mut Window, &mut App) + 'static>,
 }
@@ -40,6 +42,7 @@ impl RenderOnce for ExperimentalPage {
                 .child(card(&theme).children(feature_rows(
                     &theme,
                     self.device_features,
+                    None,
                     &self.on_toggle,
                 )))
         })
@@ -62,7 +65,12 @@ impl RenderOnce for ExperimentalPage {
             ))
         })
         .when_some(self.features, |el, features| {
-            el.child(card(&theme).children(feature_rows(&theme, features, &self.on_toggle)))
+            el.child(card(&theme).children(feature_rows(
+                &theme,
+                features,
+                self.pending.as_deref(),
+                &self.on_toggle,
+            )))
         })
     }
 }
@@ -70,9 +78,11 @@ impl RenderOnce for ExperimentalPage {
 fn feature_rows(
     theme: &Theme,
     features: Vec<ExperimentalFeature>,
+    pending: Option<&str>,
     on_toggle: &Rc<dyn Fn(String, bool, &mut Window, &mut App) + 'static>,
 ) -> impl Iterator<Item = gpui::Div> {
     let theme = theme.clone();
+    let pending = pending.map(str::to_owned);
     let on_toggle = on_toggle.clone();
     features
         .into_iter()
@@ -80,6 +90,7 @@ fn feature_rows(
         .map(move |(index, feature)| {
             let on_toggle = on_toggle.clone();
             let enabled = feature.enabled;
+            let is_pending = pending.as_deref() == Some(feature.id.as_str());
             let toggle_id = ElementId::from(format!("feature-toggle-{}", feature.id));
             let id = feature.id;
 
@@ -91,6 +102,7 @@ fn feature_rows(
                         .flex()
                         .flex_col()
                         .gap(px(2.0))
+                        .when(is_pending, |el| el.opacity(0.6))
                         .child(
                             div()
                                 .text_size(px(13.5))
@@ -100,12 +112,31 @@ fn feature_rows(
                         .child(note(&theme, feature.description).truncate()),
                 )
                 .child(
-                    switch(&theme, enabled)
-                        .id(toggle_id)
-                        .cursor_pointer()
-                        .on_click(move |_, window, cx| {
-                            (on_toggle)(id.clone(), !enabled, window, cx)
-                        }),
+                    // The fixed width reserves the spinner space, so the row does not jump when it appears.
+                    div()
+                        .flex_none()
+                        .w(px(54.0))
+                        .flex()
+                        .items_center()
+                        .justify_end()
+                        .gap(px(8.0))
+                        .when(is_pending, |el| {
+                            el.child(motion::spin(
+                                IconName::LoaderCircle,
+                                14.0,
+                                theme.text_secondary,
+                            ))
+                        })
+                        .child(
+                            switch(&theme, enabled)
+                                .id(toggle_id)
+                                .when(!is_pending, |el| {
+                                    el.cursor_pointer().on_click(move |_, window, cx| {
+                                        (on_toggle)(id.clone(), !enabled, window, cx)
+                                    })
+                                })
+                                .when(is_pending, |el| el.opacity(0.5)),
+                        ),
                 )
         })
 }
