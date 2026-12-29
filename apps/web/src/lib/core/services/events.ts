@@ -1,0 +1,28 @@
+import { PING_HEADERS, readSse } from "../sse.ts";
+import type { Transport } from "../transport.ts";
+import { type BusFrame, busFrameFrom } from "../types/events.ts";
+
+/** The server-wide stream of changes: one connection carries every write. */
+export class EventsService {
+	readonly #http: Transport;
+
+	constructor(http: Transport) {
+		this.#http = http;
+	}
+
+	/** Resolves once the server has answered; the frames after `since` follow. */
+	async open(since: number | undefined, signal: AbortSignal): Promise<AsyncGenerator<BusFrame>> {
+		const { response, timer } = await this.#http.stream(
+			`/api/events${since === undefined ? "" : `?since=${since}`}`,
+			{ signal, headers: PING_HEADERS },
+		);
+		return readBus(response, timer, signal);
+	}
+}
+
+async function* readBus(...stream: Parameters<typeof readSse>): AsyncGenerator<BusFrame> {
+	for await (const { event, data } of readSse(...stream)) {
+		const frame = busFrameFrom(event, data);
+		if (frame) yield frame;
+	}
+}
