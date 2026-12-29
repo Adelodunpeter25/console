@@ -43,11 +43,11 @@ export class ShareStore extends ServerStore {
 
 	readShare(
 		tokenHash: string,
-	): { slug: string; content_type: string; content: ArrayBuffer } | null {
+	): { slug: string; title: string; kind: string; content_type: string; content: ArrayBuffer } | null {
 		return (
 			this.sql
-				.exec<{ slug: string; content_type: string; content: ArrayBuffer }>(
-					"SELECT slug, content_type, content FROM shares WHERE token_hash = ?",
+				.exec<{ slug: string; title: string; kind: string; content_type: string; content: ArrayBuffer }>(
+					"SELECT slug, title, kind, content_type, content FROM shares WHERE token_hash = ?",
 					tokenHash,
 				)
 				.toArray()[0] ?? null
