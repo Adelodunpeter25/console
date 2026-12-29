@@ -1,12 +1,13 @@
 <script lang="ts">
 	import { Box, Folder, GitBranch, Plus, X } from "@lucide/svelte";
 	import { type ServerHandle, thinkingLevelLabel } from "$lib/index.ts";
-	import { mentionKind } from "$lib/shared/composer/mentions.ts";
+	import { type ComposerMention, mentionKind } from "$lib/shared/composer/mentions.ts";
 	import { detectTrigger } from "$lib/shared/composer/trigger.ts";
 	import { isLargePaste } from "$lib/shared/composer/paste.ts";
 	import type { Suggestion } from "$lib/index.ts";
 	import AttachmentChip from "./AttachmentChip.svelte";
 	import DropdownMenu, { type Choice } from "./DropdownMenu.svelte";
+	import ChipMirror from "./ChipMirror.svelte";
 	import MicButton from "./MicButton.svelte";
 	import PlanStripes from "./PlanStripes.svelte";
 	import Kbd from "./Kbd.svelte";
@@ -85,6 +86,11 @@
 		if (!area) return;
 		area.style.height = "auto";
 		area.style.height = `${Math.min(Math.max(area.scrollHeight, 92), 320)}px`;
+	}
+
+	function removeChip(mention: ComposerMention) {
+		const caret = composer.removeChip(mention);
+		requestAnimationFrame(() => placeText(caret));
 	}
 
 	function placeText(caret: number) {
@@ -279,9 +285,6 @@
 		{/if}
 
 		<div class="prompt">
-			<div class="mirror" aria-hidden="true">
-				{#each segments as segment, index (index)}{#if segment.type === "chip"}<mark>{segment.label}</mark>{:else}{segment.text}{/if}{/each}
-			</div>
 			<textarea
 				bind:this={area}
 				rows="3"
@@ -292,6 +295,9 @@
 				onpaste={paste}
 				onblur={() => setTimeout(() => (suggestions = undefined), 120)}
 			></textarea>
+			<div class="mirror" aria-hidden="true">
+				<ChipMirror text={text} mentions={draft.current?.mentions ?? []} uploads={draft.current?.uploads ?? new Map()} target={area} onremove={removeChip} />
+			</div>
 			{#if suggestions && (suggestions.items.length || searching)}
 				<div class="popup"><SuggestionList items={suggestions.items} {active} loading={searching} tall onpick={choose} /></div>
 			{/if}
@@ -407,7 +413,8 @@
 		outline: 0;
 		resize: none;
 		background: transparent;
-		color: var(--text);
+		color: transparent;
+		caret-color: var(--text);
 	}
 
 	.mirror {
@@ -415,15 +422,10 @@
 		top: 10px;
 		left: 14px;
 		right: 14px;
-		color: transparent;
+		color: var(--text);
 		pointer-events: none;
 	}
 
-	mark {
-		border-radius: 5px;
-		background: rgba(226, 121, 91, 0.22);
-		color: transparent;
-	}
 
 	textarea::placeholder {
 		color: var(--text-ghost);

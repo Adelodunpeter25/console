@@ -27,7 +27,9 @@
 
 <style>
 	.player {
-		max-width: 100%;
+		display: flex;
+		justify-content: center;
+		width: 100%;
 	}
 
 	video {

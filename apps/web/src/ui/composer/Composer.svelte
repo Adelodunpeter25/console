@@ -6,9 +6,11 @@
 	import { imageNumber, mentionKind } from "$lib/shared/composer/mentions.ts";
 	import { isLargePaste } from "$lib/shared/composer/paste.ts";
 	import type { ServerHandle, Suggestion } from "$lib/index.ts";
+	import type { ComposerMention } from "$lib/shared/composer/mentions.ts";
 	import AttachmentChip from "../components/AttachmentChip.svelte";
 	import DropdownMenu, { type Choice } from "../components/DropdownMenu.svelte";
 	import MenuChip from "../components/MenuChip.svelte";
+	import ChipMirror from "../components/ChipMirror.svelte";
 	import MicButton from "../components/MicButton.svelte";
 	import PlanStripes from "../components/PlanStripes.svelte";
 	import QueueCard from "../components/QueueCard.svelte";
@@ -119,6 +121,11 @@
 		area.value = composer.state.get().text;
 		area.setSelectionRange(caret, caret);
 		grow(area);
+	}
+
+	function removeChip(mention: ComposerMention) {
+		const caret = composer.removeChip(mention);
+		requestAnimationFrame(() => placeText(caret));
 	}
 
 	function key(event: KeyboardEvent) {
@@ -260,9 +267,6 @@
 				{/if}
 
 				<div class="field">
-					<div class="mirror" aria-hidden="true" style:transform="translateY(-{scrolled}px)">
-						{#each segments as segment, index (index)}{#if segment.type === "chip"}<mark>{segment.label}</mark>{:else}{segment.text}{/if}{/each}
-					</div>
 				<textarea
 					bind:this={inputRef}
 					onscroll={(e) => (scrolled = e.currentTarget.scrollTop)}
@@ -276,6 +280,9 @@
 					onfocus={() => (focused = true)}
 					onblur={() => { focused = false; setTimeout(() => (suggestions = undefined), 120); }}
 				></textarea>
+					<div class="mirror" aria-hidden="true" style:transform="translateY(-{scrolled}px)">
+						<ChipMirror text={text} mentions={draft.current?.mentions ?? []} uploads={draft.current?.uploads ?? new Map()} target={inputRef} onremove={removeChip} />
+					</div>
 				</div>
 
 				<div class="bar">
@@ -395,20 +402,16 @@
 		outline: 0;
 		resize: none;
 		background: transparent;
-		color: var(--text);
+		/* The mirror paints the text, so the chips can be drawn in their own colour. */
+		color: transparent;
+		caret-color: var(--text);
 	}
 
 	.mirror {
 		position: absolute;
 		inset: 0 0 auto 0;
-		color: transparent;
+		color: var(--text);
 		pointer-events: none;
-	}
-
-	mark {
-		border-radius: 5px;
-		background: rgba(226, 121, 91, 0.22);
-		color: transparent;
 	}
 
 	textarea::placeholder {

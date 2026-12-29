@@ -19,6 +19,9 @@ import { isLargePaste, pasteLines } from "$lib/shared/composer/paste.ts";
 import { charAt, charBefore, isSpace } from "$lib/shared/text.ts";
 
 const PUSH_DELAY_MS = 500;
+/** Figure spaces that hold the room for a chip's icon in the box; they never leave it. */
+export const CHIP_SLOT_CHAR = "\u2007";
+export const CHIP_SLOT = CHIP_SLOT_CHAR.repeat(2);
 const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
 const IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 
@@ -137,7 +140,7 @@ export class Composer {
 		const after = charAt(text, end);
 		const lead = !before || isSpace(before) ? "" : " ";
 		const trail = after && isSpace(after) ? "" : " ";
-		const cursor = this.replace(start, end, lead + label + trail);
+		const cursor = this.replace(start, end, lead + CHIP_SLOT + label + trail);
 		const at = cursor - trail.length - label.length;
 		this.#set({
 			mentions: reconcileMentions(
@@ -146,6 +149,21 @@ export class Composer {
 			),
 		});
 		return cursor;
+	}
+
+	/** Removes a chip with the room kept for its icon, and a space that would be left doubled. Returns the caret. */
+	removeChip(mention: ComposerMention): number {
+		const { text } = this.#state.get();
+		let from = mention.start;
+		if (text.slice(0, from).endsWith(CHIP_SLOT)) from -= CHIP_SLOT.length;
+		let to = mention.end;
+		if ((!charBefore(text, from) || isSpace(charBefore(text, from))) && isSpace(charAt(text, to))) to += 1;
+		return this.replace(from, to, "");
+	}
+
+	/** The chip whose label ends at `cursor`, for Backspace to take whole. */
+	chipEndingAt(cursor: number): ComposerMention | undefined {
+		return this.#state.get().mentions.find(({ end }) => end === cursor);
 	}
 
 	/** Pastes text over a selection. A large paste is uploaded and becomes a chip. */
@@ -244,7 +262,7 @@ export class Composer {
 			const lines = startLine === endLine ? `${startLine}` : `${startLine}–${endLine}`;
 			return text.trim() ? [formatFileComment({ path, lines, text: text.trim() })] : [];
 		});
-		const prompt = [state.text.trim(), ...comments].filter(Boolean).join("\n\n");
+		const prompt = [state.text.replaceAll(CHIP_SLOT_CHAR, "").trim(), ...comments].filter(Boolean).join("\n\n");
 		if (!prompt) return undefined;
 		this.#set(EMPTY);
 		this.#edited();
