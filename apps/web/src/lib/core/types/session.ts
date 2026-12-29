@@ -1,5 +1,5 @@
 import { create } from "@bufbuild/protobuf";
-import type { AskQuestionRequest } from "../../gen/console/v1/event_pb";
+import type { AskQuestionRequest } from "$lib/gen/console/v1/event_pb";
 import type {
 	QueuedPrompt as WireQueued,
 	SessionBootstrapResponse,
@@ -7,10 +7,10 @@ import type {
 	SessionHeader as WireHeader,
 	SessionListItem as WireListItem,
 	SessionMessagesPage,
-} from "../../gen/console/v1/session_pb";
-import { SessionHeaderSchema } from "../../gen/console/v1/session_pb";
-import type { ChangeSummary } from "../../shared/change-summary.ts";
-import { lines } from "../../shared/text.ts";
+} from "$lib/gen/console/v1/session_pb";
+import { SessionHeaderSchema } from "$lib/gen/console/v1/session_pb";
+import type { ChangeSummary } from "$lib/shared/change-summary.ts";
+import { lines } from "$lib/shared/text.ts";
 import {
 	annotationFrom,
 	type BrowserAnnotation,

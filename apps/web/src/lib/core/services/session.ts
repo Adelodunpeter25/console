@@ -1,20 +1,10 @@
 import { fromBinary } from "@bufbuild/protobuf";
-import { ContextSnapshotSchema } from "../../gen/console/v1/event_pb";
-import { ToolCallSchema, ToolResultSchema } from "../../gen/console/v1/message_pb";
-import {
-	SessionBootstrapResponseSchema,
-	SessionFileChangeDiffSchema,
-	SessionFileChangeSchema,
-	SessionHeaderSchema,
-	SessionListItemSchema,
-	SessionMessagesPageSchema,
-} from "../../gen/console/v1/session_pb";
-import { sleep } from "../abort.ts";
-import { HttpError, replyWasLost } from "../errors.ts";
-import type { Transport } from "../transport.ts";
-import { toolCallFrom, toolResultFrom } from "../types/agent.ts";
-import { decode, decodeList } from "../types/common.ts";
-import { contextFrom, type RunPrompt } from "../types/events.ts";
+import { sleep } from "$lib/core/abort.ts";
+import { HttpError, replyWasLost } from "$lib/core/errors.ts";
+import type { Transport } from "$lib/core/transport.ts";
+import { toolCallFrom, toolResultFrom } from "$lib/core/types/agent.ts";
+import { decode, decodeList } from "$lib/core/types/common.ts";
+import { contextFrom, type RunPrompt } from "$lib/core/types/events.ts";
 import {
 	bootstrapFrom,
 	type CreateSession,
@@ -27,7 +17,17 @@ import {
 	type TurnsPage,
 	turnsPageFrom,
 	type UpdateSession,
-} from "../types/session.ts";
+} from "$lib/core/types/session.ts";
+import { ContextSnapshotSchema } from "$lib/gen/console/v1/event_pb";
+import { ToolCallSchema, ToolResultSchema } from "$lib/gen/console/v1/message_pb";
+import {
+	SessionBootstrapResponseSchema,
+	SessionFileChangeDiffSchema,
+	SessionFileChangeSchema,
+	SessionHeaderSchema,
+	SessionListItemSchema,
+	SessionMessagesPageSchema,
+} from "$lib/gen/console/v1/session_pb";
 
 const LAUNCH_ATTEMPTS = 4;
 

@@ -1,4 +1,4 @@
-import { utf8Length } from "../text.ts";
+import { utf8Length } from "$lib/shared/text.ts";
 
 const MAX_LINES = 25;
 const MAX_BYTES = 4 * 1024;

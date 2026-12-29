@@ -1,6 +1,6 @@
-import { type LiveStream, liveStream, PING_HEADERS, readSse } from "../sse.ts";
-import type { Transport } from "../transport.ts";
-import { type BusFrame, busFrameFrom } from "../types/events.ts";
+import { type LiveStream, liveStream, PING_HEADERS, readSse } from "$lib/core/sse.ts";
+import type { Transport } from "$lib/core/transport.ts";
+import { type BusFrame, busFrameFrom } from "$lib/core/types/events.ts";
 
 /** The server-wide stream of changes: one connection carries every write. */
 export class EventsService {

@@ -1,9 +1,9 @@
 import { expect, test } from "vitest";
+import { decode, decodeList } from "$lib/core/types/common.ts";
 import {
 	AssistFileSearchResponseSchema,
 	SlashCommandInfoSchema,
-} from "../src/lib/gen/console/v1/assist_pb";
-import { decode, decodeList } from "../src/lib/core/types/common.ts";
+} from "$lib/gen/console/v1/assist_pb";
 import { fixture } from "./fixture.ts";
 
 test("decodes the golden command list", () => {

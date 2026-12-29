@@ -1,4 +1,4 @@
-import type { ProjectInfo } from "../../gen/console/v1/project_pb";
+import type { ProjectInfo } from "$lib/gen/console/v1/project_pb";
 
 export type Project = {
 	id: string;

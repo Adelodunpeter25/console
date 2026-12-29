@@ -1,15 +1,15 @@
-import type { AssistService, FileMatch, SlashCommand } from "../core/services/assist.ts";
-import type { ModelInfo, ProviderInfo } from "../core/types/model.ts";
-import type { SessionListItem } from "../core/types/session.ts";
+import type { AssistService, FileMatch, SlashCommand } from "$lib/core/services/assist.ts";
+import type { ModelInfo, ProviderInfo } from "$lib/core/types/model.ts";
+import type { SessionListItem } from "$lib/core/types/session.ts";
 import {
 	type Chip,
 	chatChip,
 	fileChip,
 	modelChip,
 	skillChip,
-} from "../shared/composer/mentions.ts";
-import { type ComposerTrigger, detectTrigger, slugifyTitle } from "../shared/composer/trigger.ts";
-import { baseName } from "../shared/path.ts";
+} from "$lib/shared/composer/mentions.ts";
+import { type ComposerTrigger, detectTrigger, slugifyTitle } from "$lib/shared/composer/trigger.ts";
+import { baseName } from "$lib/shared/path.ts";
 
 const MAX_ITEMS = 80;
 

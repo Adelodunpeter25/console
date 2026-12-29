@@ -1,9 +1,9 @@
-import { sleep } from "../core/abort.ts";
-import type { ServerClient } from "../core/client.ts";
-import { errorText, NetworkError } from "../core/errors.ts";
-import { type Readable, Store } from "../core/store.ts";
-import { type ImageAttachment, resolveDisplay } from "../core/types/agent.ts";
-import type { ContextUsage, RunEvent, RunPrompt } from "../core/types/events.ts";
+import { sleep } from "$lib/core/abort.ts";
+import type { ServerClient } from "$lib/core/client.ts";
+import { errorText, NetworkError } from "$lib/core/errors.ts";
+import { type Readable, Store } from "$lib/core/store.ts";
+import { type ImageAttachment, resolveDisplay } from "$lib/core/types/agent.ts";
+import type { ContextUsage, RunEvent, RunPrompt } from "$lib/core/types/events.ts";
 import {
 	type BackgroundWork,
 	type FileChange,
@@ -12,8 +12,8 @@ import {
 	type SessionBootstrap,
 	type SessionHeader,
 	type TurnsPage,
-} from "../core/types/session.ts";
-import { type ChangeSummary, changeSummary } from "../shared/change-summary.ts";
+} from "$lib/core/types/session.ts";
+import { type ChangeSummary, changeSummary } from "$lib/shared/change-summary.ts";
 import { Autocomplete } from "./autocomplete.ts";
 import type { Catalog } from "./catalog.ts";
 import { ChatSettings } from "./chat-settings.ts";

@@ -1,12 +1,12 @@
 import { type JsonValue, toJson } from "@bufbuild/protobuf";
+import type { Transport } from "$lib/core/transport.ts";
+import { decode } from "$lib/core/types/common.ts";
+import { type Draft, draftFrom, draftToWire } from "$lib/core/types/draft.ts";
 import {
 	ChatDraftSchema,
 	ListDraftsResponseSchema,
 	PutDraftResponseSchema,
-} from "../../gen/console/v1/draft_pb";
-import type { Transport } from "../transport.ts";
-import { decode } from "../types/common.ts";
-import { type Draft, draftFrom, draftToWire } from "../types/draft.ts";
+} from "$lib/gen/console/v1/draft_pb";
 
 /** Unsent prompts, shared by every device on the server. */
 export class DraftService {

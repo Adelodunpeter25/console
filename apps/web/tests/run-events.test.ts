@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { runEventFrom } from "../src/lib/core/types/events.ts";
+import { runEventFrom } from "$lib/core/types/events.ts";
 import { fixture } from "./fixture.ts";
 
 const decode = (name: string) => runEventFrom(JSON.stringify(fixture(`event/${name}`)));

@@ -1,11 +1,11 @@
-import { QueuedPromptSchema } from "../../gen/console/v1/session_pb";
-import { type LiveStream, liveStream, PING_HEADERS, readSse } from "../sse.ts";
-import { StepText, TEXT_ONCE_HEADERS } from "../step-text.ts";
-import type { RequestOptions, Transport } from "../transport.ts";
-import type { ImageAttachment } from "../types/agent.ts";
-import { decode } from "../types/common.ts";
-import { type RunEvent, type RunPrompt, runEventFrom } from "../types/events.ts";
-import { type BackgroundWork, queuedPromptFrom } from "../types/session.ts";
+import { type LiveStream, liveStream, PING_HEADERS, readSse } from "$lib/core/sse.ts";
+import { StepText, TEXT_ONCE_HEADERS } from "$lib/core/step-text.ts";
+import type { RequestOptions, Transport } from "$lib/core/transport.ts";
+import type { ImageAttachment } from "$lib/core/types/agent.ts";
+import { decode } from "$lib/core/types/common.ts";
+import { type RunEvent, type RunPrompt, runEventFrom } from "$lib/core/types/events.ts";
+import { type BackgroundWork, queuedPromptFrom } from "$lib/core/types/session.ts";
+import { QueuedPromptSchema } from "$lib/gen/console/v1/session_pb";
 
 /** One run event with the sequence to resume after it. */
 export type RunFrame = { seq?: number; event: RunEvent };

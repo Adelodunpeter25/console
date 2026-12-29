@@ -1,10 +1,10 @@
-import { errorText } from "../core/errors.ts";
-import type { DraftService } from "../core/services/drafts.ts";
-import type { RunService } from "../core/services/run.ts";
-import { type Readable, Store } from "../core/store.ts";
-import type { BrowserAnnotation, ImageAttachment } from "../core/types/agent.ts";
-import type { Draft, DraftComment } from "../core/types/draft.ts";
-import { formatFileComment } from "../shared/composer/file-comments.ts";
+import { errorText } from "$lib/core/errors.ts";
+import type { DraftService } from "$lib/core/services/drafts.ts";
+import type { RunService } from "$lib/core/services/run.ts";
+import { type Readable, Store } from "$lib/core/store.ts";
+import type { BrowserAnnotation, ImageAttachment } from "$lib/core/types/agent.ts";
+import type { Draft, DraftComment } from "$lib/core/types/draft.ts";
+import { formatFileComment } from "$lib/shared/composer/file-comments.ts";
 import {
 	adjustMentions,
 	type Chip,
@@ -14,9 +14,9 @@ import {
 	type MentionStatus,
 	mentionsFromContextFiles,
 	reconcileMentions,
-} from "../shared/composer/mentions.ts";
-import { isLargePaste, pasteLines } from "../shared/composer/paste.ts";
-import { charAt, charBefore, isSpace } from "../shared/text.ts";
+} from "$lib/shared/composer/mentions.ts";
+import { isLargePaste, pasteLines } from "$lib/shared/composer/paste.ts";
+import { charAt, charBefore, isSpace } from "$lib/shared/text.ts";
 
 const PUSH_DELAY_MS = 500;
 const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;

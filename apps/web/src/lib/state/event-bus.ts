@@ -1,8 +1,8 @@
-import { Pause } from "../core/abort.ts";
-import type { EventsService } from "../core/services/events.ts";
-import type { BusEvent } from "../core/types/events.ts";
-import { advanceCursor } from "../shared/cursors.ts";
-import { acceptVersion } from "../shared/realtime.ts";
+import { Pause } from "$lib/core/abort.ts";
+import type { EventsService } from "$lib/core/services/events.ts";
+import type { BusEvent } from "$lib/core/types/events.ts";
+import { advanceCursor } from "$lib/shared/cursors.ts";
+import { acceptVersion } from "$lib/shared/realtime.ts";
 
 const RETRY_MS = 250;
 const RETRY_MAX_MS = 10_000;

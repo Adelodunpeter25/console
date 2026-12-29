@@ -1,18 +1,18 @@
-import type { ServerClient } from "../core/client.ts";
-import type { Connections } from "../core/connections.ts";
-import { errorText } from "../core/errors.ts";
-import { type Readable, Store } from "../core/store.ts";
-import { decode } from "../core/types/common.ts";
-import type { BusEvent, RunPrompt } from "../core/types/events.ts";
-import { type Notification, notificationFrom } from "../core/types/notification.ts";
+import type { ServerClient } from "$lib/core/client.ts";
+import type { Connections } from "$lib/core/connections.ts";
+import { errorText } from "$lib/core/errors.ts";
+import { type Readable, Store } from "$lib/core/store.ts";
+import { decode } from "$lib/core/types/common.ts";
+import type { BusEvent, RunPrompt } from "$lib/core/types/events.ts";
+import { type Notification, notificationFrom } from "$lib/core/types/notification.ts";
 import {
 	type CreateSession,
 	type SessionHeader,
 	sessionHeaderFrom,
-} from "../core/types/session.ts";
-import { SessionHeaderSchema } from "../gen/console/v1/session_pb";
-import { earliestCursor } from "../shared/cursors.ts";
-import { isOwnOrigin, messageSessionId } from "../shared/realtime.ts";
+} from "$lib/core/types/session.ts";
+import { SessionHeaderSchema } from "$lib/gen/console/v1/session_pb";
+import { earliestCursor } from "$lib/shared/cursors.ts";
+import { isOwnOrigin, messageSessionId } from "$lib/shared/realtime.ts";
 import { Catalog } from "./catalog.ts";
 import { ChatController } from "./chat.ts";
 import { coalesce } from "./coalesce.ts";

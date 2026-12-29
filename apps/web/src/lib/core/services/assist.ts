@@ -1,9 +1,9 @@
+import type { Transport } from "$lib/core/transport.ts";
+import { decode, decodeList } from "$lib/core/types/common.ts";
 import {
 	AssistFileSearchResponseSchema,
 	SlashCommandInfoSchema,
-} from "../../gen/console/v1/assist_pb";
-import type { Transport } from "../transport.ts";
-import { decode, decodeList } from "../types/common.ts";
+} from "$lib/gen/console/v1/assist_pb";
 
 export type SlashCommand = { name: string; description: string; builtin: boolean };
 

@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { notificationFrom } from "../src/lib/core/types/notification.ts";
+import { notificationFrom } from "$lib/core/types/notification.ts";
 import { fixture } from "./fixture.ts";
 
 const decode = (name: string) => notificationFrom(JSON.stringify(fixture(`notification/${name}`)));

@@ -1,4 +1,4 @@
-import { baseName } from "../path.ts";
+import { baseName } from "$lib/shared/path.ts";
 import {
 	type ComposerMention,
 	chatChip,

@@ -1,16 +1,16 @@
-import { errorText } from "../core/errors.ts";
-import type { SessionService } from "../core/services/session.ts";
-import { type Readable, Store } from "../core/store.ts";
+import { errorText } from "$lib/core/errors.ts";
+import type { SessionService } from "$lib/core/services/session.ts";
+import { type Readable, Store } from "$lib/core/store.ts";
 import type {
 	AssistantMessage,
 	AssistantPart,
 	ToolCall,
 	ToolResult,
 	UserMessage,
-} from "../core/types/agent.ts";
-import type { ActivityEvent, RunStatus, Turn, TurnRun } from "../core/types/chat.ts";
-import type { ToolCallPreview } from "../core/types/events.ts";
-import type { FileChange, TurnsPage } from "../core/types/session.ts";
+} from "$lib/core/types/agent.ts";
+import type { ActivityEvent, RunStatus, Turn, TurnRun } from "$lib/core/types/chat.ts";
+import type { ToolCallPreview } from "$lib/core/types/events.ts";
+import type { FileChange, TurnsPage } from "$lib/core/types/session.ts";
 
 const OLDER_PAGE_TURNS = 10;
 /** After a failed page, wait before the next try, so scrolling does not hammer a server that is down. */

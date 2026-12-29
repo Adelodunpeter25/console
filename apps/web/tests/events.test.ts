@@ -1,6 +1,6 @@
 import { fromJson } from "@bufbuild/protobuf";
 import { expect, test } from "vitest";
-import { BusEventSchema, BusResetSchema } from "../src/lib/gen/console/v1/bus_pb";
+import { BusEventSchema, BusResetSchema } from "$lib/gen/console/v1/bus_pb";
 import { fixture } from "./fixture.ts";
 
 test("decodes the golden bus event", () => {

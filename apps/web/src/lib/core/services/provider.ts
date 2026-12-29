@@ -1,17 +1,17 @@
-import {
-	ProviderCatalogEntrySchema,
-	ProviderModelsResponseSchema,
-} from "../../gen/console/v1/catalog_pb";
-import { ListFavoritesResponseSchema } from "../../gen/console/v1/favorites_pb";
-import type { Transport } from "../transport.ts";
-import { decode, decodeList } from "../types/common.ts";
+import type { Transport } from "$lib/core/transport.ts";
+import { decode, decodeList } from "$lib/core/types/common.ts";
 import {
 	type ModelInfo,
 	modelFrom,
 	type ProviderInfo,
 	providerFrom,
 	type SelectedModel,
-} from "../types/model.ts";
+} from "$lib/core/types/model.ts";
+import {
+	ProviderCatalogEntrySchema,
+	ProviderModelsResponseSchema,
+} from "$lib/gen/console/v1/catalog_pb";
+import { ListFavoritesResponseSchema } from "$lib/gen/console/v1/favorites_pb";
 
 export class ProviderService {
 	readonly #http: Transport;

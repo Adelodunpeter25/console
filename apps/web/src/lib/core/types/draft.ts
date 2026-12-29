@@ -1,7 +1,7 @@
 import { create } from "@bufbuild/protobuf";
-import { type ChatDraft as WireDraft, ChatDraftSchema } from "../../gen/console/v1/draft_pb";
-import type { ComposerMention } from "../../shared/composer/mentions.ts";
-import { byteToIndex, indexToByte } from "../../shared/text.ts";
+import { type ChatDraft as WireDraft, ChatDraftSchema } from "$lib/gen/console/v1/draft_pb";
+import type { ComposerMention } from "$lib/shared/composer/mentions.ts";
+import { byteToIndex, indexToByte } from "$lib/shared/text.ts";
 
 export type DraftComment = {
 	id: string;

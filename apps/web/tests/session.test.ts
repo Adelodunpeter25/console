@@ -1,12 +1,12 @@
 import { expect, test } from "vitest";
-import { decode, decodeList } from "../src/lib/core/types/common.ts";
-import { bootstrapFrom, fileChangeFrom, sessionHeaderFrom } from "../src/lib/core/types/session.ts";
+import { decode, decodeList } from "$lib/core/types/common.ts";
+import { bootstrapFrom, fileChangeFrom, sessionHeaderFrom } from "$lib/core/types/session.ts";
 import {
 	SessionBootstrapResponseSchema,
 	SessionFileChangeSchema,
 	SessionHeaderSchema,
 	SessionListItemSchema,
-} from "../src/lib/gen/console/v1/session_pb";
+} from "$lib/gen/console/v1/session_pb";
 import { fixture } from "./fixture.ts";
 
 test("decodes the golden session list", () => {

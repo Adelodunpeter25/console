@@ -1,9 +1,9 @@
-import { errorText } from "../core/errors.ts";
-import type { SessionService } from "../core/services/session.ts";
-import { type Readable, Store } from "../core/store.ts";
-import { type ApprovalMode, approvalModeFrom } from "../core/types/common.ts";
-import type { SelectedModel, ThinkingLevel } from "../core/types/model.ts";
-import type { SessionHeader, UpdateSession } from "../core/types/session.ts";
+import { errorText } from "$lib/core/errors.ts";
+import type { SessionService } from "$lib/core/services/session.ts";
+import { type Readable, Store } from "$lib/core/store.ts";
+import { type ApprovalMode, approvalModeFrom } from "$lib/core/types/common.ts";
+import type { SelectedModel, ThinkingLevel } from "$lib/core/types/model.ts";
+import type { SessionHeader, UpdateSession } from "$lib/core/types/session.ts";
 import type { Catalog } from "./catalog.ts";
 
 export type ChatSettingsValue = {

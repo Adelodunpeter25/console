@@ -6,13 +6,13 @@ import {
 	deviceIdOf,
 	type KeyValueStorage,
 	userMessage,
-} from "../core/account.ts";
-import type { ServerClient } from "../core/client.ts";
-import { Connections, type ServerEntry } from "../core/connections.ts";
-import { isSignedOutError } from "../core/errors.ts";
-import { ServerTokens } from "../core/server-token.ts";
-import { type Readable, Store } from "../core/store.ts";
-import { browserName } from "../shared/browser-name.ts";
+} from "$lib/core/account.ts";
+import type { ServerClient } from "$lib/core/client.ts";
+import { Connections, type ServerEntry } from "$lib/core/connections.ts";
+import { isSignedOutError } from "$lib/core/errors.ts";
+import { ServerTokens } from "$lib/core/server-token.ts";
+import { type Readable, Store } from "$lib/core/store.ts";
+import { browserName } from "$lib/shared/browser-name.ts";
 import { coalesce } from "./coalesce.ts";
 import { ServerHandle } from "./server.ts";
 

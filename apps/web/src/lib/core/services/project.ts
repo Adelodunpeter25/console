@@ -1,7 +1,7 @@
-import { ProjectInfoSchema } from "../../gen/console/v1/project_pb";
-import type { Transport } from "../transport.ts";
-import { decodeList } from "../types/common.ts";
-import { type Project, projectFrom } from "../types/project.ts";
+import type { Transport } from "$lib/core/transport.ts";
+import { decodeList } from "$lib/core/types/common.ts";
+import { type Project, projectFrom } from "$lib/core/types/project.ts";
+import { ProjectInfoSchema } from "$lib/gen/console/v1/project_pb";
 
 export class ProjectService {
 	readonly #http: Transport;

@@ -1,24 +1,24 @@
-import { BusEventSchema, BusResetSchema } from "../../gen/console/v1/bus_pb";
+import { BusEventSchema, BusResetSchema } from "$lib/gen/console/v1/bus_pb";
 import {
 	AskQuestionRequestSchema,
 	type ContextSnapshot as WireContext,
 	ContextSnapshotSchema,
 	ErrorPayloadSchema,
 	ModelStreamPartSchema,
-} from "../../gen/console/v1/event_pb";
+} from "$lib/gen/console/v1/event_pb";
 import {
 	AgentAssistantMessageSchema,
 	AgentUserMessageSchema,
 	ToolCallSchema,
 	ToolResultSchema,
-} from "../../gen/console/v1/message_pb";
+} from "$lib/gen/console/v1/message_pb";
 import {
 	BackgroundWorkSchema,
 	QueuedPromptSchema,
 	SubagentActivityEventSchema,
 	SubagentEndEventSchema,
 	SubagentStartEventSchema,
-} from "../../gen/console/v1/session_pb";
+} from "$lib/gen/console/v1/session_pb";
 import {
 	type AssistantMessage,
 	assistantMessageFrom,

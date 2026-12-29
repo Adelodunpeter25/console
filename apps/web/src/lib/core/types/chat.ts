@@ -1,9 +1,9 @@
-import { toMillis } from "../../shared/time.ts";
 import {
 	type RunActivityEvent,
 	RunStatus as WireRunStatus,
 	type TranscriptTurn,
-} from "../../gen/console/v1/message_pb";
+} from "$lib/gen/console/v1/message_pb";
+import { toMillis } from "$lib/shared/time.ts";
 import {
 	type AssistantMessage,
 	assistantMessageFrom,

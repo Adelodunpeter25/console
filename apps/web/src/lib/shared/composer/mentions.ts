@@ -1,5 +1,5 @@
-import { baseName } from "../path.ts";
-import { charAt, charBefore, isSpace } from "../text.ts";
+import { baseName } from "$lib/shared/path.ts";
+import { charAt, charBefore, isSpace } from "$lib/shared/text.ts";
 
 /** A chip over `text.slice(start, end)`, which always equals `label`. */
 export type ComposerMention = {

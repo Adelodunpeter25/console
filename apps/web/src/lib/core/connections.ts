@@ -1,4 +1,4 @@
-import { confirmedOffline } from "../shared/realtime.ts";
+import { confirmedOffline } from "$lib/shared/realtime.ts";
 import type { AccountServer } from "./account.ts";
 import { ServerClient } from "./client.ts";
 import { classifyFailure } from "./errors.ts";

@@ -1,7 +1,3 @@
-import { resolveBubble } from "../../shared/composer/bubble.ts";
-import { splitFileComments } from "../../shared/composer/file-comments.ts";
-import { byteToIndex } from "../../shared/text.ts";
-import { toMillis } from "../../shared/time.ts";
 import type {
 	BrowserAnnotation as WireAnnotation,
 	AgentAssistantMessage as WireAssistant,
@@ -9,7 +5,11 @@ import type {
 	ToolCall as WireToolCall,
 	ToolResult as WireToolResult,
 	AgentUserMessage as WireUser,
-} from "../../gen/console/v1/message_pb";
+} from "$lib/gen/console/v1/message_pb";
+import { resolveBubble } from "$lib/shared/composer/bubble.ts";
+import { splitFileComments } from "$lib/shared/composer/file-comments.ts";
+import { byteToIndex } from "$lib/shared/text.ts";
+import { toMillis } from "$lib/shared/time.ts";
 import { jsonBytes } from "./common.ts";
 
 /** Bits of `kindFlags`, matching the server's tool classification. */

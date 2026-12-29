@@ -1,4 +1,4 @@
-import type { Model, ProviderCatalogEntry } from "../../gen/console/v1/catalog_pb";
+import type { Model, ProviderCatalogEntry } from "$lib/gen/console/v1/catalog_pb";
 
 const LEVELS = ["none", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
 

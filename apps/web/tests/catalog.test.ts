@@ -1,10 +1,10 @@
 import { expect, test } from "vitest";
+import { decode, decodeList } from "$lib/core/types/common.ts";
+import { modelFrom, providerFrom } from "$lib/core/types/model.ts";
 import {
 	ProviderCatalogEntrySchema,
 	ProviderModelsResponseSchema,
-} from "../src/lib/gen/console/v1/catalog_pb";
-import { decode, decodeList } from "../src/lib/core/types/common.ts";
-import { modelFrom, providerFrom } from "../src/lib/core/types/model.ts";
+} from "$lib/gen/console/v1/catalog_pb";
 import { fixture } from "./fixture.ts";
 
 test("decodes the golden provider catalog", () => {

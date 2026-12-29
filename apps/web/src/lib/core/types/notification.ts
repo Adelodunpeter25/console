@@ -1,7 +1,7 @@
 import {
 	type NotificationEvent,
 	NotificationEventSchema,
-} from "../../gen/console/v1/notification_pb";
+} from "$lib/gen/console/v1/notification_pb";
 import { decode } from "./common.ts";
 
 /** Something to tell the user about a chat, from the event bus. */

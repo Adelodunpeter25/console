@@ -1,4 +1,4 @@
-import { exactInteger } from "../shared/exact-integer.ts";
+import { exactInteger } from "$lib/shared/exact-integer.ts";
 import { IdleTimer } from "./abort.ts";
 import { HttpError, isAbort, NetworkError } from "./errors.ts";
 

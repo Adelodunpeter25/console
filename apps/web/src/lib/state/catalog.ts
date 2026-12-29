@@ -1,7 +1,7 @@
-import { sleep } from "../core/abort.ts";
-import type { ProviderService } from "../core/services/provider.ts";
-import { type Readable, Store } from "../core/store.ts";
-import type { ModelInfo, ProviderInfo, SelectedModel } from "../core/types/model.ts";
+import { sleep } from "$lib/core/abort.ts";
+import type { ProviderService } from "$lib/core/services/provider.ts";
+import { type Readable, Store } from "$lib/core/store.ts";
+import type { ModelInfo, ProviderInfo, SelectedModel } from "$lib/core/types/model.ts";
 import { coalesce } from "./coalesce.ts";
 
 const LOAD_ATTEMPTS = 3;

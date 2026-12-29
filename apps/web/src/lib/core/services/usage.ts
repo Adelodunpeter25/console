@@ -1,7 +1,7 @@
-import { UsageReportSchema } from "../../gen/console/v1/usage_pb";
-import type { Transport } from "../transport.ts";
-import { decode } from "../types/common.ts";
-import { type UsageReport, usageReportFrom } from "../types/usage.ts";
+import type { Transport } from "$lib/core/transport.ts";
+import { decode } from "$lib/core/types/common.ts";
+import { type UsageReport, usageReportFrom } from "$lib/core/types/usage.ts";
+import { UsageReportSchema } from "$lib/gen/console/v1/usage_pb";
 
 /** Quota reports of the provider accounts on the server. */
 export class UsageService {

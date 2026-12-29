@@ -1,8 +1,8 @@
 import { toJson } from "@bufbuild/protobuf";
 import { expect, test } from "vitest";
-import { ChatDraftSchema, PutDraftResponseSchema } from "../src/lib/gen/console/v1/draft_pb";
-import { decode } from "../src/lib/core/types/common.ts";
-import { draftFrom, draftToWire } from "../src/lib/core/types/draft.ts";
+import { decode } from "$lib/core/types/common.ts";
+import { draftFrom, draftToWire } from "$lib/core/types/draft.ts";
+import { ChatDraftSchema, PutDraftResponseSchema } from "$lib/gen/console/v1/draft_pb";
 import { fixture } from "./fixture.ts";
 
 const golden = fixture("drafts/put_response.json");

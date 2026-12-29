@@ -1,10 +1,10 @@
-import { sleep } from "../core/abort.ts";
-import { errorText, replyWasLost } from "../core/errors.ts";
-import type { RunService } from "../core/services/run.ts";
-import { type Readable, Store } from "../core/store.ts";
-import { type ImageAttachment, resolveDisplay } from "../core/types/agent.ts";
-import type { RunPrompt } from "../core/types/events.ts";
-import type { QueuedPrompt } from "../core/types/session.ts";
+import { sleep } from "$lib/core/abort.ts";
+import { errorText, replyWasLost } from "$lib/core/errors.ts";
+import type { RunService } from "$lib/core/services/run.ts";
+import { type Readable, Store } from "$lib/core/store.ts";
+import { type ImageAttachment, resolveDisplay } from "$lib/core/types/agent.ts";
+import type { RunPrompt } from "$lib/core/types/events.ts";
+import type { QueuedPrompt } from "$lib/core/types/session.ts";
 
 const QUEUE_ATTEMPTS = 4;
 

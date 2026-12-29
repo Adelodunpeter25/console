@@ -1,5 +1,5 @@
-import type { UsageReport as WireReport } from "../../gen/console/v1/usage_pb";
-import { limitTone, type UsageTone } from "../../shared/usage.ts";
+import type { UsageReport as WireReport } from "$lib/gen/console/v1/usage_pb";
+import { limitTone, type UsageTone } from "$lib/shared/usage.ts";
 import { optionalNumber } from "./common.ts";
 
 /** One quota of a provider account. */

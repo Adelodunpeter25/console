@@ -1,4 +1,4 @@
-import { charBefore, isSpace } from "../text.ts";
+import { charBefore, isSpace } from "$lib/shared/text.ts";
 
 export type TriggerKind = "slash" | "file" | "chat" | "model";
 

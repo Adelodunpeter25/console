@@ -1,4 +1,4 @@
-import type { RunEvent } from "../core/types/events.ts";
+import type { RunEvent } from "$lib/core/types/events.ts";
 
 /** A helper agent the current run started. */
 export type Subagent = {

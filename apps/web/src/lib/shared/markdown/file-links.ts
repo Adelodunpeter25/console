@@ -1,4 +1,4 @@
-import { joinPathLexical } from "../path.ts";
+import { joinPathLexical } from "$lib/shared/path.ts";
 
 /** Whether a link should open in the browser. */
 export const isHttpUrl = (link: string) => /^\s*https?:\/\//i.test(link);

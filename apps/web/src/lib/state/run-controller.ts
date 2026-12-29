@@ -1,7 +1,7 @@
-import { Pause } from "../core/abort.ts";
-import { errorText, httpStatus } from "../core/errors.ts";
-import type { RunService, RunStream } from "../core/services/run.ts";
-import type { RunEvent, RunPrompt } from "../core/types/events.ts";
+import { Pause } from "$lib/core/abort.ts";
+import { errorText, httpStatus } from "$lib/core/errors.ts";
+import type { RunService, RunStream } from "$lib/core/services/run.ts";
+import type { RunEvent, RunPrompt } from "$lib/core/types/events.ts";
 
 /** Retries for the prompt itself. A server that cannot spot a repeat gets fewer. */
 const SEND_RETRIES = 6;

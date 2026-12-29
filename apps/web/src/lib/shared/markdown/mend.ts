@@ -1,4 +1,4 @@
-import { isSpace, lines } from "../text.ts";
+import { isSpace, lines } from "$lib/shared/text.ts";
 
 /**
  * Closes hanging inline markers in a streaming markdown tail, so `**bold` does

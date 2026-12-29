@@ -1,13 +1,13 @@
-import { errorText } from "../core/errors.ts";
-import type { SessionService } from "../core/services/session.ts";
-import { derived, type Readable, Store } from "../core/store.ts";
-import type { Project } from "../core/types/project.ts";
+import { errorText } from "$lib/core/errors.ts";
+import type { SessionService } from "$lib/core/services/session.ts";
+import { derived, type Readable, Store } from "$lib/core/store.ts";
+import type { Project } from "$lib/core/types/project.ts";
 import {
 	isSnoozed,
 	type SessionHeader,
 	type SessionListItem,
 	sessionSortTime,
-} from "../core/types/session.ts";
+} from "$lib/core/types/session.ts";
 import {
 	groupByProject,
 	partitionSessions,
@@ -18,7 +18,7 @@ import {
 	resolveRowStatus,
 	rowActivity,
 	titleIsPending,
-} from "../shared/session-groups.ts";
+} from "$lib/shared/session-groups.ts";
 
 /** One chat in the sidebar. */
 export type SessionRow = {

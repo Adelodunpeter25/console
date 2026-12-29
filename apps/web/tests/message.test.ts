@@ -1,6 +1,6 @@
 import { fromJson } from "@bufbuild/protobuf";
 import { expect, test } from "vitest";
-import { AgentMessageSchema } from "../src/lib/gen/console/v1/message_pb";
+import { AgentMessageSchema } from "$lib/gen/console/v1/message_pb";
 import { fixture } from "./fixture.ts";
 
 const decode = (name: string) => fromJson(AgentMessageSchema, fixture(`message/${name}`)).message;
