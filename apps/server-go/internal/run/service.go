@@ -457,9 +457,10 @@ func (s *Service) Busy() bool {
 	if busy {
 		return true
 	}
-	// A prompt behind a question to the user is saved and may stay for days.
+	// A prompt behind a question to the user, or held by Stop all, is saved and
+	// may stay for days.
 	for sessionID := range queued {
-		if !s.waiting(sessionID) {
+		if !s.waiting(sessionID) && !s.held(sessionID) {
 			return true
 		}
 	}
@@ -529,6 +530,9 @@ func (s *Service) StartRun(sessionID string, dto Prompt) (*Hub, error) {
 	if (dto.Source != "" || dto.Synthetic) && s.needsAnswer(sessionID) {
 		return nil, ErrActive
 	}
+	if err := s.passHold(sessionID, dto); err != nil {
+		return nil, err
+	}
 	// The send itself is the un-settle: it happens before the run starts, so
 	// the event stream that follows already reflects the chat as active.
 	s.unsettleOnSend(sessionID)
@@ -556,11 +560,15 @@ func (s *Service) StartRun(sessionID string, dto Prompt) (*Hub, error) {
 		cancel(errRunAborted)
 		return nil, ErrActive
 	}
-	// Listed before the lock is looked at again: a move that begins meanwhile
-	// either finds this run or is found here.
+	// Listed before the lock and the hold are looked at again: a move or a Stop
+	// all that begins meanwhile either finds this run or is found here.
 	s.active[sessionID] = &activeRun{runID: runID, hub: hub, cancel: cancel, done: done}
 	s.mu.Unlock()
-	if err := s.moveLock(sessionID); err != nil {
+	err = s.moveLock(sessionID)
+	if err == nil && s.held(sessionID) {
+		err = ErrActive
+	}
+	if err != nil {
 		s.mu.Lock()
 		delete(s.active, sessionID)
 		s.mu.Unlock()
@@ -590,18 +598,13 @@ func (s *Service) StartRun(sessionID string, dto Prompt) (*Hub, error) {
 // and its detached bash jobs and background/promoted subagents, but queued
 // prompts survive: each starts as its own run once the slot frees.
 func (s *Service) Abort(sessionID string) bool {
+	aborted := s.abortRun(sessionID)
+	s.stopDetached(sessionID)
+	return aborted
+}
+
+func (s *Service) abortRun(sessionID string) bool {
 	ar := s.cancelActive(sessionID, errRunAborted)
-	// Detached shells and background/promoted subagents outlive the run that
-	// started them, so cancel session-owned work even when no run is active.
-	if jobs := s.bashJobManager(); jobs != nil {
-		jobs.KillOwnedBy(sessionID)
-	}
-	if work := s.BackgroundWorkManager(); work != nil {
-		work.CancelOwnedBy(sessionID)
-	}
-	if s.remote != nil {
-		s.remote.StopChat(sessionID)
-	}
 	if ar == nil {
 		return false
 	}
@@ -615,6 +618,21 @@ func (s *Service) Abort(sessionID string) bool {
 	s.armAbortSettle(sessionID, ar)
 	slog.Info("run aborted", "session", sessionID)
 	return true
+}
+
+// stopDetached ends the shells and background/promoted subagents of a session.
+// They outlive the run that started them, so this is needed even when no run is
+// active.
+func (s *Service) stopDetached(sessionID string) {
+	if jobs := s.bashJobManager(); jobs != nil {
+		jobs.KillOwnedBy(sessionID)
+	}
+	if work := s.BackgroundWorkManager(); work != nil {
+		work.CancelOwnedBy(sessionID)
+	}
+	if s.remote != nil {
+		s.remote.StopChat(sessionID)
+	}
 }
 
 // AbortAll cancels every active run (server shutdown). It signals cancellation
@@ -690,6 +708,7 @@ func (s *Service) AnswerQuestion(sessionID, requestID string, answer tools.AskAn
 	if !s.decisions.AnswerQuestion(sessionID, requestID, answer) {
 		return s.answerSaved(sessionID, requestID, answer)
 	}
+	s.release(sessionID)
 	s.resolveDecision(sessionID)
 	s.Broadcast(sessionID, loop.Event{Kind: loop.EventQuestionResolved, Text: requestID})
 	return true

@@ -51,6 +51,27 @@ func (s *Service) execute(ctx context.Context, sessionID, runID string, first Pr
 			s.persistRunError(sessionID, turnErr)
 		}
 		next, hasNext := s.nextTurn(currentCtx, turnErr, sessionID, hub)
+		if hasNext {
+			nextCtx, nextCancel := context.WithCancelCause(context.Background())
+			s.mu.Lock()
+			if ar, ok := s.active[sessionID]; ok && ar.hub == hub {
+				ar.cancel = nextCancel
+			} else {
+				nextCancel(errRunAborted)
+			}
+			s.mu.Unlock()
+			currentCtx = nextCtx
+			// A Stop all since nextTurn looked has cancelled the turn before this one.
+			if s.held(sessionID) {
+				nextCancel(errRunAborted)
+				hasNext = false
+				if !next.Synthetic {
+					if _, err := s.stage(sessionID, next, true); err != nil {
+						slog.Warn("hold queued prompt failed", "session", sessionID, "error", err)
+					}
+				}
+			}
+		}
 		if !hasNext {
 			// Terminal frame: sessionEnd always closes the wire stream, on
 			// done and on abort alike.
@@ -119,15 +140,7 @@ func (s *Service) execute(ctx context.Context, sessionID, runID string, first Pr
 			}
 			return
 		}
-		nextCtx, nextCancel := context.WithCancelCause(context.Background())
-		s.mu.Lock()
-		if ar, ok := s.active[sessionID]; ok && ar.hub == hub {
-			ar.cancel = nextCancel
-		} else {
-			nextCancel(errRunAborted)
-		}
-		s.mu.Unlock()
-		current, currentCtx = next, nextCtx
+		current = next
 		// Answers are kept for a run that ends to wait. This one went on.
 		s.answersRead(sessionID)
 		if next.startedBy() != session.StartedByUser {
@@ -149,6 +162,10 @@ func (s *Service) nextTurn(ctx context.Context, turnErr error, sessionID string,
 		return Prompt{}, false
 	}
 	if ctx.Err() != nil && context.Cause(ctx) != errRunSteered {
+		return Prompt{}, false
+	}
+	// Stop all is about to end this run.
+	if s.held(sessionID) {
 		return Prompt{}, false
 	}
 	staged, ok := s.takeStaged(sessionID)

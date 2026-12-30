@@ -39,7 +39,7 @@ func (s *Service) askAndKeep(sessionID, kind string, hub *Hub, ask tools.AskHand
 			s.saveAnswer(sessionID, req.RequestID, answer)
 		case errors.Is(err, errQuestionTimeout) && s.endToWait(sessionID, hub):
 			err = errors.New("the user has not answered yet, so this run ends here; their answer starts the next one")
-		case errors.Is(context.Cause(ctx), errRunWaiting), s.closing.Load():
+		case hub.endsToWait.Load(), s.closing.Load():
 		default:
 			if err := s.sessions.DeleteQuestion(sessionID, req.RequestID); err != nil {
 				slog.Warn("delete question failed", "session", sessionID, "error", err)
@@ -57,6 +57,7 @@ func (s *Service) endToWait(sessionID string, hub *Hub) bool {
 		s.mu.Unlock()
 		return false
 	}
+	hub.endsToWait.Store(true)
 	ar.cancel(errRunWaiting)
 	s.mu.Unlock()
 	s.armAbortSettle(sessionID, ar)
@@ -92,6 +93,7 @@ func (s *Service) answerSaved(sessionID, requestID string, answer tools.AskAnswe
 		if !s.saveAnswer(sessionID, requestID, answer) {
 			return false
 		}
+		s.release(sessionID)
 		s.wakeIfIdle(sessionID)
 		return true
 	}
@@ -133,6 +135,9 @@ func (s *Service) needsAnswer(sessionID string) bool {
 // answerFromQueue starts the user's oldest queued message in a waiting session.
 // Any message from them counts as their answer; the rest of the queue waits.
 func (s *Service) answerFromQueue(sessionID string) (bool, error) {
+	if s.held(sessionID) {
+		return false, nil
+	}
 	queue, err := s.sessions.ListQueuedPrompts(sessionID)
 	if err != nil {
 		return false, err

@@ -52,7 +52,9 @@ func InitGlobalDB(db *sql.DB) error {
 			temporary INTEGER NOT NULL DEFAULT 0,
 			conductor INTEGER NOT NULL DEFAULT 0,
 			-- Turns that reports started since the user's last message.
-			auto_wakes INTEGER NOT NULL DEFAULT 0
+			auto_wakes INTEGER NOT NULL DEFAULT 0,
+			-- Set by Stop all: nothing starts here until someone writes in the chat.
+			held INTEGER NOT NULL DEFAULT 0
 		);
 
 		CREATE INDEX IF NOT EXISTS idx_sessions_cwd ON sessions(cwd);
@@ -325,6 +327,7 @@ func InitGlobalDB(db *sql.DB) error {
 		"temporary INTEGER NOT NULL DEFAULT 0",
 		"conductor INTEGER NOT NULL DEFAULT 0",
 		"auto_wakes INTEGER NOT NULL DEFAULT 0",
+		"held INTEGER NOT NULL DEFAULT 0",
 	} {
 		name, _, _ := strings.Cut(col, " ")
 		var count int

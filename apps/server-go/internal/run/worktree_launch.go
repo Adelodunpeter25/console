@@ -1,11 +1,13 @@
 package run
 
 import (
+	"errors"
 	"log/slog"
 	"strings"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/session"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/types"
 )
 
@@ -50,11 +52,17 @@ func (s *Service) startLaunched(launch services.SessionLaunch) {
 			ModelID: launch.Prompt.ModelID, Provider: launch.Prompt.Provider,
 			ApprovalMode: launch.Prompt.ApprovalMode, Thinking: launch.Prompt.Thinking,
 			Source: launch.Prompt.Source, SourceProvider: launch.Prompt.SourceProvider, SenderSessionID: launch.Prompt.SenderSessionID,
+			// It was sent before the folder was made, so it does not end a Stop all.
+			queuedIn: launch.SessionID,
 		}
 		for _, a := range launch.Prompt.Attachments {
 			prompt.Attachments = append(prompt.Attachments, Attachment{Data: a.Data, MimeType: a.MimeType})
 		}
-		if _, err := s.StartRun(launch.SessionID, prompt); err != nil {
+		_, err := s.StartRun(launch.SessionID, prompt)
+		if errors.Is(err, ErrActive) && session.ConductorEnabled() {
+			_, err = s.stage(launch.SessionID, prompt, true)
+		}
+		if err != nil {
 			s.launchFailed(launch.SessionID, err.Error())
 			return
 		}

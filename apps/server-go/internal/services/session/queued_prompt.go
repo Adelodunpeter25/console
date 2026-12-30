@@ -193,7 +193,8 @@ func (s *Service) PopQueuedPrompt(sessionID string) (*types.QueuedPrompt, error)
 	if err != nil || first == nil {
 		return nil, err
 	}
-	if _, err := s.DeleteQueuedPrompt(sessionID, first.ID); err != nil {
+	// Someone else may have taken it meanwhile.
+	if taken, err := s.DeleteQueuedPrompt(sessionID, first.ID); err != nil || !taken {
 		return nil, err
 	}
 	return first, nil

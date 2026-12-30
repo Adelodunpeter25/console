@@ -56,4 +56,44 @@ func RegisterConductorRoutes(app *fiber.App, projects *projectssvc.ProjectServic
 		}
 		return c.JSON(fiber.Map{"success": true, "data": json.RawMessage(raw)})
 	}))
+
+	// GET /api/sessions/:id/children — the sessions below this one at every level,
+	// oldest first, with where each stands.
+	app.Get("/api/sessions/:id/children", conductorOnly(func(c fiber.Ctx) error {
+		id := c.Params("id")
+		if !runs.SessionExists(id) {
+			return sessionError(c, fiber.StatusNotFound, "Session not found.")
+		}
+		children, err := sessions.Children(id)
+		if err != nil {
+			return sessionError(c, fiber.StatusInternalServerError, err.Error())
+		}
+		out := make([]fiber.Map, 0, len(children))
+		for _, child := range children {
+			active := runs.IsActive(child.ID)
+			raw, err := protoMarshal.Marshal(sessionListItemToProto(child.SessionHeader, active))
+			if err != nil {
+				return sessionError(c, fiber.StatusInternalServerError, "encode failed")
+			}
+			out = append(out, fiber.Map{
+				"session": json.RawMessage(raw), "state": child.RunState(active), "lastReport": child.LastReport,
+				"tokens": fiber.Map{"input": child.Input, "output": child.Output},
+			})
+		}
+		return c.JSON(fiber.Map{"success": true, "data": out})
+	}))
+
+	// POST /api/sessions/:id/stop-all — stop this session and every session below
+	// it. None of them starts again until someone writes there.
+	app.Post("/api/sessions/:id/stop-all", conductorOnly(func(c fiber.Ctx) error {
+		id := c.Params("id")
+		stopped, err := runs.StopAll(id)
+		if errors.Is(err, run.ErrNoSession) {
+			return sessionError(c, fiber.StatusNotFound, "Session not found.")
+		}
+		if err != nil {
+			return sessionError(c, fiber.StatusInternalServerError, err.Error())
+		}
+		return c.JSON(fiber.Map{"success": true, "data": fiber.Map{"sessionId": id, "stopped": stopped}})
+	}))
 }

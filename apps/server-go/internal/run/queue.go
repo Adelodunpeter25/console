@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/loop"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/session"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/types"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/utils"
@@ -18,10 +19,17 @@ import (
 // prompts run oldest first as each turn settles. Returns ErrNoSession when
 // the session does not exist.
 func (s *Service) QueuePrompt(sessionID string, dto Prompt) (*types.QueuedPrompt, error) {
-	queued, err := s.stage(sessionID, dto, false)
-	if err == nil && dto.Source == "" && s.waiting(sessionID) {
+	queued, released, err := s.stageAndRelease(sessionID, dto, false)
+	switch {
+	case err != nil:
+	case dto.Source == "" && s.waiting(sessionID):
 		if _, err := s.answerFromQueue(sessionID); err != nil {
 			slog.Warn("start queued answer failed", "session", sessionID, "error", err)
+		}
+	case released && services.WorktreeLaunches.Get(sessionID) == nil:
+		// Nothing else would start it. A launch does so once its folder is there.
+		if _, err := s.startStagedIfIdle(sessionID); err != nil {
+			slog.Warn("start held prompt failed", "session", sessionID, "error", err)
 		}
 	}
 	return queued, err
@@ -30,15 +38,21 @@ func (s *Service) QueuePrompt(sessionID string, dto Prompt) (*types.QueuedPrompt
 // stage queues dto at the back, or at the front when it must run next.
 // Steer stages at the front.
 func (s *Service) stage(sessionID string, dto Prompt, front bool) (*types.QueuedPrompt, error) {
+	queued, _, err := s.stageAndRelease(sessionID, dto, front)
+	return queued, err
+}
+
+// stageAndRelease also reports whether the prompt ended the hold of a Stop all.
+func (s *Service) stageAndRelease(sessionID string, dto Prompt, front bool) (queued *types.QueuedPrompt, released bool, err error) {
 	if err := s.moveLock(sessionID); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	header, err := s.sessions.Header(sessionID)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if header == nil {
-		return nil, ErrNoSession
+		return nil, false, ErrNoSession
 	}
 	// A queued prompt is a send too: it unsettles (and Steer inherits this).
 	s.unsettleOnSend(sessionID)
@@ -53,6 +67,7 @@ func (s *Service) stage(sessionID string, dto Prompt, front bool) (*types.Queued
 	for _, a := range dto.Attachments {
 		qp.Attachments = append(qp.Attachments, types.QueuedAttachment{Data: a.Data, MimeType: a.MimeType})
 	}
+	released = s.held(sessionID) && s.endsHold(dto)
 	// Before the row, or a run that takes the prompt at once would miss it and
 	// leave it here for good.
 	dto.queuedIn = sessionID
@@ -72,13 +87,16 @@ func (s *Service) stage(sessionID string, dto Prompt, front bool) (*types.Queued
 	}
 	if err != nil {
 		s.takePending(qp.ID)
-		return nil, err
+		return nil, false, err
+	}
+	if released {
+		s.release(sessionID)
 	}
 	s.broadcastQueue(sessionID, false)
 	if header.Conductor && !front && dto.Source == "" && session.ConductorEnabled() {
 		s.answerWithMessage(sessionID, dto.Text)
 	}
-	return qp, nil
+	return qp, released, nil
 }
 
 // broadcastQueue tells everyone watching the run what the queue holds now.
@@ -106,9 +124,9 @@ func (s *Service) broadcastQueue(sessionID string, drained bool) {
 // startStagedIfIdle runs the next queued prompt now when no run is active and
 // reports whether it did. If the run that would drain it started meanwhile,
 // the prompt goes back in the queue. A session with a question to the user keeps
-// its queue until they answer.
+// its queue until they answer, and one that Stop all ended until they write.
 func (s *Service) startStagedIfIdle(sessionID string) (bool, error) {
-	if s.IsActive(sessionID) || s.needsAnswer(sessionID) {
+	if s.IsActive(sessionID) || s.needsAnswer(sessionID) || s.held(sessionID) {
 		return false, nil
 	}
 	staged, ok := s.takeStaged(sessionID)
@@ -226,6 +244,7 @@ func (s *Service) SteerQueued(sessionID, queueID string) (bool, error) {
 	if queued == nil || queued.ID != queueID {
 		return false, ErrQueuedNotFound
 	}
+	s.release(sessionID)
 	if !s.IsActive(sessionID) {
 		// Send-now: pop the staged row, then start it as a fresh run. The
 		// in-memory pending copy carries the fields the row does not keep
@@ -317,7 +336,7 @@ func storedToPrompt(qp *types.QueuedPrompt) Prompt {
 		Text: qp.Prompt, ContextFiles: qp.ContextFiles, Annotations: qp.Annotations,
 		ModelID: qp.ModelID, Provider: qp.Provider,
 		ApprovalMode: qp.ApprovalMode, Source: qp.Source, SourceProvider: qp.SourceProvider,
-		ClientMessageID: qp.ClientMessageID, SenderSessionID: qp.SenderSessionID,
+		ClientMessageID: qp.ClientMessageID, SenderSessionID: qp.SenderSessionID, queuedIn: qp.SessionID,
 	}
 	for _, a := range qp.Attachments {
 		out.Attachments = append(out.Attachments, Attachment{Data: a.Data, MimeType: a.MimeType})

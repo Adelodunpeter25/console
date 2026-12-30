@@ -17,6 +17,7 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/cloudauth"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/background"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/console"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/jskernel"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/remote"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/secrets"
@@ -27,6 +28,7 @@ import (
 func (s *Service) SetRemote(r *remote.Service) {
 	s.remote = r
 	s.consoleManager.SetServers(r.Servers)
+	s.consoleManager.SetServerSwitch(console.ServerSwitch{Pick: r.Pick, Use: r.SwitchTo})
 }
 
 // ForgetRemote removes what a deleted chat left on other servers.
@@ -70,6 +72,7 @@ func (s *Service) remoteContext(sessionID string, stale bool) []string {
 func (s *Service) extraSections(ctx context.Context, sessionID string) map[string]string {
 	out := map[string]string{}
 	maps.Copy(out, s.serversSection(ctx))
+	maps.Copy(out, s.familySections(sessionID))
 	if note := s.sessions.MoveNote(sessionID); note != "" {
 		out["moved"] = note
 	}

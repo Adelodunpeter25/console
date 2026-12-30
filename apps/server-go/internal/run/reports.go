@@ -76,7 +76,11 @@ func (s *Service) endChildRun(ctx context.Context, sessionID, runID string, runE
 	default:
 		summary = lastAssistantExcerpt(s.sessions, sessionID)
 	}
-	if err := s.sessions.EndChildRun(runID, state, cutReport(summary, background.SummaryLimit)); err != nil {
+	summary = cutReport(summary, background.SummaryLimit)
+	if s.remote != nil && state != session.ChildWaiting {
+		summary = strings.TrimSpace(summary + "\n" + s.remote.NotBrought(sessionID))
+	}
+	if err := s.sessions.EndChildRun(runID, state, summary); err != nil {
 		slog.Warn("record child run failed", "session", sessionID, "error", err)
 	}
 	if state == session.ChildWaiting {

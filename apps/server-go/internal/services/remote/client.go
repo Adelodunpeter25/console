@@ -617,6 +617,22 @@ func (s *Service) StopChat(chat string) {
 	}
 }
 
+// NotBrought says which servers hold changes that are not in the chat's folder,
+// for whoever reads its report.
+func (s *Service) NotBrought(chat string) string {
+	var lines []string
+	for _, l := range s.linksOf(chat) {
+		s.mu.Lock()
+		n, name := l.changed, cleanName(l.peer.Name)
+		s.mu.Unlock()
+		if n > 0 {
+			lines = append(lines, fmt.Sprintf("Still only on %q: %d file(s) it changed there are not in its folder here yet.", name, n))
+		}
+	}
+	slices.Sort(lines)
+	return strings.Join(lines, "\n")
+}
+
 // Pending says what the agent should know before its next step: what was just
 // sent, and which servers hold changes that are not in the chat's folder.
 func (s *Service) Pending(chat string) string {

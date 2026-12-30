@@ -91,7 +91,9 @@ func (s *Service) fireDueAutomations(now time.Time, failures map[string]int) {
 			continue
 		}
 		var fireErr error
-		if _, err := s.promptSessionWithSource(current.SessionID, current.Prompt, "automation", "", "", "", "", ""); err != nil {
+		if s.waitsInQueue(current.SessionID, current.Prompt) {
+			// Once is enough while the chat waits for the user.
+		} else if _, err := s.promptSessionWithSource(current.SessionID, current.Prompt, "automation", "", "", "", "", ""); err != nil {
 			if errors.As(err, new(*remote.MoveError)) {
 				// It is due again wherever the chat ends up.
 				continue

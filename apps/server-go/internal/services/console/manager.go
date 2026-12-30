@@ -28,6 +28,7 @@ type Manager struct {
 	sessions       *services.SessionService
 	projects       *projectssvc.ProjectService
 	servers        ServersFunc
+	serverSwitch   ServerSwitch
 	automations    *automations.Service
 	savedPrompts   *promptsvc.Service
 	webhooks       *webhooks.Service
@@ -186,6 +187,19 @@ func (m *Manager) serversFn() ServersFunc {
 	return m.servers
 }
 
+// SetServerSwitch attaches what points a session at another server.
+func (m *Manager) SetServerSwitch(to ServerSwitch) {
+	m.mu.Lock()
+	m.serverSwitch = to
+	m.mu.Unlock()
+}
+
+func (m *Manager) serverSwitchFn() ServerSwitch {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.serverSwitch
+}
+
 // SetSettled attaches the cleanup that follows console.session.settle.
 func (m *Manager) SetSettled(fn func(string)) {
 	m.mu.Lock()
@@ -230,6 +244,7 @@ func (m *Manager) sessionRuntime(sessionID, projectID, cwd string) (*Runtime, er
 		runtime.work = m.backgroundWork()
 		runtime.settled = m.settledFn()
 		runtime.servers = m.serversFn()
+		runtime.serverSwitch = m.serverSwitchFn()
 		runtime.automations = m.automationStore()
 		runtime.savedPrompts = m.savedPromptStore()
 		runtime.webhooks = m.webhookStore()

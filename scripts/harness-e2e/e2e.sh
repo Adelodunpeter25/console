@@ -45,7 +45,7 @@ get()  { curl -fsS -H "Authorization: Bearer $TOKEN" "$API$1"; }
 post() { curl -sS -o "$WORK/resp.json" -w '%{http_code}' -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data "${2:-{\}}" "$API$1"; }
 run_prompt() { # session prompt -> waits for the run to end
   curl -sS -N --max-time 120 -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
-    --data "$(jq -n --arg p "$2" '{prompt:$p,provider:"opencode",modelId:"fake-model",approvalMode:"full-access"}')" \
+    --data "$(jq -n --arg p "$2" --arg m "${MODE:-full-access}" '{prompt:$p,provider:"opencode",modelId:"fake-model",approvalMode:$m}')" \
     "$API/api/sessions/$1/run" >"$WORK/run.sse" 2>&1
 }
 sdb() { sqlite3 "$(find "$WORK/server" -name '*.db' -path "*$1*" | head -1)" "$2"; }
@@ -345,7 +345,52 @@ sleep 1; stop_server; wait $RP
 curl -sS "$FAKE/__ctl" -X POST --data '{"delay":0}' >/dev/null
 start_server; sleep 1
 check "cut off by a restart" "$(gdb "select state from session_child_runs where child_session_id='$KID' order by started_at desc limit 1")" interrupted
+
+echo "== conductor: its powers and stop all"
+mode_of() { gdb "select approval_mode from sessions where id='$1'"; }
+newest_child() { gdb "select id from sessions where parent_session_id='$1' order by created_at desc limit 1"; }
+CREATE_FULL='await console.session.create({prompt: "hello", approval_mode: "full-access"})'
+: > "$FAKE_LOG"
+MODE=plan-mode run_code "$COND" "$CREATE_FULL"; sleep 3
+WORKER="$(newest_child "$COND")"
+check "plan mode conductor starts a full access session" "$(mode_of "$WORKER")" full-access
+[[ "$(logged "conductor. The user talks to you")" -gt 0 ]] && ok "conductor gets its instructions" || bad "no conductor instructions"
+[[ "$(logged "Another session started this one")" -gt 0 ]] && ok "child knows who started it" || bad "child was not told who started it"
+MODE=plan-mode run_code "$COND" 'await console.session.create({prompt: "hello"})'; sleep 3
+PLANNER="$(newest_child "$COND")"
+check "with no mode named it starts in the conductor's own" "$(mode_of "$PLANNER")" plan-mode
+MODE=plan-mode run_code "$COND" "await console.session.set_approval({session_id: '$PLANNER', mode: 'full-access'})"
+check "and can be switched later" "$(mode_of "$PLANNER")" full-access
+ORDINARY="$(curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  --data "{\"title\":\"ordinary\",\"cwd\":\"$PROJ_DIR\",\"projectId\":\"$PROJECT\",\"provider\":\"opencode\",\"modelId\":\"fake-model\"}" "$API/api/sessions" | jq -r .data.id)"
+MODE=plan-mode run_code "$ORDINARY" "$CREATE_FULL"; sleep 3
+check "an ordinary plan mode chat stays capped" "$(mode_of "$(newest_child "$ORDINARY")")" plan-mode
+BEFORE="$(gdb 'select count(*) from sessions')"
+run_code "$COND" 'await console.session.create({prompt: "hello", server: "nowhere"})'
+check "a server that is not there: no session is created" "$(gdb 'select count(*) from sessions')" "$BEFORE"
+[[ "$(logged "no session was started")" -gt 0 ]] && ok "and the conductor is told why" || bad "the refusal did not reach the conductor"
+check "children route" "$(get "/api/sessions/$COND/children" | jq -r --arg s "$WORKER" '.data[] | select(.session.id==$s) | "\(.state) \(.session.parentSessionId)"')" "finished $COND"
+start_child "$WORKER"; BELOW="$(newest_child "$WORKER")"
+check "children route: second level" "$(get "/api/sessions/$COND/children" | jq -r --arg s "$BELOW" '.data[] | select(.session.id==$s) | .session.parentSessionId')" "$WORKER"
+run_prompt "$COND" "settle down"
+curl -sS "$FAKE/__ctl" -X POST --data '{"delay":20}' >/dev/null
+( run_prompt "$BELOW" "long work" ) & RP=$!
+sleep 1
+post "/api/sessions/$BELOW/queue" '{"prompt":"held one","provider":"opencode","modelId":"fake-model"}' >/dev/null
+check "stop all" "$(post "/api/sessions/$COND/stop-all")" 200
+wait $RP
+curl -sS "$FAKE/__ctl" -X POST --data '{"delay":0}' >/dev/null
+sleep 3
+check "stopped at the second level below" "$(gdb "select state from session_child_runs where child_session_id='$BELOW' order by started_at desc limit 1")" stopped
+check "its queued message is held" "$(sdb "$BELOW" 'select count(*) from session_queue')" 1
+check "nothing was woken" "$(gdb "select count(*) from sessions where status='working'")" 0
+stop_server; start_server; sleep 1
+check "still held after a restart" "$(sdb "$BELOW" 'select count(*) from session_queue')" 1
+run_prompt "$BELOW" "go on"; sleep 2
+check "writing there lets it go on" "$(sdb "$BELOW" 'select count(*) from session_queue')" 0
 feature false >/dev/null
+check "off: children route is not there" "$(curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $TOKEN" "$API/api/sessions/$COND/children")" 404
+check "off: stop all is not there" "$(post "/api/sessions/$COND/stop-all")" 404
 
 echo "== cache warming"
 stop_server

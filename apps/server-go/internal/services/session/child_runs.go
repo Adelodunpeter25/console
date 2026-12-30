@@ -125,6 +125,12 @@ func (s *Service) EndChildLaunch(childID, failure string) (string, error) {
 	return parent, s.EndChildRun(launchRunID(childID), ChildFailed, failure)
 }
 
+// StopChildLaunch records that a child was stopped while its folder was still
+// being made.
+func (s *Service) StopChildLaunch(childID string) error {
+	return s.EndChildRun(launchRunID(childID), ChildStopped, "")
+}
+
 // DropWakeRun forgets a run that woke for nothing.
 func (s *Service) DropWakeRun(runID string) error {
 	_, err := s.manager.Global().Exec(

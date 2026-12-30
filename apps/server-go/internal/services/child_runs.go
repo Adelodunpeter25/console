@@ -27,6 +27,10 @@ func (s *SessionService) EndChildLaunch(childID, failure string) (string, error)
 	return s.inner.EndChildLaunch(childID, failure)
 }
 
+func (s *SessionService) StopChildLaunch(childID string) error {
+	return s.inner.StopChildLaunch(childID)
+}
+
 func (s *SessionService) DropWakeRun(runID string) error {
 	return s.inner.DropWakeRun(runID)
 }
@@ -93,4 +97,20 @@ func (s *SessionService) DeleteQuestion(sessionID, requestID string) error {
 
 func (s *SessionService) ClearQuestions(sessionID string) error {
 	return s.inner.ClearQuestions(sessionID)
+}
+
+func (s *SessionService) Children(sessionID string) ([]session.ChildStatus, error) {
+	return s.inner.Children(sessionID)
+}
+
+func (s *SessionService) HoldFamily(sessionID string) ([]string, error) {
+	return s.inner.HoldFamily(sessionID)
+}
+
+func (s *SessionService) Held(sessionID string) (bool, error) {
+	return s.inner.Held(sessionID)
+}
+
+func (s *SessionService) ReleaseHold(sessionID string) error {
+	return s.inner.ReleaseHold(sessionID)
 }

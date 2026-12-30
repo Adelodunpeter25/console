@@ -116,6 +116,10 @@ func (r *Runtime) sessionsCreate(ctx context.Context, args map[string]any) (*jsk
 		}
 		parentID = &callingHeader.ID
 	}
+	serverName, err := optionalString(args, "server")
+	if err != nil {
+		return nil, err
+	}
 
 	// When model is omitted, inherit the calling session's model, provider,
 	// and thinking level.
@@ -133,6 +137,9 @@ func (r *Runtime) sessionsCreate(ctx context.Context, args map[string]any) (*jsk
 		if !r.modelExists(ctx, provider, model) {
 			return nil, fmt.Errorf("unknown model %q for provider %q; pass provider, or call console.models() for valid ids", model, provider)
 		}
+	}
+	if asked, _ := args["model"].(string); asked != "" && session.ConductorEnabled() && !r.modelExists(ctx, provider, model) {
+		return nil, fmt.Errorf("unknown model %q for provider %q; call console.models() for valid ids", model, provider)
 	}
 	// With no folder named, the new session works where this one does.
 	var sharedWorktree *types.SessionWorktree
@@ -161,13 +168,14 @@ func (r *Runtime) sessionsCreate(ctx context.Context, args map[string]any) (*jsk
 		}
 		cwd = project.Path
 	}
-	// A new session may never hold more authority than the run creating it.
+	// A new session may never hold more authority than the run creating it,
+	// except that a conductor in plan mode may start one with full access.
 	// An omitted mode inherits the ceiling itself.
 	var clampNote string
 	if approval == "" {
 		approval = r.ceilingOrDefault()
 	} else {
-		effective, _, note, err := clampApproval(r.ceiling, approval)
+		effective, _, note, err := clampApproval(r.childCeiling(callingHeader, nil), approval)
 		if err != nil {
 			return nil, err
 		}
@@ -215,9 +223,20 @@ func (r *Runtime) sessionsCreate(ctx context.Context, args map[string]any) (*jsk
 	if launchWorktree {
 		createSpec = nil
 	}
+	server, err := r.serverFor(ctx, serverName)
+	if err != nil {
+		return nil, err
+	}
 	header, err := r.sessions.Create(types.CreateSessionOptions{Title: "", Cwd: cwd, ProjectID: projectPtr, ModelID: model, Provider: provider, ApprovalMode: approval, ThinkingLevel: thinkingPtr, Worktree: createSpec, ResolvedWorktree: sharedWorktree, ParentSessionID: parentID})
 	if err != nil {
 		return nil, err
+	}
+	if server.ID != "" {
+		if err := r.serverSwitch.Use(header.ID, server); err != nil {
+			_, _ = r.sessions.SoftDelete(header.ID)
+			_, _ = r.sessions.PermanentDelete(header.ID)
+			return nil, fmt.Errorf("no session was started: it could not be pointed at %s: %w", server.Name, err)
+		}
 	}
 	if boxRequested || launchWorktree {
 		launch := services.LaunchPrompt{Text: prompt, ModelID: model, Provider: provider, ApprovalMode: approval, Thinking: thinking}

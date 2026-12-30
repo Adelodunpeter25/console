@@ -9,6 +9,7 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/permissions"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/jskernel"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/remote"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/session"
 )
 
 // str is shorthand for a required-or-optional string argument spec.
@@ -205,6 +206,16 @@ func consoleCatalog() []methodDef {
 		{name: "savedPrompt.delete", description: "Delete a saved prompt by id.", args: map[string]ArgSpec{
 			"id": str(true, "saved prompt id"),
 		}, handler: (*Runtime).savedPromptsDelete},
+	}
+	if session.ConductorEnabled() {
+		for i := range primaries {
+			if primaries[i].name == "session.create" {
+				primaries[i].args["server"] = str(false, "work on this other server of the user's, by name or id: the session lives here, and its commands, files, browser and simulators run there in its own copy of the project")
+			}
+		}
+		primaries = append(primaries,
+			methodDef{name: "session.children", description: "List the sessions this one started and the ones those started: state (running, waiting for the user, finished, failed, stopped, interrupted, idle), branch, last report and tokens. Reports arrive by themselves, so never poll this.", handler: (*Runtime).sessionsChildren},
+		)
 	}
 	if remote.Enabled() {
 		primaries = append(primaries,

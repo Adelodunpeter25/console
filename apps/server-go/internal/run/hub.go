@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/loop"
@@ -44,6 +45,8 @@ type Hub struct {
 	// lastAt is the last Broadcast time; the run watchdog uses it to spot
 	// turns that went silent.
 	lastAt time.Time
+	// endsToWait is set when the run ends to wait for the user's answer.
+	endsToWait atomic.Bool
 }
 
 // hubBuffer covers a few minutes of model deltas, so a client that was offline
