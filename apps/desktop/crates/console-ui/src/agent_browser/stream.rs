@@ -17,6 +17,12 @@ use crate::theme::Theme;
 
 /// How long a new frame may go undrawn before the surface counts as hidden.
 const HIDDEN_AFTER: Duration = Duration::from_secs(3);
+/// The same while the user drives. They may be in another app for a password or
+/// a sign-in code, and lose their place if the agent takes over meanwhile.
+const HIDDEN_DRIVING_AFTER: Duration = Duration::from_secs(120);
+/// How often to look whether the picture is still drawn while the user drives,
+/// since a still page sends no frames to notice it by.
+const DRIVING_CHECK: Duration = Duration::from_secs(5);
 
 /// One tab's live picture. It connects when first drawn and disconnects by
 /// itself once it is no longer drawn, so a hidden pane costs nothing.
@@ -49,6 +55,13 @@ pub struct BrowserStreamView {
     held: Option<MouseButton>,
     /// A take or hand back is sent and the server has not answered yet.
     pending: bool,
+    /// The wait is for a take. The view acts as in control meanwhile: the server
+    /// handles messages in order, so input sent after the take counts.
+    taking: bool,
+    /// Who the server last said is in control.
+    confirmed: BrowserControl,
+    /// The last copied text put on the clipboard.
+    copied: Option<Arc<str>>,
 }
 
 impl BrowserStreamView {
@@ -87,6 +100,9 @@ impl BrowserStreamView {
             focus: cx.focus_handle(),
             held: None,
             pending: false,
+            taking: false,
+            confirmed: BrowserControl::Agent,
+            copied: None,
         }
     }
 
@@ -103,8 +119,9 @@ impl BrowserStreamView {
         self.connect_error.as_deref()
     }
 
+    /// Whether to show a wait. A take shows none, since input already works.
     pub fn pending(&self) -> bool {
-        self.pending
+        self.pending && !self.taking
     }
 
     /// Shows the wait until the server answers, and gives up showing it if it never does.
@@ -115,6 +132,8 @@ impl BrowserStreamView {
             let _ = this.update(cx, |this, cx| {
                 if this.pending {
                     this.pending = false;
+                    this.taking = false;
+                    this.control = this.confirmed;
                     cx.notify();
                 }
             });
@@ -125,6 +144,8 @@ impl BrowserStreamView {
 
     pub fn take_control(&mut self, cx: &mut Context<Self>) {
         self.send(serde_json::json!({"type": "take"}));
+        self.taking = true;
+        self.control = BrowserControl::You;
         self.wait_for_answer(cx);
     }
 
@@ -132,6 +153,7 @@ impl BrowserStreamView {
     pub fn hand_back(&mut self, cx: &mut Context<Self>) {
         self.send(serde_json::json!({"type": "handback"}));
         self.held = None;
+        self.taking = false;
         self.wait_for_answer(cx);
     }
 
@@ -152,22 +174,36 @@ impl BrowserStreamView {
         }
     }
 
-    /// A place on the page as fractions of the picture, or None outside it.
-    fn at(&self, position: gpui::Point<Pixels>) -> Option<(f32, f32)> {
+    /// How large the picture is drawn for each of its own pixels.
+    fn picture_scale(&self) -> Option<f32> {
         let (width, height) = self.picture_size?;
         let pane = self.picture;
         let (pane_w, pane_h) = (f32::from(pane.size.width), f32::from(pane.size.height));
         if width <= 0.0 || height <= 0.0 || pane_w <= 0.0 || pane_h <= 0.0 {
             return None;
         }
+        Some((pane_w / width).min(pane_h / height))
+    }
+
+    /// A place on the page as fractions of the picture, beyond 0 to 1 outside it.
+    fn fractions(&self, position: gpui::Point<Pixels>) -> Option<(f32, f32)> {
+        let (width, height) = self.picture_size?;
+        let scale = self.picture_scale()?;
+        let pane = self.picture;
         // The picture is fitted inside the pane, centred.
-        let scale = (pane_w / width).min(pane_h / height);
         let (shown_w, shown_h) = (width * scale, height * scale);
-        let left = f32::from(pane.origin.x) + (pane_w - shown_w) / 2.0;
-        let top = f32::from(pane.origin.y) + (pane_h - shown_h) / 2.0;
-        let x = (f32::from(position.x) - left) / shown_w;
-        let y = (f32::from(position.y) - top) / shown_h;
-        ((0.0..=1.0).contains(&x) && (0.0..=1.0).contains(&y)).then_some((x, y))
+        let left = f32::from(pane.origin.x) + (f32::from(pane.size.width) - shown_w) / 2.0;
+        let top = f32::from(pane.origin.y) + (f32::from(pane.size.height) - shown_h) / 2.0;
+        Some((
+            (f32::from(position.x) - left) / shown_w,
+            (f32::from(position.y) - top) / shown_h,
+        ))
+    }
+
+    /// The same, or None outside the picture.
+    fn at(&self, position: gpui::Point<Pixels>) -> Option<(f32, f32)> {
+        self.fractions(position)
+            .filter(|(x, y)| (0.0..=1.0).contains(x) && (0.0..=1.0).contains(y))
     }
 
     fn mouse(
@@ -178,7 +214,15 @@ impl BrowserStreamView {
         clicks: usize,
         modifiers: Modifiers,
     ) {
-        let Some((x, y)) = self.at(event_position) else {
+        // With a button held the page must hear of it wherever the pointer went,
+        // or it stays pressed there.
+        let place = if self.held.is_some() {
+            self.fractions(event_position)
+                .map(|(x, y)| (x.clamp(0.0, 1.0), y.clamp(0.0, 1.0)))
+        } else {
+            self.at(event_position)
+        };
+        let Some((x, y)) = place else {
             return;
         };
         let mut message = serde_json::json!({
@@ -196,6 +240,9 @@ impl BrowserStreamView {
             return;
         }
         window.focus(&self.focus, cx);
+        if self.held.is_some() || self.at(event.position).is_none() {
+            return;
+        }
         self.held = Some(event.button);
         self.mouse(
             "down",
@@ -207,10 +254,9 @@ impl BrowserStreamView {
     }
 
     fn released(&mut self, event: &MouseUpEvent, _: &mut Window, _: &mut Context<Self>) {
-        if self.control != BrowserControl::You {
+        if self.control != BrowserControl::You || self.held != Some(event.button) {
             return;
         }
-        self.held = None;
         self.mouse(
             "up",
             event.position,
@@ -218,6 +264,7 @@ impl BrowserStreamView {
             event.click_count,
             event.modifiers,
         );
+        self.held = None;
     }
 
     fn moved(&mut self, event: &MouseMoveEvent) {
@@ -234,11 +281,15 @@ impl BrowserStreamView {
         let Some((x, y)) = self.at(event.position) else {
             return;
         };
+        let Some(scale) = self.picture_scale() else {
+            return;
+        };
         let delta = event.delta.pixel_delta(px(16.0));
         // The page scrolls the way a trackpad moves, so deltas pass as they are.
         self.send(serde_json::json!({
             "type": "wheel", "x": x, "y": y,
-            "dx": -f32::from(delta.x), "dy": -f32::from(delta.y),
+            // In the page's pixels, so the page keeps up with the fingers.
+            "dx": -f32::from(delta.x) / scale, "dy": -f32::from(delta.y) / scale,
             "modifiers": modifier_bits(event.modifiers),
         }));
     }
@@ -283,6 +334,7 @@ impl BrowserStreamView {
             return;
         }
         self.tab_id = tab_id;
+        self.held = None;
         self.pump = None;
         self.running = false;
         self.status = BrowserStreamStatus::Connecting;
@@ -321,7 +373,21 @@ impl BrowserStreamView {
         let interval = self.frame_interval;
         self.pump = Some(cx.spawn(async move |this, cx| {
             let mut shown: Option<Arc<Vec<u8>>> = None;
-            while updates.changed().await.is_ok() {
+            loop {
+                let changed = tokio::select! {
+                    changed = updates.changed() => changed.map(|()| true),
+                    _ = cx.background_executor().timer(DRIVING_CHECK) => Ok(false),
+                };
+                let Ok(changed) = changed else {
+                    return;
+                };
+                if !changed {
+                    if !this.update(cx, Self::check_drawn).unwrap_or(false) {
+                        return;
+                    }
+                    continue;
+                }
+                let started = Instant::now();
                 let state = updates.borrow_and_update().clone();
                 let fresh = state.frame.filter(|frame| {
                     !shown
@@ -345,12 +411,17 @@ impl BrowserStreamView {
                         this.connect_error = state.connect_error.clone();
                         cx.notify();
                     }
+                    this.take_copied(state.copied, cx);
                     this.apply(state.status, image, cx)
                 });
                 if !keep_going.unwrap_or(false) {
                     return;
                 }
-                cx.background_executor().timer(interval).await;
+                // Decoding counts towards the wait between frames.
+                let rest = interval.saturating_sub(started.elapsed());
+                if !rest.is_zero() {
+                    cx.background_executor().timer(rest).await;
+                }
             }
         }));
     }
@@ -361,8 +432,15 @@ impl BrowserStreamView {
         error: Option<String>,
         cx: &mut Context<Self>,
     ) {
-        if self.pending && (self.control != control || error.is_some()) {
+        self.confirmed = control;
+        // An error stays in the state after it was shown, so only a new one counts.
+        let refused = error.is_some() && error != self.error;
+        if self.taking && control == BrowserControl::Agent && !refused {
+            return;
+        }
+        if self.pending && (self.taking || self.control != control || refused) {
             self.pending = false;
+            self.taking = false;
             cx.notify();
         }
         if self.control != control || self.error != error {
@@ -375,6 +453,59 @@ impl BrowserStreamView {
         }
     }
 
+    /// Puts what the user copied on the page on their own clipboard.
+    fn take_copied(&mut self, copied: Option<Arc<str>>, cx: &mut Context<Self>) {
+        let Some(text) = copied else {
+            return;
+        };
+        if self
+            .copied
+            .as_ref()
+            .is_some_and(|last| Arc::ptr_eq(last, &text))
+        {
+            return;
+        }
+        cx.write_to_clipboard(gpui::ClipboardItem::new_string(text.to_string()));
+        self.copied = Some(text);
+    }
+
+    /// Whether nobody has been looking for so long that the stream should end,
+    /// which also gives the browser back.
+    fn left(&mut self) -> bool {
+        let limit = if self.control == BrowserControl::You {
+            HIDDEN_DRIVING_AFTER
+        } else {
+            HIDDEN_AFTER
+        };
+        if self
+            .undrawn_since
+            .is_none_or(|since| since.elapsed() <= limit)
+        {
+            return false;
+        }
+        self.running = false;
+        // Out of sight means giving the browser back.
+        self.release_quietly();
+        self.control = BrowserControl::Agent;
+        self.taking = false;
+        true
+    }
+
+    /// Asks for a draw while the user drives a page that sends no frames, to
+    /// learn whether it is still on screen. Returns false once it was not for
+    /// too long.
+    fn check_drawn(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.control != BrowserControl::You {
+            return true;
+        }
+        if self.left() {
+            return false;
+        }
+        self.undrawn_since.get_or_insert_with(Instant::now);
+        cx.notify();
+        true
+    }
+
     /// Returns false when nobody is looking and the stream should end; the
     /// next draw starts it again.
     fn apply(
@@ -383,14 +514,7 @@ impl BrowserStreamView {
         image: Option<Arc<RenderImage>>,
         cx: &mut Context<Self>,
     ) -> bool {
-        if self
-            .undrawn_since
-            .is_some_and(|since| since.elapsed() > HIDDEN_AFTER)
-        {
-            self.running = false;
-            // Out of sight means giving the browser back.
-            self.release_quietly();
-            self.control = BrowserControl::Agent;
+        if self.left() {
             return false;
         }
         let changed = image.is_some() || self.status != status;
@@ -463,6 +587,10 @@ impl Render for BrowserStreamView {
                 )
                 .on_mouse_up_out(
                     MouseButton::Left,
+                    cx.listener(|this, e, w, cx| this.released(e, w, cx)),
+                )
+                .on_mouse_up_out(
+                    MouseButton::Right,
                     cx.listener(|this, e, w, cx| this.released(e, w, cx)),
                 )
                 .on_mouse_move(cx.listener(|this, e, _, _| this.moved(e)))

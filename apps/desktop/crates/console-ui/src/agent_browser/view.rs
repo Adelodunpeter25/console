@@ -32,7 +32,7 @@ pub(super) fn shown_tab(tabs: &[AgentBrowserTab]) -> Option<&AgentBrowserTab> {
 impl AgentBrowserViewer {
     pub fn new(client: ConsoleClient, session_id: String, cx: &mut Context<Self>) -> Self {
         let stream =
-            cx.new(|cx| BrowserStreamView::new(client, session_id, Duration::from_millis(40), cx));
+            cx.new(|cx| BrowserStreamView::new(client, session_id, Duration::from_millis(16), cx));
         cx.observe(&stream, |_, _, cx| cx.notify()).detach();
         Self {
             tabs: Vec::new(),
