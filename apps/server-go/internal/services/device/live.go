@@ -15,8 +15,10 @@ import (
 const (
 	// liveKeep is how long a device's pictures are kept after its last viewer,
 	// so one that comes back sees the screen at once. sim-go stops the device
-	// side 2 minutes after that.
-	liveKeep         = time.Minute
+	// side 15s after its last viewer (was 2 minutes); closing our
+	// handle at the same mark leaves its session alive a little past ours,
+	// so a quick return still reattaches to the running encoder.
+	liveKeep         = 15 * time.Second
 	liveStartTimeout = 90 * time.Second
 	// maxLiveBytes bounds the pictures kept for new viewers, and for one that
 	// is behind. One key frame interval (10s) at the apps' bit rates is less.

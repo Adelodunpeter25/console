@@ -36,10 +36,6 @@ type tabEntry struct {
 	abMu       sync.Mutex
 	abBound    bool
 	abLastSig  string
-	// driverRefs is set while the latest snapshot came from driver.js. The
-	// two backends number refs independently, so a ref only means something
-	// to the one that issued it.
-	driverRefs bool
 
 	dialogMu    sync.Mutex
 	dialogNotes []string
@@ -148,7 +144,7 @@ func (m *Manager) attachTab(chrome *chromium, sessionID, openerID string, target
 		return chromedp.Do(entry.ctx, chromedp.Func(func(ctx context.Context, t *chromedp.Target) error {
 			attached = string(t.TargetID)
 			_, err := cdp.Call(ctx, t, page.AddScriptToEvaluateOnNewDocument, page.AddScriptToEvaluateOnNewDocumentParams{
-				Source: driverInitScript,
+				Source: pageInitScript,
 			})
 			return err
 		}))

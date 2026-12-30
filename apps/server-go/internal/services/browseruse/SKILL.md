@@ -1,117 +1,170 @@
 # Browser use
 
-You drive the app's built-in browser through the `browser` object.
-One `browser` tool call can navigate, wait, extract, and loop; variables
-persist between calls until reset. Use it for research, extraction,
-navigation, search, filtering, bounded pagination — and for one-off page
-actions too, since every low-level operation is a method here.
+You are driving a real Chromium tab through the `browser` object. One call
+can navigate, wait, read, act, verify, and loop; variables persist between
+calls until reset. Work like an agent: orient, read, act, verify.
+
+## The loop
+
+1. **Orient** — `browser.tabs()` / `browser.page()` tell you which tab is
+   active. `browser.open({url})` opens a fresh owned tab; `browser.goto({url})`
+   navigates the active one. Both return `{tabId, url, title, status,
+   requestedUrl, redirected}`. A 404 still opens — check `status` before
+   trusting anything.
+2. **Read** — pick the cheapest view that answers the question:
+   - `browser.snapshot()` — accessibility tree with refs (`e12`) for precise
+     clicks. Scope with `{selector}` or `{depth}` when it is long. Add
+     `{urls: true}` only when you need link hrefs.
+   - `browser.read()` — rendered page as clean markdown (best for articles,
+     docs, research). `{outline: true}` for just the headings;
+     `{filter: "text"}` for matching sections only.
+   - `browser.content({selector})` — raw innerText; `browser.query({selector})`
+     — up to 30 visible matches as `{count, items}`.
+   - `browser.extract({items, fields})` — structured rows in one call;
+     `browser.paginate({...})` walks pages with dedupe.
+   - `browser.evaluate({script})` — last resort for page state no method
+     above can express. Prefer the methods; they are faster and safer.
+3. **Act** — one target per call. Target forms, best first:
+   - `{ref}` from the latest snapshot (exact element),
+   - `{handle}` from `browser.find()` (survives re-renders, dies on navigation),
+   - `{role, name}` (e.g. `{role: "button", name: "Log in"}`),
+   - `{text}` (exact visible text, substring fallback),
+   - `{selector}` (CSS, first visible match).
+   Every locator method (`click`, `hover`, `rightClick`, `drag`, `type`,
+   `select`, `check`, `uncheck`, `upload`, element `screenshot`) accepts these.
+   `click`/`type`/`select`/`check`/`uncheck`/`hover` return
+   `{tabId, url, title, status?, pageChanged?, newTabs?}` read back fresh.
+4. **Verify** — never trust that an action worked. After a click that may
+   change state: check `pageChanged`, then `browser.waitFor({stable: true})`
+   or a targeted `waitFor`, then re-snapshot (or `browser.diff()` for a cheap
+   delta). A `Note` saying nothing changed yet means wait, not "failed".
+
+Rules that apply everywhere:
+
+- Waits beat sleeps. `browser.waitFor({selector|text|url|networkIdle|
+  stable|response, timeoutMs})` — all given conditions must hold;
+  `response` must arrive after the wait starts. Timeouts name what was pending.
+- Refs belong to one snapshot. A navigation kills them all — take a new
+  snapshot (or re-`find`) instead of retrying a stale ref.
+- Failed actions surface page errors automatically as `Note`s. A `✗` in a
+  note is the page talking; read it before retrying blind.
+- Only `http`/`https` pages open. Local files are refused.
 
 ## Calling
 
-- Methods wait for their result, and modern JavaScript features such as
-  `async`, `await`, and Promises are supported.
-- The **final expression is the result**. No top-level `return`; `print()`
-  narrates intermediate values.
 - Every method takes **one object**: `browser.open({url: "..."})`, never
   positional values. Unknown keys are refused with the accepted list, so a
-  typo fails loudly. A failure throws; catch it only when a fallback makes
-  sense.
-- `browser.evaluate({script})` runs JavaScript in the page and returns
-  its stringified result (capped at 30k chars). Scripts may use top-level
-  `return` and `await`; they are wrapped automatically. Use it to read page
-  state no method above can express; prefer the methods above when they can.
-- `browser.hover({role, name})` (or ref, selector, text, handle) moves the real
-  pointer over an element, so CSS `:hover` styles and hover menus show.
-  Snapshot or screenshot afterwards to see what appeared.
-- Real input: `rightClick`, `drag` (text selection or drag and drop, from a
-  locator or `x`/`y` pixels to `toSelector`/`toX`/`toY`), `press({key: "Shift+Tab"})`
-  for keys and shortcuts, and `paste({text})` for a real paste event into the
-  focused element. `screenshot({clip: {x, y, width, height}})` captures a region;
-  `screenshot({selector})` (or `{ref}`, `{text}`, `{role, name}`, `{handle}`) captures
-  just that element, scrolling it into view first. The capture modes (locator,
-  `clip`, `fullPage`) are mutually exclusive.
-- After a click, `browser.waitFor({stable: true})` waits for the page markup to stop changing; use it instead of fixed sleeps. `click` reports `pageChanged` and notes when nothing changed yet.
-- `browser.waitFor({networkIdle: true})` waits for in-flight requests to
-  settle; `{response: "/api/"}` waits for a matching request to complete.
-  Both combine with the selector/text/url conditions (all must hold), and
-  timeouts name what was still pending.
-- Page dialogs are answered for you and reported as a `Note`: alerts are
-  accepted, `confirm` and `prompt` are dismissed. Pass
-  `acceptDialog: true` to the click that opens one to answer OK, and only when
-  the user asked for exactly what the dialog confirms; otherwise ask first.
-- `open` and `goto` return the HTTP `status`. A missing page still opens, so
-  check for 404 or 500 before trusting what it says.
-- To measure load time, call `browser.performance()` rather than timing with `evaluate`; it reads timing, Web Vitals and slowest resources;
-  `browser.screenshot({fullPage: true})` captures beyond the viewport.
-  A screenshot returns ONE object `{tabId, url, title, width, height, clip?, image}`
-  where `image` is `{type: "image", data, mimeType}` — make the call the final
-  expression so the picture reaches you, and keep the object in a variable when you
-  need it again: `var shot = browser.screenshot({selector: ".card"})`, then
-  `shot.image`. To show a screenshot to the user, call `showMedia(shot.image)`
-  yourself (add `{title}` as a second argument if you want one); screenshots never
-  display on their own. A `warning` field (and a matching `Note`) means the capture
-  came back tiny or clamped — likely a hidden/template target; retry with a visible
-  selector, ref or handle instead of trusting the picture.
-- `browser.network()` and `browser.console()` read requests and console
-  output/errors captured since page load; pass a previous read's `next`
-  as `since` to poll incrementally. Failed requests and page errors during
-  an action are also surfaced automatically as `Note`s. Headers are
-  credential-redacted and bodies are not included.
-- Only `http` and `https` pages open; local files are refused.
-- Traces are off by default: successful calls are quiet. Add `trace: true` to
-  any browser call to include the action trace; failed calls include it automatically.
-- **Never** complete a purchase, send a message or email, change
-  account/security settings, download or install anything, delete data, or
-  accept terms/consent. If a click would do one of these, stop and ask the
-  user instead. Research, reading, form filling that the user asked for, and
-  navigation are fine.
+  typo fails loudly. A failure throws; catch it only when a fallback makes sense.
+- The **final expression is the result**. No top-level `return`; `print()`
+  narrates intermediate values. `async`/`await`/Promises work.
+- `browser.evaluate({script})` returns stringified output capped at 30k chars.
+  Top-level `return`/`await` are wrapped for you.
+- Use `browser.help()` / `browser.describe({name})` before guessing any
+  method or argument. Do not guess names.
+- Traces are off by default. Add `trace: true` to any call to include the
+  action trace; failed calls include it automatically.
+
+## Acting on pages
+
+- **Forms:** `browser.type({... , text, submit: true})` clears and fills, then
+  presses Enter. `browser.select({..., value})` picks by value or visible
+  label. `browser.check(...)` / `browser.uncheck(...)` toggle checkboxes.
+  Never type into a wrong-looking field — re-snapshot if unsure.
+- **Real input:** `browser.hover(...)` moves the real pointer (CSS `:hover`,
+  menus, tooltips appear — snapshot after). `browser.rightClick(...)` opens
+  the page context menu. `browser.drag({... , toSelector|toX/toY})` selects
+  text or drags-and-drops. `browser.press({key: "Shift+Tab"})` sends real keys.
+  `browser.paste({text})` fires a real paste event into the focused element.
+- **History:** `browser.back()`, `browser.forward()`, `browser.reload()` —
+  each returns the fresh tab identity.
+- **Dialogs** are answered for you and reported as a `Note`: alerts accepted,
+  `confirm`/`prompt` dismissed. Pass `acceptDialog: true` on the exact click
+  that opens one — only when the user asked for exactly what it confirms;
+  otherwise ask first.
+
+## Emulation
+
+`browser.emulate({...})` applies only the fields given, to the target tab:
+
+- `viewport: {width, height, scale}` — responsive testing (CSS pixels).
+- `device: "iPhone 16 Pro"` — named devices only: iPhone 15, iPhone 16,
+  iPhone 16 Pro, iPhone 17, iPad, iPad Pro, Pixel 9, Galaxy S25.
+- `media: "dark"` / `"light"` / `"reduced-motion"` (combine freely).
+- `geo: {lat, lng}`, `offline: true|false`, `headers: {...}`.
+- `credentials: {username, password}` — HTTP basic auth; never echoed back.
+
+Emulation sticks to the tab session. Reset what you changed when done
+(viewport back, `media: "light"`, `offline: false`) — the next task inherits it.
+
+## Seeing the page
+
+- `browser.screenshot(...)` returns ONE object `{tabId, url, title, width,
+  height, clip?, image}` where `image` is `{type: "image", data, mimeType}`.
+  Make it the final expression so the picture reaches you. Keep it in a
+  variable to reuse: `var shot = browser.screenshot({selector: ".card"});
+  shot.image`.
+- Modes are mutually exclusive: locator (`{selector|ref|text|role+name|handle}`)
+  captures just that element (scrolled into view); `{clip: {x, y, width, height}}`
+  captures a region; `{fullPage: true}` captures beyond the viewport.
+- `{annotate: true}` overlays numbered labels that match snapshot refs and
+  returns a legend — use it to ground a click on what you see.
+- `{ifChanged: true}` skips the image when nothing changed; the result then
+  has `{unchanged: true}` and no `image`. Use it for cheap before/after checks.
+- A `warning` (and matching `Note`) means a tiny/clamped capture — likely a
+  hidden or template target. Retry with a visible selector/ref/handle.
+- To show a screenshot or PDF to the user, call `showMedia(image)` yourself;
+  captures never display on their own.
+- `browser.pdf()` saves the page as a PDF: same object shape,
+  `image.mimeType` is `application/pdf`. Final expression again.
+- `browser.upload({selector, files: ["/server/path"]})` uploads files that
+  live on this server — chat attachments cannot be uploaded this way.
+
+## Measuring and debugging
+
+- `browser.network()` / `browser.console()` read requests and console output
+  captured since page load; pass a previous `next` as `since` to poll
+  incrementally. Headers are credential-redacted; bodies are never included.
+- `browser.performance()` reads navigation timing, Web Vitals, and slowest
+  resources. Prefer it over timing with `evaluate`.
+- `browser.diff()` returns a unified diff of the accessibility tree against
+  the last snapshot — the cheapest "did it change, and how?" check.
+
+## Never do these
+
+Complete a purchase, send a message or email, change account/security
+settings, download or install anything, delete data, or accept
+terms/consent. If a click would do one of these, stop and ask the user.
+Research, reading, and form filling the user asked for are fine.
+Never ask for a password in chat.
 
 ## Handing over to the user
 
-When a page needs something only the user can do (signing in, a two-factor
-code, a captcha, a consent screen), open the page, then tell the user what to
-do and end your turn. They use Take control on the browser view, do it
-themselves, and press Hand back, which wakes you. Look at the page again before
-carrying on. Never ask for a password in chat.
-
-## Discovering methods
-
-The API has many methods; do not guess their names or arguments. Look them up:
-
-- `browser.help()` — list every method with a one-line description and argument names
-- `browser.help({query: "wait for text"})` — search names, descriptions and argument docs
-- `browser.describe({name: "click"})` — full argument docs and a ready-to-adapt example
-
-Start with `browser.help()` when you are unsure what exists, then
-`browser.describe` for the methods you plan to call.
+When a page needs something only the user can do (signing in, two-factor,
+a captcha, a consent screen), open the page, tell the user what to do, and
+end your turn. They use Take control on the browser view, do it themselves,
+and press Hand back, which wakes you. Look at the page again before carrying
+on.
 
 ## Tabs and cleanup
 
-Tabs you open with `browser.open` are **kernel-owned**: only `browser_reset`,
-`browser.close`, and `browser.closeAll` close them — nothing else. They
-**persist between runs**: a tab left open stays open, on its page, for the
-user's next message, and settling or deleting the chat closes what is left.
+`browser.open` tabs are **kernel-owned**: only `browser_reset`,
+`browser.close`, and `browser.closeAll` close them. They **persist between
+runs** — leave a tab open on its page for the user's next message; settling
+or deleting the chat closes what is left. After hours idle a page is put
+away to save memory; its tab keeps its id and reloads its address on next
+use (a `Note` says so) — do not count on form text surviving.
 
-After hours without use a page is put away to save memory. Its tab keeps its id
-and opens its address again when you next use it, and a `Note` says so. Do not
-count on text left in a form until then.
+Do **not** close tabs just because your work is done. Close only when the
+task is finished and nothing points to needing it again (user asked,
+workflow clearly over, superseded search, page opened to check one fact,
+or it would clutter the user's view). When in doubt, leave it open and say
+where it is. A full `browser_reset` also forgets your variables, so prefer
+`browser.close` for one tab. `browser.close` refuses tabs you did not open —
+ask the user to close those.
 
-That persistence is the point, so **do not close tabs just because your own
-work is done**. Close a tab only when the task is finished and nothing points
-to it being needed again — the user asked you to close it, the workflow is
-clearly over (a superseded search, a dead end, a page you only opened to
-check one fact), or keeping it open would leave clutter in front of the user.
-When in doubt, leave it open and say where it is; the user can see it and
-ask for it later. A full `browser_reset` also forgets your variables, so
-prefer `browser.close` for one tab.
-
-A click that opens a new tab returns its id in `newTabs`. You stay on the
+A click that opens a tab returns its id in `newTabs`. You stay on the
 original tab: pass `{tabId}` to act on the new one, or `browser.page({tabId})`
-to move to it.
-
-`browser.page({tabId?})` attaches to an existing tab without owning it.
-`browser.close` refuses to close tabs the kernel did not open — to close
-one of those, ask the user, since you have no tool that closes user tabs.
+to move to it. `browser.page({tabId?})` attaches without owning.
 
 ## Example
 

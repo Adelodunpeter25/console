@@ -13,7 +13,8 @@ import (
 
 // Agent Browser is Vercel's CLI browser driver for AI agents. When it is
 // installed the server's browser backend uses it over CDP against the
-// Chromium Console already owns; without it the built-in driver is used.
+// Chromium Console already owns; without it browser actions fail with
+// install instructions (there is no fallback engine).
 // Detection mirrors CheckGhCLI: PATH first, then the managed user bin dir.
 
 var ErrAgentBrowserPlatformUnsupported = errors.New("automatic Agent Browser install is not supported on this platform")
@@ -34,7 +35,7 @@ func CheckAgentBrowser() IntegrationInfo {
 	info := IntegrationInfo{
 		ID:          "agent-browser",
 		Name:        "Agent Browser",
-		Description: "Browser driver the server uses for agent browsing when installed (falls back to the built-in driver otherwise).",
+		Description: "Required browser driver for agent browsing. The browser tool fails with install instructions until this is installed.",
 		InstallURL:  "https://agent-browser.dev",
 		InstallHint: "bun add -g agent-browser  (or: npm install -g agent-browser --prefix ~/.local)",
 	}

@@ -106,7 +106,7 @@ func (r *Runtime) Boot(ctx context.Context, args map[string]any) (*jskernel.Resu
 			defer crashreport.Recover()
 			defer cancel()
 			err := svc.BootAndWait(bctx, platform, id, slim, env)
-			if err == nil {
+			if err == nil || isSlimFailed(err) {
 				op.serial, op.name = liveDevice(c, platform, id)
 			}
 			m.finishBoot(key, op, err)
@@ -209,14 +209,22 @@ func bootPayload(platform, serial, name string, slim bool, already bool) map[str
 	return out
 }
 
+// isSlimFailed reports a boot whose device came up but whose slim step
+// failed: the SDK wraps that as "booted, but slim failed: ..." and leaves
+// the device running (an unreachable device now errors where slim used to
+// return success). The boot still counts, with slim reported as not applied.
+func isSlimFailed(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "booted, but slim failed")
+}
+
 func bootResult(op *bootOp) (*jskernel.Result, error) {
-	if op.err != nil {
+	if op.err != nil && !isSlimFailed(op.err) {
 		return nil, fmt.Errorf("boot failed: %w", op.err)
 	}
 	if op.serial == "" && op.reqID != "" {
 		op.serial, op.name = op.reqID, op.reqID
 	}
-	return marshalResult(bootPayload(op.platform, op.serial, op.name, op.slim, false))
+	return marshalResult(bootPayload(op.platform, op.serial, op.name, op.slim && !isSlimFailed(op.err), false))
 }
 
 func (m *Manager) finishBoot(key string, op *bootOp, err error) {
@@ -234,7 +242,7 @@ func (m *Manager) finishBoot(key string, op *bootOp, err error) {
 		return
 	}
 	switch {
-	case err == nil:
+	case err == nil || isSlimFailed(err):
 		serial, name := op.serial, op.name
 		if serial == "" {
 			serial = op.reqID
@@ -245,7 +253,10 @@ func (m *Manager) finishBoot(key string, op *bootOp, err error) {
 			if name != "" {
 				msg += ", name: " + name
 			}
-			msg += fmt.Sprintf(", platform: %s, slim: %t)", op.platform, op.slim)
+			msg += fmt.Sprintf(", platform: %s, slim: %t)", op.platform, op.slim && !isSlimFailed(err))
+		}
+		if isSlimFailed(err) {
+			msg += " (slim failed; the device is running unslimmed)"
 		}
 		msg += "; take a sim.snapshot() to continue."
 		_, _ = work.Complete(workID, owner, background.StatusCompleted, msg, "", nil)
