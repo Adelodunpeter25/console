@@ -85,7 +85,7 @@ static int32_t go_voxl_start(VoxlSession *s, uintptr_t h) {
 	if (p_voxl_set_clipboard) {
 		return p_voxl_start(s, voxl_frame_trampoline, voxl_clipboard_trampoline, (void *)h);
 	}
-	// aarch64-apple-darwin on voxl-go main still exports the old three-arg start.
+	// Libraries built before clipboard sync export a three-arg start.
 	return ((voxl_session_start_legacy_t)p_voxl_start)(s, voxl_frame_trampoline, (void *)h);
 }
 static int32_t go_voxl_set_clipboard(VoxlSession *s, const uint8_t *d, size_t n) {
@@ -118,8 +118,8 @@ import (
 var (
 	voxlLoadOnce sync.Once
 	voxlLoadErr  error
-	// aarch64-apple-darwin/libvoxl.dylib on voxl-go main still has the old
-	// three-argument start and no setter: it cannot sync clipboard text.
+	// False for a library built before clipboard sync, which console upgrade
+	// can leave in place: it streams but cannot sync clipboard text.
 	voxlClipboardSupported bool
 )
 

@@ -20,6 +20,7 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/jskernel"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/mcp"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/remote"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/secrets"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/utils"
 )
 
@@ -163,6 +164,7 @@ func (r *Runtime) newKernel(withServers bool) (*jskernel.Runtime, error) {
 		Timeout:      15 * time.Minute,
 		RawStrings:   true,
 		MaxImages:    maxResultImages,
+		Redact:       secrets.Redact,
 		Spill: func(text string) (string, error) {
 			return utils.SpillFile(utils.SpillDir(r.opts.SessionID), "code", ".result.log", text)
 		},

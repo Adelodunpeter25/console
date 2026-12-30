@@ -316,6 +316,14 @@ func validatedMarkdown(md string) (string, error) {
 // artifacts, the card the client renders (Height 0 means auto-fit). Markdown
 // artifacts carry no card; the agent links them in its reply instead.
 func artifactEnvelope(root, slug string, meta Meta, text string) (any, error) {
+	meta, err := readMeta(root, slug)
+	if err != nil {
+		return nil, err
+	}
+	// The result text carries a ready markdown link to the artifact file, so
+	// the model's reply can be clickable without inventing the path.
+	path := docPath(root, slug, meta.Kind)
+	text = fmt.Sprintf("%s\nThe stored content is exactly what you sent — nothing is truncated. Do not re-create the artifact to \"fix\" it; use updateArtifact only when the content itself must change.\n\nOpen it: [%s](%s)", text, meta.Title, path)
 	env := tools.Envelope{Content: []map[string]any{{"type": "text", "text": text}}}
 	if meta.Kind != KindMarkdown {
 		env.Html = &tools.HtmlArtifact{

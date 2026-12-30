@@ -208,6 +208,10 @@ object AppContainer {
             usageRepository.loadAllUsage(serverId)
             promptsRepository.loadPrompts(serverId)
             authRepository.loadStatus(serverId)
+            // Usage reads a key provider (OpenCode Go) as connected from
+            // whether a key is stored, so warm it with the rest at startup;
+            // otherwise it only becomes known after visiting Providers.
+            backgroundScope.launch { authRepository.loadProviderCredentials(serverId) }
             backgroundScope.launch { authRepository.loadSttStatus(serverId) }
         }
     }

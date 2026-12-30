@@ -8,6 +8,7 @@ import (
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/loop"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/background"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/secrets"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/session"
 )
 
@@ -109,7 +110,7 @@ func (s *Service) renderBackgroundWork(sessionID string, completed []background.
 			lines = append(lines, "Use bashJob with jobId=\""+jobID+"\" for complete shell output.")
 		}
 	}
-	return strings.Join(lines, "\n")
+	return secrets.Redact(strings.Join(lines, "\n"))
 }
 
 // wakeIfIdle continues an idle session when finished background work, a report

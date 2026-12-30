@@ -17,6 +17,7 @@ import (
 	boxsvc "github.com/Adelodunpeter25/console/apps/server-go/internal/box"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/background"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/secrets"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/sysproc"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/utils"
 )
@@ -380,18 +381,17 @@ func (m *BashJobManager) drain(rec *bashJobRecord, r interface{ Read([]byte) (in
 	buf := getCaptureBuf()
 	defer putCaptureBuf(buf)
 	decoder := newUTF8Decoder()
+	var hide secrets.Stream
 	for {
 		n, err := r.Read(buf)
 		if n > 0 {
-			m.append(rec, stream, decoder.decode(buf[:n]))
+			m.append(rec, stream, hide.Write(decoder.decode(buf[:n])))
 		}
 		if err != nil {
 			break
 		}
 	}
-	if text := decoder.Flush(); text != "" {
-		m.append(rec, stream, text)
-	}
+	m.append(rec, stream, hide.Write(decoder.Flush())+hide.Flush())
 	rec.mu.Lock()
 	if stream == "stdout" {
 		rec.stdoutDone = true

@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/Adelodunpeter25/console/apps/server-go/internal/providers/github"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/secrets"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/terminal"
 )
 
@@ -78,7 +78,7 @@ func renderJobOutputBody(jobs *terminal.BashJobManager, jobID, ownerSessionID st
 	sections = append(sections, "", fmt.Sprintf("Poll again with cursor=%d for new output.", r.NextCursor))
 	// Background jobs inherit the same env as sync runs (GH_TOKEN included),
 	// so the same scrub applies before output reaches the transcript.
-	return github.RedactSecrets(strings.Join(sections, "\n")), nil
+	return secrets.Redact(strings.Join(sections, "\n")), nil
 }
 
 // NewBashJobTool builds the "bashJob" tool bound to jobs, scoped to

@@ -818,6 +818,10 @@ impl Render for SettingsWindow {
                 {
                     app.update(cx, |app_state, cx| {
                         app_state.fetch_usage(cx);
+                        // A key provider usage card reads signed-in from whether a
+                        // key is stored, so the credential status has to be current
+                        // here too, not only via open_settings_tab.
+                        app_state.refresh_provider_credentials(cx);
                     });
                 }
                 if tab == SettingsTab::Account

@@ -13,6 +13,7 @@ import (
 
 	boxsvc "github.com/Adelodunpeter25/console/apps/server-go/internal/box"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/secrets"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/sysproc"
 )
 
@@ -63,6 +64,7 @@ func readCapped(r io.Reader, maxBytes int) (output string, truncated bool) {
 	buf := getCaptureBuf()
 	defer putCaptureBuf(buf)
 	var out strings.Builder
+	var hide secrets.Stream
 	total := 0
 	for {
 		n, err := r.Read(buf)
@@ -75,14 +77,18 @@ func readCapped(r io.Reader, maxBytes int) (output string, truncated bool) {
 				if keep > len(chunk) {
 					keep = len(chunk)
 				}
-				out.WriteString(decoder.decode(chunk[:keep]))
+				out.WriteString(hide.Write(decoder.decode(chunk[:keep])))
 			}
 			// Over budget: keep draining without retaining, so the pipe
 			// never blocks and the child can still exit normally.
 		}
 		if err != nil {
-			out.WriteString(decoder.Flush())
-			return out.String(), total > maxBytes
+			if total > maxBytes {
+				// What is still held back may be a secret that the cap cut short.
+				return out.String(), true
+			}
+			out.WriteString(hide.Write(decoder.Flush()) + hide.Flush())
+			return out.String(), false
 		}
 	}
 }
