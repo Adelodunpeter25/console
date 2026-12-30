@@ -146,7 +146,7 @@ func (s *Service) Create(opts types.CreateSessionOptions) (types.SessionHeader, 
 	if _, err := s.manager.Global().Exec(`
 		INSERT INTO sessions
 			(id, title, cwd, project_id, model_id, provider, message_count, status, approval_mode, thinking_level, created_at, updated_at,
-				worktree_path, worktree_branch, worktree_repo, box_path, box_source, box_name, parent_session_id, conductor, temporary, auto_settle_days, held)
+				worktree_path, worktree_branch, worktree_repo, box_path, box_source, box_name, parent_session_id, pilot, temporary, auto_settle_days, held)
 		VALUES (?, ?, ?, ?, ?, ?, 0, 'idle', ?, ?, ?, ?,
 			?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, 0), COALESCE((SELECT held FROM sessions WHERE id = ?), 0))`,
 		id, title, cwd, projectID, modelID, provider, approvalMode, opts.ThinkingLevel, now, now,
@@ -156,7 +156,7 @@ func (s *Service) Create(opts types.CreateSessionOptions) (types.SessionHeader, 
 		boxCol(opts.ResolvedBox, func(b *types.SessionBox) string { return b.Path }),
 		boxCol(opts.ResolvedBox, func(b *types.SessionBox) string { return b.Source }),
 		boxCol(opts.ResolvedBox, func(b *types.SessionBox) string { return b.Name }),
-		opts.ParentSessionID, opts.Conductor, opts.Temporary, opts.AutoSettleDays, opts.ParentSessionID,
+		opts.ParentSessionID, opts.Pilot, opts.Temporary, opts.AutoSettleDays, opts.ParentSessionID,
 	); err != nil {
 		return types.SessionHeader{}, err
 	}
@@ -184,7 +184,7 @@ func (s *Service) Create(opts types.CreateSessionOptions) (types.SessionHeader, 
 		Box:             opts.ResolvedBox,
 		ParentSessionID: opts.ParentSessionID,
 		Temporary:       opts.Temporary,
-		Conductor:       opts.Conductor,
+		Pilot:           opts.Pilot,
 	}, nil
 }
 
@@ -215,17 +215,28 @@ type ListFilter struct {
 	IncludeDeleted bool
 }
 
+// otherProject is whether the session is in a project that its parent does not
+// have now: neither the parent's own nor, for a pilot, one of its list.
+const otherProject = `parent_session_id IS NOT NULL
+	AND (SELECT p.project_id FROM sessions p WHERE p.id = sessions.parent_session_id) IS NOT project_id
+	AND NOT EXISTS (SELECT 1 FROM pilot_projects l WHERE l.session_id = sessions.parent_session_id AND l.project_id = sessions.project_id)`
+
+// pilotProjects is a pilot's list of projects, comma separated, or NULL.
+const pilotProjects = `CASE WHEN pilot = 1 THEN (
+	SELECT group_concat(project_id) FROM (
+		SELECT project_id FROM pilot_projects l WHERE l.session_id = sessions.id ORDER BY position)) END`
+
 const sessionColumns = `id, title, cwd, project_id, model_id, provider, approval_mode,
 	thinking_level, pinned_at, settled_at, snoozed_until, created_at, updated_at, message_count, status, deleted_at,
 	worktree_path, worktree_branch, worktree_repo, box_path, box_source, box_name, last_activity_at, last_read_at,
-	parent_session_id, temporary, conductor`
+	parent_session_id, ` + otherProject + `, temporary, pilot, ` + pilotProjects
 
 // sessionListColumns is the subset the sidebar list and its unread derivation
 // need. Header reads use sessionColumns, which also carries model settings.
 const sessionListColumns = `id, title, cwd, project_id, pinned_at, settled_at, snoozed_until,
 	last_activity_at, last_read_at, created_at, updated_at, message_count, status, deleted_at,
 	worktree_path, worktree_branch, worktree_repo, box_path, box_source, box_name, provider,
-	parent_session_id, temporary, conductor`
+	parent_session_id, ` + otherProject + `, temporary, pilot, ` + pilotProjects
 
 const sessionListOrder = `ORDER BY pinned_at IS NULL, pinned_at DESC, updated_at DESC`
 
@@ -322,11 +333,11 @@ func scanSessionRows(rows *sql.Rows) ([]types.SessionHeader, error) {
 		var projectID, thinkingLevel, parentID sql.NullString
 		var pinnedAt, settledAt, snoozedUntil, deletedAt, lastActivityAt, lastReadAt sql.NullInt64
 		var wtPath, wtBranch, wtRepo sql.NullString
-		var bxPath, bxSource, bxName sql.NullString
+		var bxPath, bxSource, bxName, projectList sql.NullString
 		if err := rows.Scan(&h.ID, &h.Title, &h.Cwd, &projectID, &h.ModelID, &h.Provider,
 			&h.ApprovalMode, &thinkingLevel, &pinnedAt, &settledAt, &snoozedUntil, &h.CreatedAt, &h.UpdatedAt, &h.MessageCount, &h.Status, &deletedAt,
 			&wtPath, &wtBranch, &wtRepo, &bxPath, &bxSource, &bxName, &lastActivityAt, &lastReadAt,
-			&parentID, &h.Temporary, &h.Conductor); err != nil {
+			&parentID, &h.OtherProject, &h.Temporary, &h.Pilot, &projectList); err != nil {
 			return nil, err
 		}
 		if thinkingLevel.Valid && thinkingLevel.String != "" {
@@ -334,6 +345,7 @@ func scanSessionRows(rows *sql.Rows) ([]types.SessionHeader, error) {
 			h.ThinkingLevel = &v
 		}
 		fillSessionHeader(&h, projectID, parentID, pinnedAt, settledAt, snoozedUntil, deletedAt, lastActivityAt, lastReadAt, wtPath, wtBranch, wtRepo, bxPath, bxSource, bxName)
+		h.PilotProjectIDs = pilotProjectIDs(h, projectList)
 		h.Unread = IsUnread(h)
 		out = append(out, h)
 	}
@@ -347,18 +359,33 @@ func scanSessionListRows(rows *sql.Rows) ([]types.SessionHeader, error) {
 		var projectID, parentID sql.NullString
 		var pinnedAt, settledAt, snoozedUntil, lastActivityAt, lastReadAt, deletedAt sql.NullInt64
 		var wtPath, wtBranch, wtRepo sql.NullString
-		var bxPath, bxSource, bxName sql.NullString
+		var bxPath, bxSource, bxName, projectList sql.NullString
 		if err := rows.Scan(&h.ID, &h.Title, &h.Cwd, &projectID, &pinnedAt, &settledAt, &snoozedUntil,
 			&lastActivityAt, &lastReadAt, &h.CreatedAt, &h.UpdatedAt, &h.MessageCount, &h.Status, &deletedAt,
 			&wtPath, &wtBranch, &wtRepo, &bxPath, &bxSource, &bxName, &h.Provider,
-			&parentID, &h.Temporary, &h.Conductor); err != nil {
+			&parentID, &h.OtherProject, &h.Temporary, &h.Pilot, &projectList); err != nil {
 			return nil, err
 		}
 		fillSessionHeader(&h, projectID, parentID, pinnedAt, settledAt, snoozedUntil, deletedAt, lastActivityAt, lastReadAt, wtPath, wtBranch, wtRepo, bxPath, bxSource, bxName)
+		h.PilotProjectIDs = pilotProjectIDs(h, projectList)
 		h.Unread = IsUnread(h)
 		out = append(out, h)
 	}
 	return out, rows.Err()
+}
+
+// pilotProjectIDs is a pilot's projects, its own first even when none were saved.
+func pilotProjectIDs(h types.SessionHeader, list sql.NullString) []string {
+	if !h.Pilot || h.ProjectID == nil {
+		return nil
+	}
+	ids := []string{*h.ProjectID}
+	for _, id := range strings.Split(list.String, ",") {
+		if id != "" && id != *h.ProjectID {
+			ids = append(ids, id)
+		}
+	}
+	return ids
 }
 
 func fillSessionHeader(h *types.SessionHeader, projectID, parentID sql.NullString, pinnedAt, settledAt, snoozedUntil, deletedAt, lastActivityAt, lastReadAt sql.NullInt64, wtPath, wtBranch, wtRepo, bxPath, bxSource, bxName sql.NullString) {

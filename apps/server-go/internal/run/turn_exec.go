@@ -55,6 +55,7 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 		dto.Text = woken.text
 	}
 	s.resetWakes(header, dto)
+	s.askRead(dto)
 
 	// A typed /command (/computer-use) switches its
 	// capability on for the session. The message itself is never rewritten:
@@ -99,6 +100,12 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 	// thinking validation and the vision fallback below.
 	model := s.resolveModel(ctx, providerID, modelID)
 	effectiveThinking := dto.Thinking
+	// A report or another session's message names no level. Going to the model's
+	// default for it would change the level back and forth, and with it the cached
+	// conversation.
+	if effectiveThinking == "" && session.PilotEnabled() && header.ThinkingLevel != nil && slices.Contains(model.ThinkingLevels, *header.ThinkingLevel) {
+		effectiveThinking = *header.ThinkingLevel
+	}
 	// A session can carry a stale level after switching providers, so
 	// providers without a thinking-level vocabulary discard it instead of
 	// failing the run. OpenCode models are cataloged without levels unless
@@ -177,6 +184,13 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 		return err
 	}
 
+	if header.Pilot && dto.Source == "" && dto.Thinking != "" && effectiveThinking != "" &&
+		providerID == header.Provider && modelID == header.ModelID &&
+		(header.ThinkingLevel == nil || *header.ThinkingLevel != effectiveThinking) {
+		if err := s.sessions.UpdateThinkingLevel(sessionID, effectiveThinking); err != nil {
+			slog.Warn("save thinking level failed", "session", sessionID, "error", err)
+		}
+	}
 	images := withImages
 	if stripImages {
 		images = withoutImages
@@ -233,7 +247,7 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 			}
 		}
 	}
-	if header.Conductor {
+	if header.Pilot {
 		askHandler = s.askUnlessMessaged(sessionID, askHandler)
 		accessHandler = askHandler
 	}
@@ -508,14 +522,14 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 	} else if answers != "" {
 		agent.Saved = func() { s.answersRead(sessionID) }
 	}
-	if header.Conductor {
+	if header.Pilot {
 		joins.thinking = []string{"", dto.Thinking, effectiveThinking}
 		joins.images = !stripImages
 		joins.mode = executor.Mode
 	}
 	agent.Join = func(ctx context.Context, push func(loop.Event)) []loop.UserMessage {
 		joined := s.joinReports(ctx, sessionID, string(executor.Mode()), turns, push)
-		if header.Conductor {
+		if header.Pilot {
 			joined = append(joined, s.joinQueued(ctx, sessionID, joins, turns, push)...)
 		}
 		return joined
@@ -552,6 +566,10 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 	agent.SystemSections = systemSections(prompt.Sections)
 	agent.Model = modelID
 	agent.CacheRetention = loop.CacheLong
+	if header.Temporary {
+		// It is gone once it is done, so a longer cache would only cost more.
+		agent.CacheRetention = loop.CacheShort
+	}
 	// Stable per conversation, scoped by provider+model so cached prefixes
 	// stay valid.
 	agent.ConversationID = fmt.Sprintf("%s:%s:%s", sessionID, providerID, modelID)

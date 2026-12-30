@@ -73,12 +73,16 @@ message SessionHeader {
   // Snooze deadline (epoch millis). Set = the chat sits in the Snoozed
   // section and stays quiet until this time or a prompt is sent to it.
   optional int64 snoozed_until = 26;
-  // The session that started this one. Unset = top level.
+  // The session that started this one, to show it below. Unset = top level, which
+  // includes one that a session in another project started.
   optional string parent_session_id = 28;
   // Deleted as soon as its report has reached its parent.
   bool temporary = 29;
-  // A project's conductor chat.
-  bool conductor = 30;
+  // A project's pilot chat.
+  bool pilot = 30;
+  // A pilot's projects, its own folder's first. A pilot with several is shown in
+  // no single project, with the sessions it started in any of them below it.
+  repeated string pilot_project_ids = 31;
 }
 
 // Lightweight row returned by GET /api/sessions. The detail/bootstrap
@@ -112,7 +116,8 @@ message SessionListItem {
   // See the same fields of SessionHeader.
   optional string parent_session_id = 23;
   bool temporary = 24;
-  bool conductor = 25;
+  bool pilot = 25;
+  repeated string pilot_project_ids = 26;
 }
 
 message SessionDeleteResponse {

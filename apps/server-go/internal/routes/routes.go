@@ -175,7 +175,7 @@ func New(cfg Config) (*fiber.App, *run.Service, func()) {
 	RegisterComputerRoutes(app, nil)
 	scriptsSvc := projectssvc.NewProjectScriptsService(projectssvc.NewProjectService(cfg.DB), cfg.Ports)
 	RegisterScriptRoutes(app, scriptsSvc)
-	RegisterProjectRoutes(app, projectssvc.NewProjectService(cfg.DB), projectssvc.NewProjectBootstrapService())
+	RegisterProjectRoutes(app, projectssvc.NewProjectService(cfg.DB), projectssvc.NewProjectBootstrapService(), func() { runSvc.WakeOwed() })
 	RegisterProjectBranchRoutes(app, projects, cfg.Watch)
 	RegisterRepoTaskRoutes(app, projects, projectssvc.NewProjectBootstrapService(), services.NewSessionService(cfg.DB))
 	// One shared usage instance: auth-driven account mutations invalidate
@@ -257,7 +257,7 @@ func New(cfg Config) (*fiber.App, *run.Service, func()) {
 	})
 	RegisterJobRoutes(app)
 	RegisterSessionRoutes(app, sessionService, runSvc)
-	RegisterConductorRoutes(app, projectssvc.NewProjectService(cfg.DB), sessionService, runSvc)
+	RegisterPilotRoutes(app, projectssvc.NewProjectService(cfg.DB), sessionService, runSvc)
 	RegisterBootstrapRoutes(app, sessionService, runSvc, draftService)
 	RegisterWorktreeLaunchRoutes(app, services.NewSessionService(cfg.DB), runSvc)
 	RegisterPromptLaunchRoutes(app, services.NewSessionService(cfg.DB), runSvc)

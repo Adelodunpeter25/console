@@ -142,7 +142,7 @@ func (s *Service) wakeIfIdle(sessionID string) {
 func (s *Service) hasNews(sessionID string) bool {
 	if work := s.BackgroundWorkManager(); work != nil && work.HasUndelivered(sessionID) {
 		other := func(item background.Work) bool { return !awayReport(item) }
-		if !session.ConductorEnabled() || work.HasUndeliveredWhere(sessionID, other) || !s.wakesSpent(sessionID) {
+		if !session.PilotEnabled() || work.HasUndeliveredWhere(sessionID, other) || !s.wakesSpent(sessionID) {
 			return true
 		}
 	}
@@ -208,12 +208,12 @@ func (s *Service) wakeContext(sessionID string) *wake {
 		out.label = wakeMessage(items)
 	}
 	if len(owed.runIDs) > 0 {
-		parts = append(parts, "Sessions you started ended while you were idle. Review the reports and continue the task.\n\n"+owed.text)
+		parts = append(parts, owed.intro+" Review the reports and continue the task.\n\n"+owed.text)
 		if out.label == "" {
 			out.label = owed.label + ", continuing agent"
 		}
 	}
-	if len(owed.runIDs) > 0 || session.ConductorEnabled() && slices.ContainsFunc(items, awayReport) {
+	if len(owed.runIDs) > 0 || session.PilotEnabled() && slices.ContainsFunc(items, awayReport) {
 		if answers == "" {
 			count, err := s.sessions.CountWake(sessionID)
 			if err != nil {

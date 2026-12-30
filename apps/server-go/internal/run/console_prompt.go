@@ -3,6 +3,7 @@ package run
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/session"
@@ -28,12 +29,12 @@ func (s *Service) promptSessionWithSource(sessionID, text, source, sourceProvide
 	return s.deliverPrompt(sessionID, Prompt{Text: text, Source: source, SourceProvider: sourceProvider, ModelID: modelID, Provider: provider, ApprovalMode: approval, Thinking: thinking})
 }
 
-func (s *Service) promptFromSession(sessionID, text, source, sourceProvider, sender, modelID, provider, approval, thinking string) (queued bool, err error) {
-	return s.deliverPrompt(sessionID, Prompt{Text: text, Source: source, SourceProvider: sourceProvider, SenderSessionID: sender, ModelID: modelID, Provider: provider, ApprovalMode: approval, Thinking: thinking})
+func (s *Service) promptFromSession(sessionID, text, source, sourceProvider, sender, messageID, modelID, provider, approval, thinking string) (queued bool, err error) {
+	return s.deliverPrompt(sessionID, Prompt{ClientMessageID: messageID, Text: text, Source: source, SourceProvider: sourceProvider, SenderSessionID: sender, ModelID: modelID, Provider: provider, ApprovalMode: approval, Thinking: thinking})
 }
 
 func (s *Service) deliverPrompt(sessionID string, dto Prompt) (queued bool, err error) {
-	if launch := services.WorktreeLaunches.Get(sessionID); launch != nil && session.ConductorEnabled() {
+	if launch := services.WorktreeLaunches.Get(sessionID); launch != nil && session.PilotEnabled() {
 		if launch.State == services.LaunchFailed {
 			return false, fmt.Errorf("session %q could not start: %s", sessionID, launch.Error)
 		}
@@ -45,6 +46,9 @@ func (s *Service) deliverPrompt(sessionID string, dto Prompt) (queued bool, err 
 			return true, nil
 		}
 		started, err := s.startStagedIfIdle(sessionID)
+		if err != nil {
+			s.unqueue(sessionID, dto.ClientMessageID)
+		}
 		return !started, err
 	}
 	if !s.IsActive(sessionID) {
@@ -65,13 +69,36 @@ func (s *Service) deliverPrompt(sessionID string, dto Prompt) (queued bool, err 
 	// prompt now rather than leave it unseen until the next run.
 	started, err := s.startStagedIfIdle(sessionID)
 	if err != nil {
+		s.unqueue(sessionID, dto.ClientMessageID)
 		return false, mapPromptErr(sessionID, err)
 	}
 	return !started, nil
 }
 
+// unqueue takes a message from another pilot back out of the queue, once its
+// sender is told that it was not delivered.
+func (s *Service) unqueue(sessionID, messageID string) {
+	if !session.IsAsk(messageID) {
+		return
+	}
+	queue, err := s.sessions.ListQueuedPrompts(sessionID)
+	if err != nil {
+		slog.Warn("read queue failed", "session", sessionID, "error", err)
+		return
+	}
+	for _, qp := range queue {
+		if qp.ClientMessageID != messageID {
+			continue
+		}
+		if _, err := s.sessions.DeleteQueuedPrompt(sessionID, qp.ID); err != nil {
+			slog.Warn("remove queued message failed", "session", sessionID, "error", err)
+		}
+		s.broadcastQueue(sessionID, false)
+	}
+}
+
 // Send delivers a prompt to a chat in whatever state it is: it starts a run, or
-// queues the prompt, which then joins a conductor's running turn. It returns the
+// queues the prompt, which then joins a pilot's running turn. It returns the
 // queued prompt, or nil when a run started.
 func (s *Service) Send(sessionID string, dto Prompt) (*types.QueuedPrompt, error) {
 	send := func() (*types.QueuedPrompt, error) {

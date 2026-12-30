@@ -1,7 +1,10 @@
 // Child runs, their reports and saved questions.
 package services
 
-import "github.com/Adelodunpeter25/console/apps/server-go/internal/services/session"
+import (
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/session"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/types"
+)
 
 func (s *SessionService) StartChildLaunch(childID, parentID string) error {
 	return s.inner.StartChildLaunch(childID, parentID)
@@ -137,4 +140,46 @@ func (s *SessionService) ReportQuietly(childID string) error {
 
 func (s *SessionService) OverdueSessions() ([]string, error) {
 	return s.inner.OverdueSessions()
+}
+
+func (s *SessionService) PilotChats() ([]types.SessionHeader, error) {
+	return s.inner.PilotChats()
+}
+
+func (s *SessionService) CountMessage(from, to string) (bool, error) {
+	return s.inner.CountMessage(from, to)
+}
+
+func (s *SessionService) Ask(askID, from, to string) error { return s.inner.Ask(askID, from, to) }
+
+func (s *SessionService) ForgetAsk(askID string) error { return s.inner.ForgetAsk(askID) }
+
+func (s *SessionService) AskRead(askID string) error { return s.inner.AskRead(askID) }
+
+func (s *SessionService) OpenAsks(sessionID, state string) ([]session.ChildRun, error) {
+	return s.inner.OpenAsks(sessionID, state)
+}
+
+func (s *SessionService) EndAsk(runID, state, summary string) error {
+	return s.inner.EndAsk(runID, state, summary)
+}
+
+func (s *SessionService) ProjectName(sessionID string) (string, error) {
+	return s.inner.ProjectName(sessionID)
+}
+
+func (s *SessionService) PilotProjects(sessionID string) ([]types.ProjectInfo, error) {
+	return s.inner.PilotProjects(sessionID)
+}
+
+func (s *SessionService) SetPilotProjects(sessionID string, projectIDs []string) error {
+	return s.inner.SetPilotProjects(sessionID, projectIDs)
+}
+
+func (s *SessionService) SessionModel(pilotID string) (provider, modelID string, err error) {
+	return s.inner.SessionModel(pilotID)
+}
+
+func (s *SessionService) SetSessionModel(pilotID, provider, modelID string) error {
+	return s.inner.SetSessionModel(pilotID, provider, modelID)
 }

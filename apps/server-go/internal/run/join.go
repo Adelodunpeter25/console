@@ -1,4 +1,4 @@
-// Messages that join a conductor's running turn: before each provider request the
+// Messages that join a pilot's running turn: before each provider request the
 // queue is emptied into the conversation, so the next step takes them into
 // account. Other chats run each queued prompt as a turn of its own.
 package run
@@ -74,7 +74,7 @@ func (r *joinRules) allow(header *types.SessionHeader, dto Prompt) bool {
 func (s *Service) joinQueued(ctx context.Context, sessionID string, rules *joinRules, turns *turnTracker, push func(loop.Event)) []loop.UserMessage {
 	working := rules.requested
 	rules.requested = true
-	if !session.ConductorEnabled() {
+	if !session.PilotEnabled() {
 		return nil
 	}
 	s.joinMu.Lock()
@@ -134,6 +134,7 @@ func (s *Service) joinQueued(ctx context.Context, sessionID string, rules *joinR
 		}
 		turns.advance(record.ID)
 		s.resetWakes(header, dto)
+		s.askRead(dto)
 		if working && dto.Source == "" {
 			rules.unanswered = true
 		}
@@ -171,7 +172,7 @@ func (s *Service) answerWithMessage(sessionID, text string) {
 // question.
 func (s *Service) askUnlessMessaged(sessionID string, ask tools.AskHandler) tools.AskHandler {
 	return func(ctx context.Context, req tools.AskQuestionRequest) (tools.AskAnswer, error) {
-		if session.ConductorEnabled() {
+		if session.PilotEnabled() {
 			queue, err := s.sessions.ListQueuedPrompts(sessionID)
 			if err == nil && slices.ContainsFunc(queue, func(qp types.QueuedPrompt) bool { return qp.Source == "" }) {
 				return tools.AskAnswer{}, errors.New("the question was not shown, because the user has just sent this chat a message that is not read yet; it arrives after this step. Ask again afterwards if you still need to")

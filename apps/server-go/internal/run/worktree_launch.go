@@ -59,7 +59,7 @@ func (s *Service) startLaunched(launch services.SessionLaunch) {
 			prompt.Attachments = append(prompt.Attachments, Attachment{Data: a.Data, MimeType: a.MimeType})
 		}
 		_, err := s.StartRun(launch.SessionID, prompt)
-		if errors.Is(err, ErrActive) && session.ConductorEnabled() {
+		if errors.Is(err, ErrActive) && session.PilotEnabled() {
 			_, err = s.stage(launch.SessionID, prompt, true)
 		}
 		if err != nil {

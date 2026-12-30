@@ -35,6 +35,7 @@ type Manager struct {
 	webhookBaseURL func() string
 	active         func(string) bool
 	settled        func(string)
+	deleted        func(string)
 	start          StartFunc
 	boxProvision   func(sessionID, source string, prompt services.LaunchPrompt)
 	worktreeLaunch func(sessionID string, spec types.CreateWorktreeSpec, prompt services.LaunchPrompt)
@@ -187,6 +188,19 @@ func (m *Manager) remoteServers() *remote.Service {
 	return m.servers
 }
 
+// SetDeleted attaches what follows console.session.delete.
+func (m *Manager) SetDeleted(fn func(string)) {
+	m.mu.Lock()
+	m.deleted = fn
+	m.mu.Unlock()
+}
+
+func (m *Manager) deletedFn() func(string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.deleted
+}
+
 // SetSettled attaches the cleanup that follows console.session.settle.
 func (m *Manager) SetSettled(fn func(string)) {
 	m.mu.Lock()
@@ -230,6 +244,7 @@ func (m *Manager) sessionRuntime(sessionID, projectID, cwd string) (*Runtime, er
 		runtime.worktreeLaunch = m.worktreeLaunchFn()
 		runtime.work = m.backgroundWork()
 		runtime.settled = m.settledFn()
+		runtime.deleted = m.deletedFn()
 		runtime.servers = m.remoteServers()
 		runtime.automations = m.automationStore()
 		runtime.savedPrompts = m.savedPromptStore()

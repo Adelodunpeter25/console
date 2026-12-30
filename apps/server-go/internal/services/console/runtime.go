@@ -36,6 +36,7 @@ type Runtime struct {
 	webhookBaseURL func() string
 	active         func(string) bool
 	settled        func(string)
+	deleted        func(string)
 	abort          func(string) bool
 	prompt         PromptFunc
 	queue          QueueControl

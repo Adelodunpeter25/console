@@ -215,6 +215,7 @@ func (s *Service) NotifySessionDeleted(sessionID string) {
 	// outlive the session that owns them.
 	s.abortAndClear(sessionID)
 	s.endWaitingChild(sessionID)
+	s.answerDeleted(sessionID)
 	s.browseruseManager.DropSession(sessionID)
 	s.simManager.Drop(sessionID)
 	s.cuaManager.Drop(sessionID)

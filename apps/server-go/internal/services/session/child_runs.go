@@ -37,7 +37,9 @@ const MaxAutoWakes = 50
 // ChildReport is an ended child run its parent has not read.
 type ChildReport struct {
 	RunID, ChildID, Title, State, Summary string
-	Temporary                             bool
+	Temporary, Pilot                      bool
+	// Project is the name of the child's project when that is not the parent's.
+	Project string
 }
 
 // ChildRun is a child run that has not ended.
@@ -174,8 +176,10 @@ func (s *Service) childRuns(where string, args ...any) ([]ChildRun, error) {
 // OwedReports lists what a parent has not read yet, oldest first.
 func (s *Service) OwedReports(parentID string) ([]ChildReport, error) {
 	rows, err := s.manager.Global().Query(`
-		SELECT r.run_id, r.child_session_id, COALESCE(c.title, ''), r.state, COALESCE(r.summary, ''), COALESCE(c.temporary, 0)
+		SELECT r.run_id, r.child_session_id, COALESCE(c.title, ''), r.state, COALESCE(r.summary, ''), COALESCE(c.temporary, 0), COALESCE(c.pilot, 0),
+			CASE WHEN c.project_id IS NOT p.project_id THEN COALESCE(o.name, '') ELSE '' END
 		FROM session_child_runs r LEFT JOIN sessions c ON c.id = r.child_session_id
+			LEFT JOIN sessions p ON p.id = r.parent_session_id LEFT JOIN projects o ON o.id = c.project_id
 		WHERE r.parent_session_id = ? AND r.delivered_at IS NULL AND r.ended_at IS NOT NULL
 		ORDER BY r.ended_at`, parentID)
 	if err != nil {
@@ -185,7 +189,7 @@ func (s *Service) OwedReports(parentID string) ([]ChildReport, error) {
 	var out []ChildReport
 	for rows.Next() {
 		var report ChildReport
-		if err := rows.Scan(&report.RunID, &report.ChildID, &report.Title, &report.State, &report.Summary, &report.Temporary); err != nil {
+		if err := rows.Scan(&report.RunID, &report.ChildID, &report.Title, &report.State, &report.Summary, &report.Temporary, &report.Pilot, &report.Project); err != nil {
 			return nil, err
 		}
 		out = append(out, report)
@@ -290,7 +294,7 @@ func (s *Service) ExpectReports(parentID string, childIDs []string) (bool, error
 func (s *Service) OpenChildTitles(parentID string) ([]string, error) {
 	rows, err := s.manager.Global().Query(`
 		SELECT DISTINCT c.id, c.title FROM session_child_runs r JOIN sessions c ON c.id = r.child_session_id
-		WHERE r.parent_session_id = ? AND r.state IN (?, ?) AND c.deleted_at IS NULL`, parentID, ChildRunning, ChildWaiting)
+		WHERE r.parent_session_id = ? AND r.state IN (?, ?) AND c.deleted_at IS NULL AND r.run_id NOT LIKE '`+askPrefix+`%'`, parentID, ChildRunning, ChildWaiting)
 	if err != nil {
 		return nil, err
 	}
@@ -329,21 +333,21 @@ func (s *Service) ChildRunsHold(sessionID string) (string, error) {
 	err := s.manager.Global().QueryRow(`
 		SELECT
 			EXISTS (SELECT 1 FROM session_child_runs WHERE child_session_id = ? AND state = ?),
-			EXISTS (SELECT 1 FROM session_child_runs WHERE parent_session_id = ? AND state IN (?, ?)),
+			EXISTS (SELECT 1 FROM session_child_runs WHERE parent_session_id = ? AND state IN (?, ?, ?)),
 			EXISTS (SELECT 1 FROM session_child_runs WHERE parent_session_id = ? AND ended_at IS NOT NULL AND delivered_at IS NULL),
 			EXISTS (SELECT 1 FROM session_child_runs WHERE child_session_id = ? AND ended_at IS NOT NULL AND delivered_at IS NULL)`,
-		sessionID, ChildWaiting, sessionID, ChildRunning, ChildWaiting, sessionID, sessionID).Scan(&asks, &below, &unread, &owes)
+		sessionID, ChildWaiting, sessionID, ChildRunning, ChildWaiting, ChildQueued, sessionID, sessionID).Scan(&asks, &below, &unread, &owes)
 	switch {
 	case err != nil:
 		return "", err
 	case asks:
 		return "This chat is waiting for your answer to a question.", nil
 	case below:
-		return "A session this chat started is still working or waiting for your answer.", nil
+		return "A session this chat started or wrote to has not finished yet.", nil
 	case unread:
-		return "A session this chat started has ended, and this chat has not read its report yet.", nil
+		return "A report came in that this chat has not read yet.", nil
 	case owes:
-		return "The session that started this chat has not read its report yet.", nil
+		return "Another session has not read this chat's report yet.", nil
 	}
 	return "", nil
 }

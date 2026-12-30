@@ -41,10 +41,10 @@ func clampApproval(ceiling, requested string) (effective string, clamped bool, n
 }
 
 // childCeiling is the highest mode this run may give a session: child, or a new
-// one when child is nil. It is the run's own mode, except that a conductor may
+// one when child is nil. It is the run's own mode, except that a pilot may
 // give full access to the sessions it started.
 func (r *Runtime) childCeiling(caller, child *types.SessionHeader) string {
-	if caller == nil || !caller.Conductor || !session.ConductorEnabled() {
+	if caller == nil || !caller.Pilot || !session.PilotEnabled() {
 		return r.ceiling
 	}
 	if child != nil && (child.Temporary || child.ParentSessionID == nil || *child.ParentSessionID != caller.ID) {

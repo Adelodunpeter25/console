@@ -6,6 +6,7 @@ package run
 
 import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/session"
 	"log/slog"
 	"time"
 )
@@ -57,9 +58,11 @@ func (s *Service) watchRun(sessionID string, hub *Hub, done <-chan struct{}) {
 // can never be disturbed: its broadcasts become safe no-ops.
 func (s *Service) forceSettle(sessionID string, hub *Hub) {
 	ar := s.cancelActive(sessionID, errRunAborted)
+	asks := s.openAsks(sessionID, session.ChildRunning)
 	if !s.releaseSlot(sessionID, hub) {
 		return
 	}
+	s.answerAsks(asks, session.ChildStopped, "")
 	s.endWedgedChild(sessionID, ar)
 	slog.Error("run watchdog: no hub frames, force-settling run", "session", sessionID)
 	hub.Close(OutcomeAborted)
@@ -154,7 +157,9 @@ func (s *Service) armAbortSettle(sessionID string, ar *activeRun) {
 			return
 		case <-timer.C:
 		}
+		asks := s.openAsks(sessionID, session.ChildRunning)
 		if s.releaseSlot(sessionID, ar.hub) {
+			s.answerAsks(asks, session.ChildStopped, "")
 			s.endWedgedChild(sessionID, ar)
 			slog.Warn("run abort: run did not settle, force-releasing session", "session", sessionID)
 			ar.hub.Close(OutcomeAborted)

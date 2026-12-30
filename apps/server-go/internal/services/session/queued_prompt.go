@@ -262,21 +262,32 @@ func (s *Service) JoinQueuedPrompt(sessionID, queueID string, msg types.AgentMes
 	return added, nil
 }
 
-// ClearQueuedPrompt discards every queued prompt for a session.
-func (s *Service) ClearQueuedPrompt(sessionID string) error {
+// ClearQueuedPrompt discards every queued prompt for a session and returns the
+// client message ids of those that had one.
+func (s *Service) ClearQueuedPrompt(sessionID string) (messageIDs []string, err error) {
 	projectID, ok, err := s.projectIDBySession(sessionID)
-	if err != nil {
-		return err
-	}
-	if !ok {
-		return nil
+	if err != nil || !ok {
+		return nil, err
 	}
 	conn, err := s.manager.Session(sessionID, projectID)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	_, err = conn.Exec(`DELETE FROM session_queue`)
-	return err
+	rows, err := conn.Query(`DELETE FROM session_queue RETURNING COALESCE(client_message_id, '')`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		if id != "" {
+			messageIDs = append(messageIDs, id)
+		}
+	}
+	return messageIDs, rows.Err()
 }
 
 func nullString(v string) any {

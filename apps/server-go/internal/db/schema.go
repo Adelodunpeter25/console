@@ -50,7 +50,7 @@ func InitGlobalDB(db *sql.DB) error {
 			-- The session that started this one; NULL for a top-level chat.
 			parent_session_id TEXT,
 			temporary INTEGER NOT NULL DEFAULT 0,
-			conductor INTEGER NOT NULL DEFAULT 0,
+			pilot INTEGER NOT NULL DEFAULT 0,
 			-- Turns that reports started since the user's last message.
 			auto_wakes INTEGER NOT NULL DEFAULT 0,
 			-- Set by Stop all: nothing starts here until someone writes in the chat.
@@ -58,8 +58,19 @@ func InitGlobalDB(db *sql.DB) error {
 			-- Days without activity after which the chat settles by itself; NULL never.
 			auto_settle_days INTEGER,
 			-- When the user last took the chat back, which starts those days again.
-			auto_settle_from INTEGER
+			auto_settle_from INTEGER,
+			-- What the sessions a pilot starts run on; NULL is the pilot's own model.
+			session_provider TEXT,
+			session_model_id TEXT
 		);
+
+		-- The projects of a pilot in the order they were added, its own folder first.
+		CREATE TABLE IF NOT EXISTS pilot_projects (
+			session_id TEXT NOT NULL,
+			project_id TEXT NOT NULL,
+			position   INTEGER NOT NULL,
+			PRIMARY KEY (session_id, project_id)
+		) WITHOUT ROWID;
 
 		CREATE INDEX IF NOT EXISTS idx_sessions_cwd ON sessions(cwd);
 		CREATE INDEX IF NOT EXISTS idx_sessions_project_id ON sessions(project_id);
@@ -155,7 +166,8 @@ func InitGlobalDB(db *sql.DB) error {
 		);
 
 		-- One row per run of a session that another one started, so its result
-		-- reaches the parent even after a restart. state is running, waiting
+		-- reaches the parent even after a restart. A message from one pilot to
+		-- another has a row too, queued until it is read. state is running, waiting
 		-- (for the user), finished, failed, stopped or interrupted; started_by is
 		-- parent or user. delivered_at is set once the parent has the summary.
 		CREATE TABLE IF NOT EXISTS session_child_runs (
@@ -339,11 +351,13 @@ func InitGlobalDB(db *sql.DB) error {
 		"last_read_at INTEGER",
 		"parent_session_id TEXT",
 		"temporary INTEGER NOT NULL DEFAULT 0",
-		"conductor INTEGER NOT NULL DEFAULT 0",
+		"pilot INTEGER NOT NULL DEFAULT 0",
 		"auto_wakes INTEGER NOT NULL DEFAULT 0",
 		"held INTEGER NOT NULL DEFAULT 0",
 		"auto_settle_days INTEGER",
 		"auto_settle_from INTEGER",
+		"session_provider TEXT",
+		"session_model_id TEXT",
 	} {
 		name, _, _ := strings.Cut(col, " ")
 		var count int

@@ -199,8 +199,8 @@ run_prompt "$SID3" "trigger"
 AFTER="$(grep -c 'compaction applied' "$WORK/logs/server.log")"
 [[ "$AFTER" -eq "$BEFORE" ]] && ok "no compaction for the same text without usage (estimate fallback)" || bad "compacted without reported usage although the estimate is under the threshold"
 
-echo "== conductor: the switch and parent links"
-feature() { curl -fsS -X PUT -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data "{\"id\":\"conductor\",\"enabled\":$1}" "$API/api/features" | jq -r '.features[] | select(.id=="conductor") | .enabled'; }
+echo "== pilot: the switch and parent links"
+feature() { curl -fsS -X PUT -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data "{\"id\":\"pilot\",\"enabled\":$1}" "$API/api/features" | jq -r '.features[] | select(.id=="pilot") | .enabled'; }
 sessions() { get "/api/sessions" | jq -r '.data[].id' | sort; }
 run_code() { # session script -> the agent of that session runs the script
   jq -n --arg c "$2" '{code:$c}' | curl -sS "$FAKE/__ctl" -X POST --data @- >/dev/null
@@ -215,7 +215,7 @@ start_child() { # session -> sets CHILD to the session its agent started
 parent_of() { get "/api/sessions" | jq -r --arg s "$1" '.data[] | select(.id==$s) | .parentSessionId // "none"'; }
 PARENT="$(curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   --data "{\"title\":\"parent\",\"cwd\":\"$PROJ_DIR\",\"projectId\":\"$PROJECT\",\"provider\":\"opencode\",\"modelId\":\"fake-model\",\"parentSessionId\":\"$SID\"}" "$API/api/sessions" | jq -r .data.id)"
-check "off by default" "$(get /api/features | jq -r '.features[] | select(.id=="conductor") | .enabled')" false
+check "off by default" "$(get /api/features | jq -r '.features[] | select(.id=="pilot") | .enabled')" false
 start_child "$PARENT"
 [[ -n "$CHILD" ]] && ok "a session starts another" || bad "no session was started"
 check "off: no parent" "$(parent_of "$CHILD")" none
@@ -235,21 +235,21 @@ start_child "$PARENT"
 [[ -n "$CHILD" ]] && ok "sessions still start with the switch off" || bad "no session was started with the switch off"
 check "off again: no parent" "$(parent_of "$CHILD")" none
 
-echo "== conductor: messages that join the running turn"
-check "off: conductor route is not there" "$(post "/api/projects/$PROJECT/conductor")" 404
+echo "== pilot: messages that join the running turn"
+check "off: pilot route is not there" "$(post "/api/projects/$PROJECT/pilot")" 404
 check "off: send route is not there" "$(post "/api/sessions/$PARENT/send" '{"prompt":"x"}')" 404
 feature true >/dev/null
-check "conductor opens" "$(post "/api/projects/$PROJECT/conductor")" 200
-COND="$(jq -r .data.id "$WORK/resp.json")"
-check "marked as conductor" "$(jq -r .data.conductor "$WORK/resp.json")" true
-post "/api/projects/$PROJECT/conductor" >/dev/null
-check "opens the same chat again" "$(jq -r .data.id "$WORK/resp.json")" "$COND"
-post "/api/projects/$PROJECT/conductor" '{"new":true}' >/dev/null
+check "pilot opens" "$(post "/api/projects/$PROJECT/pilot")" 200
+PILOT="$(jq -r .data.id "$WORK/resp.json")"
+check "marked as pilot" "$(jq -r .data.pilot "$WORK/resp.json")" true
+post "/api/projects/$PROJECT/pilot" >/dev/null
+check "opens the same chat again" "$(jq -r .data.id "$WORK/resp.json")" "$PILOT"
+post "/api/projects/$PROJECT/pilot" '{"new":true}' >/dev/null
 SECOND="$(jq -r .data.id "$WORK/resp.json")"
-check "a second conductor is another chat" "$([ "$SECOND" != "$COND" ] && jq -r '.data | "\(.conductor) \(.title)"' "$WORK/resp.json")" "true Conductor 2"
-post "/api/projects/$PROJECT/conductor" >/dev/null
-check "opening still goes to the first" "$(jq -r .data.id "$WORK/resp.json")" "$COND"
-check "unknown project -> 404" "$(post /api/projects/nope/conductor)" 404
+check "a second pilot is another chat" "$([ "$SECOND" != "$PILOT" ] && jq -r '.data | "\(.pilot) \(.title)"' "$WORK/resp.json")" "true Pilot 2"
+post "/api/projects/$PROJECT/pilot" >/dev/null
+check "opening still goes to the first" "$(jq -r .data.id "$WORK/resp.json")" "$PILOT"
+check "unknown project -> 404" "$(post /api/projects/nope/pilot)" 404
 send() { post "/api/sessions/$1/send" "$(jq -n --arg p "$2" '{prompt:$p,provider:"opencode",modelId:"fake-model",approvalMode:"full-access"}')"; }
 # Whether MESSAGE reached the model before the answer to START was finished.
 how_sent() { python3 - "$FAKE_LOG" "$1" "$2" <<'PY'
@@ -280,25 +280,25 @@ two_messages() { # session tag -> sends two messages while a turn with one scrip
   curl -sS "$FAKE/__ctl" -X POST --data '{"delay":0}' >/dev/null
   sleep 1
 }
-two_messages "$COND" conductor
-check "conductor: first message" "$(how_sent "start conductor" "first conductor")" joined
-check "conductor: second message" "$(how_sent "start conductor" "second conductor")" joined
-check "conductor: queue is empty" "$(sdb "$COND" 'select count(*) from session_queue')" 0
-check "conductor: each message saved once" "$(sdb "$COND" "select count(*) from messages where role='user' and (text like '%first conductor%' or text like '%second conductor%')")" 2
+two_messages "$PILOT" pilot
+check "pilot: first message" "$(how_sent "start pilot" "first pilot")" joined
+check "pilot: second message" "$(how_sent "start pilot" "second pilot")" joined
+check "pilot: queue is empty" "$(sdb "$PILOT" 'select count(*) from session_queue')" 0
+check "pilot: each message saved once" "$(sdb "$PILOT" "select count(*) from messages where role='user' and (text like '%first pilot%' or text like '%second pilot%')")" 2
 two_messages "$SECOND" another
-check "second conductor: joins too" "$(how_sent "start another" "first another")" joined
+check "second pilot: joins too" "$(how_sent "start another" "first another")" joined
 two_messages "$PARENT" ordinary
 check "ordinary chat: queued as before" "$(how_sent "start ordinary" "first ordinary")" "own turn"
 feature false >/dev/null
 curl -sS "$FAKE/__ctl" -X POST --data '{"delay":3,"code":"1 + 1"}' >/dev/null
-( run_prompt "$COND" "start switched off" ) & RP=$!
+( run_prompt "$PILOT" "start switched off" ) & RP=$!
 sleep 1
-post "/api/sessions/$COND/queue" '{"prompt":"after switching off","provider":"opencode","modelId":"fake-model","approvalMode":"full-access"}' >/dev/null
+post "/api/sessions/$PILOT/queue" '{"prompt":"after switching off","provider":"opencode","modelId":"fake-model","approvalMode":"full-access"}' >/dev/null
 wait $RP
 curl -sS "$FAKE/__ctl" -X POST --data '{"delay":0}' >/dev/null
 check "switched off: queued as before" "$(how_sent "start switched off" "after switching off")" "own turn"
 
-echo "== conductor: reports and questions that wait"
+echo "== pilot: reports and questions that wait"
 gdb() { sdb console-global.db "$1"; }
 logged() { local n; n="$(grep -c -F "$1" "$FAKE_LOG")"; echo "${n:-0}"; }
 answer() { post "/api/sessions/$1/answer" "$(jq -n --arg r "$2" --arg a "$3" '{requestId:$r,answer:$a}')"; }
@@ -306,7 +306,7 @@ feature true >/dev/null
 : > "$FAKE_LOG"
 start_child "$PARENT"; KID="$CHILD"
 sleep 2
-check "child's report wakes its parent" "$(logged "Sessions you started ended while you were idle")" 1
+check "child's report wakes its parent" "$(logged "Sessions you started have ended. Review")" 1
 check "report read" "$(gdb "select state || ' ' || (delivered_at is not null) from session_child_runs where child_session_id='$KID'")" "finished 1"
 check "report is in the parent's history" "$(sdb "$PARENT" "select count(*) from messages where role='user' and text like '%$KID%'")" 1
 check "one automatic wake" "$(gdb "select auto_wakes from sessions where id='$PARENT'")" 1
@@ -346,38 +346,38 @@ curl -sS "$FAKE/__ctl" -X POST --data '{"delay":0}' >/dev/null
 start_server; sleep 1
 check "cut off by a restart" "$(gdb "select state from session_child_runs where child_session_id='$KID' order by started_at desc limit 1")" interrupted
 
-echo "== conductor: its powers and stop all"
+echo "== pilot: its powers and stop all"
 mode_of() { gdb "select approval_mode from sessions where id='$1'"; }
 newest_child() { gdb "select id from sessions where parent_session_id='$1' order by created_at desc limit 1"; }
 CREATE_FULL='await console.session.create({prompt: "hello", approval_mode: "full-access"})'
 : > "$FAKE_LOG"
-MODE=plan-mode run_code "$COND" "$CREATE_FULL"; sleep 3
-WORKER="$(newest_child "$COND")"
-check "plan mode conductor starts a full access session" "$(mode_of "$WORKER")" full-access
-[[ "$(logged "conductor. The user talks to you")" -gt 0 ]] && ok "conductor gets its instructions" || bad "no conductor instructions"
+MODE=plan-mode run_code "$PILOT" "$CREATE_FULL"; sleep 3
+WORKER="$(newest_child "$PILOT")"
+check "plan mode pilot starts a full access session" "$(mode_of "$WORKER")" full-access
+[[ "$(logged "You are a Pilot. The user talks to you")" -gt 0 ]] && ok "pilot gets its instructions" || bad "no pilot instructions"
 [[ "$(logged "Another session started this one")" -gt 0 ]] && ok "child knows who started it" || bad "child was not told who started it"
-MODE=plan-mode run_code "$COND" 'await console.session.create({prompt: "hello"})'; sleep 3
-PLANNER="$(newest_child "$COND")"
-check "with no mode named it starts in the conductor's own" "$(mode_of "$PLANNER")" plan-mode
-MODE=plan-mode run_code "$COND" "await console.session.set_approval({session_id: '$PLANNER', mode: 'full-access'})"
+MODE=plan-mode run_code "$PILOT" 'await console.session.create({prompt: "hello"})'; sleep 3
+PLANNER="$(newest_child "$PILOT")"
+check "with no mode named it starts in the pilot's own" "$(mode_of "$PLANNER")" plan-mode
+MODE=plan-mode run_code "$PILOT" "await console.session.set_approval({session_id: '$PLANNER', mode: 'full-access'})"
 check "and can be switched later" "$(mode_of "$PLANNER")" full-access
 ORDINARY="$(curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   --data "{\"title\":\"ordinary\",\"cwd\":\"$PROJ_DIR\",\"projectId\":\"$PROJECT\",\"provider\":\"opencode\",\"modelId\":\"fake-model\"}" "$API/api/sessions" | jq -r .data.id)"
 MODE=plan-mode run_code "$ORDINARY" "$CREATE_FULL"; sleep 3
 check "an ordinary plan mode chat stays capped" "$(mode_of "$(newest_child "$ORDINARY")")" plan-mode
 BEFORE="$(gdb 'select count(*) from sessions')"
-run_code "$COND" 'await console.session.create({prompt: "hello", server: "nowhere"})'
+run_code "$PILOT" 'await console.session.create({prompt: "hello", server: "nowhere"})'
 check "other servers off: no session is created" "$(gdb 'select count(*) from sessions')" "$BEFORE"
-[[ "$(logged "working on other servers is turned off on this server")" -gt 0 ]] && ok "and the conductor is told why" || bad "the refusal did not reach the conductor"
-check "children route" "$(get "/api/sessions/$COND/children" | jq -r --arg s "$WORKER" '.data[] | select(.session.id==$s) | "\(.state) \(.session.parentSessionId)"')" "finished $COND"
+[[ "$(logged "working on other servers is turned off on this server")" -gt 0 ]] && ok "and the pilot is told why" || bad "the refusal did not reach the pilot"
+check "children route" "$(get "/api/sessions/$PILOT/children" | jq -r --arg s "$WORKER" '.data[] | select(.session.id==$s) | "\(.state) \(.session.parentSessionId)"')" "finished $PILOT"
 start_child "$WORKER"; BELOW="$(newest_child "$WORKER")"
-check "children route: second level" "$(get "/api/sessions/$COND/children" | jq -r --arg s "$BELOW" '.data[] | select(.session.id==$s) | .session.parentSessionId')" "$WORKER"
-run_prompt "$COND" "settle down"
+check "children route: second level" "$(get "/api/sessions/$PILOT/children" | jq -r --arg s "$BELOW" '.data[] | select(.session.id==$s) | .session.parentSessionId')" "$WORKER"
+run_prompt "$PILOT" "settle down"
 curl -sS "$FAKE/__ctl" -X POST --data '{"delay":20}' >/dev/null
 ( run_prompt "$BELOW" "long work" ) & RP=$!
 sleep 1
 post "/api/sessions/$BELOW/queue" '{"prompt":"held one","provider":"opencode","modelId":"fake-model"}' >/dev/null
-check "stop all" "$(post "/api/sessions/$COND/stop-all")" 200
+check "stop all" "$(post "/api/sessions/$PILOT/stop-all")" 200
 wait $RP
 curl -sS "$FAKE/__ctl" -X POST --data '{"delay":0}' >/dev/null
 sleep 3
@@ -389,37 +389,64 @@ check "still held after a restart" "$(sdb "$BELOW" 'select count(*) from session
 run_prompt "$BELOW" "go on"; sleep 2
 check "writing there lets it go on" "$(sdb "$BELOW" 'select count(*) from session_queue')" 0
 feature false >/dev/null
-check "off: children route is not there" "$(curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $TOKEN" "$API/api/sessions/$COND/children")" 404
-check "off: stop all is not there" "$(post "/api/sessions/$COND/stop-all")" 404
+check "off: children route is not there" "$(curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $TOKEN" "$API/api/sessions/$PILOT/children")" 404
+check "off: stop all is not there" "$(post "/api/sessions/$PILOT/stop-all")" 404
 
-echo "== conductor: temporary sessions and auto settle"
+echo "== pilot: across projects"
+feature true >/dev/null
+OTHER_DIR="$WORK/other"; mkdir -p "$OTHER_DIR"; git -C "$OTHER_DIR" init -q 2>/dev/null
+OTHER="$(curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data "{\"name\":\"other\",\"path\":\"$OTHER_DIR\"}" "$API/api/projects" | jq -r .data.id)"
+ANSWERER="$(curl -fsS -X POST -H "Authorization: Bearer $TOKEN" "$API/api/projects/$OTHER/pilot" | jq -r .data.id)"
+gdb "update sessions set model_id='fake-model', provider='opencode' where id='$ANSWERER'"
+run_code "$PILOT" "await console.session.create({prompt: 'hello', project_id: '$OTHER'})"; sleep 3
+ABROAD="$(newest_child "$PILOT")"
+check "a session starts in another project" "$(gdb "select project_id from sessions where id='$ABROAD'")" "$OTHER"
+check "it is not listed below the pilot" "$(parent_of "$ABROAD")" none
+check "but is marked among its sessions" "$(get "/api/sessions/$PILOT/children" | jq -r --arg s "$ABROAD" '.data[] | select(.session.id==$s) | "\(.otherProject) \(.session.parentSessionId)"')" "true $PILOT"
+check "and reports to it" "$(gdb "select state || ' ' || (delivered_at is not null) from session_child_runs where child_session_id='$ABROAD'")" "finished 1"
+run_prompt "$PILOT" "now the other pilot"
+run_code "$PILOT" "await console.session.prompt({session_id: '$ANSWERER', prompt: 'how do you build?'})"; sleep 3
+check "another pilot is told who wrote" "$(sdb "$ANSWERER" "select count(*) from messages where role='user' and text like '%From the pilot%$PILOT%'")" 1
+check "and its answer comes back" "$(gdb "select parent_session_id || ' ' || state || ' ' || (delivered_at is not null) from session_child_runs where child_session_id='$ANSWERER'")" "$PILOT finished 1"
+
+echo "== pilot: several projects"
+new_pilot() { curl -sS -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data "$1" "$API/api/projects/$PROJECT/pilot"; }
+MULTI="$(new_pilot "{\"new\":true,\"name\":\"Forks\",\"provider\":\"opencode\",\"modelId\":\"fake-model\",\"projectIds\":[\"$OTHER\"],\"sessionModel\":{\"provider\":\"opencode\",\"modelId\":\"fake-model\"}}" | jq -r .data.id)"
+check "a pilot takes its name, model and projects" "$(get "/api/sessions/$MULTI/pilot" | jq -r '"\(.data.projects | map(.id) | join(",")) \(.data.sessionModel.modelId)"') $(gdb "select title || ' ' || model_id from sessions where id='$MULTI'")" "$PROJECT,$OTHER fake-model Forks fake-model"
+check "an unknown project is refused" "$(new_pilot '{"new":true,"projectIds":["nope"]}' | jq -r .success)" false
+run_code "$MULTI" "await console.session.create({prompt: 'hello', project_id: '$OTHER'})"; sleep 3
+check "a session in one of its projects is listed below it" "$(parent_of "$(newest_child "$MULTI")")" "$MULTI"
+check "opening the project's pilot does not open it" "$(new_pilot '{}' | jq -r --arg m "$MULTI" '.data.id != $m')" true
+feature false >/dev/null
+
+echo "== pilot: temporary sessions and auto settle"
 feature true >/dev/null
 temporaries() { gdb "select count(*) from sessions where temporary=1"; }
-BEFORE="$(sessions)"; REPORTS="$(sdb "$COND" "select count(*) from messages where role='user' and text like '%Temporary session%'")"
+BEFORE="$(sessions)"; REPORTS="$(sdb "$PILOT" "select count(*) from messages where role='user' and text like '%Temporary session%'")"
 curl -sS "$FAKE/__ctl" -X POST --data '{"delay":4}' >/dev/null
-( run_code "$COND" 'await console.session.create({prompt: "look around", temporary: true})' ) & RP=$!
+( run_code "$PILOT" 'await console.session.create({prompt: "look around", temporary: true})' ) & RP=$!
 TEMP=""
 for _ in $(seq 60); do TEMP="$(gdb "select id from sessions where temporary=1 limit 1")"; [[ -n "$TEMP" ]] && break; sleep 0.5; done
 [[ -n "$TEMP" ]] && ok "a temporary session starts" || bad "no temporary session was started"
 check "named after its prompt" "$(gdb "select title from sessions where id='$TEMP'")" "Look around"
 check "it is in no list" "$(sessions)" "$BEFORE"
-check "but among its starter's sessions" "$(get "/api/sessions/$COND/children" | jq -r --arg s "$TEMP" '.data[] | select(.session.id==$s) | .session.temporary')" true
+check "but among its starter's sessions" "$(get "/api/sessions/$PILOT/children" | jq -r --arg s "$TEMP" '.data[] | select(.session.id==$s) | .session.temporary')" true
 wait $RP; curl -sS "$FAKE/__ctl" -X POST --data '{"delay":0}' >/dev/null
 for _ in $(seq 60); do [[ "$(temporaries)" == 0 ]] && break; sleep 0.5; done
 check "deleted once its report is read" "$(temporaries)" 0
-check "its report is in the starter's history" "$(sdb "$COND" "select count(*) from messages where role='user' and text like '%Temporary session%'")" "$((REPORTS + 1))"
+check "its report is in the starter's history" "$(sdb "$PILOT" "select count(*) from messages where role='user' and text like '%Temporary session%'")" "$((REPORTS + 1))"
 check "its files are gone" "$(find "$WORK/server" -name "$TEMP*" 2>/dev/null | wc -l | tr -d ' ')" 0
 BEFORE="$(gdb 'select count(*) from sessions')"
-run_code "$COND" 'await console.session.create({prompt: "hello", temporary: true, cwd: "/tmp"})'
-run_code "$COND" 'await console.session.create({prompt: "hello", auto_settle_days: 0})'
+run_code "$PILOT" 'await console.session.create({prompt: "hello", temporary: true, cwd: "/tmp"})'
+run_code "$PILOT" 'await console.session.create({prompt: "hello", auto_settle_days: 0})'
 check "options that make no sense create nothing" "$(gdb 'select count(*) from sessions')" "$BEFORE"
 
 settled() { gdb "select settled_at is not null from sessions where id='$1'"; }
 age() { gdb "update sessions set updated_at=updated_at-4*86400000, auto_settle_from=null where id='$1'"; }
-run_code "$COND" 'await console.session.create({prompt: "hello", auto_settle_days: 3})'; sleep 3
-SETTLES="$(newest_child "$COND")"
-run_code "$COND" 'await console.session.create({prompt: "hello"})'; sleep 3
-STAYS="$(newest_child "$COND")"
+run_code "$PILOT" 'await console.session.create({prompt: "hello", auto_settle_days: 3})'; sleep 3
+SETTLES="$(newest_child "$PILOT")"
+run_code "$PILOT" 'await console.session.create({prompt: "hello"})'; sleep 3
+STAYS="$(newest_child "$PILOT")"
 stop_server; start_server; sleep 1
 check "not settled before its time" "$(settled "$SETTLES")" 0
 stop_server; age "$SETTLES"; age "$STAYS"; start_server; sleep 1

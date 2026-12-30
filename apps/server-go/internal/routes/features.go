@@ -37,11 +37,11 @@ func experimentalFeatures(remotes *remote.Service) []feature {
 			set:         loop.SetCacheWarming,
 		},
 		{
-			id:          session.ConductorFeature,
-			name:        "Conductor",
-			description: "Still being built. For now, a session that a chat starts remembers which chat started it.",
-			on:          session.ConductorEnabled,
-			set:         session.SetConductor,
+			id:          session.PilotFeature,
+			name:        "Pilot",
+			description: "A Pilot chat splits work over sessions it starts and tells you what came of it. The apps have no button for it yet.",
+			on:          session.PilotEnabled,
+			set:         session.SetPilot,
 		},
 	}
 	if remotes == nil {

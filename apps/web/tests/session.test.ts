@@ -35,7 +35,7 @@ test("decodes a session that another one started", () => {
 		expect(decode(schema, fixture("session/header_child.json"))).toMatchObject({
 			parentSessionId: "s0",
 			temporary: true,
-			conductor: true,
+			pilot: true,
 		});
 	}
 });

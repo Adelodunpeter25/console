@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/remote"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/session"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/types"
 )
 
@@ -37,6 +38,7 @@ func (s *Service) StopAll(sessionID string) ([]string, error) {
 			stopped = append(stopped, s.remote.StopAll(id)...)
 		}
 		s.stopDetached(id)
+		s.refuseAsks(id, session.ChildStopped, "The user stopped that pilot before it read your message.")
 	}
 	// A session above this one is told about a child whose folder was being made.
 	if header, err := s.sessions.HeaderIncludingDeleted(sessionID); err == nil && header != nil && header.ParentSessionID != nil {

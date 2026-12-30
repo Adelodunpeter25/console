@@ -17,6 +17,9 @@ const maxAutoSettleDays = 365
 // withFamilyOptions adds what a session may ask for the ones it starts.
 func withFamilyOptions(defs []methodDef) {
 	for i := range defs {
+		if defs[i].name == "session.prompt" {
+			defs[i].args["report"] = boolean(false, "between pilots: false when no answer is needed; otherwise its reply comes back by itself")
+		}
 		if defs[i].name != "session.create" {
 			continue
 		}
@@ -52,12 +55,13 @@ func (r *Runtime) createTemporary(ctx context.Context, caller *types.SessionHead
 	provider, _ := args["provider"].(string)
 	thinking, _ := args["thinking_level"].(string)
 	if model == "" {
-		if provider != "" && provider != caller.Provider {
+		ownProvider, ownModel, ownThinking := r.newSessionModel(caller)
+		if provider != "" && provider != ownProvider {
 			return nil, errors.New("pass a model with that provider")
 		}
-		model, provider = caller.ModelID, caller.Provider
-		if thinking == "" && caller.ThinkingLevel != nil {
-			thinking = *caller.ThinkingLevel
+		model, provider = ownModel, ownProvider
+		if thinking == "" {
+			thinking = ownThinking
 		}
 	} else {
 		if provider == "" {

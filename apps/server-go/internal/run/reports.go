@@ -41,7 +41,7 @@ func (s *Service) startChildRun(header *types.SessionHeader, runID string, dto P
 	if header.ParentSessionID == nil {
 		return
 	}
-	if !session.ConductorEnabled() {
+	if !session.PilotEnabled() {
 		if waiting, err := s.sessions.WaitingChildRun(header.ID); err != nil || waiting == nil {
 			return
 		}
@@ -134,25 +134,31 @@ func (s *Service) ResumeChildren() (wake func()) {
 			slog.Warn("record child run failed", "session", run.ChildID, "error", err)
 		}
 	}
-	owed, err := s.sessions.ParentsOwed()
+	unread, err := s.sessions.ChildRunsIn(session.ChildQueued)
 	if err != nil {
-		slog.Warn("read owed reports failed", "error", err)
+		slog.Warn("read messages between pilots failed", "error", err)
+	}
+	for _, ask := range unread {
+		// Nothing starts a queue after a restart but the user's next message.
+		s.unqueue(ask.ChildID, ask.RunID)
+		if err := s.sessions.EndAsk(ask.RunID, session.ChildInterrupted, "Your message was not read."); err != nil {
+			slog.Warn("answer message failed", "session", ask.ChildID, "error", err)
+		}
 	}
 	return func() {
 		// One of these may have been answered just before the server stopped.
 		for _, run := range waiting {
 			s.wakeIfIdle(run.ChildID)
 		}
-		for _, id := range owed {
-			s.wakeIfIdle(id)
-		}
+		s.WakeOwed()
 	}
 }
 
 // reports is what a session has not read yet.
 type reports struct {
-	text, label string
-	runIDs      []string
+	// text is what they say, intro what they are, and label the same for the user.
+	text, intro, label string
+	runIDs             []string
 }
 
 func (s *Service) owedReports(sessionID string) reports {
@@ -164,28 +170,51 @@ func (s *Service) owedReports(sessionID string) reports {
 		return reports{}
 	}
 	var out reports
-	// Only the last run of each child is spelled out.
+	// Only the last run of each child is spelled out, but every answer to a message.
 	last := map[string]int{}
+	key := func(report session.ChildReport) string {
+		if session.IsAsk(report.RunID) {
+			return report.RunID
+		}
+		return report.ChildID
+	}
 	readable := false
+	answers := 0
 	for i, report := range owed {
 		out.runIDs = append(out.runIDs, report.RunID)
-		last[report.ChildID] = i
+		last[key(report)] = i
 		readable = readable || !report.Temporary
+		if report.Pilot {
+			answers++
+		}
 	}
-	out.label = "Session finished"
-	if len(last) > 1 {
+	out.intro, out.label = "Sessions you started have ended.", "Session finished"
+	switch {
+	case answers == len(owed):
+		out.intro, out.label = "Another pilot answered your message.", "Pilot answered"
+	case answers > 0:
+		out.intro = "Sessions you started have ended, and another pilot answered your message."
+	}
+	if len(last) > 1 && answers < len(owed) {
 		out.label = fmt.Sprintf("%d sessions finished", len(last))
 	}
 	var b strings.Builder
 	for i, report := range owed {
-		if last[report.ChildID] != i {
+		if last[key(report)] != i {
 			continue
 		}
 		kind := "Session"
-		if report.Temporary {
+		switch {
+		case report.Temporary:
 			kind = "Temporary session"
+		case report.Pilot:
+			kind = "Pilot"
 		}
-		fmt.Fprintf(&b, "%s %q (%s): %s\n", kind, report.Title, report.ChildID, reportState(report.State))
+		where := report.ChildID
+		if report.Project != "" {
+			where += fmt.Sprintf(", in project %q", report.Project)
+		}
+		fmt.Fprintf(&b, "%s %q (%s): %s\n", kind, report.Title, where, reportState(report.State))
 		if report.Summary != "" {
 			b.WriteString(cutReport(report.Summary, reportsLimit/len(last)) + "\n")
 		}
@@ -220,6 +249,8 @@ func reportState(state string) string {
 }
 
 func cutReport(text string, limit int) string {
+	// A message that is not valid UTF-8 cannot be saved.
+	text = strings.ToValidUTF8(text, "\uFFFD")
 	if utf8.RuneCountInString(text) <= limit {
 		return text
 	}
@@ -236,7 +267,7 @@ func (s *Service) readReports(sessionID, mode string) (*loop.UserMessage, string
 	}
 	message := loop.UserMessage{
 		Role: loop.RoleUser, Synthetic: true, ApprovalMode: mode, WakeLabel: owed.label,
-		Content: "Sessions you started have ended. This is an automatic report, not a message from the user.\n\n" + owed.text,
+		Content: owed.intro + " This is an automatic report, not a message from the user.\n\n" + owed.text,
 	}
 	record := userMessageRecord(message)
 	if err := s.sessions.AppendMessage(sessionID, record); err != nil {

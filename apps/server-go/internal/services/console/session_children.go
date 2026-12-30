@@ -16,7 +16,7 @@ func (r *Runtime) sessionsChildren(context.Context, map[string]any) (*jskernel.R
 	if err := r.requireSessions(); err != nil {
 		return nil, err
 	}
-	if !session.ConductorEnabled() {
+	if !session.PilotEnabled() {
 		return nil, errors.New("console.session.children is turned off")
 	}
 	children, err := r.sessions.Children(r.sessionID)
@@ -34,6 +34,9 @@ func (r *Runtime) sessionsChildren(context.Context, map[string]any) (*jskernel.R
 		}
 		if child.LastReport != "" {
 			entry["last_report"] = cutChildReport(child.LastReport)
+		}
+		if child.OtherProject && child.ProjectID != nil {
+			entry["project_id"] = *child.ProjectID
 		}
 		if child.Worktree != nil {
 			entry["branch"] = child.Worktree.Branch

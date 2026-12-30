@@ -300,7 +300,7 @@ func (r remoteSessions) Stop(chat string, prompts []string, all bool) error {
 			}
 		}
 		if r.s.answersTo(chat, prompts) {
-			if all && session.ConductorEnabled() {
+			if all && session.PilotEnabled() {
 				_, err := r.s.StopAll(chat)
 				return err
 			}

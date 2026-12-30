@@ -39,8 +39,13 @@ type SessionHeader struct {
 	Box *SessionBox `json:"box,omitempty"`
 	// ParentSessionID is the session that started this one, or nil.
 	ParentSessionID *string `json:"parentSessionId,omitempty"`
-	Temporary       bool    `json:"temporary,omitempty"`
-	Conductor       bool    `json:"conductor,omitempty"`
+	// OtherProject is set when the session is in none of its parent's projects. It
+	// is shown in its own project then, not below its parent.
+	OtherProject bool `json:"otherProject,omitempty"`
+	Temporary    bool `json:"temporary,omitempty"`
+	Pilot        bool `json:"pilot,omitempty"`
+	// PilotProjectIDs are the projects of a pilot, its own first.
+	PilotProjectIDs []string `json:"pilotProjectIds,omitempty"`
 }
 
 // SessionWorktree records the worktree a session owns.
@@ -83,8 +88,8 @@ type CreateSessionOptions struct {
 	// ParentSessionID is the session whose agent asked for this one — never set
 	// by clients.
 	ParentSessionID *string `json:"-"`
-	// Conductor marks a project's conductor chat — never set by clients.
-	Conductor bool `json:"-"`
+	// Pilot marks a project's pilot chat — never set by clients.
+	Pilot bool `json:"-"`
 	// Temporary marks a hidden session that is deleted once the one that started
 	// it has read its report — never set by clients.
 	Temporary bool `json:"-"`

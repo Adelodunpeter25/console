@@ -141,7 +141,7 @@ func (r *Runtime) sessionsCreate(ctx context.Context, args map[string]any) (*jsk
 	if callingHeader != nil && callingHeader.Temporary {
 		return nil, errors.New("no session was started: a temporary session cannot start one; say in your final reply what still needs a session")
 	}
-	if callingHeader != nil && session.ConductorEnabled() {
+	if callingHeader != nil && session.PilotEnabled() {
 		if level >= maxLevel {
 			return nil, fmt.Errorf("no session was started: sessions can be three levels deep, and this one is already on the third; use spawnContext for a helper, or say in your final reply what still needs a session")
 		}
@@ -156,7 +156,7 @@ func (r *Runtime) sessionsCreate(ctx context.Context, args map[string]any) (*jsk
 		return nil, err
 	}
 	if (temporary || autoSettle > 0) && parentID == nil {
-		return nil, errors.New("temporary and auto_settle_days only work while the Conductor experiment is on")
+		return nil, errors.New("temporary and auto_settle_days only work while the Pilot experiment is on")
 	}
 	if temporary {
 		return r.createTemporary(ctx, callingHeader, args)
@@ -170,12 +170,17 @@ func (r *Runtime) sessionsCreate(ctx context.Context, args map[string]any) (*jsk
 	// When model is omitted, inherit the calling session's model, provider,
 	// and thinking level.
 	if model == "" && callingHeader != nil && callingHeader.ModelID != "" {
-		model = callingHeader.ModelID
-		if provider == "" {
-			provider = callingHeader.Provider
+		ownProvider, ownModel, ownThinking := r.newSessionModel(callingHeader)
+		// The model picked for a pilot's sessions belongs to its own provider.
+		if provider != "" && provider != ownProvider && (ownProvider != callingHeader.Provider || ownModel != callingHeader.ModelID) {
+			return nil, errors.New("pass a model with that provider")
 		}
-		if thinking == "" && callingHeader.ThinkingLevel != nil {
-			thinking = *callingHeader.ThinkingLevel
+		model = ownModel
+		if provider == "" {
+			provider = ownProvider
+		}
+		if thinking == "" {
+			thinking = ownThinking
 		}
 	}
 	if model != "" && provider == "" && callingHeader != nil {
@@ -184,7 +189,7 @@ func (r *Runtime) sessionsCreate(ctx context.Context, args map[string]any) (*jsk
 			return nil, fmt.Errorf("unknown model %q for provider %q; pass provider, or call console.models() for valid ids", model, provider)
 		}
 	}
-	if asked, _ := args["model"].(string); asked != "" && session.ConductorEnabled() && !r.modelExists(ctx, provider, model) {
+	if asked, _ := args["model"].(string); asked != "" && session.PilotEnabled() && !r.modelExists(ctx, provider, model) {
 		return nil, fmt.Errorf("unknown model %q for provider %q; call console.models() for valid ids", model, provider)
 	}
 	// With no folder named, the new session works where this one does.
@@ -215,7 +220,7 @@ func (r *Runtime) sessionsCreate(ctx context.Context, args map[string]any) (*jsk
 		cwd = project.Path
 	}
 	// A new session may never hold more authority than the run creating it,
-	// except that a conductor in plan mode may start one with full access.
+	// except that a pilot in plan mode may start one with full access.
 	// An omitted mode inherits the ceiling itself.
 	var clampNote string
 	if approval == "" {
@@ -346,6 +351,9 @@ func (r *Runtime) sessionsDelete(_ context.Context, args map[string]any) (*jsker
 	// Nobody can answer its question any more.
 	if run, err := r.sessions.WaitingChildRun(id); err == nil && run != nil {
 		_ = r.sessions.EndChildRun(run.RunID, session.ChildStopped, "It was deleted while it waited for the user's answer.")
+	}
+	if r.deleted != nil {
+		r.deleted(id)
 	}
 	// Its temporary sessions go with it, once they have stopped.
 	if ids, err := r.sessions.TemporaryChildren(id); err == nil && r.abort != nil {

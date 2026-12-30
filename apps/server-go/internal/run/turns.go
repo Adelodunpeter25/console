@@ -45,6 +45,7 @@ func (s *Service) execute(ctx context.Context, sessionID, runID string, first Pr
 	for {
 		turnErr := s.runOneTurn(currentCtx, sessionID, runID, current, hub, &currentProvider, &currentProviderID, pins)
 		runErr = turnErr
+		s.endAsks(currentCtx, sessionID, hub, turnErr, false)
 		if turnErr != nil && !errors.Is(turnErr, context.Canceled) {
 			slog.Warn("run turn error", "session", sessionID, "error", turnErr)
 			s.persistRunError(sessionID, turnErr)
@@ -67,11 +68,13 @@ func (s *Service) execute(ctx context.Context, sessionID, runID string, first Pr
 				if !next.Synthetic {
 					if _, err := s.stage(sessionID, next, true); err != nil {
 						slog.Warn("hold queued prompt failed", "session", sessionID, "error", err)
+						s.dropAsks(sessionID, session.ChildFailed, err.Error(), next.ClientMessageID)
 					}
 				}
 			}
 		}
 		if !hasNext {
+			s.endAsks(currentCtx, sessionID, hub, runErr, true)
 			// Terminal frame: sessionEnd always closes the wire stream, on
 			// done and on abort alike.
 			aborted := currentCtx.Err() != nil
@@ -128,13 +131,16 @@ func (s *Service) execute(ctx context.Context, sessionID, runID string, first Pr
 					if !started {
 						s.startSuggestions(sessionID, currentProviderID, suggestionModelID(s, sessionID, current), pins)
 					}
+				} else {
+					// The queue waits for the user now, but another pilot can send again.
+					s.refuseAsks(sessionID, session.ChildFailed, "Your message was not read. The turn before it failed: "+runErr.Error())
 				}
 			}
 			// A completion landing between nextTurn's check and the slot
 			// release saw an active run and could not wake the session.
 			// After a Stop, a report that was already there stays for the next turn;
 			// it must not start the agent again at once.
-			stays := func(item background.Work) bool { return session.ConductorEnabled() && awayReport(item) }
+			stays := func(item background.Work) bool { return session.PilotEnabled() && awayReport(item) }
 			if work := s.BackgroundWorkManager(); waiting || !aborted ||
 				work != nil && work.HasUndeliveredWhere(sessionID, func(item background.Work) bool { return !stays(item) }) {
 				s.wakeIfIdle(sessionID)

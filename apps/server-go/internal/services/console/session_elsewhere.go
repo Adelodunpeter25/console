@@ -47,7 +47,7 @@ func (r *Runtime) elsewhere(id string) (string, error) {
 }
 
 // authorityElsewhere is what this run may have its sessions on other servers do. A
-// conductor in plan mode may give them full access, as it may here.
+// pilot in plan mode may give them full access, as it may here.
 func (r *Runtime) authorityElsewhere() (string, error) {
 	header, err := r.sessions.Header(r.sessionID)
 	if err != nil {
@@ -101,12 +101,13 @@ func (r *Runtime) createElsewhere(ctx context.Context, server string, level, aut
 	req.Provider, _ = args["provider"].(string)
 	req.Thinking, _ = args["thinking_level"].(string)
 	if req.Model == "" {
-		if req.Provider != "" && req.Provider != header.Provider {
+		provider, model, thinking := r.newSessionModel(header)
+		if req.Provider != "" && req.Provider != provider {
 			return nil, errors.New("pass a model with that provider")
 		}
-		req.Model = header.ModelID
-		if req.Thinking == "" && header.ThinkingLevel != nil {
-			req.Thinking, req.Inherited = *header.ThinkingLevel, true
+		req.Model, req.Provider = model, provider
+		if req.Thinking == "" && thinking != "" {
+			req.Thinking, req.Inherited = thinking, true
 		}
 	}
 	req.Provider = cmp.Or(req.Provider, header.Provider)

@@ -36,11 +36,11 @@ func array(required bool, doc string) ArgSpec {
 // consoleCatalog is every method the console object exposes, grouped by
 // domain. Handlers are method expressions on *Runtime, so the catalog stays
 // data: adding a capability means adding one entry here plus its handler.
-func consoleCatalog() []methodDef { return catalogWith(remote.Enabled(), session.ConductorEnabled()) }
+func consoleCatalog() []methodDef { return catalogWith(remote.Enabled(), session.PilotEnabled()) }
 
 // catalogWith adds what works on other servers, if servers is set, and what a
-// conductor needs, if conductor is.
-func catalogWith(servers, conductor bool) []methodDef {
+// pilot needs, if pilot is.
+func catalogWith(servers, pilot bool) []methodDef {
 	primaries := []methodDef{
 		{name: "box.status", description: "Inspect the calling session's box (an isolated copy of the project folder): name, path, source folder, whether it exists on disk, disk use (usage is human-readable, usage_bytes is raw; top_dirs lists the three largest top-level entries), and forwarded ports. Pass session_id to inspect another session's box.", args: map[string]ArgSpec{"session_id": str(false, "session id; defaults to this session")}, handler: (*Runtime).boxStatus},
 		{name: "port.list", description: "List the ports forwarded for this project.", handler: (*Runtime).portsList},
@@ -211,9 +211,12 @@ func catalogWith(servers, conductor bool) []methodDef {
 			"id": str(true, "saved prompt id"),
 		}, handler: (*Runtime).savedPromptsDelete},
 	}
-	if conductor {
+	if pilot {
 		withFamilyOptions(primaries)
 		primaries = append(primaries,
+			methodDef{name: "session.pilots", description: "List the other pilot chats: session_id, title, project and whether each is working. Write to one with session.prompt.", args: map[string]ArgSpec{
+				"project_id": str(false, "only those of this project"),
+			}, handler: (*Runtime).sessionsPilots},
 			methodDef{name: "session.children", description: "List the sessions this one started and the ones those started: state (running, waiting for the user, finished, failed, stopped, interrupted, idle), branch, last report and tokens, and server for one on another server. Reports arrive by themselves, so never poll this.", handler: (*Runtime).sessionsChildren},
 		)
 	}
@@ -264,7 +267,7 @@ func withPluralAliases(defs []methodDef) []methodDef {
 // wrapped in OnlyArgs so a typo'd key fails with the accepted names instead
 // of being silently ignored.
 func kernelMethods(r *Runtime) []jskernel.Method {
-	// A kernel lives on when working on other servers or the conductor is turned on
+	// A kernel lives on when working on other servers or the pilot is turned on
 	// or off, which those methods check themselves.
 	catalog := catalogWith(true, true)
 	methods := make([]jskernel.Method, 0, len(catalog))

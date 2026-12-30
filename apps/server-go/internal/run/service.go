@@ -354,6 +354,7 @@ func (s *Service) SetConsoleServices(projects *projectssvc.ProjectService) {
 		manager.SetBoxProvision(s.StartBoxProvision)
 		manager.SetWorktreeLaunch(s.StartWorktreeLaunch)
 		manager.SetSettled(s.NotifySessionSettled)
+		manager.SetDeleted(s.answerDeleted)
 		manager.SetBackgroundWork(s.BackgroundWorkManager)
 		manager.SetAutomations(s.automationStore())
 		manager.SetWebhooks(s.webhookStore())
@@ -656,7 +657,7 @@ func (s *Service) stopDetached(sessionID string) {
 		jobs.KillOwnedBy(sessionID)
 	}
 	if work := s.BackgroundWorkManager(); work != nil {
-		if session.ConductorEnabled() {
+		if session.PilotEnabled() {
 			// Sessions on other servers go on, and still report.
 			work.CancelLocalOwnedBy(sessionID)
 		} else {

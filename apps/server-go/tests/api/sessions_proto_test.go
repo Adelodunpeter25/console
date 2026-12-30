@@ -93,7 +93,8 @@ func TestSessionHeaderProtoMatchesFixtures(t *testing.T) {
 		t.Fatalf("list drifted:\n got %s\nwant %s", list, sessionFixture(t, "list.json"))
 	}
 	child := canonicalHeader()
-	child.ParentSessionId, child.Temporary, child.Conductor = strptr("s0"), true, true
+	child.ParentSessionId, child.Temporary, child.Pilot = strptr("s0"), true, true
+	child.PilotProjectIds = []string{"p1", "p2"}
 	check("header_child.json", child)
 	check("delete.json", &consolev1.SessionDeleteResponse{Id: "s1", Deleted: true})
 	check("restore.json", &consolev1.SessionRestoreResponse{Id: "s1", Restored: true})

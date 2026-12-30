@@ -329,9 +329,9 @@ func RegisterRunRoutes(app *fiber.App, runs *run.Service) {
 	})
 
 	// POST /api/sessions/:id/send — start a run or queue the prompt, whichever the
-	// chat is ready for; a conductor's running turn takes it in at its next step.
+	// chat is ready for; a pilot's running turn takes it in at its next step.
 	// A started run is followed on /run/stream.
-	app.Post("/api/sessions/:id/send", conductorOnly(func(c fiber.Ctx) error {
+	app.Post("/api/sessions/:id/send", pilotOnly(func(c fiber.Ctx) error {
 		sessionID := c.Params("id")
 		var body runPromptBody
 		if err := c.Bind().Body(&body); err != nil {

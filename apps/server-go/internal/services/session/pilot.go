@@ -8,29 +8,30 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/utils"
 )
 
-// ConductorFeature is the name the choice is saved under.
-const ConductorFeature = "conductor"
+// PilotFeature is the name the choice is saved under.
+const PilotFeature = "pilot"
 
-// ConductorEnabled reports whether the Conductor experiment is on. It decides
+// PilotEnabled reports whether the Pilot experiment is on. It decides
 // what may start; anything already started finishes either way.
-func ConductorEnabled() bool {
-	return utils.FeatureOr(utils.ConsoleStorageDir(), ConductorFeature, false)
+func PilotEnabled() bool {
+	return utils.FeatureOr(utils.ConsoleStorageDir(), PilotFeature, false)
 }
 
-func SetConductor(on bool) error {
-	return utils.SetFeature(utils.ConsoleStorageDir(), ConductorFeature, on)
+func SetPilot(on bool) error {
+	return utils.SetFeature(utils.ConsoleStorageDir(), PilotFeature, on)
 }
 
-// ConductorOf returns the oldest of a project's conductor chats, or nil, and how
+// PilotOf returns the oldest pilot chat of this project alone, or nil, and how
 // many it has, those in the trash included.
-func (s *Service) ConductorOf(projectID string) (first *types.SessionHeader, count int, err error) {
+func (s *Service) PilotOf(projectID string) (first *types.SessionHeader, count int, err error) {
 	var id sql.NullString
 	err = s.manager.Global().QueryRow(`
 		SELECT COUNT(*), (
 			SELECT id FROM sessions
-			WHERE project_id = ? AND conductor = 1 AND deleted_at IS NULL
+			WHERE project_id = ? AND pilot = 1 AND deleted_at IS NULL
+				AND (SELECT COUNT(*) FROM pilot_projects l WHERE l.session_id = sessions.id) <= 1
 			ORDER BY created_at LIMIT 1)
-		FROM sessions WHERE project_id = ? AND conductor = 1`, projectID, projectID).Scan(&count, &id)
+		FROM sessions WHERE project_id = ? AND pilot = 1`, projectID, projectID).Scan(&count, &id)
 	if err != nil || !id.Valid {
 		return nil, count, err
 	}

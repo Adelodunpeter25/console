@@ -93,7 +93,7 @@ func (s *Service) stageAndRelease(sessionID string, dto Prompt, front bool) (que
 		s.release(sessionID)
 	}
 	s.broadcastQueue(sessionID, false)
-	if header.Conductor && !front && dto.Source == "" && session.ConductorEnabled() {
+	if header.Pilot && !front && dto.Source == "" && session.PilotEnabled() {
 		s.answerWithMessage(sessionID, dto.Text)
 	}
 	return qp, released, nil
@@ -136,6 +136,9 @@ func (s *Service) startStagedIfIdle(sessionID string) (bool, error) {
 	if _, err := s.StartRun(sessionID, staged); err != nil {
 		if errors.Is(err, ErrActive) {
 			_, err = s.QueuePrompt(sessionID, staged)
+		}
+		if err != nil {
+			s.dropAsks(sessionID, session.ChildFailed, err.Error(), staged.ClientMessageID)
 		}
 		return false, err
 	}
@@ -188,14 +191,32 @@ func (s *Service) QueuedPrompts(sessionID string) ([]types.QueuedPrompt, error) 
 // RemoveQueuedPrompt discards one queued prompt and reports whether it was
 // queued.
 func (s *Service) RemoveQueuedPrompt(sessionID, queueID string) (bool, error) {
-	deleted, err := s.sessions.DeleteQueuedPrompt(sessionID, queueID)
+	queue, err := s.sessions.ListQueuedPrompts(sessionID)
+	if err != nil {
+		return false, err
+	}
+	for _, qp := range queue {
+		if qp.ID == queueID {
+			return s.removeQueued(sessionID, qp, session.ChildStopped, messageRemoved)
+		}
+	}
+	return false, nil
+}
+
+const messageRemoved = "Your message was removed before it was read."
+
+// removeQueued discards one queued prompt. A pilot that waits for the answer to
+// it is told state and why.
+func (s *Service) removeQueued(sessionID string, qp types.QueuedPrompt, state, why string) (bool, error) {
+	deleted, err := s.sessions.DeleteQueuedPrompt(sessionID, qp.ID)
 	if err != nil {
 		return false, err
 	}
 	s.mu.Lock()
-	delete(s.pending, queueID)
+	delete(s.pending, qp.ID)
 	s.mu.Unlock()
 	if deleted {
+		s.dropAsks(sessionID, state, why, qp.ClientMessageID)
 		s.broadcastQueue(sessionID, false)
 	}
 	return deleted, nil
@@ -208,7 +229,8 @@ func (s *Service) ClearQueuedPrompt(sessionID string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if err := s.sessions.ClearQueuedPrompt(sessionID); err != nil {
+	cleared, err := s.sessions.ClearQueuedPrompt(sessionID)
+	if err != nil {
 		return false, err
 	}
 	s.mu.Lock()
@@ -219,6 +241,7 @@ func (s *Service) ClearQueuedPrompt(sessionID string) (bool, error) {
 	if len(queue) > 0 {
 		s.broadcastQueue(sessionID, false)
 	}
+	s.dropAsks(sessionID, session.ChildStopped, messageRemoved, cleared...)
 	return len(queue) > 0, nil
 }
 
@@ -268,6 +291,7 @@ func (s *Service) SteerQueued(sessionID, queueID string) (bool, error) {
 				}
 				return s.pivotStaged(sessionID)
 			}
+			s.dropAsks(sessionID, session.ChildFailed, err.Error(), dto.ClientMessageID)
 			return false, err
 		}
 		return true, nil

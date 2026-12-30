@@ -4,6 +4,7 @@ package projects
 import (
 	"log/slog"
 	"os"
+	"slices"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/db"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/events"
@@ -177,6 +178,42 @@ func (s *ProjectService) Delete(projectID string) (bool, error) {
 	if _, err := s.manager.Global().Exec(`DELETE FROM saved_prompts WHERE project_id = ?`, projectID); err != nil {
 		slog.Warn("delete project prompts failed", "project", projectID, "error", err)
 	}
+	pilotRows, err := s.manager.Global().Query(`SELECT session_id FROM pilot_projects WHERE project_id = ?`, projectID)
+	if err != nil {
+		return false, err
+	}
+	var pilotIDs []string
+	for pilotRows.Next() {
+		var id string
+		if err := pilotRows.Scan(&id); err != nil {
+			pilotRows.Close()
+			return false, err
+		}
+		if !slices.Contains(sessionIDs, id) {
+			pilotIDs = append(pilotIDs, id)
+		}
+	}
+	err = pilotRows.Err()
+	pilotRows.Close()
+	if err != nil {
+		return false, err
+	}
+	if _, err := s.manager.Global().Exec(`
+		DELETE FROM pilot_projects WHERE project_id = ? OR session_id IN (SELECT id FROM sessions WHERE project_id = ?)`,
+		projectID, projectID); err != nil {
+		return false, err
+	}
+	// Nobody reads the reports for its sessions any more, and those still waiting
+	// for a report from one hear that it is gone.
+	if _, err := s.manager.Global().Exec(
+		`DELETE FROM session_child_runs WHERE parent_session_id IN (SELECT id FROM sessions WHERE project_id = ?)`, projectID); err != nil {
+		return false, err
+	}
+	if _, err := s.manager.Global().Exec(`
+		UPDATE session_child_runs SET state = 'stopped', summary = 'Its project was deleted.', ended_at = ?
+		WHERE ended_at IS NULL AND child_session_id IN (SELECT id FROM sessions WHERE project_id = ?)`, utils.NowMillis(), projectID); err != nil {
+		return false, err
+	}
 	if _, err := s.manager.Global().Exec(`DELETE FROM sessions WHERE project_id = ?`, projectID); err != nil {
 		return false, err
 	}
@@ -191,6 +228,9 @@ func (s *ProjectService) Delete(projectID string) (bool, error) {
 	if n > 0 {
 		for _, id := range sessionIDs {
 			events.PublishFrom(s.origin, events.EntitySession, id, events.OpDeleted, "")
+		}
+		for _, id := range pilotIDs {
+			events.PublishFrom(s.origin, events.EntitySession, id, events.OpUpdated, "")
 		}
 		for _, id := range promptIDs {
 			events.PublishFrom(s.origin, events.EntityPrompt, id, events.OpDeleted, "")
