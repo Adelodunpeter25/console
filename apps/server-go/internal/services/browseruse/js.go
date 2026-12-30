@@ -268,7 +268,7 @@ func browserCatalog() []browserMethodDef {
 			sample:  `{url: "https://example.com"}`,
 		},
 		{
-			name: "snapshot", description: "Read the accessibility tree as compact text with refs like e12 for precise clicks; scope it to keep the result small.",
+			name: "snapshot", description: "Read the accessibility tree as compact text with refs like e12 for precise clicks. Scope with {selector}/{depth} to keep it small; {urls: true} adds link hrefs; {delta: true} returns only changes since the last snapshot.",
 			args: map[string]browserArgSpec{
 				"selector": arg("string", "CSS selector to scope the tree"),
 				"urls":     arg("boolean", "include link URLs in the tree (default false)"),
@@ -312,7 +312,7 @@ func browserCatalog() []browserMethodDef {
 			sample:  `{role: "button", name: "Log in"}`,
 		},
 		{
-			name: "hover", description: "Move the real pointer over one element so CSS :hover styles, menus and tooltips appear.",
+			name: "hover", description: "Move the real pointer over one element so CSS :hover styles, menus and tooltips appear; snapshot or screenshot afterwards to see what opened.",
 			args: map[string]browserArgSpec{
 				"ref":      arg("string", "ref from the latest browser.snapshot"),
 				"selector": arg("string", "CSS selector, first visible match"),
@@ -380,7 +380,7 @@ func browserCatalog() []browserMethodDef {
 			sample:  `{text: "line one\\nline two"}`,
 		},
 		{
-			name: "type", description: "Clear and fill a text field; submit: true presses Enter.",
+			name: "type", description: "Clear and fill a text field; submit: true presses Enter. {text} here is the content to type (unlike click, where {text} locates the target).",
 			args: map[string]browserArgSpec{
 				"text":         arg("string", "text to type|required"),
 				"ref":          arg("string", "ref from the latest browser.snapshot"),
@@ -396,7 +396,7 @@ func browserCatalog() []browserMethodDef {
 			sample:  `{role: "textbox", name: "Search", text: "pixel", submit: true}`,
 		},
 		{
-			name: "waitFor", description: "Wait until a CSS selector, visible text or URL substring appears (all given conditions must hold); networkIdle waits for requests to settle, stable waits for the DOM to stop changing (replaces fixed sleeps; for load timing use browser.performance), response waits for a request whose URL contains the value. Returns {ok, url, title}.",
+			name: "waitFor", description: "Wait until a CSS selector, visible text or URL substring appears (all given conditions must hold). networkIdle: requests settle. stable: DOM stops changing for half a second (use after clicks instead of sleeps). response: a request whose URL contains the value, arriving after the wait starts. Replaces fixed sleeps. Returns {ok, url, title}.",
 			args: map[string]browserArgSpec{
 				"selector":    arg("string", "CSS selector to wait for"),
 				"text":        arg("string", "visible page text to wait for"),
@@ -478,7 +478,7 @@ func browserCatalog() []browserMethodDef {
 			sample:  `{minStatus: 404}`,
 		},
 		{
-			name: "screenshot", description: "Capture the target tab as an image and return one object {tabId, url, title, width, height, clip?, image} where image is {type:\"image\", data, mimeType}. With a locator ({selector}, {ref}, {text}, {role, name} or {handle}) it captures just that element, scrolling it into view first. Make it the final expression so the image reaches you. To show it to the user, call showMedia(result.image) yourself.",
+			name: "screenshot", description: "Capture the target tab as an image and return one object {tabId, url, title, width, height, clip?, image} where image is {type:\"image\", data, mimeType}. A locator captures just that element; {fullPage} the whole page; {annotate} overlays numbered labels matching snapshot refs; {ifChanged} returns {unchanged: true} with no image when nothing changed. Make it the final expression so the picture reaches you. To show it to the user, call showMedia(result.image) yourself.",
 			args: map[string]browserArgSpec{
 				"fullPage":  arg("boolean", "capture the full page height, not just the viewport; exclusive with clip and locators"),
 				"clip":      arg("object", "region {x, y, width, height} in viewport CSS pixels; exclusive with locators and fullPage"),
@@ -508,7 +508,7 @@ func browserCatalog() []browserMethodDef {
 			sample:  `{itemSelector: ".result", next: {text: "Next"}, extract: {title: "h2"}, maxPages: 3}`,
 		},
 		{
-			name: "select", description: "Choose an option in a dropdown select by value or visible label. Use a snapshot ref, selector, text, {role, name} or handle.",
+			name: "select", description: "Choose an option in a dropdown select by {value} (option value or visible label). Note: here {text} locates the select element, {value} picks the option. Use a snapshot ref, selector, text, {role, name} or handle as the target.",
 			args: map[string]browserArgSpec{
 				"value":    arg("string", "option value or visible label|required"),
 				"ref":      arg("string", "ref from the latest browser.snapshot"),
@@ -566,7 +566,7 @@ func browserCatalog() []browserMethodDef {
 			sample:  `{viewport: {width: 390, height: 844}, media: "dark"}`,
 		},
 		{
-			name: "pdf", description: "Save the current page as a PDF and attach it (base64 in image.data with mimeType application/pdf). Make the call the final expression so the file reaches you.",
+			name: "pdf", description: "Save the current page as a PDF and return it like a screenshot (image.data base64, image.mimeType application/pdf). Make it the final expression so the file reaches you; show it with showMedia(image).",
 			args: map[string]browserArgSpec{
 				"tabId": arg("string", "target tab id"),
 			},
@@ -612,7 +612,7 @@ func browserCatalog() []browserMethodDef {
 			handler: (*JSRuntime).readPage,
 		},
 		{
-			name: "diff", description: "Compare the current accessibility snapshot against the last one on this tab and return a unified diff.",
+			name: "diff", description: "Compare the current accessibility snapshot against the last snapshot on this tab and return a unified diff; errors if no baseline exists yet (take a browser.snapshot first). Cheapest verify-after-action check.",
 			args:    map[string]browserArgSpec{"tabId": arg("string", "target tab id")},
 			handler: (*JSRuntime).diffPage,
 		},
@@ -1875,7 +1875,7 @@ func (r *JSRuntime) waitFor(ctx context.Context, args map[string]any) (any, erro
 
 // extract runs one scoped structured extraction on the tab: items matching
 // `items` inside `scope`, each reduced to `fields`. One host call per page —
-// the driver does the element work in-page, so extracting 30 offers does not
+// the engine does the element work in-page, so extracting 30 offers does not
 // cost 30 round-trips.
 func (r *JSRuntime) extract(ctx context.Context, args map[string]any) (any, error) {
 	row, err := r.resolveTarget(ctx, argStringOr(args, "tabId", ""))

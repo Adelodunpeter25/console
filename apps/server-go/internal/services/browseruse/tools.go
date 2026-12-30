@@ -32,7 +32,7 @@ type browserTool struct {
 // variables and owned tabs never leak into another session's kernel.
 func NewBrowserTool(manager *Manager, sessionID string, handler tools.BrowserHandler) tools.Tool {
 	inner := tools.NewTool("browser",
-		"Drive the built-in browser (Agent Browser engine) with the preinstalled browser object (browser.open, browser.click, browser.query, ...). One call can navigate, wait, extract and loop; variables persist until reset. Use browser.help() and browser.describe({name}) to discover methods and arguments. Read the /browser-use skill for calling rules and safety limits. Tabs you open persist between runs for the user to see; close them with browser_reset or browser.close only when the task is finished or the user asks, and leave them open when in doubt.",
+		"Drive the built-in browser (Agent Browser engine) with the preinstalled browser object (browser.open, browser.snapshot, browser.click, browser.read, browser.waitFor, browser.emulate, browser.pdf, ...). One call can navigate, wait, extract and loop: orient (tabs/open/goto), read (snapshot/read/query/extract), act (click/type/select/check/hover/drag/press/paste), verify (waitFor/diff/screenshot). Variables persist until reset. Use browser.help() and browser.describe({name}) to discover methods and arguments. Read the /browser-use skill for calling rules and safety limits. Tabs you open persist between runs for the user to see; close them with browser_reset or browser.close only when the task is finished or the user asks, and leave them open when in doubt.",
 		// Read-tier, like the low-level tool it replaced: browsing is
 		// observation, and plan mode may read pages. A click on a page is
 		// gated by the skill's risk rules, not the approval table.
