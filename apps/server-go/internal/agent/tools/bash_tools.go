@@ -14,6 +14,7 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/box"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/providers/github"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/integrations"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/secrets"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/terminal"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/utils"
 )
@@ -60,7 +61,7 @@ func truncateOutput(output string, maxBytes int, label string) string {
 // spilled raw to a per-session file and the tail is shown (errors print at
 // the end), with secrets scrubbed before anything is written or returned.
 func bashSection(sessionID, label, output string) string {
-	redacted := github.RedactSecrets(output)
+	redacted := secrets.Redact(output)
 	if len(redacted) <= bashMaxOutputBytes {
 		return cleanCommandOutput(redacted)
 	}
@@ -275,8 +276,8 @@ func NewSandboxedBashToolWithCwd(mode SandboxMode, jobs *terminal.BashJobManager
 				IsError: res.ExitCode != 0,
 				Data: bashData{
 					ExitCode:  res.ExitCode,
-					Stdout:    cleanCommandOutput(github.RedactSecrets(res.Stdout)),
-					Stderr:    cleanCommandOutput(github.RedactSecrets(res.Stderr)) + hint,
+					Stdout:    cleanCommandOutput(secrets.Redact(res.Stdout)),
+					Stderr:    cleanCommandOutput(secrets.Redact(res.Stderr)) + hint,
 					Truncated: res.StdoutTruncated || res.StderrTruncated,
 					SpillPath: res.StdoutSpill,
 				},

@@ -7,7 +7,7 @@
 // The token is loaded from the credential file at spawn time, never cached,
 // so connecting or disconnecting GitHub takes effect on the next command
 // without a server restart. Callers must never log the injected entry; pair
-// with RedactSecrets on anything echoed back to the model.
+// with secrets.Redact on anything echoed back to the model.
 package github
 
 import (
@@ -53,26 +53,6 @@ func hasGHVar(env []string) bool {
 		}
 	}
 	return false
-}
-
-// RedactSecrets replaces exact occurrences of the stored token with
-// [redacted]. Apply to anything echoed back to the model (tool
-// stdout/stderr) so `env` or `printenv GH_TOKEN` can never land the secret
-// in a transcript. No credential stored, or empty input: returns the input
-// unchanged.
-func RedactSecrets(s string) string {
-	if s == "" {
-		return s
-	}
-	cred, err := LoadCredentialCached()
-	if err != nil {
-		return s
-	}
-	token := strings.TrimSpace(cred.Token)
-	if token == "" {
-		return s
-	}
-	return strings.ReplaceAll(s, token, "[redacted]")
 }
 
 func hasEnvKey(env []string, key string) bool {

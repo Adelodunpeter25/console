@@ -19,12 +19,12 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/permissions"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/tools"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/box"
-	githubauth "github.com/Adelodunpeter25/console/apps/server-go/internal/providers/github"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/browseruse"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/cua"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/github"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/jskernel"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/remote"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/secrets"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/simuse"
 	terminalsvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/terminal"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/utils"
@@ -159,7 +159,7 @@ func (r *remoteRunner) Exec(ctx context.Context, e remote.Exec) (remote.Result, 
 }
 
 func (r *remoteRunner) redact(text string) string {
-	text = githubauth.RedactSecrets(text)
+	text = secrets.Redact(text)
 	if m := r.s.mcpManager(); m != nil {
 		text = m.Redact(text)
 	}

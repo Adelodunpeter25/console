@@ -9,6 +9,7 @@ import (
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/permissions"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/tools"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/secrets"
 )
 
 type Executor struct {
@@ -66,8 +67,25 @@ func (e *Executor) Registry() *tools.Registry {
 
 // Execute resolves permissions, runs the tool, and always returns a
 // ToolResult (tool failures become isError results; only abort failures
-// surface as errors).
+// surface as errors). Stored secrets are hidden in the result.
 func (e *Executor) Execute(ctx context.Context, call tools.ToolCall) (tools.ToolResult, error) {
+	result, err := e.execute(ctx, call)
+	return RedactResult(result), err
+}
+
+// RedactResult hides stored secrets in what a tool returned.
+func RedactResult(result tools.ToolResult) tools.ToolResult {
+	result.Content = secrets.RedactValue(result.Content)
+	result.Data = secrets.RedactValue(result.Data)
+	if result.McpApp != nil {
+		app := *result.McpApp
+		app.Result = []byte(secrets.Redact(string(app.Result)))
+		result.McpApp = &app
+	}
+	return result
+}
+
+func (e *Executor) execute(ctx context.Context, call tools.ToolCall) (tools.ToolResult, error) {
 	tool, err := e.registry.Get(call.Name)
 	if err != nil {
 		return e.errResult(call, err.Error()), nil
