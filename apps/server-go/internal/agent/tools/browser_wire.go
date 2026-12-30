@@ -48,6 +48,33 @@ type BrowserActionRequest struct {
 	Key        string   `json:"key,omitempty"`
 	// Clip restricts a screenshot to a viewport region in CSS pixels.
 	Clip *BrowserClip `json:"clip,omitempty"`
+	// Snapshot rendering options (Agent Browser snapshot flags). Depth 0 = unlimited.
+	Compact bool `json:"compact,omitempty"`
+	URLs    bool `json:"urls,omitempty"`
+	Depth   int  `json:"depth,omitempty"`
+	Delta   bool `json:"delta,omitempty"`
+	Full    bool `json:"full,omitempty"`
+	// Screenshot extras.
+	Annotate  bool `json:"annotate,omitempty"`
+	IfChanged bool `json:"ifChanged,omitempty"`
+	// Element screenshots go through Agent Browser with this selector/ref
+	// instead of a chromedp clip; Clip stays for pixel regions.
+	ShotSelector string `json:"shotSelector,omitempty"`
+	// emulate: viewport/device/media/geo/offline/headers/credentials.
+	ViewportW     int     `json:"viewportW,omitempty"`
+	ViewportH     int     `json:"viewportH,omitempty"`
+	ViewportScale float64 `json:"viewportScale,omitempty"`
+	Device        string  `json:"device,omitempty"`
+	Media         string  `json:"media,omitempty"` // dark|light|reduced-motion, comma-joined
+	GeoLat        float64 `json:"geoLat,omitempty"`
+	GeoLng        float64 `json:"geoLng,omitempty"`
+	HasGeo        bool    `json:"hasGeo,omitempty"`
+	Offline       *bool   `json:"offline,omitempty"`
+	Headers       string  `json:"headers,omitempty"`
+	// upload: server-local file paths for the file input.
+	CredsUser string   `json:"credsUser,omitempty"`
+	CredsPass string   `json:"credsPass,omitempty"`
+	Files     []string `json:"files,omitempty"`
 }
 
 // BrowserClip is a screenshot region.

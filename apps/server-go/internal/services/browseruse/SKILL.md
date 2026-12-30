@@ -1,6 +1,6 @@
 # Browser use
 
-You drive the app's built-in browser through the `browser` object.
+You drive the app's built-in browser (Agent Browser engine) through the `browser` object.
 One `browser` tool call can navigate, wait, extract, and loop; variables
 persist between calls until reset. Use it for research, extraction,
 navigation, search, filtering, bounded pagination — and for one-off page
@@ -20,6 +20,25 @@ actions too, since every low-level operation is a method here.
   its stringified result (capped at 30k chars). Scripts may use top-level
   `return` and `await`; they are wrapped automatically. Use it to read page
   state no method above can express; prefer the methods above when they can.
+- Forms: `browser.select({selector, value})` picks a dropdown option by value
+  or visible label; `browser.check(...)` / `browser.uncheck(...)` toggle
+  checkboxes. Same target forms as click.
+- Emulation: `browser.emulate({viewport: {width, height, scale}, device, media, geo, offline, headers, credentials})`
+  applies only the fields given to the tab (responsive/dark-mode testing).
+  `media` takes `"dark"`, `"light"` and/or `"reduced-motion"`; `credentials`
+  is `{username, password}` for HTTP basic auth and is never echoed back.
+- `browser.back()`, `browser.forward()`, `browser.reload()` move through
+  history. `browser.read({outline: true})` reads the rendered page as
+  markdown; `{filter: "text"}` keeps matching sections. `browser.diff()`
+  diffs the accessibility tree against the last snapshot.
+- `browser.pdf()` saves the page as a PDF (image object with mimeType
+  `application/pdf`). `browser.upload({selector, files: [path]})` uploads
+  files that live on this server (not chat attachments) into a file input.
+- Snapshots accept `{urls: true}` (link hrefs), `{depth: n}`, and
+  `{delta: true}` (only what changed since the last snapshot; add
+  `{full: true}` to force a fresh full tree). Screenshots accept
+  `{annotate: true}` (numbered labels matching snapshot refs, with a
+  legend) and `{ifChanged: true}` (skip an unchanged capture).
 - `browser.hover({role, name})` (or ref, selector, text, handle) moves the real
   pointer over an element, so CSS `:hover` styles and hover menus show.
   Snapshot or screenshot afterwards to see what appeared.

@@ -30,6 +30,9 @@ const (
 // handle runs one action under its own time budget, so a stuck page fails that
 // action instead of holding the caller's whole script budget.
 func (m *Manager) handle(ctx context.Context, sessionID string, req tools.BrowserActionRequest) (tools.BrowserActionResult, error) {
+	if AgentBrowserPath() == "" && req.Action != "tabs" && req.Action != "tabs_json" && req.Action != "close_tab" && req.Action != "switch_tab" {
+		return tools.BrowserActionResult{Error: missingABError}, nil
+	}
 	if err := m.waitForAgentControl(ctx, sessionID); err != nil {
 		return tools.BrowserActionResult{}, err
 	}
@@ -55,11 +58,32 @@ func (m *Manager) handle(ctx context.Context, sessionID string, req tools.Browse
 	case "tabs", "tabs_json":
 		m.syncTabs(ctx, sessionID)
 	case "navigate", "close_tab":
+	case "screenshot":
+		entry, err := m.pickTab(sessionID, req.TabID)
+		if err != nil {
+			return tools.BrowserActionResult{Error: err.Error()}, nil
+		}
+		if req.Clip != nil {
+			var buf []byte
+			capErr := runWithTimeout(ctx, func() error {
+				return chromedp.Do(entry.ctx, chromedp.Func(func(c context.Context, tg *chromedp.Target) error {
+					var cerr error
+					buf, cerr = clipScreenshot(c, tg, req.Clip)
+					return cerr
+				}))
+			})
+			if capErr != nil {
+				return tools.BrowserActionResult{Error: fmt.Sprintf("[tab %s] screenshot failed: %v", entry.id, capErr)}, nil
+			}
+			return m.screenshotResult(entry, buf), nil
+		}
+		return m.abScreenshot2(ctx, entry, req)
+
 	default:
 		if err := m.readyTab(ctx, sessionID, req.TabID); err != nil {
 			return tools.BrowserActionResult{Error: err.Error(), Notes: m.takeNotes(sessionID)}, nil
 		}
-		acts = req.Action == "click" || req.Action == "type" || req.Action == "run_js" || req.Action == "right_click" || req.Action == "drag" || req.Action == "press" || req.Action == "paste"
+		acts = req.Action == "click" || req.Action == "type" || req.Action == "run_js" || req.Action == "right_click" || req.Action == "drag" || req.Action == "press" || req.Action == "paste" || req.Action == "hover" || req.Action == "select" || req.Action == "check" || req.Action == "uncheck" || req.Action == "navigate" || req.Action == "back" || req.Action == "forward" || req.Action == "reload"
 		m.focusTab(ctx, sessionID, req.TabID)
 	}
 	// Snapshot debug cursors so failures during this action can be noted
@@ -157,20 +181,88 @@ func (m *Manager) dispatch(ctx context.Context, sessionID string, req tools.Brow
 		}, nil
 
 	case "hover":
-		return m.handleHover(ctx, sessionID, req)
+		entry, err := m.pickTab(sessionID, req.TabID)
+		if err != nil {
+			return tools.BrowserActionResult{Error: err.Error()}, nil
+		}
+		return m.abHover(ctx, entry, req)
 
 	case "right_click":
-		return m.handleRightClick(ctx, sessionID, req)
+		entry, err := m.pickTab(sessionID, req.TabID)
+		if err != nil {
+			return tools.BrowserActionResult{Error: err.Error()}, nil
+		}
+		return m.abRightClick(ctx, entry, req)
 
 	case "drag":
-		return m.handleDrag(ctx, sessionID, req)
+		entry, err := m.pickTab(sessionID, req.TabID)
+		if err != nil {
+			return tools.BrowserActionResult{Error: err.Error()}, nil
+		}
+		return m.abDrag(ctx, entry, req)
 
 	case "press":
-		return m.handlePress(ctx, sessionID, req)
+		entry, err := m.pickTab(sessionID, req.TabID)
+		if err != nil {
+			return tools.BrowserActionResult{Error: err.Error()}, nil
+		}
+		return m.abPress(ctx, entry, req)
 
 	case "paste":
-		return m.handlePaste(ctx, sessionID, req)
+		entry, err := m.pickTab(sessionID, req.TabID)
+		if err != nil {
+			return tools.BrowserActionResult{Error: err.Error()}, nil
+		}
+		return m.abPaste(ctx, entry, req)
 
+	case "select", "check", "uncheck":
+		entry, err := m.pickTab(sessionID, req.TabID)
+		if err != nil {
+			return tools.BrowserActionResult{Error: err.Error()}, nil
+		}
+		return m.abSelectCheck(ctx, entry, req)
+
+	case "back", "forward", "reload":
+		entry, err := m.pickTab(sessionID, req.TabID)
+		if err != nil {
+			return tools.BrowserActionResult{Error: err.Error()}, nil
+		}
+		return m.abHistory(ctx, entry, req.Action)
+
+	case "diff":
+		entry, err := m.pickTab(sessionID, req.TabID)
+		if err != nil {
+			return tools.BrowserActionResult{Error: err.Error()}, nil
+		}
+		return m.abDiff(ctx, entry)
+
+	case "read":
+		entry, err := m.pickTab(sessionID, req.TabID)
+		if err != nil {
+			return tools.BrowserActionResult{Error: err.Error()}, nil
+		}
+		return m.abRead(ctx, entry, req)
+
+	case "emulate":
+		entry, err := m.pickTab(sessionID, req.TabID)
+		if err != nil {
+			return tools.BrowserActionResult{Error: err.Error()}, nil
+		}
+		return m.abEmulate(ctx, entry, req)
+
+	case "pdf":
+		entry, err := m.pickTab(sessionID, req.TabID)
+		if err != nil {
+			return tools.BrowserActionResult{Error: err.Error()}, nil
+		}
+		return m.abPdf(ctx, entry)
+
+	case "upload":
+		entry, err := m.pickTab(sessionID, req.TabID)
+		if err != nil {
+			return tools.BrowserActionResult{Error: err.Error()}, nil
+		}
+		return m.abUpload(ctx, entry, req)
 	case "snapshot", "click", "type":
 		return m.handleInteraction(ctx, sessionID, req)
 
@@ -179,54 +271,30 @@ func (m *Manager) dispatch(ctx context.Context, sessionID string, req tools.Brow
 		if err != nil {
 			return tools.BrowserActionResult{Error: err.Error()}, nil
 		}
-		out, err := m.callDriver(ctx, entry, map[string]any{
-			"op":       "locate",
-			"selector": strings.TrimSpace(req.Selector),
-			"ref":      strings.TrimSpace(req.Ref),
-		})
-		if err != nil {
-			return tools.BrowserActionResult{Error: fmt.Sprintf("[tab %s] %v", entry.id, err)}, nil
-		}
-		if !out.OK {
-			return tools.BrowserActionResult{Error: fmt.Sprintf("[tab %s] %s", entry.id, out.Error)}, nil
-		}
-		return tools.BrowserActionResult{Result: out.Value}, nil
+		return m.abLocate(ctx, entry, req)
 
 	case "domsig":
 		entry, err := m.pickTab(sessionID, req.TabID)
 		if err != nil {
 			return tools.BrowserActionResult{Error: err.Error()}, nil
 		}
-		out, err := m.callDriver(ctx, entry, map[string]any{"op": "domsig"})
-		if err != nil || !out.OK {
+		val, err := m.abEval(ctx, entry, domSigJS)
+		if err != nil {
 			return tools.BrowserActionResult{}, nil
 		}
-		return tools.BrowserActionResult{Result: out.Value}, nil
+		return tools.BrowserActionResult{Result: val}, nil
 
 	case "get_content":
 		entry, err := m.pickTab(sessionID, req.TabID)
 		if err != nil {
 			return tools.BrowserActionResult{Error: err.Error()}, nil
 		}
-		if m.abAvailable() {
-			if val, err := m.abGetContent(ctx, entry, strings.TrimSpace(req.Selector)); err == nil {
-				u, t := m.refreshTabMeta(entry)
-				return tools.BrowserActionResult{Result: fmt.Sprintf("%s\n\n%s", formatTabHeader(entry.id, t, u), val)}, nil
-			}
-		}
-		out, err := m.callDriver(ctx, entry, map[string]any{
-			"op":       "content",
-			"selector": strings.TrimSpace(req.Selector),
-		})
+		val, err := m.abGetContent(ctx, entry, strings.TrimSpace(req.Selector))
 		if err != nil {
 			return tools.BrowserActionResult{Error: fmt.Sprintf("[tab %s] %v", entry.id, err)}, nil
 		}
-		if !out.OK {
-			return tools.BrowserActionResult{Error: fmt.Sprintf("[tab %s] %s", entry.id, out.Error)}, nil
-		}
-		return tools.BrowserActionResult{
-			Result: fmt.Sprintf("%s\n\n%s", formatTabHeader(entry.id, out.Title, out.URL), out.Value),
-		}, nil
+		u, tt := m.refreshTabMeta(entry)
+		return tools.BrowserActionResult{Result: fmt.Sprintf("%s\n\n%s", formatTabHeader(entry.id, tt, u), val)}, nil
 
 	case "query":
 		if strings.TrimSpace(req.Selector) == "" {
@@ -236,22 +304,11 @@ func (m *Manager) dispatch(ctx context.Context, sessionID string, req tools.Brow
 		if err != nil {
 			return tools.BrowserActionResult{Error: err.Error()}, nil
 		}
-		if m.abAvailable() {
-			if val, err := m.abQuery(ctx, entry, strings.TrimSpace(req.Selector)); err == nil {
-				return tools.BrowserActionResult{Result: val}, nil
-			}
-		}
-		out, err := m.callDriver(ctx, entry, map[string]any{
-			"op":       "query",
-			"selector": strings.TrimSpace(req.Selector),
-		})
+		val, err := m.abQuery(ctx, entry, strings.TrimSpace(req.Selector))
 		if err != nil {
 			return tools.BrowserActionResult{Error: fmt.Sprintf("[tab %s] %v", entry.id, err)}, nil
 		}
-		if !out.OK {
-			return tools.BrowserActionResult{Error: fmt.Sprintf("[tab %s] %s", entry.id, out.Error)}, nil
-		}
-		return tools.BrowserActionResult{Result: out.Value}, nil
+		return tools.BrowserActionResult{Result: val}, nil
 
 	case "extract", "scroll":
 		if strings.TrimSpace(req.Script) == "" {
@@ -261,29 +318,17 @@ func (m *Manager) dispatch(ctx context.Context, sessionID string, req tools.Brow
 		if err != nil {
 			return tools.BrowserActionResult{Error: err.Error()}, nil
 		}
-		if m.abAvailable() {
-			var val string
-			var abErr error
-			if req.Action == "extract" {
-				val, abErr = m.abExtract(ctx, entry, req.Script)
-			} else {
-				val, abErr = m.abScroll(ctx, entry, req.Script)
-			}
-			if abErr == nil {
-				return tools.BrowserActionResult{Result: val}, nil
-			}
+		var val string
+		var abErr error
+		if req.Action == "extract" {
+			val, abErr = m.abExtract(ctx, entry, req.Script)
+		} else {
+			val, abErr = m.abScroll(ctx, entry, req.Script)
 		}
-		out, err := m.callDriver(ctx, entry, map[string]any{
-			"op":   req.Action,
-			"spec": req.Script,
-		})
-		if err != nil {
-			return tools.BrowserActionResult{Error: fmt.Sprintf("[tab %s] %v", entry.id, err)}, nil
+		if abErr != nil {
+			return tools.BrowserActionResult{Error: fmt.Sprintf("[tab %s] %v", entry.id, abErr)}, nil
 		}
-		if !out.OK {
-			return tools.BrowserActionResult{Error: fmt.Sprintf("[tab %s] %s", entry.id, out.Error)}, nil
-		}
-		return tools.BrowserActionResult{Result: out.Value}, nil
+		return tools.BrowserActionResult{Result: val}, nil
 
 	case "run_js":
 		if strings.TrimSpace(req.Script) == "" {
@@ -303,7 +348,11 @@ func (m *Manager) dispatch(ctx context.Context, sessionID string, req tools.Brow
 		return tools.BrowserActionResult{Result: val}, nil
 
 	case "wait_for":
-		return m.handleWaitFor(ctx, sessionID, req)
+		entry, err := m.pickTab(sessionID, req.TabID)
+		if err != nil {
+			return tools.BrowserActionResult{Error: err.Error()}, nil
+		}
+		return m.abWaitFor(ctx, entry, req)
 
 	case "network":
 		return m.handleNetwork(ctx, sessionID, req)
@@ -319,31 +368,21 @@ func (m *Manager) dispatch(ctx context.Context, sessionID string, req tools.Brow
 		if err != nil {
 			return tools.BrowserActionResult{Error: err.Error()}, nil
 		}
-		if m.abAvailable() && req.Clip == nil {
-			if shot, err := m.abScreenshot(ctx, entry, req.FullPage); err == nil && len(shot) > 0 {
-				return m.screenshotResult(entry, shot), nil
-			}
-		}
-		var buf []byte
-		err = runWithTimeout(ctx, func() error {
-			var err error
-			if req.Clip != nil {
-				err = chromedp.Do(entry.ctx, chromedp.Func(func(c context.Context, t *chromedp.Target) error {
+		if req.Clip != nil {
+			var buf []byte
+			capErr := runWithTimeout(ctx, func() error {
+				return chromedp.Do(entry.ctx, chromedp.Func(func(c context.Context, tg *chromedp.Target) error {
 					var cerr error
-					buf, cerr = clipScreenshot(c, t, req.Clip)
+					buf, cerr = clipScreenshot(c, tg, req.Clip)
 					return cerr
 				}))
-			} else if req.FullPage {
-				buf, err = chromedp.Run(entry.ctx, chromedp.FullScreenshot(100))
-			} else {
-				buf, err = chromedp.Run(entry.ctx, chromedp.CaptureScreenshot())
+			})
+			if capErr != nil {
+				return tools.BrowserActionResult{Error: fmt.Sprintf("[tab %s] screenshot failed: %v", entry.id, capErr)}, nil
 			}
-			return err
-		})
-		if err != nil {
-			return tools.BrowserActionResult{Error: fmt.Sprintf("[tab %s] screenshot failed: %v", entry.id, err)}, nil
+			return m.screenshotResult(entry, buf), nil
 		}
-		return m.screenshotResult(entry, buf), nil
+		return m.abScreenshot2(ctx, entry, req)
 
 	default:
 		return tools.BrowserActionResult{Error: fmt.Sprintf("Unknown browser action: %s", req.Action)}, nil
@@ -390,55 +429,18 @@ func (m *Manager) handleNavigate(ctx context.Context, sessionID string, req tool
 		return tools.BrowserActionResult{Error: err.Error()}, nil
 	}
 	m.focusTab(ctx, sessionID, entry.id)
-	if m.abAvailable() {
-		err := m.abNavigate(ctx, entry, targetURL)
-		if emptyErrorPage(err) {
-			return m.emptyErrorResult(entry, targetURL), nil
-		}
-		if err == nil {
-			m.mu.Lock()
-			entry.url, entry.title = targetURL, ""
-			m.mu.Unlock()
-			// A command on our own connection: the status events of this page
-			// arrive before its reply.
-			u, t := m.refreshTabMeta(entry)
-			return tools.BrowserActionResult{Result: formatTabHeader(entry.id, t, u), Status: entry.httpStatus()}, nil
-		}
-	}
-
-	var liveURL, title string
-	err = runWithTimeout(ctx, func() error {
-		if err := chromedp.Do(entry.ctx,
-			chromedp.Navigate(targetURL),
-			chromedp.WaitReady(chromedp.CSS("body")),
-		); err != nil {
-			return err
-		}
-		var err error
-		liveURL, err = chromedp.Run(entry.ctx, chromedp.Location())
-		if err != nil {
-			return err
-		}
-		title, err = chromedp.Run(entry.ctx, chromedp.Title())
-		return err
-	})
+	err = m.abNavigate(ctx, entry, targetURL)
 	if emptyErrorPage(err) {
 		return m.emptyErrorResult(entry, targetURL), nil
 	}
 	if err != nil {
 		return tools.BrowserActionResult{Error: fmt.Sprintf("Failed to load %s: %v", targetURL, err)}, nil
 	}
-	if liveURL == "" {
-		liveURL = targetURL
-	}
 	m.mu.Lock()
-	entry.url = liveURL
-	entry.title = title
+	entry.url, entry.title = targetURL, ""
 	m.mu.Unlock()
-	return tools.BrowserActionResult{
-		Result: formatTabHeader(entry.id, title, liveURL),
-		Status: entry.httpStatus(),
-	}, nil
+	u, tt := m.refreshTabMeta(entry)
+	return tools.BrowserActionResult{Result: formatTabHeader(entry.id, tt, u), Status: entry.httpStatus()}, nil
 }
 
 // emptyErrorPage reports Chromium's failure for an HTTP error with no body.
@@ -464,218 +466,10 @@ func (m *Manager) handleInteraction(ctx context.Context, sessionID string, req t
 	if err != nil {
 		return tools.BrowserActionResult{Error: err.Error()}, nil
 	}
-	if m.abAvailable() && (req.Action == "snapshot" || req.Action == "click" || req.Action == "type") {
-		if res, ok := m.abHandleInteraction(ctx, entry, req); ok {
-			return res, nil
-		}
+	if res, ok := m.abHandleInteraction(ctx, entry, req); ok {
+		return res, nil
 	}
-	out, err := m.callDriver(ctx, entry, map[string]any{
-		"op":       req.Action,
-		"ref":      strings.TrimSpace(req.Ref),
-		"text":     req.Text,
-		"submit":   req.Submit,
-		"selector": strings.TrimSpace(req.Selector),
-	})
-	if err != nil {
-		msg := fmt.Sprintf("[tab %s] %v", entry.id, err)
-		if req.Action != "snapshot" {
-			msg += mayHaveActed
-		}
-		return tools.BrowserActionResult{Error: msg}, nil
-	}
-	if !out.OK {
-		return tools.BrowserActionResult{Error: fmt.Sprintf("[tab %s] %s", entry.id, out.Error)}, nil
-	}
-	if req.Action == "snapshot" {
-		entry.setDriverRefs(true)
-	}
-	header := formatTabHeader(entry.id, out.Title, out.URL)
-	hint := ""
-	if req.Action != "snapshot" {
-		hint = "\n(Take a new snapshot if the page changed.)"
-	}
-	return tools.BrowserActionResult{
-		Result: fmt.Sprintf("%s\n\n%s%s", header, out.Value, hint),
-	}, nil
-}
-
-// handleHover moves the real pointer so CSS :hover applies; synthetic DOM
-// events do not trigger it. The driver's JS events are the fallback.
-func (m *Manager) handleHover(ctx context.Context, sessionID string, req tools.BrowserActionRequest) (tools.BrowserActionResult, error) {
-	if strings.TrimSpace(req.Ref) == "" && strings.TrimSpace(req.Selector) == "" {
-		return tools.BrowserActionResult{Error: "'hover' needs a ref from a snapshot or a selector"}, nil
-	}
-	entry, err := m.pickTab(sessionID, req.TabID)
-	if err != nil {
-		return tools.BrowserActionResult{Error: err.Error()}, nil
-	}
-	call := func(point bool) (driverOutcome, tools.BrowserActionResult, bool) {
-		out, err := m.callDriver(ctx, entry, map[string]any{
-			"op":       "hover",
-			"ref":      strings.TrimSpace(req.Ref),
-			"selector": strings.TrimSpace(req.Selector),
-			"point":    point,
-		})
-		if err != nil {
-			return out, tools.BrowserActionResult{Error: fmt.Sprintf("[tab %s] %v%s", entry.id, err, mayHaveActed)}, false
-		}
-		if !out.OK {
-			return out, tools.BrowserActionResult{Error: fmt.Sprintf("[tab %s] %s", entry.id, out.Error)}, false
-		}
-		return out, tools.BrowserActionResult{}, true
-	}
-	out, failed, ok := call(true)
-	if !ok {
-		return failed, nil
-	}
-	var pt struct {
-		Label string  `json:"label"`
-		X     float64 `json:"x"`
-		Y     float64 `json:"y"`
-	}
-	if json.Unmarshal([]byte(out.Value), &pt) == nil {
-		moveErr := chromedp.Do(entry.ctx, chromedp.Func(func(c context.Context, t *chromedp.Target) error {
-			return mouseInput(c, t, Input{Kind: "move"}, pt.X, pt.Y)
-		}))
-		if moveErr == nil {
-			return tools.BrowserActionResult{Result: fmt.Sprintf("%s\n\nHovered %s.\n(Take a new snapshot if the page changed.)", formatTabHeader(entry.id, out.Title, out.URL), pt.Label)}, nil
-		}
-	}
-	out, failed, ok = call(false)
-	if !ok {
-		return failed, nil
-	}
-	return tools.BrowserActionResult{Result: fmt.Sprintf("%s\n\n%s\n(Take a new snapshot if the page changed.)", formatTabHeader(entry.id, out.Title, out.URL), out.Value)}, nil
-}
-
-func (m *Manager) handleWaitFor(ctx context.Context, sessionID string, req tools.BrowserActionRequest) (tools.BrowserActionResult, error) {
-	hasDOM := strings.TrimSpace(req.Selector) != "" || req.URLContains != "" || req.Text != ""
-	if !hasDOM && !req.WaitNetworkIdle && !req.WaitStable && strings.TrimSpace(req.WaitResponse) == "" {
-		return tools.BrowserActionResult{Error: "wait_for needs at least one of selector, urlContains, text, networkIdle, stable, or response"}, nil
-	}
-	entry, err := m.pickTab(sessionID, req.TabID)
-	if err != nil {
-		return tools.BrowserActionResult{Error: err.Error()}, nil
-	}
-	if entry.debug == nil {
-		entry.debug = newDebugLog()
-	}
-	timeoutMs := req.TimeoutMs
-	if timeoutMs <= 0 {
-		timeoutMs = defaultWaitTimeoutMs
-	}
-	if timeoutMs > maxWaitTimeoutMs {
-		timeoutMs = maxWaitTimeoutMs
-	}
-	deadline := time.Now().Add(time.Duration(timeoutMs) * time.Millisecond)
-	started := time.Now()
-	hidden := false
-	// Response matching starts from the cursor at wait entry, so a
-	// request that completed before this wait began does not satisfy it.
-	netSince, _ := entry.debug.seqs()
-	var matched netEntry
-	matchedFound := false
-	quietSince := started
-	lastSig, sigSince := "", time.Now()
-	for {
-		value := ""
-		var title, url string
-		if hasDOM {
-			if out, err := m.callDriver(ctx, entry, map[string]any{
-				"op":          "wait",
-				"selector":    strings.TrimSpace(req.Selector),
-				"urlContains": req.URLContains,
-				"text":        req.Text,
-			}); err == nil && out.OK {
-				value = out.Value
-				title = out.Title
-				url = out.URL
-			}
-		}
-		domOK := !hasDOM
-		if value != "" {
-			switch {
-			case strings.Contains(value, "WF_OK"):
-				domOK = true
-			case strings.Contains(value, "WF_ERR"):
-				return tools.BrowserActionResult{Error: fmt.Sprintf("%s\n%s", value, formatTabHeader(entry.id, title, url))}, nil
-			case strings.Contains(value, "WF_HIDDEN"):
-				hidden = true
-			case strings.Contains(value, "WF_NO"):
-				hidden = false
-			}
-		}
-		// Network conditions (all must hold alongside any DOM one).
-		pending := entry.debug.inflightSnapshot("")
-		if req.WaitNetworkIdle {
-			if len(pending) > 0 {
-				quietSince = time.Now()
-			}
-		}
-		idleOK := !req.WaitNetworkIdle || (len(pending) == 0 && time.Since(quietSince) >= networkIdleQuiet)
-		if strings.TrimSpace(req.WaitResponse) != "" && !matchedFound {
-			if e, ok := entry.debug.responseSince(netSince, strings.TrimSpace(req.WaitResponse)); ok {
-				matched = e
-				matchedFound = true
-			}
-		}
-		respOK := strings.TrimSpace(req.WaitResponse) == "" || matchedFound
-		stableOK := !req.WaitStable
-		if req.WaitStable {
-			if out, err := m.callDriver(ctx, entry, map[string]any{"op": "domsig"}); err == nil && out.OK {
-				if out.Value != lastSig {
-					lastSig, sigSince = out.Value, time.Now()
-				}
-				stableOK = time.Since(sigSince) >= domStableQuiet
-				if title == "" {
-					title, url = out.Title, out.URL
-				}
-			}
-		}
-		if domOK && idleOK && respOK && stableOK {
-			result := fmt.Sprintf("Condition met after %dms\n%s", time.Since(started).Milliseconds(), formatTabHeader(entry.id, title, url))
-			if strings.TrimSpace(req.WaitResponse) != "" {
-				result += fmt.Sprintf("\nResponse: %s %s -> %d %s", matched.Method, matched.URL, matched.Status, matched.StatusText)
-			}
-			return tools.BrowserActionResult{Result: result}, nil
-		}
-		if time.Now().After(deadline) {
-			u, t := m.refreshTabMeta(entry)
-			if hidden && hasDOM {
-				return tools.BrowserActionResult{Error: fmt.Sprintf("Timed out after %dms: the selector matched an element that is not visible\n%s", timeoutMs, formatTabHeader(entry.id, t, u))}, nil
-			}
-			msg := fmt.Sprintf("Timed out after %dms waiting for the condition\n%s", timeoutMs, formatTabHeader(entry.id, t, u))
-			if req.WaitNetworkIdle && len(pending) > 0 {
-				msg += "\nStill loading: " + pendingSummary(pending)
-			}
-			if strings.TrimSpace(req.WaitResponse) != "" && !matchedFound {
-				msg += fmt.Sprintf("\nNo response matching %q arrived", strings.TrimSpace(req.WaitResponse))
-			}
-			return tools.BrowserActionResult{Error: msg}, nil
-		}
-		select {
-		case <-ctx.Done():
-			return tools.BrowserActionResult{}, ctx.Err()
-		case <-time.After(waitPollInterval):
-		}
-	}
-}
-
-// pendingSummary names up to a few in-flight requests for a timeout message.
-func pendingSummary(pending []netEntry) string {
-	n := len(pending)
-	if n > 3 {
-		n = 3
-	}
-	parts := make([]string, 0, n)
-	for _, e := range pending[:n] {
-		parts = append(parts, fmt.Sprintf("%s %s", e.Method, e.URL))
-	}
-	s := strings.Join(parts, ", ")
-	if len(pending) > 3 {
-		s += fmt.Sprintf(" (+%d more)", len(pending)-3)
-	}
-	return s
+	return tools.BrowserActionResult{Error: fmt.Sprintf("[tab %s] %s failed", entry.id, req.Action)}, nil
 }
 
 // handleNetwork returns completed requests (finished/failed) after req.Since,
@@ -810,8 +604,8 @@ func cleanPageError(msg string) string {
 	return clip(strings.TrimSpace(msg), 500)
 }
 
-// runEval executes a script with driver-identical semantics on whichever
-// backend serves it, retrying once wrapped if bare eval rejects top-level
+// runEval executes a script via Agent Browser, retrying once wrapped if
+// bare eval rejects top-level
 // return/await syntax. The second result reports whether a wrap was used
 // and what it meant: "expr" (value returned), "stmts" (marker, no value),
 // or "" (ran as written). Errors come back cleaned to the page message.
@@ -850,25 +644,14 @@ func (m *Manager) runEval(ctx context.Context, entry *tabEntry, script string) (
 	return val, "stmts", nil
 }
 
-// evalOnce runs one script text on the available backend. Unlike the old
-// run_js case it does not silently fall back from agent-browser to the
-// driver on error: a page error must surface once, not run twice.
+// evalOnce runs one script text via Agent Browser (the only backend). A
+// page error surfaces once; there is no second backend to re-run it on.
 func (m *Manager) evalOnce(ctx context.Context, entry *tabEntry, script string) (string, error) {
-	if m.abAvailable() {
-		val, err := m.abEval(ctx, entry, script)
-		if err == nil {
-			return capResult(val), nil
-		}
-		return "", err
-	}
-	out, err := m.callDriver(ctx, entry, map[string]any{"op": "eval", "script": script})
+	val, err := m.abEval(ctx, entry, script)
 	if err != nil {
 		return "", err
 	}
-	if !out.OK {
-		return "", fmt.Errorf("%s", out.Error)
-	}
-	return out.Value, nil
+	return capResult(val), nil
 }
 
 // handlePerformance reads navigation timing plus buffered vitals from
