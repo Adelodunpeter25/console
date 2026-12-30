@@ -3,7 +3,7 @@ module github.com/Adelodunpeter25/console/apps/server-go
 go 1.26.1
 
 require (
-	github.com/Adelodunpeter25/iroh-go v0.0.0-20261107173249-9605c02ec0fb
+	github.com/Adelodunpeter25/iroh-go v0.0.0-20261230122657-669ae8aeaacb
 	github.com/Adelodunpeter25/sim-go v0.0.0-20261230100933-558a6588ed7a
 	github.com/BurntSushi/toml v1.6.0
 	github.com/MoeForge/moego v0.1.0-alpha.6
