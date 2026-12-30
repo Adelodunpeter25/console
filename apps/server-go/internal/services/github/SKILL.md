@@ -65,28 +65,34 @@ Read methods: `pr.list`, `pr.read`, `pr.comments`, `pr.threads`,
   the head SHA. `pr.merge` is refused for a draft, a moved head, or a merge
   method the repository disallows. Re-read instead of retrying blindly; an
   omitted `expected_head` is filled from a fresh read.
+- **Waiting for CI after a push: `ci.watch` once, then stop here.** Call
+  `ci.watch({branch})` (or `{sha}`; the commit must already be pushed). If
+  the result says `watching`, end your turn immediately — do **not** poll
+  `ci.runs`/`ci.jobs`, sleep, or loop to check progress. The session wakes
+  once, tagged `[GitHub CI]`, when every run of that commit has finished,
+  with a pass or fail summary. If workflows exist but none triggered for
+  this commit, that wake (after a few minutes) says so. A failing run names
+  the job, step and GitHub's message; a cancelled run (timeout, manual
+  cancel, or a newer push) is reported as cancelled rather than failed —
+  check the reason before fixing code. When a `[GitHub CI]` wake arrives,
+  report its result; the watch is already finished and removed, so do not
+  poll `ci.runs` for that commit or start another watch for it. To cancel
+  instead, `ci.unwatch({id})`; `ci.watches` lists pending watches.
+  If CI already finished, or the repository has no active Actions workflow
+  at all, `ci.watch` answers immediately with `status: "finished"` (its
+  summary says there is no CI to wait for) — tell the user rather than
+  leaving a watch hanging.
 - `ci.runs` lists GitHub Actions workflow runs (id, status, conclusion, head
-  SHA, URL) across branches; `ci.jobs({run_id, filter: "failed"})` shows the
-  jobs and steps that failed. For a PR's own head-commit checks, use
-  `pr.read`'s `checks` array instead.
+  SHA, URL) across branches — for inspecting runs you are **not** already
+  watching; never poll it for a watched commit. `ci.jobs({run_id, filter:
+  "failed"})` shows the jobs and steps that failed. For a PR's own
+  head-commit checks, use `pr.read`'s `checks` array instead.
 - `ci.logs({job_id})` returns the end of a job's log. `error_lines` marks
   GitHub's errors; page back with `before: first_line`.
 - `ci.rerun({run_id})` re-runs a run, `{run_id, failed: true}` only its
-  failed jobs, `{job_id}` one job. Then `ci.watch({sha: head_sha})`. Re-run
-  for timeouts and flakes, not for real failures. `ci.cancel({run_id})` stops
-  a run. Never shell out to `gh run` for any of this.
-- `ci.watch({branch})` (or `{sha}`) waits for CI in the background: after
-  pushing, call it and stop. The session wakes once when every run of that
-  commit has finished, with a pass or fail summary; if CI already finished, or
-  the repository has no active Actions workflow at all, it answers immediately
-  with `status: "finished"` and a summary saying there is no CI to wait for —
-  tell the user rather than leaving a watch hanging. If workflows exist but
-  none triggered for this commit, the wake after a few minutes says so. A wake
-  is tagged `[GitHub CI]`; a failing run names the job, step and GitHub's
-  message, and a cancelled run (timeout, manual cancel, or a newer push) is
-  reported as cancelled rather than failed — check the reason before fixing code. Do not poll `ci.runs`
-  in a loop. `ci.watches` lists pending watches and `ci.unwatch({id})`
-  cancels one. The commit must be pushed to GitHub first.
+  failed jobs, `{job_id}` one job. Then `ci.watch({sha: head_sha})` and stop
+  here as above. Re-run for timeouts and flakes, not for real failures.
+  `ci.cancel({run_id})` stops a run. Never shell out to `gh run` for any of this.
 - `issues.list`/`issues.read` exclude pull requests; use `pr.*` for those.
   Issue creation and comments need full access.
 - `issues.update` closes, reopens and edits issues. `labels` and `assignees`

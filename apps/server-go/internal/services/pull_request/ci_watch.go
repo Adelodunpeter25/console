@@ -117,7 +117,7 @@ func (s *Service) CreateCIWatch(ctx context.Context, sessionID, owner, repo, bra
 		return out, nil
 	}
 	out["status"] = "watching"
-	out["note"] = "The session wakes once every run of this commit has finished."
+	out["note"] = "Watching. Stop here and end your turn — do not poll ci.runs/ci.jobs, sleep, or loop to check progress. The session wakes once with the result when every run of this commit has finished."
 	return out, nil
 }
 
@@ -320,7 +320,8 @@ func firstAnnotation(ctx context.Context, token string, w CIWatch, jobID int64) 
 }
 
 func ciWake(w CIWatch, summary string) Wake {
-	return Wake{SessionID: w.SessionID, Prompt: "[GitHub CI] " + summary}
+	prompt := "[GitHub CI] " + summary + " This watch is finished and removed. Report the result; do not poll ci.runs for this commit or start another watch for it."
+	return Wake{SessionID: w.SessionID, Prompt: prompt}
 }
 
 // ciWakesForCommit evaluates the watches on one commit after a workflow_run
