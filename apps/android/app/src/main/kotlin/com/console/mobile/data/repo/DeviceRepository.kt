@@ -190,8 +190,10 @@ class DeviceRepository(
             if (pictureWidth != null) {
                 params.add("width=$pictureWidth")
             }
-            // Names this phone to the server, so control survives a reconnect.
-            params.add("viewer=" + URLEncoder.encode(viewerId, "UTF-8"))
+            // Names this phone to the server, so control survives a reconnect. The
+            // card is a viewer of its own: it must not keep the sheet's control.
+            val viewer = if (pictureWidth != null) "$viewerId-card" else viewerId
+            params.add("viewer=" + URLEncoder.encode(viewer, "UTF-8"))
             val qs = if (params.isEmpty()) "" else "?" + params.joinToString("&")
             "$wsBase/api/sessions/$sessionId/browser/ws$qs"
         }
