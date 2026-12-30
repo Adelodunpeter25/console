@@ -150,6 +150,10 @@ jobs:
           src="$(ls "$voxl_dir"/libs/${{ matrix.voxl-triple }}/libvoxl.*)"
           cp "$src" "${{ matrix.voxl-asset }}"
 
+      # One upload per leg: a second upload under the same artifact name
+      # 409s (upload-artifact v7 rejects duplicates; merge-multiple is a
+      # download-artifact input, not an upload one). The helper line below
+      # simply matches nothing on non-Linux legs, where it is not built.
       - name: Upload package artifact
         uses: actions/upload-artifact@v7
         with:
@@ -159,17 +163,7 @@ jobs:
             ${{ matrix.lib-asset }}
             ${{ matrix.cua-asset }}
             ${{ matrix.voxl-asset }}
-          if-no-files-found: error
-
-      - name: Upload box-exec helper (Linux only)
-        if: matrix.goos == 'linux'
-        uses: actions/upload-artifact@v7
-        with:
-          name: console-${{ matrix.os-suffix }}
-          path: console-box-exec-${{ matrix.os-suffix }}
-          # Same artifact name as the package upload above: without this the
-          # second upload 409s. merge-multiple folds the helper into it.
-          merge-multiple: true
+            console-box-exec-${{ matrix.os-suffix }}
           if-no-files-found: error
 
   # Manual runs only ("Run workflow"); pushes skip these.
