@@ -97,7 +97,7 @@ export type ToolCallPreview = {
 /** One frame of a run stream. */
 export type RunEvent =
 	| { type: "sessionStart"; elapsedMs?: number }
-	| { type: "turnStart"; prompt: string; user?: UserMessage; source?: string }
+	| { type: "turnStart"; prompt: string; user?: UserMessage; source?: string; userMessageId?: string }
 	| { type: "modelStreamStart" }
 	| { type: "text"; text: string }
 	| { type: "thinking"; text: string }
@@ -165,6 +165,7 @@ export function runEventFrom(data: string): RunEvent | undefined {
 					? userMessageFrom(decode(AgentUserMessageSchema, frame.userMessage))
 					: undefined,
 				source: optionalString(frame.source),
+				userMessageId: optionalString(frame.userMessageId),
 			};
 		case "modelStreamStart":
 		case "streamReset":

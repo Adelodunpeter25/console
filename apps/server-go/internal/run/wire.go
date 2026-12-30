@@ -297,6 +297,9 @@ func WireFrame(e loop.Event) (string, any, bool) {
 		return "sessionStart", frame, false
 	case loop.EventTurnStart:
 		frame := map[string]any{"type": "turnStart", "prompt": e.Text}
+		if e.UserMessageID != "" {
+			frame["userMessageId"] = e.UserMessageID
+		}
 		if e.Source != "" {
 			frame["source"] = e.Source
 		}
@@ -312,9 +315,6 @@ func WireFrame(e loop.Event) (string, any, bool) {
 				return "", nil, true
 			}
 			frame["userMessage"] = json.RawMessage(raw)
-		}
-		if e.UserMessageID != "" {
-			frame["userMessageId"] = e.UserMessageID
 		}
 		return "turnStart", frame, false
 	case loop.EventModelStreamStart:

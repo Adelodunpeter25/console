@@ -311,6 +311,7 @@ impl ConsoleDesktopApp {
                 source: event_source,
                 source_provider: event_source_provider,
                 user_message,
+                user_message_id,
             } => {
                 self.set_agent_notice_for_session(run_session_id, None);
                 // Paint the bubble when the server says this turn is not a
@@ -324,12 +325,28 @@ impl ConsoleDesktopApp {
                         .transcript_for_pane(run_pane_id)
                         .read(cx)
                         .has_trailing_user_message(&prompt, event_source.as_deref());
-                    if !already_present {
+                    if already_present {
+                        // Our optimistic bubble is already on screen; give it
+                        // the server's id so this turn's file changes attach.
+                        if let Some(id) = &user_message_id
+                            && pane_shows_run
+                        {
+                            self.transcript_for_pane(run_pane_id).update(cx, |t, cx| {
+                                if t.stamp_trailing_user_message_id(id) {
+                                    t.refresh_turn_change_rows(cx);
+                                }
+                            });
+                        }
+                    } else {
                         let now = chrono::Utc::now().timestamp();
                         let user_msg = match &user_message {
-                            Some(u) => console_core::AgentMessage::user_from_proto(u, Some(now)),
+                            Some(u) => console_core::AgentMessage::user_from_proto(
+                                u,
+                                user_message_id.clone(),
+                                Some(now),
+                            ),
                             None => console_core::AgentMessage::User {
-                                id: None,
+                                id: user_message_id.clone(),
                                 content: prompt,
                                 attachments: None,
                                 context_files: None,

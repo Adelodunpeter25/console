@@ -167,6 +167,9 @@ jobs:
         with:
           name: console-${{ matrix.os-suffix }}
           path: console-box-exec-${{ matrix.os-suffix }}
+          # Same artifact name as the package upload above: without this the
+          # second upload 409s. merge-multiple folds the helper into it.
+          merge-multiple: true
           if-no-files-found: error
 
   # Manual runs only ("Run workflow"); pushes skip these.

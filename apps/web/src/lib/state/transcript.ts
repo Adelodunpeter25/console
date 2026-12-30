@@ -169,6 +169,16 @@ export class Transcript {
 		this.#publish();
 	}
 
+	/** Give the newest turn's prompt its server id, so records keyed by it
+	 * (file changes) attach to the turn already on screen. */
+	stampLastUserId(id: string | undefined) {
+		if (!id) return;
+		const entry = this.#entries.at(-1);
+		if (!entry?.turn.user || entry.turn.user.id === id) return;
+		entry.turn = { ...entry.turn, user: { ...entry.turn.user, id } };
+		this.#publish();
+	}
+
 	/** Whether the newest turn already shows this prompt. */
 	endsWith(content: string, source: string | undefined) {
 		const user = this.#entries.at(-1)?.turn.user;

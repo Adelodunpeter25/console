@@ -149,8 +149,9 @@ type Event struct {
 	// can paint the bubble for turns they did not send locally — drained
 	// queued prompts and steers chief among them.
 	User *UserMessage `json:"-"`
-	// UserMessageID is the stored id of User, so clients can tell two messages
-	// with the same text apart.
+	// UserMessageID accompanies EventTurnStart: the id the user message is
+	// stored under, so clients can stamp their optimistic copy instead of
+	// minting one. Per-turn records (file changes) key off this id.
 	UserMessageID string `json:"-"`
 	// Drained marks an EventQueueUpdated with no Queued as "the staged prompt
 	// just started running", as opposed to it being cleared.
