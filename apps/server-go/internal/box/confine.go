@@ -55,17 +55,19 @@ func WithBoxEnv(env []string, cwd string) []string {
 	}
 	cache := filepath.Join(root, ".box-cache")
 	return setEnv(env, map[string]string{
-		"TMPDIR":               filepath.Join(root, ".box-tmp"),
-		"TMP":                  filepath.Join(root, ".box-tmp"),
-		"TEMP":                 filepath.Join(root, ".box-tmp"),
-		"CARGO_HOME":           filepath.Join(cache, "cargo"),
-		"GOCACHE":              filepath.Join(cache, "go-build"),
-		"GOMODCACHE":           filepath.Join(cache, "go-mod"),
-		"NPM_CONFIG_CACHE":     filepath.Join(cache, "npm"),
-		"npm_config_store_dir": filepath.Join(cache, "pnpm"),
-		"YARN_CACHE_FOLDER":    filepath.Join(cache, "yarn"),
-		"XDG_CACHE_HOME":       filepath.Join(cache, "xdg"),
-		"GRADLE_USER_HOME":     filepath.Join(cache, "gradle"),
+		"TMPDIR":                filepath.Join(root, ".box-tmp"),
+		"TMP":                   filepath.Join(root, ".box-tmp"),
+		"TEMP":                  filepath.Join(root, ".box-tmp"),
+		"CARGO_HOME":            filepath.Join(cache, "cargo"),
+		"GOCACHE":               filepath.Join(cache, "go-build"),
+		"GOMODCACHE":            filepath.Join(cache, "go-mod"),
+		"NPM_CONFIG_CACHE":      filepath.Join(cache, "npm"),
+		"npm_config_store_dir":  filepath.Join(cache, "pnpm"),
+		"YARN_CACHE_FOLDER":     filepath.Join(cache, "yarn"),
+		"XDG_CACHE_HOME":        filepath.Join(cache, "xdg"),
+		"XDG_CONFIG_HOME":       filepath.Join(cache, "xdg-config"),
+		"npm_config_userconfig": filepath.Join(cache, "npmrc"),
+		"GRADLE_USER_HOME":      filepath.Join(cache, "gradle"),
 		// Android writes the debug keystore and its lock file under the
 		// Android user home, which signing needs to create.
 		"ANDROID_USER_HOME": filepath.Join(cache, "android-user"),
