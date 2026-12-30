@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/loop"
@@ -25,6 +26,7 @@ func (s *Service) backgroundContext(sessionID string) string {
 	if len(completed) == 0 {
 		return ""
 	}
+	s.carry(sessionID, completed)
 	return s.renderBackgroundWork(sessionID, completed)
 }
 
@@ -121,6 +123,9 @@ func (s *Service) wakeIfIdle(sessionID string) {
 	if work == nil || s.sessions == nil || s.IsActive(sessionID) || !work.HasUndelivered(sessionID) {
 		return
 	}
+	if s.remote != nil && s.remote.Closing() {
+		return // the next start delivers a report that is on disk
+	}
 	if _, err := s.StartRun(sessionID, Prompt{Synthetic: true}); err != nil && !errors.Is(err, ErrActive) {
 		slog.Warn("background wake failed", "session", sessionID, "error", err)
 	}
@@ -137,6 +142,7 @@ func (s *Service) wakeContext(sessionID string) (string, []background.Work, bool
 	if len(items) == 0 {
 		return "", nil, false
 	}
+	s.carry(sessionID, items)
 	if allCancelled(items) {
 		return "Background work was cancelled by the user while you were idle. Do not wait for it to complete.\n\n" + s.renderBackgroundWork(sessionID, items), items, true
 	}
@@ -208,6 +214,9 @@ func wakeMessage(items []background.Work) string {
 	case kinds[background.KindSession]:
 		if cancelled {
 			return "Session wait cancelled, continuing agent"
+		}
+		if !slices.ContainsFunc(items, func(item background.Work) bool { return item.Metadata["question"] == "" }) {
+			return "Session asked a question, continuing agent"
 		}
 		return "Session finished, continuing agent"
 	default:

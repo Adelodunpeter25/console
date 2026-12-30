@@ -263,6 +263,8 @@ type Agent struct {
 	// UserMessageID, when set, is the id persisted for the run's user
 	// message, so callers can link side records (file changes) to it.
 	UserMessageID string
+	// Persisted, when set, is called after each message was stored.
+	Persisted func()
 
 	mu         sync.Mutex
 	transcript []any
@@ -654,5 +656,9 @@ func (a *Agent) persist(sessionID string, msg types.AgentMessage) error {
 	if a.sessions == nil {
 		return nil
 	}
-	return a.sessions.AppendMessage(sessionID, msg)
+	err := a.sessions.AppendMessage(sessionID, msg)
+	if err == nil && a.Persisted != nil {
+		a.Persisted()
+	}
+	return err
 }

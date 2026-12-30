@@ -31,6 +31,8 @@ type Service struct {
 	Worktrees string
 	// Chats is what a chat consists of, for moving it.
 	Chats Chats
+	// Sessions runs chats, for sessions started from one server on another.
+	Sessions Sessions
 	// Peers returns the account's other servers.
 	Peers func() []cloudauth.Peer
 	// Refresh fetches the peer list again.
@@ -70,6 +72,13 @@ type Service struct {
 	// moves are the chats here that are moving or have just moved.
 	moves map[string]*moving
 
+	// hosted are the sessions here that other servers started, and away the ones
+	// on other servers that chats here started, both by the session's id.
+	hosted map[string]hosted
+	away   map[string]*away
+	// closing ends when this server shuts down.
+	closing chan struct{}
+
 	// outgoing are the requests to other servers that are under way.
 	outgoing map[*request]context.CancelCauseFunc
 
@@ -94,8 +103,15 @@ func (s *Service) Start() {
 	s.heard, s.jobs = map[string]time.Time{}, map[string]cloudauth.Peer{}
 	s.outgoing = map[*request]context.CancelCauseFunc{}
 	s.moves = map[string]*moving{}
+	s.hosted, s.away, s.closing = map[string]hosted{}, map[string]*away{}, make(chan struct{})
 	s.mu.Unlock()
+	if s.Sessions != nil {
+		s.loadHosted()
+	}
 	s.Enforce()
+	if s.Sessions != nil {
+		s.resumeSessions()
+	}
 	if s.Chats != nil {
 		s.resumeMoves()
 		go func() {
@@ -114,6 +130,9 @@ func (s *Service) Start() {
 // Close stops the work done for other servers when this one shuts down.
 func (s *Service) Close() {
 	s.mu.Lock()
+	if s.closing != nil && !s.Closing() {
+		close(s.closing)
+	}
 	owners := make([]string, 0, len(s.guests))
 	for owner := range s.guests {
 		owners = append(owners, owner)
@@ -124,6 +143,16 @@ func (s *Service) Close() {
 	}
 	s.closeForwards(func(*Forward) bool { return true })
 	s.awake.set(false)
+}
+
+// Closing reports whether this server is shutting down.
+func (s *Service) Closing() bool {
+	select {
+	case <-s.closing:
+		return true
+	default:
+		return false
+	}
 }
 
 // SetOpener installs the iroh dialer once the endpoint is bound.

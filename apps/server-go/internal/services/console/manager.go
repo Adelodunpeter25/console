@@ -14,6 +14,7 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/background"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/jskernel"
 	promptsvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/prompt"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/remote"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/webhooks"
 )
 
@@ -26,7 +27,7 @@ type Manager struct {
 	scripts        *projectssvc.ProjectScriptsService
 	sessions       *services.SessionService
 	projects       *projectssvc.ProjectService
-	servers        ServersFunc
+	servers        *remote.Service
 	automations    *automations.Service
 	savedPrompts   *promptsvc.Service
 	webhooks       *webhooks.Service
@@ -158,13 +159,13 @@ func (m *Manager) boxProvisionFn() func(sessionID, source string, prompt service
 }
 
 // SetServers attaches the account's other servers.
-func (m *Manager) SetServers(fn ServersFunc) {
+func (m *Manager) SetServers(servers *remote.Service) {
 	m.mu.Lock()
-	m.servers = fn
+	m.servers = servers
 	m.mu.Unlock()
 }
 
-func (m *Manager) serversFn() ServersFunc {
+func (m *Manager) remoteServers() *remote.Service {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.servers
@@ -212,7 +213,7 @@ func (m *Manager) sessionRuntime(sessionID, projectID, cwd string) (*Runtime, er
 		runtime.boxProvision = m.boxProvisionFn()
 		runtime.work = m.backgroundWork()
 		runtime.settled = m.settledFn()
-		runtime.servers = m.serversFn()
+		runtime.servers = m.remoteServers()
 		runtime.automations = m.automationStore()
 		runtime.savedPrompts = m.savedPromptStore()
 		runtime.webhooks = m.webhookStore()

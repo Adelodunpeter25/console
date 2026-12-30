@@ -14,6 +14,7 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/jskernel"
 	projectssvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/projects"
 	promptsvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/prompt"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/remote"
 	terminalsvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/terminal"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/webhooks"
 )
@@ -26,7 +27,7 @@ type Runtime struct {
 	scripts        *projectssvc.ProjectScriptsService
 	sessions       *services.SessionService
 	projects       *projectssvc.ProjectService
-	servers        ServersFunc
+	servers        *remote.Service
 	automations    *automations.Service
 	savedPrompts   *promptsvc.Service
 	webhooks       *webhooks.Service

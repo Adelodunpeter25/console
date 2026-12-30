@@ -23,6 +23,10 @@ const (
 	KindBrowser  Kind = "browser"
 )
 
+// Durable marks work, in its metadata, that is kept elsewhere and goes on after
+// a restart of this server.
+const Durable = "durable"
+
 // SummaryLimit caps the compact completion summary carried to a parent
 // session, in characters. Longer work output belongs in the work's backend.
 const SummaryLimit = 10_000
@@ -81,6 +85,8 @@ type backgroundWorkRecord struct {
 	work      Work
 	cancel    func()
 	delivered bool
+	// quiet work reaches the next turn but does not start one.
+	quiet bool
 }
 
 // Manager owns detached work records and provides a small,
@@ -175,6 +181,19 @@ func (m *Manager) cancel(workID, sessionID string, suppressDelivery bool) (Work,
 		cancel()
 	}
 	return m.finish(workID, sessionID, StatusCancelled, "", "cancelled", nil)
+}
+
+// Dismiss ends work without telling the session about it.
+func (m *Manager) Dismiss(workID, sessionID string) { _, _ = m.cancel(workID, sessionID, true) }
+
+// Return makes finished work undelivered again, for a turn that took it and then
+// did not get to use it.
+func (m *Manager) Return(workID, sessionID string, quiet bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if rec, err := m.ownedLocked(workID, sessionID); err == nil && rec.work.Status != StatusRunning {
+		rec.delivered, rec.quiet = false, quiet
+	}
 }
 
 func (m *Manager) Complete(workID, sessionID string, status Status, summary, failure string, metadata map[string]string) (Work, error) {
@@ -295,7 +314,7 @@ func (m *Manager) HasUndelivered(sessionID string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, rec := range m.works {
-		if rec.work.SessionID != sessionID || rec.delivered {
+		if rec.work.SessionID != sessionID || rec.delivered || rec.quiet {
 			continue
 		}
 		switch rec.work.Status {
@@ -306,12 +325,13 @@ func (m *Manager) HasUndelivered(sessionID string) bool {
 	return false
 }
 
-// AnyRunning reports whether any detached work is still running.
+// AnyRunning reports whether any detached work is running that a restart would
+// lose.
 func (m *Manager) AnyRunning() bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, rec := range m.works {
-		if rec.work.Status == StatusRunning {
+		if rec.work.Status == StatusRunning && rec.work.Metadata[Durable] == "" {
 			return true
 		}
 	}

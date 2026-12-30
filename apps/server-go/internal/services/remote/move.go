@@ -520,6 +520,8 @@ type arriving struct {
 	// UpstreamAt the commit it was last seen at.
 	Upstream   string `json:"upstream,omitempty"`
 	UpstreamAt string `json:"upstreamAt,omitempty"`
+	// New asks for a new branch that starts where the chat's is.
+	New bool `json:"new,omitempty"`
 }
 
 // movingCode is the project of a chat that is on its way.

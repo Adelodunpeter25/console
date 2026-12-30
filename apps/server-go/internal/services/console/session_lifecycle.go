@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"github.com/MoeForge/moego/json"
 
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/tools"
 	boxsvc "github.com/Adelodunpeter25/console/apps/server-go/internal/box"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/jskernel"
@@ -86,6 +87,11 @@ func (r *Runtime) sessionsRead(_ context.Context, args map[string]any) (*jskerne
 func (r *Runtime) sessionsCreate(ctx context.Context, args map[string]any) (*jskernel.Result, error) {
 	if r.sessions == nil {
 		return nil, fmt.Errorf("session service is unavailable")
+	}
+	if server, err := optionalString(args, "server"); err != nil {
+		return nil, err
+	} else if server != "" && server != tools.LocalServer {
+		return r.createElsewhere(ctx, server, args)
 	}
 	prompt, _ := args["prompt"].(string)
 	model, _ := args["model"].(string)

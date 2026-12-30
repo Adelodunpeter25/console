@@ -219,6 +219,7 @@ func New(cfg Config) (*fiber.App, *run.Service, func()) {
 	if cfg.Remote != nil {
 		cfg.Remote.Runner, cfg.Remote.Facts = runSvc.RemoteRunner(), runSvc.RemoteFacts
 		cfg.Remote.Chats = runSvc.MovableChats(projects)
+		cfg.Remote.Sessions = runSvc.RemoteSessions(projects)
 		runSvc.SetRemote(cfg.Remote)
 	}
 	RegisterAutomationRoutes(app, autoStore)

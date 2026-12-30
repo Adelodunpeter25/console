@@ -36,6 +36,10 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 		return err
 	}
 
+	defer func() { s.returnReports(sessionID, ctx.Err() != nil) }()
+	if !dto.Synthetic {
+		s.latestPrompts.Store(sessionID, dto.ClientMessageID)
+	}
 	// A synthetic turn is the server waking an idle session for finished
 	// background work. The claimed results become the (hidden) user message;
 	// if another turn already took them there is nothing to do.
@@ -462,6 +466,7 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 	agent := loop.New(provider, executor, s.sessions)
 	agent.Usage = usage
 	agent.UserMessageID = turn.UserMessageID
+	agent.Persisted = func() { s.reportsSaved(sessionID) }
 	agent.ToolDefs = func() []tools.Definition {
 		return registry.DefinitionsOf("code", "codeReset", "code_reset")
 	}

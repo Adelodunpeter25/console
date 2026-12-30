@@ -21,8 +21,10 @@ func (s *Service) promptSession(sessionID, text, source, sourceProvider, modelID
 }
 
 func (s *Service) promptSessionWithSource(sessionID, text, source, sourceProvider, modelID, provider, approval, thinking string) (queued bool, err error) {
-	dto := Prompt{Text: text, Source: source, SourceProvider: sourceProvider, ModelID: modelID, Provider: provider, ApprovalMode: approval, Thinking: thinking}
+	return s.deliverPrompt(sessionID, Prompt{Text: text, Source: source, SourceProvider: sourceProvider, ModelID: modelID, Provider: provider, ApprovalMode: approval, Thinking: thinking})
+}
 
+func (s *Service) deliverPrompt(sessionID string, dto Prompt) (queued bool, err error) {
 	if !s.IsActive(sessionID) {
 		_, err := s.StartRun(sessionID, dto)
 		if err == nil {

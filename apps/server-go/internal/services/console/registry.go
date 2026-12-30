@@ -35,7 +35,10 @@ func array(required bool, doc string) ArgSpec {
 // consoleCatalog is every method the console object exposes, grouped by
 // domain. Handlers are method expressions on *Runtime, so the catalog stays
 // data: adding a capability means adding one entry here plus its handler.
-func consoleCatalog() []methodDef {
+func consoleCatalog() []methodDef { return catalogWith(remote.Enabled()) }
+
+// catalogWith adds what works on other servers, if servers is set.
+func catalogWith(servers bool) []methodDef {
 	primaries := []methodDef{
 		{name: "box.status", description: "Inspect the calling session's box (an isolated copy of the project folder): name, path, source folder, whether it exists on disk, disk use (usage is human-readable, usage_bytes is raw; top_dirs lists the three largest top-level entries), and forwarded ports. Pass session_id to inspect another session's box.", args: map[string]ArgSpec{"session_id": str(false, "session id; defaults to this session")}, handler: (*Runtime).boxStatus},
 		{name: "port.list", description: "List the ports forwarded for this project.", handler: (*Runtime).portsList},
@@ -206,11 +209,17 @@ func consoleCatalog() []methodDef {
 			"id": str(true, "saved prompt id"),
 		}, handler: (*Runtime).savedPromptsDelete},
 	}
-	if remote.Enabled() {
+	if servers {
+		withSessionsElsewhere(primaries)
 		primaries = append(primaries,
 			methodDef{name: "server.use", description: "Make another of the user's servers the one that calls go to when they name none. It stays on in later code calls and turns until console.server.use(\"local\"). For one piece of work prefer await server(\"name\", async () => { ... }), which goes back by itself. Call it in code as console.server.use(\"name\").", args: map[string]ArgSpec{"server": str(true, "a server's name or id, or \"local\" for this chat's own")}, handler: (*Runtime).serverInCode},
 			methodDef{name: "server.current", description: "Where calls that name no server go now. Call it in code as console.server.current().", handler: (*Runtime).serverInCode},
 			methodDef{name: "server.list", description: "List the user's other servers that you can work on with server(name): system, whether each is online, its version, whether it has this project and where, and whether screen control and plan mode commands work there.", handler: (*Runtime).serversList},
+			methodDef{name: "session.answer", description: "Answer a question of a session you started on another server. Its id and text come with the notice that it asks.", args: map[string]ArgSpec{
+				"session_id":  str(true, "session id"),
+				"question_id": str(true, "question id from the notice"),
+				"answer":      {Type: "string or array", Required: true, Doc: "the answer: free text or one of the options; an array of options when several may be chosen"},
+			}, elsewhere: (*Runtime).answerElsewhere, handler: (*Runtime).sessionsAnswer},
 		)
 	}
 	return withPluralAliases(primaries)
@@ -247,7 +256,9 @@ func withPluralAliases(defs []methodDef) []methodDef {
 // wrapped in OnlyArgs so a typo'd key fails with the accepted names instead
 // of being silently ignored.
 func kernelMethods(r *Runtime) []jskernel.Method {
-	catalog := consoleCatalog()
+	// A kernel lives on when working on other servers is turned on or off, which
+	// those methods check themselves.
+	catalog := catalogWith(true)
 	methods := make([]jskernel.Method, 0, len(catalog))
 	for _, def := range catalog {
 		def := def
@@ -260,6 +271,16 @@ func kernelMethods(r *Runtime) []jskernel.Method {
 				}
 				if def.requiresFullAccess && permissions.Mode(r.ceiling) != permissions.FullAccess {
 					return nil, fmt.Errorf("console.%s requires full-access (plan mode is read-only); call requestFullAccess to request write access", def.name)
+				}
+				if id, _ := args["session_id"].(string); id != "" {
+					if server, err := r.elsewhere(id); err != nil {
+						return nil, err
+					} else if server != "" {
+						if def.elsewhere == nil {
+							return nil, fmt.Errorf("session %q is on %s, where console.%s does not reach; session.prompt, session.read, session.wait, session.abort and session.answer do", id, server, def.name)
+						}
+						return def.elsewhere(r, ctx, args)
+					}
 				}
 				return def.handler(r, ctx, args)
 			},

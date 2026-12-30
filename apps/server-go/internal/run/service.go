@@ -166,6 +166,11 @@ type Service struct {
 	// leftServers names, by chat, the server it worked on when working on other
 	// servers was turned off. The agent hears of it until that is on again.
 	leftServers sync.Map
+	// latestPrompts holds, by chat, the client's id of the prompt it worked on
+	// last, or "" when that had none.
+	latestPrompts sync.Map
+	// away tracks the reports from sessions on other servers.
+	away awayReports
 	// Lookup resolves a provider id to a backend (overridable in tests).
 	Lookup func(id string) (loop.Provider, error)
 	// WatchdogTimeout overrides defaultWatchdogTimeout. Zero uses the
@@ -543,6 +548,9 @@ func (s *Service) StartRun(sessionID string, dto Prompt) (*Hub, error) {
 	}
 	if stop, ok := compacting.Load(sessionID); ok {
 		stop.(context.CancelFunc)()
+	}
+	if !dto.Synthetic {
+		s.latestPrompts.Store(sessionID, dto.ClientMessageID)
 	}
 
 	go func() {
