@@ -3,7 +3,7 @@
 //! input back while it has taken control.
 
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use futures_util::{SinkExt, StreamExt};
 use tokio::sync::{mpsc, watch};
@@ -42,6 +42,8 @@ pub struct BrowserStreamState {
     pub control: BrowserControl,
     /// The last thing the server refused, such as another device holding control.
     pub error: Option<String>,
+    /// Why the connection last failed, until a picture arrives again.
+    pub connect_error: Option<String>,
 }
 
 /// A running stream: its state, and a way to send the server a message.
@@ -54,6 +56,9 @@ pub struct BrowserWatch {
 }
 
 const RETRY_DELAY: Duration = Duration::from_secs(1);
+/// A connection that has not finished its handshake in this long is usually
+/// dead, and a fresh try goes out on a new stream.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 /// The server pings every 2s, so this much silence means a dead connection.
 const STALL: Duration = Duration::from_secs(10);
 
@@ -82,12 +87,26 @@ impl SessionService {
             path.push_str(&format!("&width={width}"));
         }
         tokio::spawn(async move {
+            let mut failures: u32 = 0;
             loop {
+                let began = Instant::now();
                 tokio::select! {
                     _ = tx.closed() => return,
                     result = stream_once(&transport, &path, &tx, &mut queued) => {
                         if let Err(error) = result {
                             log::debug!("agent browser stream ended: {error:#}");
+                            failures += 1;
+                            // A long outage would otherwise write a line a second.
+                            if failures <= 5 || failures % 10 == 0 {
+                                crate::utils::sync_log::note(format!(
+                                    "browser preview: attempt {failures} failed after {}ms: {error:#}",
+                                    began.elapsed().as_millis()
+                                ));
+                            }
+                            let shown = error.root_cause().to_string();
+                            tx.send_modify(|state| state.connect_error = Some(shown));
+                        } else {
+                            failures = 0;
                         }
                     }
                 }
@@ -115,8 +134,20 @@ async fn stream_once(
         None => url,
     };
     let request = transport.ws_request(&url).await?;
+    let dialled = Instant::now();
     let (mut socket, _) =
-        tokio::time::timeout(STALL, tokio_tungstenite::connect_async(request)).await??;
+        tokio::time::timeout(CONNECT_TIMEOUT, tokio_tungstenite::connect_async(request))
+            .await
+            .map_err(|_| {
+                anyhow::anyhow!(
+                    "the server did not answer the connection within {}s",
+                    CONNECT_TIMEOUT.as_secs()
+                )
+            })??;
+    crate::utils::sync_log::note(format!(
+        "browser preview: connected in {}ms",
+        dialled.elapsed().as_millis()
+    ));
     // Servers without heartbeats go silent on a still page, so silence only
     // means a dead connection once a ping has been seen.
     let mut saw_ping = false;
@@ -149,6 +180,7 @@ async fn stream_once(
             Some(Ok(Message::Binary(data))) => {
                 tx.send_modify(|state| {
                     state.status = BrowserStreamStatus::Streaming;
+                    state.connect_error = None;
                     state.frame = Some(Arc::new(data.to_vec()));
                 });
             }

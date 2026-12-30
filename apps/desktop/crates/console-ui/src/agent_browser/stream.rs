@@ -38,6 +38,8 @@ pub struct BrowserStreamView {
     control: BrowserControl,
     /// The last thing the server refused, until the next change of control.
     error: Option<String>,
+    /// Why the connection last failed, shown while the picture is down.
+    connect_error: Option<String>,
     input: Option<UnboundedSender<String>>,
     /// The picture as drawn, to turn a click into a place on the page.
     picture: Bounds<Pixels>,
@@ -78,6 +80,7 @@ impl BrowserStreamView {
             viewer: format!("desktop-{:x}", std::process::id() as u64 ^ now_nanos()),
             control: BrowserControl::Agent,
             error: None,
+            connect_error: None,
             input: None,
             picture: Bounds::default(),
             picture_size: None,
@@ -93,6 +96,11 @@ impl BrowserStreamView {
 
     pub fn error(&self) -> Option<&str> {
         self.error.as_deref()
+    }
+
+    /// Why the picture cannot be reached, when it cannot.
+    pub fn connect_error(&self) -> Option<&str> {
+        self.connect_error.as_deref()
     }
 
     pub fn pending(&self) -> bool {
@@ -333,6 +341,10 @@ impl BrowserStreamView {
                 }
                 let keep_going = this.update(cx, |this, cx| {
                     this.control_changed(state.control, state.error.clone(), cx);
+                    if this.connect_error != state.connect_error {
+                        this.connect_error = state.connect_error.clone();
+                        cx.notify();
+                    }
                     this.apply(state.status, image, cx)
                 });
                 if !keep_going.unwrap_or(false) {
@@ -487,11 +499,17 @@ impl Render for BrowserStreamView {
                         .absolute()
                         .inset_0()
                         .flex()
+                        .flex_col()
                         .items_center()
                         .justify_center()
+                        .gap(px(6.0))
+                        .px(px(16.0))
                         .text_size(px(12.0))
                         .text_color(theme.text_tertiary)
-                        .child(text),
+                        .child(text)
+                        .when_some(self.connect_error.clone(), |el, why| {
+                            el.child(div().text_size(px(11.0)).text_center().child(why))
+                        }),
                 )
             })
     }
