@@ -172,6 +172,31 @@ pub struct AccountSkills {
     pub import: Option<SkillImport>,
 }
 
+/// One global prompt on the account.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct AccountPrompt {
+    pub key: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub content: String,
+    #[serde(default)]
+    pub updated_at: i64,
+    #[serde(default)]
+    pub updated_by: String,
+    /// How many of the account's servers have this version.
+    #[serde(default)]
+    pub servers_synced: usize,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct AccountPrompts {
+    #[serde(default)]
+    pub prompts: Vec<AccountPrompt>,
+    #[serde(default)]
+    pub servers_total: usize,
+}
+
 /// A machine waiting for this account to approve it.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct PendingEnrollment {
@@ -393,6 +418,11 @@ impl AccountApi {
 
     pub async fn skills(&self, token: &str) -> Result<AccountSkills> {
         self.call(reqwest::Method::GET, "/v1/app/skills", Some(token), None)
+            .await
+    }
+
+    pub async fn prompts(&self, token: &str) -> Result<AccountPrompts> {
+        self.call(reqwest::Method::GET, "/v1/app/prompts", Some(token), None)
             .await
     }
 

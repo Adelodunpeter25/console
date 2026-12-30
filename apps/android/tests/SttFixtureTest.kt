@@ -85,6 +85,19 @@ class SttFixtureTest {
     }
 
     @Test
+    fun decodesTinyasrFixture() {
+        val msg = statusAdapter.fromJson(fixture("status_tinyasr.json"))!!
+        assertEquals(true, msg.configured)
+        assertEquals("tinyasr (en)", msg.model)
+        assertEquals(1, msg.accounts.size)
+        assertEquals("tinyasr", msg.accounts[0].provider)
+        assertTrue(msg.accounts[0].active)
+        assertNull(msg.accounts[0].account_id)
+        assertEquals("ready", msg.tinyasr_state)
+        assertEquals(100, msg.tinyasr_percent)
+    }
+
+    @Test
     fun decodesSetConfigResponse() {
         val body = "{\"status\":${fixture("status_configured.json")},\"removed\":false}"
         val msg = setConfigAdapter.fromJson(body)!!

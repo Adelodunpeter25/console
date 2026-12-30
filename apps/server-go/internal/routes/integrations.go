@@ -14,6 +14,7 @@ import (
 	"github.com/gofiber/fiber/v3"
 
 	consolev1 "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1"
+	"google.golang.org/protobuf/proto"
 )
 
 // RegisterIntegrationRoutes wires the /api/integrations routes onto an app.
@@ -64,6 +65,10 @@ func RegisterIntegrationRoutes(app *fiber.App) {
 	app.Post("/api/integrations/browser/install", func(c fiber.Ctx) error {
 		return installIntegration(c, "browser")
 	})
+
+	app.Post("/api/integrations/tinyasr/install", func(c fiber.Ctx) error {
+		return installIntegration(c, "tinyasr")
+	})
 }
 
 var integrationInstalls = map[string]func(context.Context) (integrations.IntegrationInfo, error){
@@ -71,6 +76,7 @@ var integrationInstalls = map[string]func(context.Context) (integrations.Integra
 	"agent-browser": integrations.InstallAgentBrowser,
 	"desktop":       integrations.InstallDesktop,
 	"browser":       integrations.InstallBrowser,
+	"tinyasr":       integrations.InstallTinyASR,
 }
 
 var integrationUpdates = map[string]func(context.Context) (integrations.IntegrationInfo, error){
@@ -96,7 +102,8 @@ func runIntegration(c fiber.Ctx, id string, apply func(context.Context) (integra
 			if errors.Is(err, integrations.ErrGhPlatformUnsupported) ||
 				errors.Is(err, integrations.ErrAgentBrowserPlatformUnsupported) ||
 				errors.Is(err, integrations.ErrDesktopPlatformUnsupported) ||
-				errors.Is(err, integrations.ErrBrowserPlatformUnsupported) {
+				errors.Is(err, integrations.ErrBrowserPlatformUnsupported) ||
+				errors.Is(err, integrations.ErrTinyASRPlatformUnsupported) {
 				status = fiber.StatusBadRequest
 			}
 			return jobFailed(status, err)
@@ -138,6 +145,9 @@ func integrationToProto(info integrations.IntegrationInfo) *consolev1.Integratio
 	}
 	if info.Path != "" {
 		out.BinaryPath = &info.Path
+	}
+	if info.InstallPercent > 0 {
+		out.InstallPercent = proto.Uint32(uint32(info.InstallPercent))
 	}
 	if info.LatestVersion != "" {
 		out.LatestVersion = &info.LatestVersion

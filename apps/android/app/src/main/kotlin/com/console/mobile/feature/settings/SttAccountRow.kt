@@ -43,12 +43,22 @@ import kotlinx.coroutines.launch
 private const val STT_CLOUDFLARE = "cloudflare"
 private const val STT_GROQ = "groq"
 private const val STT_OPENAI = "openai"
+private const val STT_TINYASR = "tinyasr"
+
+private fun tinyAsrDownloadText(stt: console.v1.SttStatus?): String =
+    when (stt?.tinyasr_state) {
+        "downloading" -> "Downloading model \u2026 ${stt.tinyasr_percent ?: 0}%"
+        "error" -> "Model download failed \u2014 install from Integrations"
+        "ready" -> "Ready \u2014 on this server"
+        else -> "Free \u2014 no API key, on this server"
+    }
 
 private fun sttProviderLabel(provider: String): String =
     when (provider) {
         STT_CLOUDFLARE -> "Cloudflare"
         STT_GROQ -> "Groq"
         STT_OPENAI -> "OpenAI"
+        STT_TINYASR -> "TinyASR"
         else -> provider.ifBlank { "Speech-to-text" }
     }
 
@@ -144,11 +154,11 @@ fun SttAccountSection(serverId: String?) {
         }
         accounts.forEach { account ->
             SectionDivider()
-            SttAccountRow(account, serverId, busy = authState.sttBusy)
+            SttAccountRow(account, serverId, busy = authState.sttBusy, stt = stt)
         }
     }
     Note(
-        "Cloudflare uses an account ID and API token; Groq and OpenAI use an API key. Keys stay on the server and dictation uses the active account.",
+        "Cloudflare uses an account ID and API token; Groq and OpenAI use an API key; TinyASR is free with no key (its model installs from the server's Integrations settings). Everything stays on the server and dictation uses the active account.",
     )
 
     if (sheetOpen) {
@@ -158,6 +168,7 @@ fun SttAccountSection(serverId: String?) {
                 when (active?.provider) {
                     STT_GROQ -> STT_GROQ
                     STT_OPENAI -> STT_OPENAI
+                    STT_TINYASR -> STT_TINYASR
                     else -> STT_CLOUDFLARE
                 },
             onDismiss = { sheetOpen = false },
@@ -171,6 +182,7 @@ private fun SttAccountRow(
     account: SttAccountStatus,
     serverId: String?,
     busy: Boolean,
+    stt: console.v1.SttStatus? = null,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp),
@@ -181,6 +193,7 @@ private fun SttAccountRow(
             Text(
                 when {
                     account.source == "env" -> "From server environment"
+                    account.provider == STT_TINYASR -> tinyAsrDownloadText(stt)
                     account.provider == STT_CLOUDFLARE && !account.account_id.isNullOrBlank() -> "Account ${account.account_id}"
                     else -> "Key stored on the server"
                 },
@@ -265,6 +278,11 @@ private fun SttConfigSheet(
                 selected = provider == STT_OPENAI,
                 onClick = { selectProvider(STT_OPENAI) },
             )
+            TabPill(
+                "TinyASR",
+                selected = provider == STT_TINYASR,
+                onClick = { selectProvider(STT_TINYASR) },
+            )
         }
         if (provider == STT_CLOUDFLARE) {
             TextInput(
@@ -288,6 +306,8 @@ private fun SttConfigSheet(
                 monospace = true,
                 secret = true,
             )
+        } else if (provider == STT_TINYASR) {
+            Note("Free on this server \u2014 no API key. The English model downloads to the server from its Integrations settings; while it downloads the mic stays muted \u2014 there is no cloud fallback.")
         } else {
             TextInput(
                 label = if (provider == STT_OPENAI) "OpenAI API key" else "Groq API key",
@@ -317,7 +337,7 @@ private fun SttConfigSheet(
                             serverId ?: return@launch,
                             selectedProvider,
                             if (selectedProvider == STT_CLOUDFLARE) selectedAccountId else null,
-                            if (selectedProvider == STT_CLOUDFLARE) selectedToken else selectedKey,
+                            if (selectedProvider == STT_CLOUDFLARE) selectedToken else if (selectedProvider == STT_TINYASR) "" else selectedKey,
                         )
                         // Done with the credentials: drop them before closing.
                         accountId = ""
@@ -331,7 +351,7 @@ private fun SttConfigSheet(
                     }
                 }
             },
-            enabled = (if (provider == STT_CLOUDFLARE) accountId.isNotBlank() && apiToken.isNotBlank() else apiKey.isNotBlank()) && !busy,
+            enabled = (provider == STT_TINYASR || if (provider == STT_CLOUDFLARE) accountId.isNotBlank() && apiToken.isNotBlank() else apiKey.isNotBlank()) && !busy,
             loading = busy,
             kind = ActionButtonKind.Primary,
             modifier = Modifier.fillMaxWidth().padding(top = 16.dp),

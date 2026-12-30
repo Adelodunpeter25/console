@@ -108,7 +108,9 @@ fn integration_row(
     // A missing `installed` key reads as not installed, never as unknown.
     let installed = item.installed.unwrap_or(false);
     let update_available = item.update_available.unwrap_or(false);
-    let (status, color) = if !installed {
+    let (status, color) = if !installed && item.install_percent.unwrap_or(0) > 0 {
+        (Box::leak(format!("Downloading \u{2026} {}%", item.install_percent.unwrap_or(0)).into_boxed_str()) as &str, theme.warning)
+    } else if !installed {
         ("Not installed", theme.text_secondary)
     } else if update_available {
         ("Update available", theme.warning)

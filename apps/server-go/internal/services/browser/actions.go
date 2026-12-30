@@ -77,7 +77,7 @@ func (m *Manager) handle(ctx context.Context, sessionID string, req tools.Browse
 			}
 			return m.screenshotResult(entry, buf), nil
 		}
-		return m.abScreenshot2(ctx, entry, req)
+		return m.abScreenshot(ctx, entry, req)
 
 	default:
 		if err := m.readyTab(ctx, sessionID, req.TabID); err != nil {
@@ -382,7 +382,7 @@ func (m *Manager) dispatch(ctx context.Context, sessionID string, req tools.Brow
 			}
 			return m.screenshotResult(entry, buf), nil
 		}
-		return m.abScreenshot2(ctx, entry, req)
+		return m.abScreenshot(ctx, entry, req)
 
 	default:
 		return tools.BrowserActionResult{Error: fmt.Sprintf("Unknown browser action: %s", req.Action)}, nil

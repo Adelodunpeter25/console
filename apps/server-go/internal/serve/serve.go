@@ -6,6 +6,7 @@ package serve
 import (
 	"context"
 	notification "github.com/Adelodunpeter25/console/apps/server-go/internal/services/notification"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/promptsync"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/push"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/skillsync"
 	"log/slog"
@@ -323,6 +324,10 @@ func Run() error {
 	account.OnSkills = skillSync.Notify
 	skillSync.Start()
 	defer skillSync.Close()
+	promptSync := &promptsync.Service{Account: account, DB: manager}
+	account.OnPrompts = promptSync.Notify
+	promptSync.Start()
+	defer promptSync.Close()
 	account.Start()
 	defer account.Close()
 	pushes := push.NewService(utils.ConsoleStorageDir(), account)

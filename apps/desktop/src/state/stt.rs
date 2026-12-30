@@ -92,12 +92,12 @@ impl ConsoleDesktopApp {
         let mut account_id = account_id.trim().to_string();
         let api_key = api_key.trim().to_string();
         let started = self.stt.update(cx, |stt, cx| {
-            if provider != "cloudflare" && provider != "groq" && provider != "openai" {
+            if provider != "cloudflare" && provider != "groq" && provider != "openai" && provider != "tinyasr" {
                 stt.error = Some("Unknown speech-to-text provider.".to_string());
                 cx.notify();
                 return false;
             }
-            if api_key.is_empty() {
+            if provider != "tinyasr" && api_key.is_empty() {
                 stt.error = Some("An API key is required.".to_string());
                 cx.notify();
                 return false;
@@ -108,7 +108,7 @@ impl ConsoleDesktopApp {
                 cx.notify();
                 return false;
             }
-            if provider == "groq" || provider == "openai" {
+            if provider == "groq" || provider == "openai" || provider == "tinyasr" {
                 account_id.clear();
             }
             if stt.busy {

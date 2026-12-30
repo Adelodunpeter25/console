@@ -78,6 +78,20 @@ fn absent_configured_reads_as_not_configured() {
 }
 
 #[test]
+fn decodes_tinyasr_fixture() {
+    let msg: SttStatus =
+        serde_json::from_str(fixture("status_tinyasr.json").trim()).expect("decode tinyasr status");
+    assert_eq!(msg.configured, Some(true));
+    assert_eq!(msg.model, "tinyasr (en)");
+    assert_eq!(msg.accounts.len(), 1);
+    assert_eq!(msg.accounts[0].provider, "tinyasr");
+    assert!(msg.accounts[0].active);
+    assert!(msg.accounts[0].account_id.is_none());
+    assert_eq!(msg.tinyasr_state.as_deref(), Some("ready"));
+    assert_eq!(msg.tinyasr_percent, Some(100));
+}
+
+#[test]
 fn decodes_set_config_response() {
     let body = format!(
         r#"{{"status":{},"removed":false}}"#,
@@ -114,6 +128,9 @@ fn serializes_camel_case() {
         updated_at: Some("2026-11-09T10:30:00Z".into()),
         max_audio_bytes: 4_194_304,
         accounts: vec![],
+        tinyasr_state: None,
+        tinyasr_percent: None,
+        tinyasr_error: None,
     })
     .expect("encode status");
     assert!(raw.contains("configured"), "unexpected encoding: {raw}");

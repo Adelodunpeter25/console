@@ -13,7 +13,7 @@ option go_package = "github.com/Adelodunpeter25/console/apps/server-go/internal/
 // The top-level source/accountId/updatedAt fields describe the active account
 // for older clients; `accounts` is the full, ordered set.
 message SttAccountStatus {
-  // "cloudflare", "groq" or "openai".
+  // "cloudflare", "groq", "openai" or "tinyasr".
   string provider = 1;
   // Cloudflare only; not a secret.
   optional string account_id = 2;
@@ -32,6 +32,11 @@ message SttStatus {
   optional string updated_at = 5;
   uint32 max_audio_bytes = 6;
   repeated SttAccountStatus accounts = 7;
+  // TinyASR model download state ("idle", "downloading", "ready" or
+  // "error"). Optional: absent until the server reports it.
+  optional string tinyasr_state = 8;
+  optional uint32 tinyasr_percent = 9;
+  optional string tinyasr_error = 10;
 }
 
 message SetSttConfigResponse {

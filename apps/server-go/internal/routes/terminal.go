@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"strconv"
 	"sync"
+	"time"
 
 	"github.com/fasthttp/websocket"
 	"github.com/gofiber/fiber/v3"
@@ -32,6 +33,11 @@ const (
 	// Mirror Bun's write() guard: one giant paste must not become one giant
 	// ptmx write.
 	maxTerminalInputBytes = 256 * 1024
+
+	// slowTerminalSpawn and slowTerminalFirstOutput are when a terminal's
+	// start is worth a log line. A healthy start takes well under 100 ms.
+	slowTerminalSpawn       = 500 * time.Millisecond
+	slowTerminalFirstOutput = time.Second
 )
 
 // Pooled binary frame buffers (payload + 1 tag byte). Coalesced flushes cap
@@ -69,6 +75,7 @@ func RegisterTerminalRoutes(app *fiber.App, ptyManager *terminalsvc.PtyManager) 
 }
 
 func handleTerminalConn(conn *websocket.Conn, ptyManager *terminalsvc.PtyManager, params types.TerminalSpawnParams) {
+	opened := time.Now()
 	var connMu sync.Mutex
 	connClosed := false
 
@@ -164,9 +171,15 @@ func handleTerminalConn(conn *websocket.Conn, ptyManager *terminalsvc.PtyManager
 		var err error
 		session, err = ptyManager.Spawn(params)
 		if err != nil {
+			slog.Warn("terminal spawn failed", "error", err, "took", time.Since(opened).Round(time.Millisecond).String())
 			sendError(err.Error())
 			sendClose(4000, "Spawn failed")
 			return
+		}
+		// The shell itself starts in milliseconds; a slower spawn is the server
+		// being slow to start it, not the shell.
+		if took := time.Since(opened); took >= slowTerminalSpawn {
+			slog.Warn("terminal spawn was slow", "took", took.Round(time.Millisecond).String(), "shell", session.Shell)
 		}
 	}
 
@@ -211,7 +224,14 @@ func handleTerminalConn(conn *websocket.Conn, ptyManager *terminalsvc.PtyManager
 			Cols: cols, Rows: rows,
 		},
 	}})
+	attached := time.Now()
+	var firstOutput sync.Once
 	gen, ok := session.Attach(func(chunk []byte) {
+		firstOutput.Do(func() {
+			if took := time.Since(attached); took >= slowTerminalFirstOutput {
+				slog.Warn("terminal shell was slow to print its first output", "took", took.Round(time.Millisecond).String(), "shell", session.Shell)
+			}
+		})
 		if params.Binary {
 			sendBinary(chunk)
 		} else {

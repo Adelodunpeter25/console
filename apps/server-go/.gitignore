@@ -5,3 +5,6 @@ third_party/fff/libfff_c.dylib
 # release staging per platform subdir) or via CUA_DRIVER_LIB_PATH.
 third_party/cua/
 third_party/voxl/
+# TinyASR shared library (Adelodunpeter25/tinyasr fork releases; staged by
+# fetch-tinyasr-lib.sh, never committed).
+third_party/tinyasr/

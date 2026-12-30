@@ -110,9 +110,21 @@ func (c *Client) TranscribeFile(ctx context.Context, audio []byte, contentType, 
 		return transcribeOpenAI(ctx, c.http, c.openaiBaseURL, creds.APIKey, audio, filenameFor(contentType, filename))
 	case ProviderCloudflare:
 		return transcribeCloudflare(ctx, c.http, c.cloudflareBaseURL, creds.AccountID, creds.APIKey, audio, contentType)
+	case ProviderTinyASR:
+		return c.transcribeViaTinyASR(ctx, audio, contentType, filename)
 	default:
 		return "", fmt.Errorf("%w: %s", ErrUnknownProvider, creds.Provider)
 	}
+}
+
+// transcribeViaTinyASR transcribes with the on-server TinyASR model. There
+// is deliberately no cloud fallback: if TinyASR is the chosen provider but
+// its library or model is not ready, transcription reports that instead of
+// silently spending on a cloud provider the user did not pick. Clients mute
+// the mic in this state (status.Configured is false), so this only fires
+// for a dictation already in flight when readiness changed.
+func (c *Client) transcribeViaTinyASR(ctx context.Context, audio []byte, contentType, filename string) (string, error) {
+	return transcribeTinyASR(ctx, audio)
 }
 
 func transcribeCloudflare(ctx context.Context, client *http.Client, baseURL, accountID, apiKey string, audio []byte, contentType string) (string, error) {

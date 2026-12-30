@@ -5,8 +5,9 @@
 #
 # Assets per platform: console-<suffix> + libfff_c-<suffix>.{so,dylib,dll}
 # (fff file-search native lib) + libcua_driver_sdk-<suffix>.{so,dylib,dll}
-# (cua computer-use driver) — both dlopened at runtime, same assets as
-# apps/server-go/scripts/fetch-{fff,cua}-lib.sh, which only cover the host.
+# (cua computer-use driver) + libtinyasr-<suffix>.{so,dylib} (TinyASR
+# speech-to-text, Linux/macOS only) — all dlopened at runtime, same assets as
+# apps/server-go/scripts/fetch-{fff,cua,tinyasr}-lib.sh, which only cover the host.
 # `console start` re-executes the same binary with CONSOLE_SERVE=1, so one
 # installed file both manages and IS the daemon.
 name: Build console
@@ -49,6 +50,7 @@ jobs:
             cua-asset: libcua_driver_sdk-linux-x64.so
             voxl-triple: x86_64-unknown-linux-gnu
             voxl-asset: libvoxl-linux-x64.so
+            tinyasr-asset: libtinyasr-linux-x64.so
     steps: &build-steps
       - uses: actions/checkout@v7
 
@@ -151,6 +153,14 @@ jobs:
           src="$(ls "$voxl_dir"/libs/${{ matrix.voxl-triple }}/libvoxl.*)"
           cp "$src" "${{ matrix.voxl-asset }}"
 
+      - name: Stage tinyasr library
+        if: matrix.tinyasr-asset != ''
+        shell: bash
+        run: |
+          curl -fL --retry 5 --retry-all-errors --retry-delay 5 \
+            "https://github.com/Adelodunpeter25/tinyasr/releases/download/v0.1.0-console.3/${{ matrix.tinyasr-asset }}" \
+            -o "${{ matrix.tinyasr-asset }}"
+
       # One upload per leg: a second upload under the same artifact name
       # 409s (upload-artifact v7 rejects duplicates; merge-multiple is a
       # download-artifact input, not an upload one). The helper line below
@@ -164,6 +174,7 @@ jobs:
             ${{ matrix.lib-asset }}
             ${{ matrix.cua-asset }}
             ${{ matrix.voxl-asset }}
+            ${{ matrix.tinyasr-asset }}
             console-box-exec-${{ matrix.os-suffix }}
           if-no-files-found: error
 
@@ -196,6 +207,7 @@ jobs:
             cua-asset: libcua_driver_sdk-linux-arm64.so
             voxl-triple: aarch64-unknown-linux-gnu
             voxl-asset: libvoxl-linux-arm64.so
+            tinyasr-asset: libtinyasr-linux-arm64.so
           # The .exe suffix is explicit (bin) because Windows will not
           # execute a binary without it.
           - os-suffix: windows-x64
@@ -224,6 +236,7 @@ jobs:
             cua-asset: cua_driver_sdk-windows-arm64.dll
             voxl-triple: ''
             voxl-asset: ''
+            tinyasr-asset: ''
     steps: *build-steps
 
   # Both Mac builds share one runner, so a run only has to acquire one.
@@ -270,6 +283,9 @@ jobs:
             local voxl_dir
             voxl_dir="$(go -C apps/server-go mod download -json github.com/Adelodunpeter25/voxl-go@v0.4.1-0.20261230103255-365f1d2c32c2 | python3 -c 'import sys,json; print(json.load(sys.stdin)["Dir"])')"
             cp "$voxl_dir/libs/$triple/libvoxl.dylib" "$tmp/libvoxl-$suffix.dylib"
+            curl -fL --retry 5 --retry-all-errors --retry-delay 5 \
+              "https://github.com/Adelodunpeter25/tinyasr/releases/download/v0.1.0-console.3/libtinyasr-$suffix.dylib" \
+              -o "$tmp/libtinyasr-$suffix.dylib"
             mkdir -p out
             mv "$tmp" "out/$suffix"
           }
@@ -347,7 +363,7 @@ jobs:
           if (( ${#bins[@]} == 6 )); then
             echo "${{ github.sha }}" > console-server.commit
           fi
-          files=(console-linux-* console-macos-* console-windows-* console-box-exec-* libfff_c-* libcua_driver_sdk-* cua_driver_sdk-* libvoxl-*)
+          files=(console-linux-* console-macos-* console-windows-* console-box-exec-* libfff_c-* libcua_driver_sdk-* cua_driver_sdk-* libvoxl-* libtinyasr-*)
           sha256sum "${files[@]}" > ../built.sha256
           curl -fsSL --retry 5 --retry-all-errors "$RELEASE_URL/console-server.sha256" -o ../previous.sha256
           awk '!seen[$2]++' ../built.sha256 ../previous.sha256 > console-server.sha256
@@ -367,7 +383,7 @@ jobs:
           shopt -s nullglob
           files=(console-server*.commit console-server.sha256
                  console-linux-* console-macos-* console-windows-* console-box-exec-*
-                 libfff_c-* libcua_driver_sdk-* cua_driver_sdk-* libvoxl-*)
+                 libfff_c-* libcua_driver_sdk-* cua_driver_sdk-* libvoxl-* libtinyasr-*)
           gh release view console-server >/dev/null 2>&1 || \
             gh release create console-server --title "console-server (latest)" --notes ""
           upload() {

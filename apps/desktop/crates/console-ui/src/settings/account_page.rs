@@ -14,13 +14,14 @@ use crate::primitives::{ContextMenuHandle, MenuAlign, MenuItem, dropdown_menu};
 use crate::theme::Theme;
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    App, ElementId, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement, RenderOnce,
-    StatefulInteractiveElement, Styled, Window, div, px,
+    AnyElement, App, ElementId, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement,
+    RenderOnce, StatefulInteractiveElement, Styled, Window, div, px,
 };
 use std::rc::Rc;
 
 type OnClick = Rc<dyn Fn(&mut Window, &mut App) + 'static>;
 type OnId = Rc<dyn Fn(String, &mut Window, &mut App) + 'static>;
+type OnSyncItem = Rc<dyn Fn(SyncItem, &mut Window, &mut App) + 'static>;
 type OnResolve = Rc<dyn Fn(String, bool, &mut Window, &mut App) + 'static>;
 
 /// Live answer from a direct check of one server.
@@ -135,25 +136,26 @@ impl AccountServerRow {
     }
 }
 
-/// One skill in the account's list.
-#[derive(Clone, Debug)]
-pub struct SkillRow {
-    pub key: String,
-    pub name: String,
-    pub description: String,
-    pub content: String,
-    pub version: String,
-    pub changed: String,
-    /// Whether every server has this version.
-    pub synced: bool,
-    pub servers: String,
+/// Something the account copies to every server.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SyncItem {
+    Prompt(String),
+    Skill(String),
 }
 
-/// The skills page: the list, the open skill and what was found at first sync.
+/// One prompt or skill in the Sync page's lists.
+#[derive(Clone, Debug)]
+pub struct SyncRow {
+    pub item: SyncItem,
+    pub name: String,
+    pub line: String,
+}
+
 #[derive(Clone, Debug, Default)]
-pub struct SkillsPage {
-    pub skills: Vec<SkillRow>,
-    pub selected: Option<String>,
+pub struct SyncPage {
+    /// None when the account's prompts could not be loaded.
+    pub prompts: Option<Vec<SyncRow>>,
+    pub skills: Vec<SyncRow>,
     /// The first-sync pop-up: lines to show, or none.
     pub import: Option<Vec<String>>,
 }
@@ -189,14 +191,12 @@ pub struct AccountPage {
     pub on_add_server: OnClick,
     /// The server whose page is showing, if any.
     pub detail: Option<ServerDetail>,
-    /// The skills page, when it is showing.
-    pub skills_page: Option<SkillsPage>,
-    pub skills_summary: String,
-    pub on_skills: OnClick,
-    pub on_skills_back: OnClick,
-    pub on_skill_select: OnId,
-    pub on_skill_close: OnClick,
-    pub on_skill_delete: OnId,
+    /// The Sync page, when it is showing.
+    pub sync_page: Option<SyncPage>,
+    pub sync_summary: String,
+    pub on_sync: OnClick,
+    pub on_sync_back: OnClick,
+    pub on_sync_select: OnSyncItem,
     pub on_skill_import_done: OnClick,
     pub on_open: OnId,
     pub on_back: OnClick,
@@ -733,20 +733,20 @@ fn server_page(
     .child(section(theme, "Manage", None::<gpui::Div>, manage))
 }
 
-fn skills_row(theme: &Theme, summary: &str, open: &OnClick) -> gpui::Div {
+fn sync_section(theme: &Theme, summary: &str, open: &OnClick) -> gpui::Div {
     let open = open.clone();
     section(
         theme,
-        "Skills",
+        "Sync",
         None::<gpui::Div>,
         card(theme).child(
             row(theme, 0)
-                .id("open-skills")
+                .id("open-sync")
                 .cursor_pointer()
                 .on_mouse_down(gpui::MouseButton::Left, move |_, w, cx| open(w, cx))
                 .child(row_text(
                     theme,
-                    "Account skills",
+                    "Prompts and skills",
                     summary.to_string(),
                     theme.text_secondary,
                 ))
@@ -755,11 +755,42 @@ fn skills_row(theme: &Theme, summary: &str, open: &OnClick) -> gpui::Div {
     )
 }
 
-fn skills_page(theme: &Theme, s: &SkillsPage, page: &AccountPage) -> gpui::Div {
-    let back = page.on_skills_back.clone();
+fn sync_list(
+    theme: &Theme,
+    rows: &[SyncRow],
+    empty: &'static str,
+    select: &OnSyncItem,
+) -> gpui::Div {
+    if rows.is_empty() {
+        return card(theme).child(row(theme, 0).child(note(theme, empty)));
+    }
+    let hover = theme.overlay;
+    card(theme).children(rows.iter().enumerate().map(|(i, r)| {
+        let select = select.clone();
+        let item = r.item.clone();
+        let id = match &r.item {
+            SyncItem::Prompt(key) => format!("sync-prompt-{key}"),
+            SyncItem::Skill(key) => format!("sync-skill-{key}"),
+        };
+        row(theme, i)
+            .id(ElementId::from(id))
+            .cursor_pointer()
+            .hover(move |el| el.bg(hover))
+            .on_click(move |_, w, cx| select(item.clone(), w, cx))
+            .child(
+                row_text(theme, r.name.clone(), "", theme.text_secondary)
+                    .when(!r.line.is_empty(), |el| {
+                        el.child(note(theme, r.line.clone()).text_size(px(12.0)).truncate())
+                    }),
+            )
+    }))
+}
+
+fn sync_page(theme: &Theme, s: &SyncPage, page: &AccountPage) -> gpui::Div {
+    let back = page.on_sync_back.clone();
     let back = icon_button_labelled(
         theme,
-        "skills-back",
+        "sync-back",
         IconName::ArrowLeft,
         "Account",
         false,
@@ -768,7 +799,7 @@ fn skills_page(theme: &Theme, s: &SkillsPage, page: &AccountPage) -> gpui::Div {
     let refresh = page.on_refresh.clone();
     let refresh = quiet_button(
         theme,
-        "skills-refresh",
+        "sync-refresh",
         if page.loading {
             "Refreshing…"
         } else {
@@ -776,160 +807,45 @@ fn skills_page(theme: &Theme, s: &SkillsPage, page: &AccountPage) -> gpui::Div {
         },
         move |w, cx| refresh(w, cx),
     );
-    let mut list = card(theme);
-    for (i, skill) in s.skills.iter().enumerate() {
-        let select = page.on_skill_select.clone();
-        let key = skill.key.clone();
-        let dot = if skill.synced {
-            theme.success
-        } else {
-            theme.warning
-        };
-        list = list.child(
-            row(theme, i)
-                .id(ElementId::from(format!("skill-{}", skill.key)))
-                .cursor_pointer()
-                .when(s.selected.as_deref() == Some(skill.key.as_str()), |el| {
-                    el.bg(theme.overlay_strong)
-                })
-                .on_mouse_down(gpui::MouseButton::Left, move |_, w, cx| {
-                    select(key.clone(), w, cx)
-                })
-                .child(row_text(
-                    theme,
-                    skill.name.clone(),
-                    skill.description.clone(),
-                    theme.text_secondary,
-                ))
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(6.0))
-                        .text_size(px(12.0))
-                        .text_color(theme.text_secondary)
-                        .child(div().w(px(7.0)).h(px(7.0)).rounded_full().bg(dot))
-                        .child(skill.servers.clone()),
-                ),
-        );
-    }
-    if s.skills.is_empty() {
-        list = list.child(
-            row(theme, 0)
-                .text_size(px(12.5))
-                .text_color(theme.text_secondary)
-                .child("No skills yet. Add one to ~/.agents/skills on any server."),
-        );
-    }
-    let left = div()
-        .flex()
-        .flex_col()
-        .gap(px(14.0))
-        .flex_1()
-        .min_w_0()
-        .child(list);
-    let fact = |label: &'static str, value: String| {
-        div()
-            .flex()
-            .justify_between()
-            .gap(px(12.0))
-            .text_size(px(12.0))
-            .child(div().text_color(theme.text_tertiary).child(label))
-            .child(div().text_color(theme.text).child(value))
-    };
-    let panel = s
-        .selected
-        .as_ref()
-        .and_then(|k| s.skills.iter().find(|x| &x.key == k))
-        .map(|skill| {
-            let delete = page.on_skill_delete.clone();
-            let close = page.on_skill_close.clone();
-            let key = skill.key.clone();
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(14.0))
-                .w(px(300.0))
-                .flex_none()
-                .p(px(18.0))
-                .rounded(px(12.0))
-                .border_1()
-                .border_color(theme.border)
-                .bg(theme.raised)
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(10.0))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .text_size(px(16.0))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(theme.text)
-                                .child(skill.name.clone()),
-                        )
-                        .child(
-                            div()
-                                .id("skill-close")
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .w(px(28.0))
-                                .h(px(28.0))
-                                .rounded(px(8.0))
-                                .cursor_pointer()
-                                .hover(|s| s.bg(theme.overlay_strong))
-                                .on_mouse_down(gpui::MouseButton::Left, move |_, w, cx| {
-                                    close(w, cx)
-                                })
-                                .child(app_icon(IconName::X, 14.0, theme.text_secondary)),
-                        ),
-                )
-                .child(note(theme, skill.description.clone()))
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(px(10.0))
-                        .pt(px(14.0))
-                        .border_t_1()
-                        .border_color(theme.border)
-                        .child(fact("Version", skill.version.clone()))
-                        .child(fact("Last changed", skill.changed.clone()))
-                        .child(fact("On servers", skill.servers.clone())),
-                )
-                .child(note(
-                    theme,
-                    "To change a skill, edit its file on any server.",
-                ))
-                .child(danger_button(
-                    theme,
-                    "skill-delete",
-                    "Delete",
-                    move |w, cx| delete(key.clone(), w, cx),
-                ))
-        });
-    let summary = if page.skills_summary.is_empty() {
-        String::new()
-    } else {
-        page.skills_summary.clone()
-    };
     let actions = div()
         .flex()
         .items_center()
         .gap(px(8.0))
         .child(back)
         .child(refresh);
-    ui_page(theme, "Skills", summary, Some(actions.into_any_element())).child(
-        div()
-            .flex()
-            .items_start()
-            .gap(px(20.0))
-            .child(left)
-            .children(panel),
+    let no_prompts = match &s.prompts {
+        Some(_) => "No global prompts yet. Add one on the Prompts page.",
+        None if page.loading => "Loading…",
+        None => "Your prompts could not be loaded.",
+    };
+    ui_page(
+        theme,
+        "Sync",
+        "Kept on your account and copied to every server. Project prompts and skills stay with their project.",
+        Some(actions.into_any_element()),
     )
+    .child(section(
+        theme,
+        "Prompts",
+        None::<gpui::Div>,
+        sync_list(
+            theme,
+            s.prompts.as_deref().unwrap_or_default(),
+            no_prompts,
+            &page.on_sync_select,
+        ),
+    ))
+    .child(section(
+        theme,
+        "Skills",
+        None::<gpui::Div>,
+        sync_list(
+            theme,
+            &s.skills,
+            "No skills yet. Add one to ~/.agents/skills on any server.",
+            &page.on_sync_select,
+        ),
+    ))
 }
 
 fn skills_import_modal(theme: &Theme, lines: &[String], done: &OnClick) -> gpui::AnyElement {
@@ -1015,20 +931,20 @@ impl RenderOnce for AccountPage {
                 .into_any_element();
         }
 
-        if let Some(skills) = &self.skills_page {
-            let import = skills
+        if let Some(sync) = &self.sync_page {
+            let import = sync
                 .import
                 .as_ref()
                 .map(|lines| skills_import_modal(&theme, lines, &self.on_skill_import_done));
             return div()
-                .child(skills_page(&theme, skills, &self))
+                .child(sync_page(&theme, sync, &self))
                 .children(import)
                 .into_any_element();
         }
 
         let refresh = self.on_refresh.clone();
         let sign_out = self.on_sign_out.clone();
-        let skills_section = skills_row(&theme, &self.skills_summary, &self.on_skills);
+        let sync = sync_section(&theme, &self.sync_summary, &self.on_sync);
         let profile = card(&theme).child(
             row(&theme, 0)
                 .child(
@@ -1144,7 +1060,7 @@ impl RenderOnce for AccountPage {
                 .map(|p| pending_card(&theme, p, &self.on_resolve)),
         )
         .child(servers)
-        .child(skills_section)
+        .child(sync)
         .children(devices_section)
         .into_any_element()
     }
@@ -1349,6 +1265,66 @@ impl RenderOnce for RenameServerModal {
                     true,
                     move |w, cx| save(w, cx),
                 ))
+                .into_any_element(),
+            on_close: self.on_close,
+        }
+    }
+}
+
+/// What one synced prompt or skill holds and how far it has reached.
+#[derive(IntoElement)]
+pub struct SyncItemModal {
+    pub name: String,
+    pub text: String,
+    /// Skills only.
+    pub version: Option<String>,
+    pub changed: String,
+    pub from: String,
+    pub servers: String,
+    pub hint: &'static str,
+    /// "Open in Prompts" for a prompt, "Delete" for a skill.
+    pub action: AnyElement,
+    pub on_close: OnClick,
+}
+
+impl RenderOnce for SyncItemModal {
+    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let theme = Theme::current(cx);
+        let facts = [
+            ("Version", self.version.unwrap_or_default()),
+            ("Last changed", self.changed),
+            ("From", self.from),
+            ("On servers", self.servers),
+        ];
+        let facts = facts
+            .into_iter()
+            .filter(|(_, value)| !value.is_empty())
+            .enumerate()
+            .map(|(i, (label, value))| fact(&theme, i, label, value));
+        let content = div()
+            .flex()
+            .flex_col()
+            .min_h_0()
+            .gap(px(12.0))
+            .when(!self.text.is_empty(), |el| {
+                el.child(
+                    div()
+                        .id("sync-item-text")
+                        .max_h(px(260.0))
+                        .overflow_y_scroll()
+                        .child(note(&theme, self.text)),
+                )
+            })
+            .child(card(&theme).flex_none().children(facts))
+            .child(note(&theme, self.hint));
+        super::Modal {
+            title: self.name,
+            width: 440.0,
+            content: content.into_any_element(),
+            footer: div()
+                .flex()
+                .justify_end()
+                .child(self.action)
                 .into_any_element(),
             on_close: self.on_close,
         }

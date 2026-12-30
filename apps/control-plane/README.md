@@ -21,4 +21,6 @@ All JSON; errors are `{error:{code,message}}`. `/v1/auth/{signup,login,logout}`,
 Machines: `POST /v1/enroll/request` (email), `GET /v1/enroll/status?request=`, `POST /v1/enroll/code`,
 `POST /v1/servers/heartbeat`. Signed-in apps: `/v1/app/servers`, `/v1/app/enroll-codes`,
 `/v1/app/enrollments` (+ `/:id/approve|reject`), `/v1/app/token`.
+Sync: servers call `POST /v1/servers/skills/sync` and `POST /v1/servers/prompts/sync`; apps read `GET /v1/app/skills` and
+`GET /v1/app/prompts`.
 A machine generates its own secret and sends only the sha256 of it when enrolling.

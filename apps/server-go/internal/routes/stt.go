@@ -116,7 +116,7 @@ func RegisterSttRoutes(app *fiber.App, client *stt.Client) {
 			text, err := client.TranscribeFile(context.Background(), audio, contentType, filename)
 			switch {
 			case err == nil:
-			case errors.Is(err, stt.ErrEmptyAudio), errors.Is(err, stt.ErrNotConfigured):
+			case errors.Is(err, stt.ErrEmptyAudio), errors.Is(err, stt.ErrNotConfigured), errors.Is(err, stt.ErrTinyASRNotReady):
 				return jobFailed(fiber.StatusBadRequest, err)
 			case errors.Is(err, stt.ErrAudioTooLarge):
 				return jobFailed(fiber.StatusRequestEntityTooLarge, err)
@@ -141,6 +141,13 @@ func sttStatusToProto(status stt.Status) *consolev1.SttStatus {
 		Configured:    proto.Bool(status.Configured),
 		Model:         status.Model,
 		MaxAudioBytes: uint32(status.MaxAudioBytes),
+	}
+	if status.TinyASRState != "" {
+		out.TinyasrState = proto.String(status.TinyASRState)
+		out.TinyasrPercent = proto.Uint32(uint32(status.TinyASRPercent))
+	}
+	if status.TinyASRStateErr != "" {
+		out.TinyasrError = proto.String(status.TinyASRStateErr)
 	}
 	if status.Source != "" {
 		out.Source = proto.String(status.Source)

@@ -30,6 +30,7 @@ import (
 	"log/slog"
 	"net"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
@@ -39,8 +40,15 @@ import (
 // onlineWait caps how long Start waits for the relay registration.
 const onlineWait = 10 * time.Second
 
-// dialTimeout bounds the dial to the loopback target.
-const dialTimeout = 5 * time.Second
+// The dial to the loopback target is tried again every second rather than
+// waited on once: the kernel resends a dropped connection request only after
+// 1s, 3s and 7s, so a single long wait can miss a gap that ends in between.
+const (
+	dialAttemptTimeout = time.Second
+	dialAttempts       = 5
+	// slowDial is when a dial that did succeed is worth a log line.
+	slowDial = 500 * time.Millisecond
+)
 
 // halfCloseGrace is how long one direction may stay open after the other
 // has ended.
@@ -68,6 +76,8 @@ type Manager struct {
 	endpoint *iroh.Endpoint
 	dialed   map[string]*iroh.Connection
 	dialMu   sync.Map // alpn/node -> *sync.Mutex
+
+	dialsInFlight atomic.Int32
 }
 
 func (m *Manager) log() *slog.Logger {
@@ -156,6 +166,7 @@ func (m *Manager) Start(ctx context.Context) error {
 	}
 
 	m.log().Info("iroh endpoint serving", "node_id", nodeID)
+	go m.watchStalls(ctx, done)
 	if m.OnReady != nil {
 		m.OnReady(nodeID)
 	}
@@ -243,6 +254,33 @@ func (m *Manager) handleIncoming(incoming *iroh.Incoming) {
 	}
 }
 
+// dialLocal connects to the loopback target, logging the dials that were slow
+// or failed along with how many others were running, so a stall can be told
+// from a burst.
+func (m *Manager) dialLocal() (net.Conn, error) {
+	inFlight := m.dialsInFlight.Add(1)
+	defer m.dialsInFlight.Add(-1)
+	started := time.Now()
+	var err error
+	for attempt := 1; attempt <= dialAttempts; attempt++ {
+		var conn net.Conn
+		conn, err = net.DialTimeout("tcp", m.Target, dialAttemptTimeout)
+		if err == nil {
+			if took := time.Since(started); took >= slowDial {
+				m.log().Warn("iroh: slow dial to the local server", "took", took.Round(time.Millisecond).String(), "attempts", attempt, "dialsInFlight", inFlight)
+			}
+			return conn, nil
+		}
+		// Only silence is worth another try; a refusal is the server being down.
+		var netErr net.Error
+		if !errors.As(err, &netErr) || !netErr.Timeout() {
+			break
+		}
+	}
+	m.log().Warn("iroh: could not reach the local server", "error", err, "took", time.Since(started).Round(time.Millisecond).String(), "dialsInFlight", inFlight)
+	return nil, err
+}
+
 // serveStream bridges one bidirectional stream to one loopback TCP
 // connection, byte for byte. It is deliberately not HTTP-aware: keep-alive,
 // SSE and WebSocket upgrades all ride on the one connection, exactly as
@@ -252,9 +290,8 @@ func (m *Manager) serveStream(conn *iroh.Connection, stream *iroh.BiStream) {
 	bridge := newStreamConn(stream.Recv(), stream.Send())
 	defer bridge.Close()
 
-	upstream, err := net.DialTimeout("tcp", m.Target, dialTimeout)
+	upstream, err := m.dialLocal()
 	if err != nil {
-		m.log().Warn("iroh: could not reach the local server", "error", err)
 		return
 	}
 	defer upstream.Close()
