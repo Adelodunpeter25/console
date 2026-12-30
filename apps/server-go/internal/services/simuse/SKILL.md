@@ -34,7 +34,7 @@ retrying. `print()` narrates; the final value is returned to you.
    env overrides go in `env` (strings only), e.g.
    `env: {SIM_GO_ANDROID_GPU: "host"}` to force the host GPU, or
    `SIM_GO_ANDROID_COLD: "1"` for a cold boot. Allowed keys:
-   SIM_GO_ANDROID_GPU, SIM_GO_ANDROID_RAM_MB, SIM_GO_ANDROID_COLD,
+   SIM_GO_ANDROID_GPU, SIM_GO_ANDROID_RAM_MB (default 6144), SIM_GO_ANDROID_COLD,
    SIM_GO_ANDROID_BOOT_TIMEOUT, ANDROID_HOME. If the device is already
    booted, `env` is ignored (shutdown first to re-boot with new settings).
    After any
@@ -47,7 +47,7 @@ retrying. `print()` narrates; the final value is returned to you.
    `timeout_ms` (default 5000), and returns `settled`, the screen and a `diff`
    (`added`/`changed` lines carry fresh refs; `removed` lines are informational,
    their refs are dead; after a large change `diff` only counts them).
-   `settled: false` means it timed out and the screen is the last capture. Pass `settle: false` to skip it.
+   `settled: false` means it timed out and the screen is the last capture. Pass `settle: false` to skip it. On Android settle takes one capture: the dump itself waits for an idle UI.
 
 Rules that matter:
 
