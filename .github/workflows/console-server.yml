@@ -142,11 +142,12 @@ jobs:
 
       # libvoxl (desktop streaming) is dlopened at runtime from beside the
       # binary. Windows has no libvoxl build; the computer service is a stub there.
+      # The voxl-go version, here and in build-macos, must match fetch-voxl-lib.sh.
       - name: Stage voxl library
         if: matrix.voxl-triple != ''
         shell: bash
         run: |
-          voxl_dir="$(go -C apps/server-go mod download -json github.com/Adelodunpeter25/voxl-go@v0.4.1-0.20261121122719-bf233246a93f | python3 -c 'import sys,json; print(json.load(sys.stdin)["Dir"])')"
+          voxl_dir="$(go -C apps/server-go mod download -json github.com/Adelodunpeter25/voxl-go@v0.4.1-0.20261230103255-365f1d2c32c2 | python3 -c 'import sys,json; print(json.load(sys.stdin)["Dir"])')"
           src="$(ls "$voxl_dir"/libs/${{ matrix.voxl-triple }}/libvoxl.*)"
           cp "$src" "${{ matrix.voxl-asset }}"
 
@@ -267,7 +268,7 @@ jobs:
             mv "$tmp/package/libcua_driver_sdk.dylib" "$tmp/libcua_driver_sdk-$suffix.dylib"
             rm -rf "$tmp/driver.tgz" "$tmp/package"
             local voxl_dir
-            voxl_dir="$(go -C apps/server-go mod download -json github.com/Adelodunpeter25/voxl-go@v0.4.1-0.20261121122719-bf233246a93f | python3 -c 'import sys,json; print(json.load(sys.stdin)["Dir"])')"
+            voxl_dir="$(go -C apps/server-go mod download -json github.com/Adelodunpeter25/voxl-go@v0.4.1-0.20261230103255-365f1d2c32c2 | python3 -c 'import sys,json; print(json.load(sys.stdin)["Dir"])')"
             cp "$voxl_dir/libs/$triple/libvoxl.dylib" "$tmp/libvoxl-$suffix.dylib"
             mkdir -p out
             mv "$tmp" "out/$suffix"
