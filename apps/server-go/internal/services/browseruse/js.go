@@ -113,8 +113,8 @@ type JSRuntime struct {
 	traceOptIn bool
 }
 
-// handleRec is one browser.find result: the encoded locator the driver
-// resolves, the tab it was found on, and that tab's URL at find time — the
+// handleRec is one browser.find result: the encoded locator Agent
+// Browser re-resolves, the tab it was found on, and that tab's URL at find time — the
 // generation check. A navigation changes the URL, which makes every handle
 // stale on purpose: silent remapping can act on the wrong element.
 type handleRec struct {
@@ -268,9 +268,13 @@ func browserCatalog() []browserMethodDef {
 			sample:  `{url: "https://example.com"}`,
 		},
 		{
-			name: "snapshot", description: "Read the accessibility tree as compact text with refs like e12 for precise clicks; scope it to keep the result small.",
+			name: "snapshot", description: "Read the accessibility tree as compact text with refs like e12 for precise clicks. Scope with {selector}/{depth} to keep it small; {urls: true} adds link hrefs; {delta: true} returns only changes since the last snapshot.",
 			args: map[string]browserArgSpec{
 				"selector": arg("string", "CSS selector to scope the tree"),
+				"urls":     arg("boolean", "include link URLs in the tree (default false)"),
+				"depth":    arg("integer", "limit tree depth; omit for unlimited"),
+				"delta":    arg("boolean", "return only the delta since the last snapshot (full state first time)"),
+				"full":     arg("boolean", "with delta: force the full tree and reset the baseline"),
 				"tabId":    arg("string", "target tab id"),
 			},
 			handler: (*JSRuntime).snapshot,
@@ -308,7 +312,7 @@ func browserCatalog() []browserMethodDef {
 			sample:  `{role: "button", name: "Log in"}`,
 		},
 		{
-			name: "hover", description: "Move the real pointer over one element so CSS :hover styles, menus and tooltips appear.",
+			name: "hover", description: "Move the real pointer over one element so CSS :hover styles, menus and tooltips appear; snapshot or screenshot afterwards to see what opened.",
 			args: map[string]browserArgSpec{
 				"ref":      arg("string", "ref from the latest browser.snapshot"),
 				"selector": arg("string", "CSS selector, first visible match"),
@@ -376,7 +380,7 @@ func browserCatalog() []browserMethodDef {
 			sample:  `{text: "line one\\nline two"}`,
 		},
 		{
-			name: "type", description: "Clear and fill a text field; submit: true presses Enter.",
+			name: "type", description: "Clear and fill a text field; submit: true presses Enter. {text} here is the content to type (unlike click, where {text} locates the target).",
 			args: map[string]browserArgSpec{
 				"text":         arg("string", "text to type|required"),
 				"ref":          arg("string", "ref from the latest browser.snapshot"),
@@ -392,7 +396,7 @@ func browserCatalog() []browserMethodDef {
 			sample:  `{role: "textbox", name: "Search", text: "pixel", submit: true}`,
 		},
 		{
-			name: "waitFor", description: "Wait until a CSS selector, visible text or URL substring appears (all given conditions must hold); networkIdle waits for requests to settle, stable waits for the DOM to stop changing (replaces fixed sleeps; for load timing use browser.performance), response waits for a request whose URL contains the value. Returns {ok, url, title}.",
+			name: "waitFor", description: "Wait until a CSS selector, visible text or URL substring appears (all given conditions must hold). networkIdle: requests settle. stable: DOM stops changing for half a second (use after clicks instead of sleeps). response: a request whose URL contains the value, arriving after the wait starts. Replaces fixed sleeps. Returns {ok, url, title}.",
 			args: map[string]browserArgSpec{
 				"selector":    arg("string", "CSS selector to wait for"),
 				"text":        arg("string", "visible page text to wait for"),
@@ -474,17 +478,19 @@ func browserCatalog() []browserMethodDef {
 			sample:  `{minStatus: 404}`,
 		},
 		{
-			name: "screenshot", description: "Capture the target tab as an image and return one object {tabId, url, title, width, height, clip?, image} where image is {type:\"image\", data, mimeType}. With a locator ({selector}, {ref}, {text}, {role, name} or {handle}) it captures just that element, scrolling it into view first. Make it the final expression so the image reaches you. To show it to the user, call showMedia(result.image) yourself.",
+			name: "screenshot", description: "Capture the target tab as an image and return one object {tabId, url, title, width, height, clip?, image} where image is {type:\"image\", data, mimeType}. A locator captures just that element; {fullPage} the whole page; {annotate} overlays numbered labels matching snapshot refs; {ifChanged} returns {unchanged: true} with no image when nothing changed. Make it the final expression so the picture reaches you. To show it to the user, call showMedia(result.image) yourself.",
 			args: map[string]browserArgSpec{
-				"fullPage": arg("boolean", "capture the full page height, not just the viewport; exclusive with clip and locators"),
-				"clip":     arg("object", "region {x, y, width, height} in viewport CSS pixels; exclusive with locators and fullPage"),
-				"ref":      arg("string", "ref from the latest browser.snapshot; capture that element"),
-				"selector": arg("string", "CSS selector, first visible match; capture that element"),
-				"text":     arg("string", "exact visible text, falling back to substring; capture that element"),
-				"role":     arg("string", "ARIA role such as button, link or img; capture that element"),
-				"name":     arg("string", "accessible name to go with role"),
-				"handle":   arg("string", "handle from browser.find; capture that element"),
-				"tabId":    arg("string", "target tab id"),
+				"fullPage":  arg("boolean", "capture the full page height, not just the viewport; exclusive with clip and locators"),
+				"clip":      arg("object", "region {x, y, width, height} in viewport CSS pixels; exclusive with locators and fullPage"),
+				"ref":       arg("string", "ref from the latest browser.snapshot; capture that element"),
+				"selector":  arg("string", "CSS selector, first visible match; capture that element"),
+				"text":      arg("string", "exact visible text, falling back to substring; capture that element"),
+				"role":      arg("string", "ARIA role such as button, link or img; capture that element"),
+				"name":      arg("string", "accessible name to go with role"),
+				"handle":    arg("string", "handle from browser.find; capture that element"),
+				"annotate":  arg("boolean", "overlay numbered labels matching snapshot refs, with a legend"),
+				"ifChanged": arg("boolean", "skip the image when unchanged since the last capture"),
+				"tabId":     arg("string", "target tab id"),
 			},
 			handler: (*JSRuntime).screenshot,
 		},
@@ -500,6 +506,115 @@ func browserCatalog() []browserMethodDef {
 			},
 			handler: (*JSRuntime).paginate,
 			sample:  `{itemSelector: ".result", next: {text: "Next"}, extract: {title: "h2"}, maxPages: 3}`,
+		},
+		{
+			name: "select", description: "Choose an option in a dropdown select by {value} (option value or visible label). Note: here {text} locates the select element, {value} picks the option. Use a snapshot ref, selector, text, {role, name} or handle as the target.",
+			args: map[string]browserArgSpec{
+				"value":    arg("string", "option value or visible label|required"),
+				"ref":      arg("string", "ref from the latest browser.snapshot"),
+				"selector": arg("string", "CSS selector, first visible match"),
+				"text":     arg("string", "exact visible text of the select, falling back to substring"),
+				"role":     arg("string", "ARIA role such as combobox"),
+				"name":     arg("string", "accessible name to go with role"),
+				"handle":   arg("string", "handle from browser.find"),
+				"tabId":    arg("string", "target tab id"),
+			},
+			handler: (*JSRuntime).selectEl,
+			sample:  `{selector: "#country", value: "US"}`,
+		},
+		{
+			name: "check", description: "Check a checkbox or radio. Use a snapshot ref, selector, text, {role, name} or handle.",
+			args: map[string]browserArgSpec{
+				"ref":      arg("string", "ref from the latest browser.snapshot"),
+				"selector": arg("string", "CSS selector, first visible match"),
+				"text":     arg("string", "exact visible text, falling back to substring"),
+				"role":     arg("string", "ARIA role such as checkbox"),
+				"name":     arg("string", "accessible name to go with role"),
+				"handle":   arg("string", "handle from browser.find"),
+				"tabId":    arg("string", "target tab id"),
+			},
+			handler: (*JSRuntime).checkEl,
+			sample:  `{role: "checkbox", name: "Agree"}`,
+		},
+		{
+			name: "uncheck", description: "Uncheck a checkbox. Use a snapshot ref, selector, text, {role, name} or handle.",
+			args: map[string]browserArgSpec{
+				"ref":      arg("string", "ref from the latest browser.snapshot"),
+				"selector": arg("string", "CSS selector, first visible match"),
+				"text":     arg("string", "exact visible text, falling back to substring"),
+				"role":     arg("string", "ARIA role such as checkbox"),
+				"name":     arg("string", "accessible name to go with role"),
+				"handle":   arg("string", "handle from browser.find"),
+				"tabId":    arg("string", "target tab id"),
+			},
+			handler: (*JSRuntime).uncheckEl,
+			sample:  `{selector: "#agree"}`,
+		},
+		{
+			name: "emulate", description: "Emulate a viewport, device, color scheme/motion, geolocation, offline mode, extra headers or HTTP basic-auth credentials for the tab. Sends only the fields given; credentials are never echoed back. Device names: iPhone 15, iPhone 16, iPhone 16 Pro, iPhone 17, iPad, iPad Pro, Pixel 9, Galaxy S25.",
+			args: map[string]browserArgSpec{
+				"viewport":    arg("object", "{width, height, scale} viewport size in CSS pixels (scale defaults 1)"),
+				"device":      arg("string", "device name to emulate (viewport, UA, touch)"),
+				"media":       arg("string", "dark, light and/or reduced-motion"),
+				"geo":         arg("object", "{lat, lng} geolocation coordinates"),
+				"offline":     arg("boolean", "true disables networking for the tab session"),
+				"headers":     arg("object", "extra HTTP headers as a JSON object"),
+				"credentials": arg("object", "{username, password} for HTTP basic auth; never echoed"),
+				"tabId":       arg("string", "target tab id"),
+			},
+			handler: (*JSRuntime).emulate,
+			sample:  `{viewport: {width: 390, height: 844}, media: "dark"}`,
+		},
+		{
+			name: "pdf", description: "Save the current page as a PDF and return it like a screenshot (image.data base64, image.mimeType application/pdf). Make it the final expression so the file reaches you; show it with showMedia(image).",
+			args: map[string]browserArgSpec{
+				"tabId": arg("string", "target tab id"),
+			},
+			handler: (*JSRuntime).pdf,
+		},
+		{
+			name: "upload", description: "Upload server-local files into a file input. Paths are files on the server running the browser, not attachments in this chat.",
+			args: map[string]browserArgSpec{
+				"ref":      arg("string", "ref from the latest browser.snapshot"),
+				"selector": arg("string", "CSS selector of the file input"),
+				"text":     arg("string", "exact visible text, falling back to substring"),
+				"role":     arg("string", "ARIA role such as button"),
+				"name":     arg("string", "accessible name to go with role"),
+				"handle":   arg("string", "handle from browser.find"),
+				"files":    arg("array", "file paths on the server|required"),
+				"tabId":    arg("string", "target tab id"),
+			},
+			handler: (*JSRuntime).upload,
+			sample:  `{selector: "input[type=file]", files: ["/tmp/report.pdf"]}`,
+		},
+		{
+			name: "back", description: "Go back in the tab history. Returns the new tab identity.",
+			args:    map[string]browserArgSpec{"tabId": arg("string", "target tab id")},
+			handler: (*JSRuntime).back,
+		},
+		{
+			name: "forward", description: "Go forward in the tab history. Returns the new tab identity.",
+			args:    map[string]browserArgSpec{"tabId": arg("string", "target tab id")},
+			handler: (*JSRuntime).forward,
+		},
+		{
+			name: "reload", description: "Reload the current page. Returns the new tab identity.",
+			args:    map[string]browserArgSpec{"tabId": arg("string", "target tab id")},
+			handler: (*JSRuntime).reload,
+		},
+		{
+			name: "read", description: "Read the rendered page as clean markdown text. Pass {outline: true} for a heading outline, or {filter: \"text\"} to keep matching sections.",
+			args: map[string]browserArgSpec{
+				"outline": arg("boolean", "return a heading outline instead of full text"),
+				"filter":  arg("string", "keep only sections matching this text"),
+				"tabId":   arg("string", "target tab id"),
+			},
+			handler: (*JSRuntime).readPage,
+		},
+		{
+			name: "diff", description: "Compare the current accessibility snapshot against the last snapshot on this tab and return a unified diff; errors if no baseline exists yet (take a browser.snapshot first). Cheapest verify-after-action check.",
+			args:    map[string]browserArgSpec{"tabId": arg("string", "target tab id")},
+			handler: (*JSRuntime).diffPage,
 		},
 		{
 			name: "find", description: "Resolve one element now into a reusable handle that survives re-renders but not navigation.",
@@ -1085,6 +1200,8 @@ func (r *JSRuntime) snapshot(ctx context.Context, args map[string]any) (any, err
 	}
 	res, err := r.callAction(ctx, tools.BrowserActionRequest{
 		Action: "snapshot", TabID: row.ID, Selector: argStringOr(args, "selector", ""),
+		URLs: argBoolOr(args, "urls", false), Depth: int(argIntOr(args, "depth", 0)),
+		Delta: argBoolOr(args, "delta", false), Full: argBoolOr(args, "full", false),
 	})
 	if err != nil {
 		return nil, err
@@ -1160,6 +1277,7 @@ func (r *JSRuntime) screenshot(ctx context.Context, args map[string]any) (any, e
 	var clip *tools.BrowserClip
 	clamped := false
 	var elLabel string
+	var shotSelector string
 	if locatorGiven {
 		selector, ref, resolvedTab, err := r.actionTarget(ctx, "screenshot", args)
 		if err != nil {
@@ -1168,21 +1286,46 @@ func (r *JSRuntime) screenshot(ctx context.Context, args map[string]any) (any, e
 		if resolvedTab != "" {
 			tabID = resolvedTab
 		}
-		row, err := r.resolveTarget(ctx, tabID)
-		if err != nil {
-			return nil, err
+		if ref != "" {
+			shotSelector = "@" + strings.TrimPrefix(ref, "@")
+		} else if strings.HasPrefix(selector, "text=") {
+			// text=/role= element shots resolve through a pixel clip
+			// measured by locate (Agent Browser element capture needs
+			// a concrete selector or ref).
+			row0, err := r.resolveTarget(ctx, tabID)
+			if err != nil {
+				return nil, err
+			}
+			found, err := r.locateEl(ctx, row0.ID, selector, ref)
+			if err != nil {
+				return nil, err
+			}
+			if found.Rect == nil {
+				return nil, jskernel.Errorf("browser.screenshot could not measure %s in the viewport", found.Label)
+			}
+			clip = &tools.BrowserClip{X: found.Rect.X, Y: found.Rect.Y, Width: found.Rect.Width, Height: found.Rect.Height}
+			clamped = found.Clamped
+			elLabel = found.Label
+			tabID = row0.ID
+		} else if strings.HasPrefix(selector, "role=") {
+			row0, err := r.resolveTarget(ctx, tabID)
+			if err != nil {
+				return nil, err
+			}
+			found, err := r.locateEl(ctx, row0.ID, selector, ref)
+			if err != nil {
+				return nil, err
+			}
+			if found.Rect == nil {
+				return nil, jskernel.Errorf("browser.screenshot could not measure %s in the viewport", found.Label)
+			}
+			clip = &tools.BrowserClip{X: found.Rect.X, Y: found.Rect.Y, Width: found.Rect.Width, Height: found.Rect.Height}
+			clamped = found.Clamped
+			elLabel = found.Label
+			tabID = row0.ID
+		} else {
+			shotSelector = selector
 		}
-		found, err := r.locateEl(ctx, row.ID, selector, ref)
-		if err != nil {
-			return nil, err
-		}
-		if found.Rect == nil {
-			return nil, jskernel.Errorf("browser.screenshot could not measure %s in the viewport", found.Label)
-		}
-		clip = &tools.BrowserClip{X: found.Rect.X, Y: found.Rect.Y, Width: found.Rect.Width, Height: found.Rect.Height}
-		clamped = found.Clamped
-		elLabel = found.Label
-		tabID = row.ID
 	} else {
 		row, err := r.resolveTarget(ctx, tabID)
 		if err != nil {
@@ -1203,11 +1346,14 @@ func (r *JSRuntime) screenshot(ctx context.Context, args map[string]any) (any, e
 	if err != nil {
 		return nil, err
 	}
-	res, err := r.callAction(ctx, tools.BrowserActionRequest{Action: "screenshot", TabID: row.ID, FullPage: fullPage, Clip: clip})
+	res, err := r.callAction(ctx, tools.BrowserActionRequest{Action: "screenshot", TabID: row.ID, FullPage: fullPage, Clip: clip, ShotSelector: shotSelector, Annotate: argBoolOr(args, "annotate", false), IfChanged: argBoolOr(args, "ifChanged", false)})
 	if err != nil {
 		return nil, err
 	}
 	if res.ImageBase64 == "" {
+		if strings.Contains(res.Result, "unchanged") {
+			return map[string]any{"tabId": row.ID, "unchanged": true, "note": "screenshot unchanged since the last capture; no image returned"}, nil
+		}
 		return nil, jskernel.Errorf("browser.screenshot returned no image data")
 	}
 	_, title, liveURL := parseHeader(res.Result)
@@ -1340,7 +1486,7 @@ func parseDebugJSON(raw string) (any, error) {
 }
 
 // evaluate runs JavaScript in the target page through the low-level
-// run_js action (agent-browser when installed, driver.js otherwise) and
+// run_js action (Agent Browser) and
 // returns its stringified result. A throwing script surfaces as an error
 // the model can catch and continue from.
 func (r *JSRuntime) evaluate(ctx context.Context, args map[string]any) (any, error) {
@@ -1499,7 +1645,7 @@ func (r *JSRuntime) actionTarget(ctx context.Context, action string, args map[st
 			given = append(given, key)
 		}
 	}
-	if action == "click" || action == "hover" || action == "rightClick" || action == "drag" {
+	if action == "click" || action == "hover" || action == "rightClick" || action == "drag" || action == "select" || action == "check" || action == "uncheck" || action == "upload" {
 		if _, ok := args["text"]; ok {
 			given = append(given, "text")
 		}
@@ -1593,6 +1739,15 @@ func (r *JSRuntime) resolveHandle(ctx context.Context, handle string) (selector,
 	return rec.selector, rec.tabID, nil
 }
 
+// actText picks the wire Text: for select it is the {value} (never the {text}
+// locator); otherwise the {text} argument.
+func actText(action string, args map[string]any, selector string) string {
+	if action == "select" {
+		return argStringOr(args, "value", "")
+	}
+	return argStringOr(args, "text", "")
+}
+
 // act is click and type: a locator target, an optional submit for type, and
 // the tab identity read back fresh from the desktop afterwards.
 func (r *JSRuntime) act(ctx context.Context, action string, args map[string]any) (any, error) {
@@ -1606,7 +1761,7 @@ func (r *JSRuntime) act(ctx context.Context, action string, args map[string]any)
 	}
 	req := tools.BrowserActionRequest{
 		Action: action, TabID: row.ID, Ref: ref, Selector: selector,
-		Text: argStringOr(args, "text", ""), Submit: argBoolOr(args, "submit", false),
+		Text: actText(action, args, selector), Submit: argBoolOr(args, "submit", false),
 		AcceptDialog: argBoolOr(args, "acceptDialog", false),
 	}
 	r.takeNewTabs()
@@ -1615,17 +1770,10 @@ func (r *JSRuntime) act(ctx context.Context, action string, args map[string]any)
 	if clicking {
 		before = r.domSig(ctx, row.ID)
 	}
-	res, err := r.callAction(ctx, req)
-	if err != nil {
+	if _, err := r.callAction(ctx, req); err != nil {
 		return nil, err
 	}
-	if i := strings.Index(res.Result, " ["); i >= 0 && strings.Contains(res.Result[i:], "elements match this text") {
-		end := strings.Index(res.Result[i:], "]")
-		if end > 0 {
-			r.addNote("click target is ambiguous:" + res.Result[i+1:i+end])
-		}
-	}
-	// The click may have navigated; read the live identity rather than
+	// The action may have navigated; read the live identity rather than
 	// trusting the tab's pre-action URL.
 	if fresh, err := r.tabsJSON(ctx); err == nil {
 		for _, candidate := range fresh {
@@ -1650,7 +1798,7 @@ func (r *JSRuntime) act(ctx context.Context, action string, args map[string]any)
 	return out, nil
 }
 
-var mutatingCall = regexp.MustCompile(`\.(click|type|press|paste|drag|rightClick|hover|evaluate|paginate|scroll)\s*\(`)
+var mutatingCall = regexp.MustCompile(`\.(click|type|press|paste|drag|rightClick|hover|evaluate|paginate|scroll|select|check|uncheck|emulate|upload|back|forward|reload|goto|open)\s*\(`)
 
 // ReadOnlyCode reports whether a browser call's code only observes pages, so
 // it is safe to run before the agent has read the skill.
@@ -1727,7 +1875,7 @@ func (r *JSRuntime) waitFor(ctx context.Context, args map[string]any) (any, erro
 
 // extract runs one scoped structured extraction on the tab: items matching
 // `items` inside `scope`, each reduced to `fields`. One host call per page —
-// the driver does the element work in-page, so extracting 30 offers does not
+// the engine does the element work in-page, so extracting 30 offers does not
 // cost 30 round-trips.
 func (r *JSRuntime) extract(ctx context.Context, args map[string]any) (any, error) {
 	row, err := r.resolveTarget(ctx, argStringOr(args, "tabId", ""))
@@ -2184,6 +2332,208 @@ func describeLocator(args map[string]any, selector string) string {
 
 // close closes one kernel-owned tab. A tab the kernel did not open is an
 // error: closing user tabs is what the low-level browser tool is for.
+// selectEl/checkEl/uncheckEl/upload share act() plumbing; select carries
+// its value in Text (see actText).
+func (r *JSRuntime) selectEl(ctx context.Context, args map[string]any) (any, error) {
+	if _, err := argString(args, "value"); err != nil {
+		return nil, jskernel.Errorf("browser.select needs {value} and a target: {ref}, {selector}, {text}, {role, name} or {handle}")
+	}
+	return r.act(ctx, "select", args)
+}
+
+func (r *JSRuntime) checkEl(ctx context.Context, args map[string]any) (any, error) {
+	return r.act(ctx, "check", args)
+}
+
+func (r *JSRuntime) uncheckEl(ctx context.Context, args map[string]any) (any, error) {
+	return r.act(ctx, "uncheck", args)
+}
+
+func (r *JSRuntime) upload(ctx context.Context, args map[string]any) (any, error) {
+	raw, ok := args["files"].([]any)
+	if !ok || len(raw) == 0 {
+		return nil, jskernel.Errorf("browser.upload needs {files: [path, ...]} (server-local paths) and a target: {ref}, {selector}, {text}, {role, name} or {handle}")
+	}
+	files := make([]string, 0, len(raw))
+	for _, item := range raw {
+		s, isString := item.(string)
+		if !isString || strings.TrimSpace(s) == "" {
+			return nil, jskernel.Errorf("browser.upload {files} must be non-empty path strings")
+		}
+		files = append(files, s)
+	}
+	selector, ref, tabID, err := r.actionTarget(ctx, "upload", args)
+	if err != nil {
+		return nil, err
+	}
+	row, err := r.resolveTarget(ctx, tabID)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := r.callAction(ctx, tools.BrowserActionRequest{Action: "upload", TabID: row.ID, Ref: ref, Selector: selector, Files: files}); err != nil {
+		return nil, err
+	}
+	return map[string]any{"tabId": row.ID, "ok": true, "files": len(files)}, nil
+}
+
+func (r *JSRuntime) historyNav(ctx context.Context, action string, args map[string]any) (any, error) {
+	row, err := r.resolveTarget(ctx, argStringOr(args, "tabId", ""))
+	if err != nil {
+		return nil, err
+	}
+	if _, err := r.callAction(ctx, tools.BrowserActionRequest{Action: action, TabID: row.ID}); err != nil {
+		return nil, err
+	}
+	if fresh, err := r.tabsJSON(ctx); err == nil {
+		for _, candidate := range fresh {
+			if candidate.ID == row.ID {
+				row = candidate
+				break
+			}
+		}
+	}
+	return withStatus(map[string]any{"tabId": row.ID, "url": row.URL, "title": row.Title}, row.Status), nil
+}
+
+func (r *JSRuntime) back(ctx context.Context, args map[string]any) (any, error) {
+	return r.historyNav(ctx, "back", args)
+}
+
+func (r *JSRuntime) forward(ctx context.Context, args map[string]any) (any, error) {
+	return r.historyNav(ctx, "forward", args)
+}
+
+func (r *JSRuntime) reload(ctx context.Context, args map[string]any) (any, error) {
+	return r.historyNav(ctx, "reload", args)
+}
+
+func (r *JSRuntime) readPage(ctx context.Context, args map[string]any) (any, error) {
+	row, err := r.resolveTarget(ctx, argStringOr(args, "tabId", ""))
+	if err != nil {
+		return nil, err
+	}
+	selector := ""
+	if argBoolOr(args, "outline", false) {
+		selector = "outline"
+	} else {
+		selector = argStringOr(args, "filter", "")
+	}
+	res, err := r.callAction(ctx, tools.BrowserActionRequest{Action: "read", TabID: row.ID, Selector: selector})
+	if err != nil {
+		return nil, err
+	}
+	return res.Result, nil
+}
+
+func (r *JSRuntime) diffPage(ctx context.Context, args map[string]any) (any, error) {
+	row, err := r.resolveTarget(ctx, argStringOr(args, "tabId", ""))
+	if err != nil {
+		return nil, err
+	}
+	res, err := r.callAction(ctx, tools.BrowserActionRequest{Action: "diff", TabID: row.ID})
+	if err != nil {
+		return nil, err
+	}
+	return res.Result, nil
+}
+
+func (r *JSRuntime) pdf(ctx context.Context, args map[string]any) (any, error) {
+	row, err := r.resolveTarget(ctx, argStringOr(args, "tabId", ""))
+	if err != nil {
+		return nil, err
+	}
+	res, err := r.callAction(ctx, tools.BrowserActionRequest{Action: "pdf", TabID: row.ID})
+	if err != nil {
+		return nil, err
+	}
+	if res.ImageBase64 == "" {
+		return nil, jskernel.Errorf("browser.pdf returned no document data")
+	}
+	_, title, liveURL := parseHeader(res.Result)
+	if liveURL == "" {
+		liveURL = row.URL
+	}
+	if title == "" {
+		title = row.Title
+	}
+	return map[string]any{
+		"tabId": row.ID, "url": liveURL, "title": title,
+		"image": map[string]any{"type": "image", "data": res.ImageBase64, "mimeType": "application/pdf"},
+	}, nil
+}
+
+func (r *JSRuntime) emulate(ctx context.Context, args map[string]any) (any, error) {
+	row, err := r.resolveTarget(ctx, argStringOr(args, "tabId", ""))
+	if err != nil {
+		return nil, err
+	}
+	req := tools.BrowserActionRequest{Action: "emulate", TabID: row.ID}
+	applied := false
+	if raw, ok := args["viewport"]; ok {
+		m, _ := raw.(map[string]any)
+		w, h := argFloatPtr(m, "width"), argFloatPtr(m, "height")
+		if w == nil || h == nil || *w <= 0 || *h <= 0 {
+			return nil, jskernel.Errorf("browser.emulate {viewport} needs positive numeric width and height")
+		}
+		req.ViewportW, req.ViewportH = int(*w), int(*h)
+		if s := argFloatPtr(m, "scale"); s != nil {
+			req.ViewportScale = *s
+		}
+		applied = true
+	}
+	if d := strings.TrimSpace(argStringOr(args, "device", "")); d != "" {
+		req.Device = d
+		applied = true
+	}
+	if media := strings.TrimSpace(argStringOr(args, "media", "")); media != "" {
+		req.Media = media
+		applied = true
+	}
+	if raw, ok := args["geo"]; ok {
+		m, _ := raw.(map[string]any)
+		lat, lng := argFloatPtr(m, "lat"), argFloatPtr(m, "lng")
+		if lat == nil || lng == nil {
+			return nil, jskernel.Errorf("browser.emulate {geo} needs numeric lat and lng")
+		}
+		req.GeoLat, req.GeoLng, req.HasGeo = *lat, *lng, true
+		applied = true
+	}
+	if _, ok := args["offline"]; ok {
+		off, err := argBoolStrict(args, "offline", false)
+		if err != nil {
+			return nil, jskernel.Errorf("browser.emulate %v", err)
+		}
+		req.Offline = &off
+		applied = true
+	}
+	if raw, ok := args["headers"]; ok {
+		headersRaw, err := json.Marshal(raw)
+		if err != nil {
+			return nil, jskernel.Errorf("browser.emulate {headers} could not be encoded: %v", err)
+		}
+		req.Headers = string(headersRaw)
+		applied = true
+	}
+	if raw, ok := args["credentials"]; ok {
+		m, _ := raw.(map[string]any)
+		user := argStringOr(m, "username", "")
+		pass := argStringOr(m, "password", "")
+		if user == "" && pass == "" {
+			return nil, jskernel.Errorf("browser.emulate {credentials} needs {username, password}")
+		}
+		req.CredsUser, req.CredsPass = user, pass
+		applied = true
+	}
+	if !applied {
+		return nil, jskernel.Errorf("browser.emulate needs at least one of {viewport}, {device}, {media}, {geo}, {offline}, {headers} or {credentials}")
+	}
+	res, err := r.callAction(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"tabId": row.ID, "ok": true, "note": lastLine(res.Result)}, nil
+}
+
 func (r *JSRuntime) close(ctx context.Context, args map[string]any) (any, error) {
 	tabID := argStringOr(args, "tabId", "")
 	if tabID == "" {

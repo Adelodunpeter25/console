@@ -3,7 +3,6 @@ package browser
 import (
 	"context"
 	"fmt"
-	"os"
 	"strings"
 	"time"
 
@@ -11,10 +10,10 @@ import (
 	"github.com/chromedp/chromedp"
 )
 
-// The remaining page actions over agent-browser. Each mirrors the built-in
-// driver's op semantics (same result text/shape) so handle() can fall back
-// to driver.js only when agent-browser is absent or errors. All run through
-// abEval, which binds the session to this tab's target first.
+// The remaining page actions over Agent Browser (the required engine).
+// Each mirrors the old driver op semantics (same result text/shape) so the
+// kernel sees no change. All run through abEval, which binds the session
+// to this tab's CDP target first.
 
 func capResult(s string) string {
 	if len(s) > 30000 {
@@ -349,26 +348,4 @@ func (m *Manager) abScroll(ctx context.Context, e *tabEntry, specText string) (s
 		return "", err
 	}
 	return capResult(val), nil
-}
-
-func (m *Manager) abScreenshot(ctx context.Context, e *tabEntry, fullPage bool) ([]byte, error) {
-	if err := m.abEnsureBound(ctx, e); err != nil {
-		return nil, err
-	}
-	f, err := os.CreateTemp("", "console-ab-shot-*.png")
-	if err != nil {
-		return nil, err
-	}
-	path := f.Name()
-	_ = f.Close()
-	defer os.Remove(path)
-	args := []string{"screenshot"}
-	if fullPage {
-		args = append(args, "--full")
-	}
-	args = append(args, path)
-	if _, err := m.abRun(ctx, e, args...); err != nil {
-		return nil, err
-	}
-	return os.ReadFile(path)
 }

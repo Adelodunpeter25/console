@@ -15,14 +15,17 @@ import (
 	"time"
 )
 
-// agent-browser (Vercel) is an optional backend: when the CLI is installed
-// on the server, page actions ride it over CDP against the Chromium this
-// manager already owns, so profile, lifetime, and the live screencast stay
-// ours. When it is absent or a call fails, actions fall back to the built-in
-// driver — the two backends are interchangeable behind handle().
+// agent-browser (Vercel) is the required page engine: page actions ride it
+// over CDP against the Chromium this manager already owns, so profile,
+// lifetime, and the live screencast stay ours. When it is absent every
+// page action fails with install instructions for the user to relay. The
+// built-in driver.js fallback was removed; only ownership plumbing (tabs,
+// screencast, dialogs, debug capture) remains ours.
+
+const missingABError = "Agent Browser is not installed on this server, so the browser cannot be used. Tell the user to install it: Settings → Integrations → Agent Browser (or run: bun add -g agent-browser, or npm install -g agent-browser --prefix ~/.local). See https://agent-browser.dev — then retry."
 
 var (
-	abOnce     sync.Once
+	abMu       sync.Mutex
 	abPath     string
 	abResolved bool
 )
@@ -30,25 +33,26 @@ var (
 // AgentBrowserPath resolves the agent-browser CLI: $AGENT_BROWSER_BIN, then
 // PATH, then the managed integrations bin dir. Empty means not installed.
 func AgentBrowserPath() string {
-	abOnce.Do(func() {
-		if p := strings.TrimSpace(os.Getenv("AGENT_BROWSER_BIN")); p != "" {
-			if _, err := os.Stat(p); err == nil {
-				abPath = p
-				abResolved = true
-				return
-			}
-		}
-		if p, err := exec.LookPath("agent-browser"); err == nil {
+	abMu.Lock()
+	defer abMu.Unlock()
+	if abResolved {
+		return abPath
+	}
+	abResolved = true
+	if p := strings.TrimSpace(os.Getenv("AGENT_BROWSER_BIN")); p != "" {
+		if _, err := os.Stat(p); err == nil {
 			abPath = p
-			abResolved = true
-			return
+			return abPath
 		}
-		candidate := filepath.Join(userBinDir(), "agent-browser")
-		if _, err := os.Stat(candidate); err == nil {
-			abPath = candidate
-		}
-		abResolved = true
-	})
+	}
+	if p, err := exec.LookPath("agent-browser"); err == nil {
+		abPath = p
+		return abPath
+	}
+	candidate := filepath.Join(userBinDir(), "agent-browser")
+	if _, err := os.Stat(candidate); err == nil {
+		abPath = candidate
+	}
 	return abPath
 }
 
@@ -83,13 +87,19 @@ func (m *Manager) abRun(ctx context.Context, e *tabEntry, args ...string) (strin
 func (m *Manager) abExec(ctx context.Context, e *tabEntry, args ...string) (stdout, stderr string, err error) {
 	bin := AgentBrowserPath()
 	if bin == "" {
-		return "", "", fmt.Errorf("agent-browser not installed")
+		return "", "", fmt.Errorf("%s", missingABError)
 	}
 	if e.cdpPort <= 0 {
 		return "", "", fmt.Errorf("tab has no CDP port")
 	}
 	full := append([]string{"--cdp", fmt.Sprint(e.cdpPort), "--session", abSession(e)}, args...)
-	runCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	timeout := 30 * time.Second
+	if len(args) > 0 && args[0] == "wait" {
+		// A wait may legitimately run up to its 60s budget; give the
+		// CLI room past it instead of killing it at the default 30s.
+		timeout = 75 * time.Second
+	}
+	runCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	cmd := exec.CommandContext(runCtx, bin, full...)
 	cmd.Env = append(os.Environ(), "AGENT_BROWSER_PIN_TAB=1", "AGENT_BROWSER_NO_VERSION_CHECK=1")
@@ -134,21 +144,16 @@ func (m *Manager) abCloseSession(ctx context.Context, e *tabEntry) {
 	_, _ = m.abRun(ctx, e, "close")
 }
 
-// abSnapshot returns agent-browser's accessibility snapshot text.
-func (m *Manager) abSnapshot(ctx context.Context, e *tabEntry, selector string) (string, error) {
-	if err := m.abEnsureBound(ctx, e); err != nil {
-		return "", err
-	}
-	args := []string{"snapshot", "-i"}
-	if selector != "" {
-		args = append(args, "--selector", selector)
-	}
-	return m.abRun(ctx, e, args...)
+// abSnapshot returns agent-browser's accessibility snapshot text (interactive
+// + compact by default; urls/depth/delta ride the request fields).
+func (m *Manager) abSnapshot(ctx context.Context, e *tabEntry, req tools.BrowserActionRequest) (string, error) {
+	return m.abSnapshotFull(ctx, e, req)
 }
 
 // abEval runs JavaScript and returns the stringified result via the driver
 // eval op semantics: functions are called, promises awaited, values capped.
-// agent-browser eval prints the value; on failure it errors.
+// agent-browser eval prints the value; on failure it errors. (Result
+// semantics mirror the old driver eval op: promises awaited, capped by caller.)
 func (m *Manager) abEval(ctx context.Context, e *tabEntry, script string) (string, error) {
 	if err := m.abEnsureBound(ctx, e); err != nil {
 		return "", err
@@ -188,9 +193,14 @@ func (m *Manager) abInteract(ctx context.Context, e *tabEntry, action, ref, sele
 	if err := m.abEnsureBound(ctx, e); err != nil {
 		return "", fmt.Errorf("%w: %v", errAbNotActed, err)
 	}
-	// agent-browser does not understand the kernel's role= locators and can
-	// report success after typing somewhere else; the driver resolves them.
-	if ref == "" && (strings.HasPrefix(selector, "role=") || (action == "type" && strings.HasPrefix(selector, "text="))) {
+	// Semantic locators are native now: role= goes through find role,
+	// text= through find text. Only fill-by-text stays unsupported (find
+	// has no text-fill that is safe to guess at), so it reports not-acted
+	// for a clean error instead of typing somewhere else.
+	if ref == "" && action == "type" && strings.HasPrefix(selector, "text=") {
+		if action == "click" {
+			// unreachable guard, kept for clarity
+		}
 		return "", fmt.Errorf("%w: unsupported locator", errAbNotActed)
 	}
 	target := ref
@@ -207,9 +217,11 @@ func (m *Manager) abInteract(ctx context.Context, e *tabEntry, action, ref, sele
 	var err error
 	switch action {
 	case "click":
-		if strings.HasPrefix(selector, "text=") && ref == "" {
-			out, err = m.abRun(ctx, e, "find", "text", strings.TrimPrefix(selector, "text="), "click")
-			break
+		if ref == "" {
+			if fargs := abFindArgs("click", selector); fargs != nil {
+				out, err = m.abAct(ctx, e, fargs)
+				break
+			}
 		}
 		if args := m.abObserveArgs(action, target, text); args != nil {
 			observed, notActed, obsErr := m.runObserved(ctx, e, args, action)
@@ -224,6 +236,21 @@ func (m *Manager) abInteract(ctx context.Context, e *tabEntry, action, ref, sele
 		}
 		out, err = m.abRun(ctx, e, "click", target)
 	case "type":
+		if ref == "" {
+			if role, name, ok := parseRoleLocator(selector); ok {
+				fargs := []string{"find", "role", role, "fill", text}
+				if name != "" {
+					fargs = append(fargs, "--name", name)
+				}
+				out, err = m.abAct(ctx, e, fargs)
+				if err == nil && submit {
+					if pressOut, pressErr := m.abRun(ctx, e, "press", "Enter"); pressErr != nil {
+						return "", fmt.Errorf("typed the text but could not press Enter: %s: %w", strings.TrimSpace(pressOut), pressErr)
+					}
+				}
+				break
+			}
+		}
 		if ref != "" || selector != "" {
 			if args := m.abObserveArgs(action, target, text); args != nil {
 				observed, notActed, obsErr := m.runObserved(ctx, e, args, action)
@@ -287,40 +314,23 @@ func abActionError(out string, err error) error {
 	return errors.New(line)
 }
 
-func (e *tabEntry) setDriverRefs(v bool) {
-	e.abMu.Lock()
-	defer e.abMu.Unlock()
-	e.driverRefs = v
-}
-
-func (e *tabEntry) hasDriverRefs() bool {
-	e.abMu.Lock()
-	defer e.abMu.Unlock()
-	return e.driverRefs
-}
-
 // abHandleInteraction serves snapshot/click/type via agent-browser. ok=false
-// means the caller should run the built-in driver; for click and type that is
-// only when agent-browser certainly did nothing.
+// means the caller should report the error (no second backend remains).
 func (m *Manager) abHandleInteraction(ctx context.Context, e *tabEntry, req tools.BrowserActionRequest) (tools.BrowserActionResult, bool) {
 	ref := strings.TrimSpace(req.Ref)
-	if req.Action != "snapshot" && ref != "" && e.hasDriverRefs() {
-		return tools.BrowserActionResult{}, false
-	}
 	url, title := m.refreshTabMeta(e)
 	header := formatTabHeader(e.id, title, url)
 	switch req.Action {
 	case "snapshot":
-		out, err := m.abSnapshot(ctx, e, strings.TrimSpace(req.Selector))
+		out, err := m.abSnapshot(ctx, e, req)
 		if err != nil {
 			return tools.BrowserActionResult{}, false
 		}
-		e.setDriverRefs(false)
 		return tools.BrowserActionResult{Result: header + "\n\n" + capResult(out)}, true
 	case "click", "type":
 		out, err := m.abInteract(ctx, e, req.Action, ref, strings.TrimSpace(req.Selector), req.Text, req.Submit)
 		if errors.Is(err, errAbNotActed) {
-			if ref == "" {
+			if ref == "" && req.Action == "snapshot" {
 				return tools.BrowserActionResult{}, false
 			}
 			return tools.BrowserActionResult{Error: fmt.Sprintf("[tab %s] %v. Take a new snapshot and use a fresh ref.", e.id, err)}, true
