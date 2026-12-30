@@ -97,9 +97,18 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 	// declare levels fall through to normal validation.
 	if (model.Provider == "opencode" || model.Provider == "devin") && len(model.ThinkingLevels) == 0 {
 		effectiveThinking = ""
-	} else if effectiveThinking == "" {
-		effectiveThinking = model.DefaultThinking
-		if effectiveThinking != "" && (header.ThinkingLevel == nil || *header.ThinkingLevel != effectiveThinking) {
+	} else {
+		// A turn the user did not send names no level: a wake, an automation, a
+		// queued prompt after a restart. It runs at the chat's own.
+		saved := header.ThinkingLevel != nil && slices.Contains(model.ThinkingLevels, *header.ThinkingLevel)
+		if effectiveThinking == "" && saved {
+			effectiveThinking = *header.ThinkingLevel
+		} else if effectiveThinking == "" {
+			effectiveThinking = model.DefaultThinking
+		}
+		// Only a level the chat does not have yet is saved, so an older queued
+		// prompt or another session's one-turn choice never replaces the user's.
+		if !saved && providerID == header.Provider && modelID == header.ModelID && slices.Contains(model.ThinkingLevels, effectiveThinking) {
 			if err := s.sessions.UpdateThinkingLevel(sessionID, effectiveThinking); err != nil {
 				slog.Warn("save thinking level failed", "session", sessionID, "error", err)
 			}
