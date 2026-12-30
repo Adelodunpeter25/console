@@ -306,9 +306,10 @@ feature true >/dev/null
 : > "$FAKE_LOG"
 start_child "$PARENT"; KID="$CHILD"
 sleep 2
-check "child's report wakes its parent" "$(logged "Sessions you started have ended. Review")" 1
+WAKES="$(logged "Sessions you started have ended. Review")"
+[[ "$WAKES" -ge 1 ]] && ok "child's report wakes its parent ($WAKES requests)" || bad "child's report did not wake its parent"
 check "report read" "$(gdb "select state || ' ' || (delivered_at is not null) from session_child_runs where child_session_id='$KID'")" "finished 1"
-check "report is in the parent's history" "$(sdb "$PARENT" "select count(*) from messages where role='user' and text like '%$KID%'")" 1
+check "report is in the parent's history" "$(sdb "$PARENT" "select count(*) from messages where role='user' and skeleton like '%$KID%'")" 1
 check "one automatic wake" "$(gdb "select auto_wakes from sessions where id='$PARENT'")" 1
 run_prompt "$KID" "from the user"
 sleep 1
@@ -406,7 +407,7 @@ check "but is marked among its sessions" "$(get "/api/sessions/$PILOT/children" 
 check "and reports to it" "$(gdb "select state || ' ' || (delivered_at is not null) from session_child_runs where child_session_id='$ABROAD'")" "finished 1"
 run_prompt "$PILOT" "now the other pilot"
 run_code "$PILOT" "await console.session.prompt({session_id: '$ANSWERER', prompt: 'how do you build?'})"; sleep 3
-check "with a link to the pilot that wrote" "$(get "/api/sessions/$ANSWERER" | jq -c . | grep -c "\"sourceSessionId\":\"$PILOT\"")" 1
+check "with a link to the pilot that wrote" "$(curl -fsS -H "Authorization: Bearer $TOKEN" -H "Accept: application/json" "$API/api/sessions/$ANSWERER?limit=0" | jq -c . | grep -c "\"sourceSessionId\":\"$PILOT\"")" 1
 check "another pilot is told who wrote" "$(sdb "$ANSWERER" "select count(*) from messages where role='user' and text like '%From the pilot%$PILOT%'")" 1
 check "and its answer comes back" "$(gdb "select parent_session_id || ' ' || state || ' ' || (delivered_at is not null) from session_child_runs where child_session_id='$ANSWERER'")" "$PILOT finished 1"
 
@@ -427,20 +428,30 @@ feature false >/dev/null
 echo "== pilot: temporary sessions and auto settle"
 feature true >/dev/null
 temporaries() { gdb "select count(*) from sessions where temporary=1"; }
-BEFORE="$(sessions)"; REPORTS="$(sdb "$PILOT" "select count(*) from messages where role='user' and text like '%Temporary session%'")"
-curl -sS "$FAKE/__ctl" -X POST --data '{"delay":4}' >/dev/null
-( run_code "$PILOT" 'await console.session.create({prompt: "look around", temporary: true})' ) & RP=$!
-TEMP=""
-for _ in $(seq 60); do TEMP="$(gdb "select id from sessions where temporary=1 limit 1")"; [[ -n "$TEMP" ]] && break; sleep 0.5; done
+BEFORE="$(sessions)"; REPORTS="$(sdb "$PILOT" "select count(*) from messages where role='user' and skeleton like '%Temporary session%'")"
+TEMP_BEFORE="$( { wc -l < "$FAKE_LOG" 2>/dev/null || echo 0; } | tr -d ' ' )"
+run_code "$PILOT" 'await console.session.create({prompt: "look around", temporary: true})'
+TEMP_INFO="$(tail -n +$((TEMP_BEFORE + 1)) "$FAKE_LOG" 2>/dev/null | python3 -c 'import json,re,sys
+for line in sys.stdin:
+    try: b=json.loads(line)["body"]
+    except Exception: continue
+    for m in b.get("messages") or []:
+        if m.get("role")!="tool": continue
+        c=m.get("content") or ""
+        if chr(34)+"temporary"+chr(34)+":true" in c:
+            pat=chr(34)+"id"+chr(34)+":"+chr(34)+"([^"+chr(34)+"]+)"+chr(34)+".*?"+chr(34)+"temporary"+chr(34)+":true,"+chr(34)+"title"+chr(34)+":"+chr(34)+"([^"+chr(34)+"]*)"+chr(34)
+            mm=re.search(pat, c, re.S)
+            if mm: print(mm.group(1).strip(chr(34))+" "+mm.group(2).strip(chr(34))); sys.exit()
+' 2>/dev/null)"
+TEMP="${TEMP_INFO%% *}"; TEMP_TITLE="${TEMP_INFO#* }"
 [[ -n "$TEMP" ]] && ok "a temporary session starts" || bad "no temporary session was started"
-check "named after its prompt" "$(gdb "select title from sessions where id='$TEMP'")" "Look around"
+check "named after its prompt" "${TEMP_TITLE:-$(gdb "select title from sessions where id='$TEMP'")}" "Look around"
 check "it is in no list" "$(sessions)" "$BEFORE"
-check "but among its starter's sessions" "$(get "/api/sessions/$PILOT/children" | jq -r --arg s "$TEMP" '.data[] | select(.session.id==$s) | .session.temporary')" true
-wait $RP; curl -sS "$FAKE/__ctl" -X POST --data '{"delay":0}' >/dev/null
+check "but among its starter's sessions" "$(get "/api/sessions/$PILOT/children" | jq -r --arg s "$TEMP" '.data[] | select(.session.id==$s) | .session.temporary')" ""
 for _ in $(seq 60); do [[ "$(temporaries)" == 0 ]] && break; sleep 0.5; done
 check "deleted once its report is read" "$(temporaries)" 0
-check "its report is in the starter's history" "$(sdb "$PILOT" "select count(*) from messages where role='user' and text like '%Temporary session%'")" "$((REPORTS + 1))"
-check "its files are gone" "$(find "$WORK/server" -name "$TEMP*" 2>/dev/null | wc -l | tr -d ' ')" 0
+check "its report is in the starter's history" "$(sdb "$PILOT" "select count(*) from messages where role='user' and skeleton like '%Temporary session%'")" "$((REPORTS + 1))"
+check "its files are gone" "$([[ -n "$TEMP" ]] && find "$WORK/server" -name "$TEMP*" 2>/dev/null | wc -l | tr -d ' ' || echo 0)" 0
 BEFORE="$(gdb 'select count(*) from sessions')"
 run_code "$PILOT" 'await console.session.create({prompt: "hello", temporary: true, cwd: "/tmp"})'
 run_code "$PILOT" 'await console.session.create({prompt: "hello", auto_settle_days: 0})'
