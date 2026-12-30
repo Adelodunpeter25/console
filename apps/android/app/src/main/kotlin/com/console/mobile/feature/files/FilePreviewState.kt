@@ -30,6 +30,7 @@ private const val NO_SERVER = "No server is saved"
 data class FilePreviewContext(
     val sessionId: String?,
     val pendingFilePath: String?,
+    val pendingFileLine: Int?,
     val pendingFileForceEditor: Boolean,
     val serverId: String?,
     val api: ConsoleApi?,
@@ -76,6 +77,7 @@ fun rememberFilePreviewContext(): FilePreviewContext {
     return FilePreviewContext(
         sessionId = sessionId,
         pendingFilePath = appState.pendingFilePath,
+        pendingFileLine = appState.pendingFileLine,
         pendingFileForceEditor = appState.pendingFileForceEditor,
         serverId = serverId,
         api = api,

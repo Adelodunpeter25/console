@@ -66,6 +66,10 @@ func WithBoxEnv(env []string, cwd string) []string {
 		"YARN_CACHE_FOLDER":    filepath.Join(cache, "yarn"),
 		"XDG_CACHE_HOME":       filepath.Join(cache, "xdg"),
 		"GRADLE_USER_HOME":     filepath.Join(cache, "gradle"),
+		// Android writes the debug keystore and its lock file under the
+		// Android user home, which signing needs to create.
+		"ANDROID_USER_HOME": filepath.Join(cache, "android-user"),
+		"ANDROID_AVD_HOME":  filepath.Join(cache, "android-user", "avd"),
 	})
 }
 

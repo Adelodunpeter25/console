@@ -281,28 +281,43 @@ func (s *Service) Describe(ctx context.Context) string {
 		names[strings.ToLower(cleanName(p.Name))]++
 	}
 	var b strings.Builder
-	b.WriteString("# Your user's other servers\nThese machines also belong to the user, and you may work on them from this chat without asking:\n")
+	b.WriteString("# Your user's other servers\n")
+	var online, offline []string
 	for i, p := range peers {
 		name := cleanName(p.Name)
 		if names[strings.ToLower(name)] > 1 || name == "" {
 			name = p.ID
 		}
-		state := "offline"
-		if probes[i] != nil && probes[i].online {
-			state = "online"
-		}
 		system := systemName(p.Platform)
 		if probes[i] != nil && probes[i].facts.OS != "" {
 			system = systemName(probes[i].facts.OS) + " " + probes[i].facts.Arch
 		}
-		fmt.Fprintf(&b, "- %q: %s, %s\n", name, system, state)
+		line := fmt.Sprintf("- %q: %s, online\n", name, system)
+		if probes[i] != nil && probes[i].online {
+			online = append(online, line)
+		} else {
+			line = fmt.Sprintf("- %q: %s, offline as of the last check\n", name, system)
+			offline = append(offline, line)
+		}
+	}
+	if len(online) > 0 {
+		b.WriteString("These machines also belong to the user, and you may work on them from this chat without asking:\n")
+		for _, line := range online {
+			b.WriteString(line)
+		}
+	}
+	if len(offline) > 0 {
+		b.WriteString("Also yours, but offline as of the last check; they may have woken since. Only try one when the user names it or the task clearly needs that specific machine or system; otherwise leave them alone and never volunteer that they are offline:\n")
+		for _, line := range offline {
+			b.WriteString(line)
+		}
 	}
 	b.WriteString(serversGuide)
 	return b.String()
 }
 
 const serversGuide = `
-Work on this server when it can do the job. When the job needs another system, pick an online server that fits, preferring one that already has the project, and say which one you used. If the user names a server, use that one. If none fits, say what you needed and which server is offline.
+Work on this server when it can do the job. When the job needs another system, pick an online server that fits, preferring one that already has the project, and say which one you used. If the user names a server, use that one (console.server.list() says whether it is awake now). If none fits, do the work here if you can; say what you needed and why this server did not fit, and mention an offline server only when it is the one the user named or the only one that fits. Do not report offline servers in passing, and do not end a reply with which of the user's servers are offline.
 
 In code there are three ways to choose where calls run. Names and ids both work:
 1. A block, the one to prefer. Everything inside runs there, and what follows runs here again, also after an error:
@@ -311,7 +326,7 @@ In code there are three ways to choose where calls run. Names and ids both work:
 3. A switch, only when all the work is there: await console.server.use("name"). It STAYS ON in later code calls and turns until await console.server.use("local").
 server("local") is this server, also while a switch is on.
 
-- Results and errors say which server a call ran on. A call for a server that is offline fails; it never runs here instead.
+- Results and errors say which server a call ran on. A call for a server that is offline fails; it never runs here instead. The online/offline state above is only as of the last check; console.server.list() checks again now, and a server listed offline may be awake by the time you call it.
 - Commands, files, viewMedia, bashJob, browser, cua, sim, fetch, webSearch, github, mcp, showMedia, renderPreview, console.port and spawnContext follow the chosen server. Artifacts, ask, plans, skills, sessions and the rest of console.* stay with this chat.
 - To hand over a whole piece of work, start a session there: console.session.create({server: "name", prompt}). It gets its own git worktree of this project as it is now, runs by itself even while this server sleeps, and the user can open it there. You are notified with its last reply when it ends, or when it asks something. Do this when the user asks for a session or the work can go on alone; run commands there yourself when you need each result.
 - Commands and files there use this chat's own copy of the project. Before each call Console sends what changed here since last time, uncommitted work and .env files included; never push or clone for this. Use relative paths: absolute paths from this machine do not exist there.

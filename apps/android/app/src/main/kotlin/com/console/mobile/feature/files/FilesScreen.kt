@@ -110,7 +110,7 @@ fun FilesScreen(onBack: () -> Unit) {
     var loadingDirs by remember { mutableStateOf(setOf<String>()) }
     // The git badge of every changed path, and of every folder above one.
     var gitBadges by remember { mutableStateOf<Map<String, GitBadgeInfo>>(emptyMap()) }
-    var pendingHtmlChoice by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+    var pendingHtmlChoice by remember { mutableStateOf<Triple<String, Boolean, Int?>?>(null) }
     var searchJob by remember { mutableStateOf<Job?>(null) }
     val selected = preview.selection
     val selectedPath = selected?.path
@@ -320,13 +320,14 @@ fun FilesScreen(onBack: () -> Unit) {
 
     // A link in chat asked for this file: open it once the project is known.
     val pendingFile = context.pendingFilePath
-    LaunchedEffect(pendingFile, projectRoot) {
+    val pendingFileLine = context.pendingFileLine
+    LaunchedEffect(pendingFile, pendingFileLine, projectRoot) {
         if (pendingFile == null || projectRoot == null) return@LaunchedEffect
         val forceEditor = context.pendingFileForceEditor
         // Relative paths are the agent's, so they resolve from where it ran (a
         // worktree chat's cwd is not the project folder), like desktop.
         val cwd = context.sessionCwd
-        val line = parseLineSuffix(pendingFile)
+        val line = context.pendingFileLine ?: parseLineSuffix(pendingFile)
         var target = context.resolve(pendingFile)
         // A bare name only resolves when the file sits in the project root, so look it up.
         if (isBareFileName(pendingFile) && !pendingFile.startsWith("~")) {
@@ -341,7 +342,7 @@ fun FilesScreen(onBack: () -> Unit) {
         }
         AppContainer.appStateHolder.consumePendingFile()
         if (filePreviewKind(target.substringAfterLast('/')) == FilePreviewKind.HTML && !forceEditor) {
-            pendingHtmlChoice = target to true
+            pendingHtmlChoice = Triple(target, true, line)
         } else {
             selectFile(target, null, fromLink = true, line = line, forceEditor = forceEditor)
         }
@@ -493,17 +494,17 @@ fun FilesScreen(onBack: () -> Unit) {
 
     // A link to an HTML file asks how to open it before anything else shows, so
     // the tree never flashes behind the chooser.
-    pendingHtmlChoice?.let { (choicePath, fromLink) ->
+    pendingHtmlChoice?.let { (choicePath, fromLink, choiceLine) ->
         Box(modifier = Modifier.fillMaxSize().background(NewTheme.Black))
         HtmlOpenChoiceDialog(
             fileName = choicePath.substringAfterLast('/'),
             onBrowser = {
                 pendingHtmlChoice = null
-                selectFile(choicePath, null, fromLink = fromLink, forceEditor = false)
+                selectFile(choicePath, null, fromLink = fromLink, line = choiceLine, forceEditor = false)
             },
             onEditor = {
                 pendingHtmlChoice = null
-                selectFile(choicePath, null, fromLink = fromLink, forceEditor = true)
+                selectFile(choicePath, null, fromLink = fromLink, line = choiceLine, forceEditor = true)
             },
             onDismiss = {
                 pendingHtmlChoice = null
