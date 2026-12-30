@@ -439,8 +439,10 @@ impl TerminalService {
 
         let transport = self.transport.clone();
         let cancel_clone = cancel.clone();
+        let opened_at = Instant::now();
         let task = tokio::spawn(async move {
             let mut rx = rx;
+            let mut first_output_logged = false;
             let mut dials: u32 = 0;
             // When the current outage began; cleared once a shell answers.
             let mut lost_at: Option<Instant> = None;
@@ -515,6 +517,12 @@ impl TerminalService {
                 };
 
                 let connected_at = std::time::Instant::now();
+                if dials == 0 && id_clone.read().await.is_none() {
+                    crate::utils::sync_log::note(format!(
+                        "terminal: connected after {}ms, waiting for the shell",
+                        opened_at.elapsed().as_millis()
+                    ));
+                }
                 let (mut write, mut read) = futures_util::StreamExt::split(ws_stream);
                 let mut last_heard = Instant::now();
                 let mut ping = tokio::time::interval_at(
@@ -595,6 +603,12 @@ impl TerminalService {
                             match server_msg {
                                 Ok(msg) => match msg.event {
                                     Some(crate::types::TerminalServerEvent::Spawned(s)) => {
+                                        if !first_output_logged {
+                                            crate::utils::sync_log::note(format!(
+                                                "terminal: shell started {}ms after opening",
+                                                opened_at.elapsed().as_millis()
+                                            ));
+                                        }
                                         *id_clone.write().await = Some(s.id);
                                         *status_clone.write().await = TerminalStatus::Running;
                                         dials = 0;
@@ -644,6 +658,13 @@ impl TerminalService {
                             let payload = &bytes[1..];
                             if payload.is_empty() {
                                 continue;
+                            }
+                            if !first_output_logged {
+                                first_output_logged = true;
+                                crate::utils::sync_log::note(format!(
+                                    "terminal: first output {}ms after opening",
+                                    opened_at.elapsed().as_millis()
+                                ));
                             }
                             let mut b = backend_clone.lock().await;
                             let replies = b.advance_and_collect_replies_bytes(payload);

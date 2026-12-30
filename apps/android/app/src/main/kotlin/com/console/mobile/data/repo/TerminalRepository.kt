@@ -2,6 +2,7 @@ package com.console.mobile.data.repo
 
 import android.os.SystemClock
 import com.console.mobile.core.net.NetworkMonitor
+import com.console.mobile.core.net.SyncLog
 import com.console.mobile.data.api.ServerConnection
 import com.console.mobile.data.model.INPUT_FRAME_TAG
 import com.console.mobile.data.model.OUTPUT_FRAME_TAG
@@ -151,7 +152,12 @@ class TerminalRepository(
 
         /** The socket is up and the server has confirmed the shell behind it. */
         @Volatile private var attached = false
+        private val openedAt = SystemClock.elapsedRealtime()
+
+        @Volatile private var firstOutputLogged = false
         private val heldInput = StringBuilder()
+
+        private fun sinceOpened() = SystemClock.elapsedRealtime() - openedAt
 
         override fun input(data: String) {
             synchronized(heldInput) {
@@ -204,10 +210,12 @@ class TerminalRepository(
                 }
             if (ended || mine != generation) return
             ws = httpClient.newWebSocket(request, listener(mine))
+            if (shell == null) SyncLog.note("terminal: dial sent ${sinceOpened()}ms after opening")
         }
 
         private fun onSpawned(spawned: TerminalSpawned) {
             val again = id != null
+            if (!again) SyncLog.note("terminal: shell started ${sinceOpened()}ms after opening")
             id = spawned.id
             lostAt = 0L
             redials = 0
@@ -340,6 +348,10 @@ class TerminalRepository(
                     bytes: ByteString,
                 ) {
                     if (!current() || bytes.size <= 1 || bytes[0] != OUTPUT_FRAME_TAG) return
+                    if (!firstOutputLogged) {
+                        firstOutputLogged = true
+                        SyncLog.note("terminal: first output ${sinceOpened()}ms after opening")
+                    }
                     id?.let { terminalState.appendOutput(it, bytes.substring(1).utf8()) }
                 }
 
