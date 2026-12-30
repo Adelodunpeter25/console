@@ -94,6 +94,10 @@ message AgentUserMessage {
   // only, alongside a "Message from <title>" source), so clients can show
   // the sender's provider mark next to that title. Absent on older rows.
   optional string source_provider = 12;
+  // The session that sent this prompt, to link to it. Absent on older rows.
+  optional string source_session_id = 13;
+  // The server source_session_id is on. Absent when it is this one.
+  optional string source_server_id = 14;
 }
 
 message TextPart {

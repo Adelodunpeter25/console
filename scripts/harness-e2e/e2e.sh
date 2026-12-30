@@ -406,6 +406,7 @@ check "but is marked among its sessions" "$(get "/api/sessions/$PILOT/children" 
 check "and reports to it" "$(gdb "select state || ' ' || (delivered_at is not null) from session_child_runs where child_session_id='$ABROAD'")" "finished 1"
 run_prompt "$PILOT" "now the other pilot"
 run_code "$PILOT" "await console.session.prompt({session_id: '$ANSWERER', prompt: 'how do you build?'})"; sleep 3
+check "with a link to the pilot that wrote" "$(get "/api/sessions/$ANSWERER" | jq -c . | grep -c "\"sourceSessionId\":\"$PILOT\"")" 1
 check "another pilot is told who wrote" "$(sdb "$ANSWERER" "select count(*) from messages where role='user' and text like '%From the pilot%$PILOT%'")" 1
 check "and its answer comes back" "$(gdb "select parent_session_id || ' ' || state || ' ' || (delivered_at is not null) from session_child_runs where child_session_id='$ANSWERER'")" "$PILOT finished 1"
 
@@ -416,6 +417,10 @@ check "a pilot takes its name, model and projects" "$(get "/api/sessions/$MULTI/
 check "an unknown project is refused" "$(new_pilot '{"new":true,"projectIds":["nope"]}' | jq -r .success)" false
 run_code "$MULTI" "await console.session.create({prompt: 'hello', project_id: '$OTHER'})"; sleep 3
 check "a session in one of its projects is listed below it" "$(parent_of "$(newest_child "$MULTI")")" "$MULTI"
+LAST="$(get /api/sessions | jq '.data | length')"
+gdb "with recursive n(i) as (select 1 union all select i+1 from n where i<120) insert into sessions (id, title, cwd, project_id, model_id, provider, created_at, updated_at, parent_session_id) select 'filler'||i, 'filler', '', '$PROJECT', 'fake-model', 'opencode', 1, 9999999999999, '$MULTI' from n"
+check "a pilot's sessions do not push chats off the list" "$(get /api/sessions | jq '.data | length')" "$((LAST + 120))"
+gdb "delete from sessions where id like 'filler%'"
 check "opening the project's pilot does not open it" "$(new_pilot '{}' | jq -r --arg m "$MULTI" '.data.id != $m')" true
 feature false >/dev/null
 

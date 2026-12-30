@@ -115,6 +115,7 @@ func (s *Service) joinQueued(ctx context.Context, sessionID string, rules *joinR
 		user := loop.UserMessage{
 			Role: loop.RoleUser, Content: dto.Text, ContextFiles: dto.ContextFiles, Annotations: dto.Annotations,
 			Source: dto.Source, SourceProvider: dto.SourceProvider, ApprovalMode: string(rules.mode()),
+			SourceSessionID: dto.SenderSessionID, SourceServerID: s.senderServer(sessionID, dto),
 		}
 		for _, a := range attachments {
 			user.Attachments = append(user.Attachments, loop.ImageAttachment{Data: a.Data, MimeType: a.MimeType})

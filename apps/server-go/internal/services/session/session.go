@@ -213,6 +213,8 @@ type ListFilter struct {
 	// IncludeDeleted drops the deleted filter entirely, listing live and
 	// trashed sessions together. Ignored when OnlyDeleted is set.
 	IncludeDeleted bool
+	// ids, when set, are the only sessions to list.
+	ids []string
 }
 
 // otherProject is whether the session is in a project that its parent does not
@@ -244,19 +246,74 @@ const sessionListOrder = `ORDER BY pinned_at IS NULL, pinned_at DESC, updated_at
 // pinned), then newest first. Cwd takes precedence over projectId, deleted
 // filter flips the condition, and Query filters title with case-insensitive LIKE.
 func (s *Service) ListFiltered(f ListFilter) ([]types.SessionHeader, error) {
-	list, _, err := s.ListPage(f)
-	return list, err
+	return s.listSessions(f, sessionListOrder, sessionListLimit)
 }
 
+const sessionListLimit = 100
+
 // ListPage is ListFiltered that also says whether more sessions match than it
-// returned.
+// returned. With the Pilot experiment on, a list that is neither a search nor the
+// trash is limited by family instead.
 func (s *Service) ListPage(f ListFilter) (list []types.SessionHeader, hasMore bool, err error) {
-	const limit = 100
-	list, err = s.listSessions(f, sessionListOrder, limit+1)
-	if len(list) > limit {
-		return list[:limit], true, err
+	if PilotEnabled() && !f.OnlyDeleted && !f.IncludeDeleted && strings.TrimSpace(f.Query) == "" {
+		if f.ids, hasMore, err = s.familyPage(f, sessionListLimit); err != nil {
+			return nil, false, err
+		}
+		list, err = s.listSessions(f, sessionListOrder, -1)
+		return list, hasMore, err
+	}
+	list, err = s.listSessions(f, sessionListOrder, sessionListLimit+1)
+	if len(list) > sessionListLimit {
+		return list[:sessionListLimit], true, err
 	}
 	return list, false, err
+}
+
+// familyPage picks the sessions of a list by family, a top-level session with all
+// it started: the limit families that were pinned or active last, and every
+// pilot's. So the sessions that a pilot starts never push other chats off the
+// list. With a cwd or project, a family counts when any of it matches.
+func (s *Service) familyPage(f ListFilter, limit int) (ids []string, more bool, err error) {
+	matches, args := "1", []any{}
+	if f.Cwd != "" {
+		matches, args = "cwd = ?", append(args, f.Cwd)
+	} else if f.ProjectID != "" {
+		matches, args = "project_id IS ?", append(args, f.ProjectID)
+	}
+	rows, err := s.manager.Global().Query(`
+		WITH RECURSIVE live AS MATERIALIZED (
+			SELECT id, parent_session_id AS parent, updated_at, pinned_at, pilot, `+matches+` AS matches
+			FROM sessions WHERE temporary = 0 AND deleted_at IS NULL
+		), family(id, root) AS (
+			SELECT id, id FROM live WHERE parent IS NULL OR parent NOT IN (SELECT id FROM live)
+			UNION
+			SELECT c.id, f.root FROM family f JOIN live c ON c.parent = f.id
+		), ranked AS (
+			SELECT f.root, MAX(l.pilot) AS pilot, ROW_NUMBER() OVER (
+				PARTITION BY MAX(l.pilot)
+				ORDER BY MAX(l.pinned_at) IS NULL, MAX(l.pinned_at) DESC, MAX(l.updated_at) DESC) AS place
+			FROM family f JOIN live l ON l.id = f.id
+			GROUP BY f.root HAVING MAX(l.matches) = 1
+		)
+		SELECT f.id, r.pilot = 1 OR r.place <= ? FROM family f JOIN ranked r ON r.root = f.root`, append(args, limit)...)
+	if err != nil {
+		return nil, false, err
+	}
+	defer rows.Close()
+	ids = []string{}
+	for rows.Next() {
+		var id string
+		var listed bool
+		if err := rows.Scan(&id, &listed); err != nil {
+			return nil, false, err
+		}
+		if listed {
+			ids = append(ids, id)
+		} else {
+			more = true
+		}
+	}
+	return ids, more, rows.Err()
 }
 
 // listSessions lists the matching sessions in the given order; a negative limit
@@ -274,6 +331,14 @@ func (s *Service) listSessions(f ListFilter, order string, limit int) ([]types.S
 		whereClauses = append(whereClauses, "deleted_at IS NULL")
 	}
 
+	if f.ids != nil {
+		ids, err := json.Marshal(f.ids)
+		if err != nil {
+			return nil, err
+		}
+		whereClauses = append(whereClauses, "id IN (SELECT value FROM json_each(?))")
+		args = append(args, string(ids))
+	}
 	if f.Cwd != "" {
 		whereClauses = append(whereClauses, "cwd = ?")
 		args = append(args, f.Cwd)

@@ -112,6 +112,18 @@ func (r remoteSessions) Prompt(chat string, p remote.SessionPrompt) (queued bool
 	return queued, err
 }
 
+// senderServer is the server that the chat which sent dto is on, or "" for this
+// one. Only the chat that started a session here can write to it from another.
+func (s *Service) senderServer(sessionID string, dto Prompt) string {
+	if s.remote == nil || dto.SenderSessionID == "" {
+		return ""
+	}
+	if from, server := s.remote.StarterOf(sessionID); from == dto.SenderSessionID {
+		return server
+	}
+	return ""
+}
+
 // outranks refuses a chat in plan mode that would use a session with more
 // permission than it has itself.
 func outranks(header *types.SessionHeader, mode string) error {

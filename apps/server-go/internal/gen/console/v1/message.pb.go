@@ -488,6 +488,10 @@ type AgentUserMessage struct {
 	// only, alongside a "Message from <title>" source), so clients can show
 	// the sender's provider mark next to that title. Absent on older rows.
 	SourceProvider *string `protobuf:"bytes,12,opt,name=source_provider,json=sourceProvider,proto3,oneof" json:"source_provider,omitempty"`
+	// The session that sent this prompt, to link to it. Absent on older rows.
+	SourceSessionId *string `protobuf:"bytes,13,opt,name=source_session_id,json=sourceSessionId,proto3,oneof" json:"source_session_id,omitempty"`
+	// The server source_session_id is on. Absent when it is this one.
+	SourceServerId *string `protobuf:"bytes,14,opt,name=source_server_id,json=sourceServerId,proto3,oneof" json:"source_server_id,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -602,6 +606,20 @@ func (x *AgentUserMessage) GetMentions() []*MessageMention {
 func (x *AgentUserMessage) GetSourceProvider() string {
 	if x != nil && x.SourceProvider != nil {
 		return *x.SourceProvider
+	}
+	return ""
+}
+
+func (x *AgentUserMessage) GetSourceSessionId() string {
+	if x != nil && x.SourceSessionId != nil {
+		return *x.SourceSessionId
+	}
+	return ""
+}
+
+func (x *AgentUserMessage) GetSourceServerId() string {
+	if x != nil && x.SourceServerId != nil {
+		return *x.SourceServerId
 	}
 	return ""
 }
@@ -2108,7 +2126,7 @@ const file_console_v1_message_proto_rawDesc = "" +
 	"\x05_kindB\b\n" +
 	"\x06_linesB\n" +
 	"\n" +
-	"\b_comment\"\xf5\x04\n" +
+	"\b_comment\"\x80\x06\n" +
 	"\x10AgentUserMessage\x12\x18\n" +
 	"\acontent\x18\x01 \x01(\tR\acontent\x12#\n" +
 	"\rcontext_files\x18\x02 \x03(\tR\fcontextFiles\x12=\n" +
@@ -2123,13 +2141,17 @@ const file_console_v1_message_proto_rawDesc = "" +
 	"\fdisplay_text\x18\n" +
 	" \x01(\tH\x04R\vdisplayText\x88\x01\x01\x126\n" +
 	"\bmentions\x18\v \x03(\v2\x1a.console.v1.MessageMentionR\bmentions\x12,\n" +
-	"\x0fsource_provider\x18\f \x01(\tH\x05R\x0esourceProvider\x88\x01\x01B\x10\n" +
+	"\x0fsource_provider\x18\f \x01(\tH\x05R\x0esourceProvider\x88\x01\x01\x12/\n" +
+	"\x11source_session_id\x18\r \x01(\tH\x06R\x0fsourceSessionId\x88\x01\x01\x12-\n" +
+	"\x10source_server_id\x18\x0e \x01(\tH\aR\x0esourceServerId\x88\x01\x01B\x10\n" +
 	"\x0e_approval_modeB\t\n" +
 	"\a_sourceB\r\n" +
 	"\v_wake_labelB\x10\n" +
 	"\x0e_prompt_updateB\x0f\n" +
 	"\r_display_textB\x12\n" +
-	"\x10_source_provider\"f\n" +
+	"\x10_source_providerB\x14\n" +
+	"\x12_source_session_idB\x13\n" +
+	"\x11_source_server_id\"f\n" +
 	"\bTextPart\x12\x12\n" +
 	"\x04text\x18\x01 \x01(\tR\x04text\x120\n" +
 	"\x11thought_signature\x18\x02 \x01(\tH\x00R\x10thoughtSignature\x88\x01\x01B\x14\n" +

@@ -233,6 +233,15 @@ func (s *Service) StartedFrom(chat string) (from string, level int) {
 	return h.From, h.Level
 }
 
+// StarterOf says which chat started a session from another server, and that
+// server, or "" for both.
+func (s *Service) StarterOf(chat string) (from, serverID string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	h := s.hosted[chat]
+	return h.From, h.ServerID
+}
+
 // unhost forgets a session that was deleted for good, and the record of its
 // files.
 func (s *Service) unhost(chat string) {

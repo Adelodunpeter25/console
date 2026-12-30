@@ -137,15 +137,17 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 	}
 	utils.MarkHeldFilesSent(sessionID, dto.ContextFiles)
 	user := loop.UserMessage{
-		Role:           loop.RoleUser,
-		Content:        dto.Text,
-		ContextFiles:   dto.ContextFiles,
-		Annotations:    dto.Annotations,
-		Synthetic:      dto.Synthetic,
-		Source:         dto.Source,
-		SourceProvider: dto.SourceProvider,
-		ApprovalMode:   string(mode),
-		WakeLabel:      wakeLabel,
+		Role:            loop.RoleUser,
+		Content:         dto.Text,
+		ContextFiles:    dto.ContextFiles,
+		Annotations:     dto.Annotations,
+		Synthetic:       dto.Synthetic,
+		Source:          dto.Source,
+		SourceProvider:  dto.SourceProvider,
+		SourceSessionID: dto.SenderSessionID,
+		SourceServerID:  s.senderServer(sessionID, dto),
+		ApprovalMode:    string(mode),
+		WakeLabel:       wakeLabel,
 	}
 	for _, a := range attachments {
 		user.Attachments = append(user.Attachments, loop.ImageAttachment{Data: a.Data, MimeType: a.MimeType})
