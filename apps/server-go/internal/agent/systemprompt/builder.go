@@ -261,6 +261,9 @@ func BuildSystemPrompt(opts BuildOptions) Result {
 	add(&stable, section("progress", "Each response must advance the task with concrete work or a specific answer. Do not narrate resuming, inspecting, or continuing, and do not repeat a status preamble between tool calls."))
 	add(&stable, section("file-paths", "Name files by the exact path a tool returned (repo-relative to CWD). Never guess or shorten a path; find unseen files with glob/grep first. Add :line only for lines you read."))
 	add(&stable, section("append", opts.AppendPrompt))
+	if context.Environment.Sandbox {
+		add(&stable, section("sandbox-git", "This session runs in a remote sandbox whose git history may be shallow (`git rev-parse --is-shallow-repository`). If a task needs older commits or other branches, run `git fetch --deepen=100` or `git fetch --unshallow` first."))
+	}
 
 	add(&setup, section("skills", renderSkills(context.Skills)))
 	add(&setup, section("always-apply-rules", renderAlwaysApplyRules(context.Rules)))

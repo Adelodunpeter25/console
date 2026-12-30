@@ -48,7 +48,13 @@ echo "Installing Console (${SUFFIX}) to ${PREFIX}..."
 mkdir -p "$PREFIX"
 
 EXT=""; [ "$os" = "windows" ] && EXT=".exe"
-curl -fSL "${BASE_URL}/console-${SUFFIX}${EXT}" -o "${PREFIX}/console${EXT}"
+# Sandbox bootstraps can stage a freshly built binary at CONSOLE_BINARY_PATH
+# instead of downloading the rolling release (useful before a release exists).
+if [ -n "${CONSOLE_BINARY_PATH:-}" ]; then
+  cp "${CONSOLE_BINARY_PATH}" "${PREFIX}/console${EXT}"
+else
+  curl -fSL "${BASE_URL}/console-${SUFFIX}${EXT}" -o "${PREFIX}/console${EXT}"
+fi
 chmod +x "${PREFIX}/console${EXT}"
 
 # fff native sidecar (libfff_c): the Go server dlopens it at runtime. The

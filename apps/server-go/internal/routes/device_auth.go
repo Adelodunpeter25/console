@@ -31,7 +31,14 @@ func bearer(c fiber.Ctx) string {
 func deviceStreamPath(path string) bool {
 	return (strings.HasPrefix(path, "/api/devices/") && strings.HasSuffix(path, "/stream")) ||
 		path == "/api/computer/ws" ||
-		(strings.HasPrefix(path, "/api/sessions/") && strings.HasSuffix(path, "/browser/ws"))
+		(strings.HasPrefix(path, "/api/sessions/") && strings.HasSuffix(path, "/browser/ws")) ||
+		(strings.HasPrefix(path, "/api/sandbox-bridge/") &&
+			(strings.HasSuffix(path, "/api/computer/ws") || strings.HasSuffix(path, "/browser/ws") || strings.HasSuffix(path, "/stream")))
+}
+
+func bridgePlayerPath(path string) bool {
+	return strings.HasPrefix(path, "/api/sandbox-bridge/") &&
+		(strings.HasSuffix(path, "/api/computer/player") || strings.HasSuffix(path, "/browser/player"))
 }
 
 func browserPlayerPath(path string) bool {
@@ -56,7 +63,7 @@ func RequireDeviceToken(manager authManager) fiber.Handler {
 	return func(c fiber.Ctx) error {
 		// The player page is inert HTML with no data or secrets, and a webview
 		// navigation cannot carry an Authorization header.
-		if c.Method() == fiber.MethodGet && (c.Path() == "/api/devices/player" || c.Path() == "/api/computer/player" || browserPlayerPath(c.Path())) {
+		if c.Method() == fiber.MethodGet && (c.Path() == "/api/devices/player" || c.Path() == "/api/computer/player" || browserPlayerPath(c.Path()) || bridgePlayerPath(c.Path())) {
 			return c.Next()
 		}
 		if c.Method() == fiber.MethodGet && c.Path() == htmlPreviewPath && c.Query("ticket") != "" {

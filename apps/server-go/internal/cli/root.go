@@ -10,9 +10,11 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/bridge"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/cli/commands"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/cli/daemon"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/providers/github"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/sandbox"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/sysproc"
 )
 
@@ -236,6 +238,20 @@ func Execute() {
 	root.AddCommand(commands.ComputerUseCommand())
 	root.AddCommand(commands.EgressCommand())
 	root.AddCommand(commands.ServersCommand())
+
+	bridgePort := sandbox.BridgePort
+	bridgeToken := os.Getenv(sandbox.TokenEnv)
+	bridgeCmd := &cobra.Command{
+		Use:    "bridge",
+		Short:  "Serve Console's terminal protocol from inside a remote sandbox",
+		Hidden: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return bridge.Serve(bridgePort, bridgeToken)
+		},
+	}
+	bridgeCmd.Flags().IntVar(&bridgePort, "port", sandbox.BridgePort, "bridge listen port")
+	bridgeCmd.Flags().StringVar(&bridgeToken, "token", os.Getenv(sandbox.TokenEnv), "token required by the host proxy")
+	root.AddCommand(bridgeCmd)
 
 	// Hidden third role of the multi-call binary. git does NOT reach this:
 	// it invokes `!CONSOLE_GIT_CREDENTIAL_HELPER=1 <console>` with no
