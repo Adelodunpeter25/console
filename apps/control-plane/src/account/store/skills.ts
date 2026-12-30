@@ -28,7 +28,7 @@ export class SkillStore extends ShareStore {
 		return revision;
 	}
 
-	private serverName(id: string): string {
+	protected serverName(id: string): string {
 		return this.sql.exec<{ name: string }>("SELECT name FROM servers WHERE id = ?", id).toArray()[0]?.name ?? "a server";
 	}
 

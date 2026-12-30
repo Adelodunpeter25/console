@@ -41,6 +41,8 @@ type Service struct {
 	OnPeers func([]Peer)
 	// OnSkills receives the account's skills revision after each check-in.
 	OnSkills func(int64)
+	// OnPrompts receives the account's prompts revision after each check-in.
+	OnPrompts func(int64)
 
 	mu      sync.Mutex
 	failed  bool
@@ -205,6 +207,9 @@ func (s *Service) beat(ctx context.Context, cred *Credential) {
 	}
 	if s.OnSkills != nil {
 		s.OnSkills(reply.SkillsRev)
+	}
+	if s.OnPrompts != nil {
+		s.OnPrompts(reply.PromptsRev)
 	}
 	if ver != nil {
 		ver.setMinVersion(reply.TokenVersion)

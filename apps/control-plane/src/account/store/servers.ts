@@ -167,6 +167,7 @@ export class ServerStore extends SessionStore {
 				name: row.name,
 				token_version: this.tokenVersion(),
 				skills_revision: this.ctx.storage.kv.get<number>("skills_revision") ?? 0,
+				prompts_revision: this.ctx.storage.kv.get<number>("prompts_revision") ?? 0,
 				peers: row.revoked_at ? [] : this.peersOf(id),
 			},
 		};
