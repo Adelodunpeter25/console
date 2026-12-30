@@ -145,6 +145,7 @@ fun UsageSettings(onBack: (() -> Unit)? = null) {
                             if (showStats) {
                                 AppContainer.usageRepository.loadStats(it, usageState.statsDays)
                             } else {
+                                pagerScope.launch { AppContainer.authRepository.loadProviderCredentials(it) }
                                 AppContainer.usageRepository.loadAllUsage(it, force = true)
                             }
                         }

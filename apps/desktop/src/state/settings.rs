@@ -94,6 +94,9 @@ impl ConsoleDesktopApp {
             self.init_environments(Some(persisted), cx);
         }
         self.refresh_auth_status(cx);
+        // The Usage page reads a key provider signed-in from this, so it loads
+        // here too, not only from the Providers/Usage tabs.
+        self.refresh_provider_credentials(cx);
         // The composer's mic button reads this without the Providers page, so
         // it loads here too, not only from the settings tab.
         self.refresh_stt_status(cx);
