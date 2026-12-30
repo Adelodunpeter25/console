@@ -268,6 +268,10 @@ func (s *Service) owesWake(sessionID string) bool {
 // answers to writes: the user, or the session that started it.
 func (s *Service) resetWakes(header *types.SessionHeader, dto Prompt) {
 	fromParent := header.ParentSessionID != nil && dto.SenderSessionID == *header.ParentSessionID
+	if s.remote != nil && dto.SenderSessionID != "" {
+		from, _ := s.remote.StartedFrom(header.ID)
+		fromParent = fromParent || from == dto.SenderSessionID
+	}
 	if dto.Synthetic || dto.Source != "" && !fromParent {
 		return
 	}

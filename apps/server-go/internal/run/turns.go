@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/loop"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/background"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/session"
 )
 
@@ -95,6 +96,9 @@ func (s *Service) execute(ctx context.Context, sessionID, runID string, first Pr
 			// session is busy. The status is written first, and this run's
 			// pending decisions are cleared before a new run can install its
 			// own, so neither can be clobbered by the other.
+			if aborted && !waiting {
+				s.lastStopped.Store(sessionID, true)
+			}
 			if s.releaseSlot(sessionID, hub) {
 				s.decisions.RejectAllForSession(sessionID, "Run ended")
 			}
@@ -132,7 +136,9 @@ func (s *Service) execute(ctx context.Context, sessionID, runID string, first Pr
 			// release saw an active run and could not wake the session.
 			// After a Stop, a report that was already there stays for the next turn;
 			// it must not start the agent again at once.
-			if work := s.BackgroundWorkManager(); waiting || !aborted || work != nil && work.HasUndelivered(sessionID) {
+			stays := func(item background.Work) bool { return session.ConductorEnabled() && awayReport(item) }
+			if work := s.BackgroundWorkManager(); waiting || !aborted ||
+				work != nil && work.HasUndeliveredWhere(sessionID, func(item background.Work) bool { return !stays(item) }) {
 				s.wakeIfIdle(sessionID)
 			}
 			if parent != "" {

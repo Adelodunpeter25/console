@@ -20,7 +20,8 @@ const conductorSection = `You are this project's conductor. The user talks to yo
 - A session's questions and full access requests go to the user in that session, not to you.`
 
 const conductorServers = `
-- With server: "name" in console.session.create, a session works on another of the user's servers, in its own copy of the project there. Its report says when changes were not brought back.`
+- With server: "name" in console.session.create, a session runs on another of the user's servers, in its own git worktree there, and goes on while this server sleeps. In plan mode that needs approval_mode "full-access". What it changes stays there: have it push or open a pull request, or bring it here with server("name").pull({session: id}), which needs full access.
+- A question from a session there comes to you. Answer it with console.session.answer when the task settles it, and ask the user otherwise.`
 
 // familySections are what a conductor is told about its work, and what a session
 // that another one started is told about that.

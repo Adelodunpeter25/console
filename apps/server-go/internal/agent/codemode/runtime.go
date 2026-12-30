@@ -544,6 +544,9 @@ func (r *Runtime) runCall(ctx context.Context, args map[string]any) (result *jsk
 		asked = servers.JobServer(id)
 	}
 	on, err := placeCall(servers, asked, toolName, method)
+	if err == nil {
+		err = sessionPlace(servers, asked, toolName, method, args["args"])
+	}
 	if err != nil {
 		return nil, nil, err
 	}

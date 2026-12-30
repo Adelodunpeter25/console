@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"github.com/MoeForge/moego/json"
 
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/tools"
 	boxsvc "github.com/Adelodunpeter25/console/apps/server-go/internal/box"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/jskernel"
@@ -83,6 +84,33 @@ func (r *Runtime) sessionsRead(_ context.Context, args map[string]any) (*jskerne
 	return marshalResult(loaded)
 }
 
+// maxLevel is how deep sessions can go: one, the ones it starts, and the ones
+// those start.
+const maxLevel = 3
+
+// levelOf counts from the top-level session down, across servers. A parent in the
+// trash still counts; one deleted for good does not.
+func (r *Runtime) levelOf(header *types.SessionHeader) (int, error) {
+	level := 1
+	for header.ParentSessionID != nil && level < maxLevel {
+		parent, err := r.sessions.HeaderIncludingDeleted(*header.ParentSessionID)
+		if err != nil {
+			return 0, err
+		}
+		if parent == nil {
+			break
+		}
+		header = parent
+		level++
+	}
+	if r.servers != nil {
+		if _, there := r.servers.StartedFrom(header.ID); there > 1 {
+			level += there - 1
+		}
+	}
+	return level, nil
+}
+
 func (r *Runtime) sessionsCreate(ctx context.Context, args map[string]any) (*jskernel.Result, error) {
 	if r.sessions == nil {
 		return nil, fmt.Errorf("session service is unavailable")
@@ -102,23 +130,23 @@ func (r *Runtime) sessionsCreate(ctx context.Context, args map[string]any) (*jsk
 		}
 	}
 	var parentID *string
+	level := 0
+	if callingHeader != nil {
+		var err error
+		if level, err = r.levelOf(callingHeader); err != nil {
+			return nil, err
+		}
+	}
 	if callingHeader != nil && session.ConductorEnabled() {
-		// Three levels: a session, the ones it starts, and the ones those start.
-		// A parent in the trash still counts; one deleted for good does not.
-		if callingHeader.ParentSessionID != nil {
-			parent, err := r.sessions.HeaderIncludingDeleted(*callingHeader.ParentSessionID)
-			if err != nil {
-				return nil, err
-			}
-			if parent != nil && parent.ParentSessionID != nil {
-				return nil, fmt.Errorf("no session was started: sessions can be three levels deep, and this one is already on the third; use spawnContext for a helper, or say in your final reply what still needs a session")
-			}
+		if level >= maxLevel {
+			return nil, fmt.Errorf("no session was started: sessions can be three levels deep, and this one is already on the third; use spawnContext for a helper, or say in your final reply what still needs a session")
 		}
 		parentID = &callingHeader.ID
 	}
-	serverName, err := optionalString(args, "server")
-	if err != nil {
+	if server, err := optionalString(args, "server"); err != nil {
 		return nil, err
+	} else if server != "" && server != tools.LocalServer {
+		return r.createElsewhere(ctx, server, level+1, args)
 	}
 
 	// When model is omitted, inherit the calling session's model, provider,
@@ -223,20 +251,9 @@ func (r *Runtime) sessionsCreate(ctx context.Context, args map[string]any) (*jsk
 	if launchWorktree {
 		createSpec = nil
 	}
-	server, err := r.serverFor(ctx, serverName)
-	if err != nil {
-		return nil, err
-	}
 	header, err := r.sessions.Create(types.CreateSessionOptions{Title: "", Cwd: cwd, ProjectID: projectPtr, ModelID: model, Provider: provider, ApprovalMode: approval, ThinkingLevel: thinkingPtr, Worktree: createSpec, ResolvedWorktree: sharedWorktree, ParentSessionID: parentID})
 	if err != nil {
 		return nil, err
-	}
-	if server.ID != "" {
-		if err := r.serverSwitch.Use(header.ID, server); err != nil {
-			_, _ = r.sessions.SoftDelete(header.ID)
-			_, _ = r.sessions.PermanentDelete(header.ID)
-			return nil, fmt.Errorf("no session was started: it could not be pointed at %s: %w", server.Name, err)
-		}
 	}
 	if boxRequested || launchWorktree {
 		launch := services.LaunchPrompt{Text: prompt, ModelID: model, Provider: provider, ApprovalMode: approval, Thinking: thinking}

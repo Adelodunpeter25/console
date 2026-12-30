@@ -245,6 +245,16 @@ func (s *Service) CountWake(sessionID string) (count int, err error) {
 	return count, err
 }
 
+// WakesSpent reports whether a session has had all its automatic wakes.
+func (s *Service) WakesSpent(sessionID string) (bool, error) {
+	var spent bool
+	err := s.manager.Global().QueryRow(`SELECT auto_wakes >= ? FROM sessions WHERE id = ?`, MaxAutoWakes, sessionID).Scan(&spent)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return spent, err
+}
+
 // ResetWakes starts the count of automatic wakes again.
 func (s *Service) ResetWakes(sessionID string) error {
 	_, err := s.manager.Global().Exec(`UPDATE sessions SET auto_wakes = 0 WHERE id = ? AND auto_wakes > 0`, sessionID)
@@ -293,6 +303,22 @@ func (s *Service) OpenChildTitles(parentID string) ([]string, error) {
 		out = append(out, `"`+title+`" (`+id+`)`)
 	}
 	return out, rows.Err()
+}
+
+// HasOpenChildren reports whether a session below parentID is at work, or, with
+// asking, waits for the user.
+func (s *Service) HasOpenChildren(parentID string, asking bool) (bool, error) {
+	second := ChildRunning
+	if asking {
+		second = ChildWaiting
+	}
+	var open bool
+	err := s.manager.Global().QueryRow(`
+		SELECT EXISTS (
+			SELECT 1 FROM session_child_runs r JOIN sessions c ON c.id = r.child_session_id
+			WHERE r.parent_session_id = ? AND r.state IN (?, ?) AND c.deleted_at IS NULL)`,
+		parentID, ChildRunning, second).Scan(&open)
+	return open, err
 }
 
 // ChildRunsHold says why a session can't move to another server because of the

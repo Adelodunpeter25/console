@@ -7,6 +7,7 @@ import (
 	"github.com/MoeForge/moego/json"
 	"github.com/gofiber/fiber/v3"
 
+	consolev1 "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/run"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services"
 	projectssvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/projects"
@@ -58,7 +59,7 @@ func RegisterConductorRoutes(app *fiber.App, projects *projectssvc.ProjectServic
 	}))
 
 	// GET /api/sessions/:id/children — the sessions below this one at every level,
-	// oldest first, with where each stands.
+	// oldest first, with where each stands. One on another server names it.
 	app.Get("/api/sessions/:id/children", conductorOnly(func(c fiber.Ctx) error {
 		id := c.Params("id")
 		if !runs.SessionExists(id) {
@@ -69,7 +70,9 @@ func RegisterConductorRoutes(app *fiber.App, projects *projectssvc.ProjectServic
 			return sessionError(c, fiber.StatusInternalServerError, err.Error())
 		}
 		out := make([]fiber.Map, 0, len(children))
+		starters := []string{id}
 		for _, child := range children {
+			starters = append(starters, child.ID)
 			active := runs.IsActive(child.ID)
 			raw, err := protoMarshal.Marshal(sessionListItemToProto(child.SessionHeader, active))
 			if err != nil {
@@ -79,6 +82,17 @@ func RegisterConductorRoutes(app *fiber.App, projects *projectssvc.ProjectServic
 				"session": json.RawMessage(raw), "state": child.RunState(active), "lastReport": child.LastReport,
 				"tokens": fiber.Map{"input": child.Input, "output": child.Output},
 			})
+		}
+		for _, child := range runs.AwaySessions(starters...) {
+			item := &consolev1.SessionListItem{Id: child.ID, Title: child.Title, ParentSessionId: &child.Chat}
+			if child.Branch != "" {
+				item.Worktree = &consolev1.SessionWorktree{Branch: child.Branch}
+			}
+			raw, err := protoMarshal.Marshal(item)
+			if err != nil {
+				return sessionError(c, fiber.StatusInternalServerError, "encode failed")
+			}
+			out = append(out, fiber.Map{"session": json.RawMessage(raw), "server": child.Server, "state": child.State, "lastReport": child.LastReport})
 		}
 		return c.JSON(fiber.Map{"success": true, "data": out})
 	}))

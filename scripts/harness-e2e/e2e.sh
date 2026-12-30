@@ -367,8 +367,8 @@ MODE=plan-mode run_code "$ORDINARY" "$CREATE_FULL"; sleep 3
 check "an ordinary plan mode chat stays capped" "$(mode_of "$(newest_child "$ORDINARY")")" plan-mode
 BEFORE="$(gdb 'select count(*) from sessions')"
 run_code "$COND" 'await console.session.create({prompt: "hello", server: "nowhere"})'
-check "a server that is not there: no session is created" "$(gdb 'select count(*) from sessions')" "$BEFORE"
-[[ "$(logged "no session was started")" -gt 0 ]] && ok "and the conductor is told why" || bad "the refusal did not reach the conductor"
+check "other servers off: no session is created" "$(gdb 'select count(*) from sessions')" "$BEFORE"
+[[ "$(logged "working on other servers is turned off on this server")" -gt 0 ]] && ok "and the conductor is told why" || bad "the refusal did not reach the conductor"
 check "children route" "$(get "/api/sessions/$COND/children" | jq -r --arg s "$WORKER" '.data[] | select(.session.id==$s) | "\(.state) \(.session.parentSessionId)"')" "finished $COND"
 start_child "$WORKER"; BELOW="$(newest_child "$WORKER")"
 check "children route: second level" "$(get "/api/sessions/$COND/children" | jq -r --arg s "$BELOW" '.data[] | select(.session.id==$s) | .session.parentSessionId')" "$WORKER"

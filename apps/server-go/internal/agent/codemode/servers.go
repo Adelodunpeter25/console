@@ -57,6 +57,27 @@ func placeCall(servers tools.ServerCalls, asked, tool, method string) (callPlace
 	return callPlace{server: id, name: name, switched: id != ""}, nil
 }
 
+// sessionPlace refuses a new session that may be meant for the server the script
+// works on: sessions follow no block and no switch.
+func sessionPlace(servers tools.ServerCalls, asked, tool, method string, args any) error {
+	if tool != "console" || servers == nil || method != "session.create" && method != "sessions.create" {
+		return nil
+	}
+	if in, _ := args.(map[string]any); in["server"] != nil {
+		return nil
+	}
+	name := ""
+	if asked != "" && asked != tools.LocalServer {
+		name = servers.Name(asked)
+	} else if asked == "" {
+		_, name = servers.Current()
+	}
+	if name == "" {
+		return nil
+	}
+	return fmt.Errorf("say where the new session goes: console.%s({server: %q, prompt}) starts it on %s, {server: \"local\"} on this chat's own server. It does not follow a server block or console.server.use", method, name, name)
+}
+
 // explain says where a call failed, and why it went there if the script did
 // not ask for it.
 func (p callPlace) explain(msg string) string {

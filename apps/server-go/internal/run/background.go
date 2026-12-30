@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/loop"
@@ -26,6 +27,7 @@ func (s *Service) backgroundContext(sessionID string) string {
 	if len(completed) == 0 {
 		return ""
 	}
+	s.carry(sessionID, completed)
 	return s.renderBackgroundWork(sessionID, completed)
 }
 
@@ -128,6 +130,9 @@ func (s *Service) wakeIfIdle(sessionID string) {
 	} else if !s.hasNews(sessionID) {
 		return
 	}
+	if s.remote != nil && s.remote.Closing() {
+		return // the next start delivers a report that is on disk
+	}
 	if _, err := s.StartRun(sessionID, Prompt{Synthetic: true}); err != nil && !errors.Is(err, ErrActive) {
 		slog.Warn("background wake failed", "session", sessionID, "error", err)
 	}
@@ -136,9 +141,27 @@ func (s *Service) wakeIfIdle(sessionID string) {
 // hasNews reports whether something should wake the session.
 func (s *Service) hasNews(sessionID string) bool {
 	if work := s.BackgroundWorkManager(); work != nil && work.HasUndelivered(sessionID) {
-		return true
+		other := func(item background.Work) bool { return !awayReport(item) }
+		if !session.ConductorEnabled() || work.HasUndeliveredWhere(sessionID, other) || !s.wakesSpent(sessionID) {
+			return true
+		}
 	}
 	return s.owesWake(sessionID)
+}
+
+// awayReport reports whether work is the report of a session on another server.
+// Its questions are not: they do not count as automatic wakes.
+func awayReport(item background.Work) bool {
+	return item.Metadata["report"] != "" && item.Metadata["question"] == ""
+}
+
+// wakesSpent reports whether reports no longer wake the session.
+func (s *Service) wakesSpent(sessionID string) bool {
+	spent, err := s.sessions.WakesSpent(sessionID)
+	if err != nil {
+		slog.Warn("read wake count failed", "session", sessionID, "error", err)
+	}
+	return spent
 }
 
 // wake is what a synthetic turn delivers.
@@ -156,6 +179,7 @@ func (s *Service) wakeContext(sessionID string) *wake {
 	if work := s.BackgroundWorkManager(); work != nil {
 		items = work.TakeCompletions(sessionID)
 	}
+	s.carry(sessionID, items)
 	answers := s.answersContext(sessionID, false)
 	owed := s.owedReports(sessionID)
 	if len(items) == 0 && answers == "" && len(owed.runIDs) == 0 {
@@ -188,6 +212,8 @@ func (s *Service) wakeContext(sessionID string) *wake {
 		if out.label == "" {
 			out.label = owed.label + ", continuing agent"
 		}
+	}
+	if len(owed.runIDs) > 0 || session.ConductorEnabled() && slices.ContainsFunc(items, awayReport) {
 		if answers == "" {
 			count, err := s.sessions.CountWake(sessionID)
 			if err != nil {
@@ -267,6 +293,9 @@ func wakeMessage(items []background.Work) string {
 	case kinds[background.KindSession]:
 		if cancelled {
 			return "Session wait cancelled, continuing agent"
+		}
+		if !slices.ContainsFunc(items, func(item background.Work) bool { return item.Metadata["question"] == "" }) {
+			return "Session asked a question, continuing agent"
 		}
 		return "Session finished, continuing agent"
 	default:

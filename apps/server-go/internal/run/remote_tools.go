@@ -17,7 +17,6 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/cloudauth"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/background"
-	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/console"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/jskernel"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/remote"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/secrets"
@@ -27,14 +26,15 @@ import (
 // on this one.
 func (s *Service) SetRemote(r *remote.Service) {
 	s.remote = r
-	s.consoleManager.SetServers(r.Servers)
-	s.consoleManager.SetServerSwitch(console.ServerSwitch{Pick: r.Pick, Use: r.SwitchTo})
+	s.consoleManager.SetServers(r)
 }
 
 // ForgetRemote removes what a deleted chat left on other servers.
 func (s *Service) ForgetRemote(sessionID string) {
 	if s.remote != nil {
 		s.leftServers.Delete(sessionID)
+		s.latestPrompts.Delete(sessionID)
+		s.lastStopped.Delete(sessionID)
 		s.remote.Forget(sessionID)
 	}
 }
@@ -62,6 +62,9 @@ func (s *Service) remoteContext(sessionID string, stale bool) []string {
 	}
 	s.leftServers.Delete(sessionID)
 	parts := []string{s.remote.Reminder(on), s.remote.Pending(sessionID)}
+	if away := s.remote.SessionsElsewhere(sessionID); away != "" {
+		parts = append(parts, "Sessions you started on other servers that are still working: "+away+". You are notified when one ends or asks something, so do not wait for them.")
+	}
 	if stale && s.remote.Available() {
 		parts = append(parts, "Working on other servers was turned on after this REPL started, so server(...) and console.server do not exist in it yet. If you need another server, call codeReset first. That clears every variable and store() value, so keep what you still need.")
 	}
@@ -75,6 +78,11 @@ func (s *Service) extraSections(ctx context.Context, sessionID string) map[strin
 	maps.Copy(out, s.familySections(sessionID))
 	if note := s.sessions.MoveNote(sessionID); note != "" {
 		out["moved"] = note
+	}
+	if s.remote != nil {
+		if note := s.remote.SessionNote(sessionID); note != "" {
+			out["started-from"] = note
+		}
 	}
 	return out
 }
@@ -308,6 +316,9 @@ func (s *Service) callServer(ctx context.Context, lc *loadContext, turn turnRef,
 	var opts struct {
 		ConfirmLarge bool `json:"confirmLarge"`
 		FullHistory  bool `json:"fullHistory"`
+		// Session is one that this chat started there, whose files are meant
+		// instead of the ones this chat's own calls work on.
+		Session string `json:"session"`
 	}
 	switch call.Name {
 	case "serverSync", "serverPull":
@@ -323,6 +334,15 @@ func (s *Service) callServer(ctx context.Context, lc *loadContext, turn turnRef,
 		// Moving code can take longer than a script may run.
 		defer jskernel.PauseTimeout(ctx)()
 	}
+	there := lc.sessionID
+	if opts.Session != "" {
+		if owner, on, ok := s.remote.Elsewhere(opts.Session); !ok || owner != lc.sessionID || call.Name == "serverSync" {
+			return res, fmt.Errorf("session must be the id of a session that this chat started on another server, and only changes() and pull() take one")
+		} else if on != s.remote.NameOf(server) {
+			return res, fmt.Errorf("session %s is on %q: call server(%q)", opts.Session, on, on)
+		}
+		there = opts.Session
+	}
 	switch call.Name {
 	case "serverSync":
 		note, err := s.remote.Sync(ctx, server, lc.sessionID, lc.cwd, remote.SyncOptions{Large: opts.ConfirmLarge, History: opts.FullHistory})
@@ -332,7 +352,7 @@ func (s *Service) callServer(ctx context.Context, lc *loadContext, turn turnRef,
 		res.Content = note
 		return res, err
 	case "serverChanges":
-		in, err := s.remote.Changes(ctx, server, lc.sessionID, lc.cwd, opts.ConfirmLarge)
+		in, err := s.remote.Changes(ctx, server, there, lc.cwd, opts.ConfirmLarge)
 		if err != nil {
 			return res, err
 		}
@@ -340,7 +360,7 @@ func (s *Service) callServer(ctx context.Context, lc *loadContext, turn turnRef,
 		return res, nil
 	case "serverPull":
 		var paths []string
-		in, err := s.remote.Pull(ctx, server, lc.sessionID, lc.cwd, opts.ConfirmLarge, func(changing []string) {
+		in, err := s.remote.Pull(ctx, server, there, lc.cwd, opts.ConfirmLarge, func(changing []string) {
 			paths = changing
 			s.snapshots.SnapshotWritePaths(lc.sessionID, changing)
 		})

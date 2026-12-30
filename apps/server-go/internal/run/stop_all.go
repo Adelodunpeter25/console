@@ -6,10 +6,12 @@ import (
 	"log/slog"
 	"slices"
 
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/remote"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/types"
 )
 
-// StopAll returns the sessions that were working. A question the user has not
+// StopAll returns the sessions that were working, those on other servers
+// included. A question the user has not
 // answered yet stays, and their answer continues that session.
 func (s *Service) StopAll(sessionID string) ([]string, error) {
 	ids, err := s.sessions.HoldFamily(sessionID)
@@ -31,6 +33,9 @@ func (s *Service) StopAll(sessionID string) ([]string, error) {
 		}
 	}
 	for _, id := range ids {
+		if s.remote != nil {
+			stopped = append(stopped, s.remote.StopAll(id)...)
+		}
 		s.stopDetached(id)
 	}
 	// A session above this one is told about a child whose folder was being made.
@@ -38,6 +43,14 @@ func (s *Service) StopAll(sessionID string) ([]string, error) {
 		s.wakeIfIdle(*header.ParentSessionID)
 	}
 	return stopped, nil
+}
+
+// AwaySessions lists the sessions that these started on other servers.
+func (s *Service) AwaySessions(sessionIDs ...string) []remote.AwayChild {
+	if s.remote == nil {
+		return nil
+	}
+	return s.remote.AwaySessions(sessionIDs...)
 }
 
 func (s *Service) held(sessionID string) bool {

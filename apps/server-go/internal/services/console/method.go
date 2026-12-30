@@ -28,6 +28,8 @@ type methodDef struct {
 	alias              bool
 	args               map[string]ArgSpec
 	handler            func(*Runtime, context.Context, map[string]any) (*jskernel.Result, error)
+	// elsewhere handles a session_id that is on another server.
+	elsewhere func(*Runtime, context.Context, map[string]any) (*jskernel.Result, error)
 }
 
 // argNames lists the accepted argument names: required first, then optional.

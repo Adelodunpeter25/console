@@ -87,6 +87,9 @@ func (r *Runtime) sessionsWait(_ context.Context, args map[string]any) (*jskerne
 		return nil, fmt.Errorf(`mode must be "all" or "any", got %q`, mode)
 	}
 
+	if result, err := r.waitElsewhere(ids, mode); result != nil || err != nil {
+		return result, err
+	}
 	for _, id := range ids {
 		if id == r.sessionID {
 			// It would wait for the run that is waiting, forever.

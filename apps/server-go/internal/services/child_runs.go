@@ -63,6 +63,14 @@ func (s *SessionService) CountWake(sessionID string) (count int, err error) {
 	return s.inner.CountWake(sessionID)
 }
 
+func (s *SessionService) HasOpenChildren(parentID string, asking bool) (bool, error) {
+	return s.inner.HasOpenChildren(parentID, asking)
+}
+
+func (s *SessionService) WakesSpent(sessionID string) (bool, error) {
+	return s.inner.WakesSpent(sessionID)
+}
+
 func (s *SessionService) ResetWakes(sessionID string) error {
 	return s.inner.ResetWakes(sessionID)
 }

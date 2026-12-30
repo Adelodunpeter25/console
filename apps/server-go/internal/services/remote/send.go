@@ -713,6 +713,8 @@ func (s *Service) remember(chat string, peer cloudauth.Peer) error {
 
 // Forget removes a deleted chat's folders here and on the servers it used.
 func (s *Service) Forget(chat string) {
+	s.forgetSessions(chat)
+	s.unhost(chat)
 	dir, err := s.chatDir(chat)
 	if err != nil {
 		return

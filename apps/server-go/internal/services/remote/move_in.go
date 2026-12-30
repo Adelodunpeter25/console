@@ -214,7 +214,11 @@ func (s *Service) placeCode(ctx context.Context, peer cloudauth.Peer, owner stri
 	defer repo.git(context.WithoutCancel(ctx), "update-ref", "-d", arrived)
 
 	tree := &Worktree{Repo: filepath.FromSlash(top), GitDir: repo.gitDir, Head: ws.Head}
-	if err := s.pickBranch(ctx, repo, ws.Branch, tree); err != nil {
+	want := ws.Branch
+	if in.New {
+		want = utils.RandomCodename()
+	}
+	if err := s.pickBranch(ctx, repo, want, tree); err != nil {
 		return nil, err
 	}
 	a.Tree, a.Project = tree, dir
@@ -259,7 +263,9 @@ func (s *Service) placeCode(ctx context.Context, peer cloudauth.Peer, owner stri
 	}
 	if tree.Branch != ws.Branch {
 		was := ws.Branch
-		if was == "" {
+		if in.New && was != "" {
+			notes = append(notes, fmt.Sprintf("- It works in a git worktree of %s, on the new branch %s, which starts from %s with that chat's uncommitted changes.", dir, tree.Branch, was))
+		} else if was == "" {
 			notes = append(notes, fmt.Sprintf("- It works in a git worktree of %s, on the new branch %s (there was no branch before).", dir, tree.Branch))
 		} else {
 			notes = append(notes, fmt.Sprintf("- It works in a git worktree of %s. The branch %s is taken there, so this one is called %s. To push to the same branch as before: git push origin HEAD:%s", dir, was, tree.Branch, was))

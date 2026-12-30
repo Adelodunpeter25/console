@@ -90,9 +90,15 @@ func (s *Service) runningIn(sessionID string) string {
 			if item.Kind == background.KindSubagent {
 				return "A subagent is still running in this chat."
 			}
+			if item.Kind == background.KindSession {
+				return "This chat waits for the result of another session."
+			}
 			return "A background command is still running in this chat."
 		}
 		if work.HasUndelivered(sessionID) {
+			if !s.hasNews(sessionID) || s.held(sessionID) {
+				return "This chat has not read a report yet. It does so with your next message there."
+			}
 			return "Background work has just finished, and the chat is about to continue."
 		}
 	}

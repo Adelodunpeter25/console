@@ -24,23 +24,44 @@ func (r *Runtime) sessionsChildren(context.Context, map[string]any) (*jskernel.R
 		return nil, err
 	}
 	out := make([]map[string]any, 0, len(children))
+	starters := []string{r.sessionID}
 	for _, child := range children {
-		report := []rune(child.LastReport)
-		if len(report) > childReportLimit {
-			report = append(report[:childReportLimit], []rune(" … [cut]")...)
-		}
+		starters = append(starters, child.ID)
 		entry := map[string]any{
 			"session_id": child.ID, "title": child.Title, "parent_session_id": child.ParentSessionID,
 			"state": child.RunState(r.active != nil && r.active(child.ID)), "approval_mode": child.ApprovalMode,
 			"tokens": map[string]any{"input": child.Input, "output": child.Output},
 		}
-		if len(report) > 0 {
-			entry["last_report"] = string(report)
+		if child.LastReport != "" {
+			entry["last_report"] = cutChildReport(child.LastReport)
 		}
 		if child.Worktree != nil {
 			entry["branch"] = child.Worktree.Branch
 		}
 		out = append(out, entry)
 	}
+	if r.servers != nil {
+		for _, child := range r.servers.AwaySessions(starters...) {
+			entry := map[string]any{
+				"session_id": child.ID, "title": child.Title, "parent_session_id": child.Chat,
+				"server": child.Server, "state": child.State,
+			}
+			if child.LastReport != "" {
+				entry["last_report"] = cutChildReport(child.LastReport)
+			}
+			if child.Branch != "" {
+				entry["branch"] = child.Branch
+			}
+			out = append(out, entry)
+		}
+	}
 	return marshalResult(out)
+}
+
+func cutChildReport(text string) string {
+	report := []rune(text)
+	if len(report) <= childReportLimit {
+		return text
+	}
+	return string(report[:childReportLimit]) + " … [cut]"
 }

@@ -87,13 +87,18 @@ func (c *evalClock) resume() {
 	}
 }
 
-// PauseTimeout stops the time budget of the evaluation running under ctx until
-// the returned function is called. Without an evaluation it does nothing.
+// PauseTimeout stops the time budget of the evaluation running under ctx, and of
+// those it runs in, until the returned function is called. Without an evaluation
+// it does nothing.
 func PauseTimeout(ctx context.Context) (resume func()) {
-	c, ok := ctx.Value(evalClockKey{}).(*evalClock)
-	if !ok {
-		return func() {}
+	var clocks []*evalClock
+	for c, ok := ctx.Value(evalClockKey{}).(*evalClock); ok; c, ok = c.Context.Value(evalClockKey{}).(*evalClock) {
+		c.pause()
+		clocks = append(clocks, c)
 	}
-	c.pause()
-	return sync.OnceFunc(c.resume)
+	return sync.OnceFunc(func() {
+		for _, c := range clocks {
+			c.resume()
+		}
+	})
 }

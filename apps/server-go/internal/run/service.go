@@ -34,6 +34,7 @@ import (
 	projectssvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/projects"
 	promptsvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/prompt"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/remote"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/session"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/simuse"
 	terminalsvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/terminal"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/webhooks"
@@ -177,6 +178,14 @@ type Service struct {
 	// closing is set when the server shuts down. Runs that end from then on were
 	// cut off, and nothing is woken.
 	closing atomic.Bool
+	// latestPrompts holds, by chat, the client's id of the prompt it worked on
+	// last, or "" when that had none.
+	latestPrompts sync.Map
+	// lastStopped marks the chats whose last run was stopped: the reports they
+	// have not read wait for the next turn.
+	lastStopped sync.Map
+	// away tracks the reports from sessions on other servers.
+	away awayReports
 	// Lookup resolves a provider id to a backend (overridable in tests).
 	Lookup func(id string) (loop.Provider, error)
 	// WatchdogTimeout overrides defaultWatchdogTimeout. Zero uses the
@@ -579,7 +588,11 @@ func (s *Service) StartRun(sessionID string, dto Prompt) (*Hub, error) {
 	if stop, ok := compacting.Load(sessionID); ok {
 		stop.(context.CancelFunc)()
 	}
+	s.lastStopped.Delete(sessionID)
 	s.startChildRun(header, runID, dto)
+	if !dto.Synthetic {
+		s.latestPrompts.Store(sessionID, dto.ClientMessageID)
+	}
 
 	go func() {
 		defer crashreport.Recover()
@@ -628,7 +641,12 @@ func (s *Service) stopDetached(sessionID string) {
 		jobs.KillOwnedBy(sessionID)
 	}
 	if work := s.BackgroundWorkManager(); work != nil {
-		work.CancelOwnedBy(sessionID)
+		if session.ConductorEnabled() {
+			// Sessions on other servers go on, and still report.
+			work.CancelLocalOwnedBy(sessionID)
+		} else {
+			work.CancelOwnedBy(sessionID)
+		}
 	}
 	if s.remote != nil {
 		s.remote.StopChat(sessionID)
