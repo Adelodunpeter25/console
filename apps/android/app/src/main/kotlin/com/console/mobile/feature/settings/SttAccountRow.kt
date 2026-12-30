@@ -307,7 +307,7 @@ private fun SttConfigSheet(
                 secret = true,
             )
         } else if (provider == STT_TINYASR) {
-            Note("Free on this server \u2014 no API key. The English model downloads to the server from its Integrations settings; dictation uses your cloud provider until it is ready.")
+            Note("Free on this server \u2014 no API key. The English model downloads to the server from its Integrations settings; while it downloads the mic stays muted \u2014 there is no cloud fallback.")
         } else {
             TextInput(
                 label = if (provider == STT_OPENAI) "OpenAI API key" else "Groq API key",

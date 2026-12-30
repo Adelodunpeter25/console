@@ -101,8 +101,8 @@ func setTinyASRDownload(state string, percent int, errText string) {
 }
 
 // ErrTinyASRNotReady marks "chosen but not usable yet" (no library or no
-// model). Transcription falls back to the next cloud provider instead of
-// failing dictation while the model downloads.
+// model). Status reports Configured=false in this state so clients mute
+// the mic; transcription itself never falls back to a cloud provider.
 var ErrTinyASRNotReady = errors.New("tinyasr is not ready yet; install its model from Settings → Integrations")
 
 // EnsureTinyASR starts the model download in the background when the pack

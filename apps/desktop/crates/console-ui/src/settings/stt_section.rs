@@ -315,7 +315,7 @@ impl RenderOnce for SttConfigModal {
                 div()
                     .text_size(px(11.5))
                     .text_color(theme.text_secondary)
-                    .child("Free on this server — no API key. The English model (~32 MB) downloads to the server from Settings \u{2192} Integrations; the server falls back to your cloud provider until it is ready.")
+                    .child("Free on this server — no API key. The English model (~32 MB) downloads to the server from Settings \u{2192} Integrations; while it downloads the mic stays muted \u{2014} there is no cloud fallback.")
             } else if provider == "cloudflare" {
                 field("Cloudflare API token", self.key_input.clone())
             } else if provider == "openai" {

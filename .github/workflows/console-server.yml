@@ -158,7 +158,7 @@ jobs:
         shell: bash
         run: |
           curl -fL --retry 5 --retry-all-errors --retry-delay 5 \
-            "https://github.com/Adelodunpeter25/tinyasr/releases/download/v0.1.0-console.2/${{ matrix.tinyasr-asset }}" \
+            "https://github.com/Adelodunpeter25/tinyasr/releases/download/v0.1.0-console.3/${{ matrix.tinyasr-asset }}" \
             -o "${{ matrix.tinyasr-asset }}"
 
       # One upload per leg: a second upload under the same artifact name
@@ -284,7 +284,7 @@ jobs:
             voxl_dir="$(go -C apps/server-go mod download -json github.com/Adelodunpeter25/voxl-go@v0.4.1-0.20261230103255-365f1d2c32c2 | python3 -c 'import sys,json; print(json.load(sys.stdin)["Dir"])')"
             cp "$voxl_dir/libs/$triple/libvoxl.dylib" "$tmp/libvoxl-$suffix.dylib"
             curl -fL --retry 5 --retry-all-errors --retry-delay 5 \
-              "https://github.com/Adelodunpeter25/tinyasr/releases/download/v0.1.0-console.2/libtinyasr-$suffix.dylib" \
+              "https://github.com/Adelodunpeter25/tinyasr/releases/download/v0.1.0-console.3/libtinyasr-$suffix.dylib" \
               -o "$tmp/libtinyasr-$suffix.dylib"
             mkdir -p out
             mv "$tmp" "out/$suffix"

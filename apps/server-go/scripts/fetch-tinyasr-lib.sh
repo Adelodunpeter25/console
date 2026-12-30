@@ -8,7 +8,7 @@
 set -euo pipefail
 
 # Pinned to the fork's release tag; bump here and in console-server.yml.
-VERSION="v0.1.0-console.2"
+VERSION="v0.1.0-console.3"
 
 arch="$(uname -m)"
 os="$(uname -s)"

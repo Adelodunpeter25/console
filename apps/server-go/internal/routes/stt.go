@@ -116,7 +116,7 @@ func RegisterSttRoutes(app *fiber.App, client *stt.Client) {
 			text, err := client.TranscribeFile(context.Background(), audio, contentType, filename)
 			switch {
 			case err == nil:
-			case errors.Is(err, stt.ErrEmptyAudio), errors.Is(err, stt.ErrNotConfigured):
+			case errors.Is(err, stt.ErrEmptyAudio), errors.Is(err, stt.ErrNotConfigured), errors.Is(err, stt.ErrTinyASRNotReady):
 				return jobFailed(fiber.StatusBadRequest, err)
 			case errors.Is(err, stt.ErrAudioTooLarge):
 				return jobFailed(fiber.StatusRequestEntityTooLarge, err)

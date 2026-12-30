@@ -450,6 +450,13 @@ func CurrentStatus() (Status, error) {
 		status.TinyASRState = "ready"
 		status.TinyASRPercent = 100
 	}
+	// Clients gate the mic on Configured, so a chosen-but-not-ready TinyASR
+	// must read as not configured — otherwise the mic looks alive and every
+	// dictation fails. The account stays listed (and Active) so settings can
+	// show the download; only dictation is muted.
+	if status.ActiveProvider == ProviderTinyASR && status.TinyASRState != "ready" {
+		status.Configured = false
+	}
 	for _, account := range accounts {
 		if !account.Active {
 			continue
