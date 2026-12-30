@@ -66,7 +66,7 @@ func (s *Service) StartChildRun(childID, parentID, runID, startedBy string) erro
 	if err := tx.QueryRow(`SELECT started_by `+earlier+` LIMIT 1`, args...).Scan(&before); err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
-	if before != "" && before != StartedByUser {
+	if before != "" && (before != StartedByUser || startedBy == StartedByWake) {
 		startedBy = before
 	}
 	if _, err := tx.Exec(`DELETE `+earlier, args...); err != nil {
@@ -248,6 +248,9 @@ func (s *Service) ResetWakes(sessionID string) error {
 // ExpectReports makes the open runs of a parent's children wake it when they
 // end, whoever started them, and reports whether that covers all of childIDs.
 func (s *Service) ExpectReports(parentID string, childIDs []string) (bool, error) {
+	if len(childIDs) == 0 {
+		return false, nil
+	}
 	where := ` WHERE parent_session_id = ? AND state IN (?, ?) AND child_session_id IN (` + marks(len(childIDs)) + `)`
 	args := []any{parentID, ChildRunning, ChildWaiting}
 	for _, id := range childIDs {

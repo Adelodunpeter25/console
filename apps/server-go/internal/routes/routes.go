@@ -223,7 +223,7 @@ func New(cfg Config) (*fiber.App, *run.Service, func()) {
 	}
 	RegisterAutomationRoutes(app, autoStore)
 	RegisterWebhookManagementRoutes(app, webhookStore, defaultWebhookBaseURL)
-	go runSvc.ResumeChildren()()
+	wakeSessions := runSvc.ResumeChildren()
 	stopAutomationScanner := runSvc.StartAutomationScanner()
 	stopPRWatcher := prSvc.StartWatcher()
 	mcpManager := mcp.NewManager(mcp.NewConfigStore(""), mcp.NewCredentialStore(""), nil)
@@ -312,5 +312,6 @@ func New(cfg Config) (*fiber.App, *run.Service, func()) {
 	}
 	// Serve owns all listener lifecycle; routes hands back the shutdown that
 	// stops everything the server owns.
+	go wakeSessions()
 	return app, runSvc, shutdown
 }

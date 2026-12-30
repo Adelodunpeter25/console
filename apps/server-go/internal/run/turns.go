@@ -109,7 +109,11 @@ func (s *Service) execute(ctx context.Context, sessionID, runID string, first Pr
 			}
 			// A completion landing between nextTurn's check and the slot
 			// release saw an active run and could not wake the session.
-			s.wakeIfIdle(sessionID)
+			// After a Stop, a report that was already there stays for the next turn;
+			// it must not start the agent again at once.
+			if work := s.BackgroundWorkManager(); waiting || !aborted || work != nil && work.HasUndelivered(sessionID) {
+				s.wakeIfIdle(sessionID)
+			}
 			if parent != "" {
 				s.wakeIfIdle(parent)
 			}
@@ -124,6 +128,8 @@ func (s *Service) execute(ctx context.Context, sessionID, runID string, first Pr
 		}
 		s.mu.Unlock()
 		current, currentCtx = next, nextCtx
+		// Answers are kept for a run that ends to wait. This one went on.
+		s.answersRead(sessionID)
 		if next.startedBy() != session.StartedByUser {
 			if err := s.sessions.ReportChildRun(runID); err != nil {
 				slog.Warn("record child run failed", "session", sessionID, "error", err)

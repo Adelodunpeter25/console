@@ -289,6 +289,10 @@ func (r *Runtime) sessionsDelete(_ context.Context, args map[string]any) (*jsker
 	if !deleted {
 		return nil, fmt.Errorf("session %q not found", id)
 	}
+	// Nobody can answer its question any more.
+	if run, err := r.sessions.WaitingChildRun(id); err == nil && run != nil {
+		_ = r.sessions.EndChildRun(run.RunID, session.ChildStopped, "It was deleted while it waited for the user's answer.")
+	}
 	return &jskernel.Result{StructuredContent: json.RawMessage(`{"deleted":true}`)}, nil
 }
 

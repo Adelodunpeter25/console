@@ -109,7 +109,13 @@ func (r *Runtime) sessionsWait(_ context.Context, args map[string]any) (*jskerne
 		})
 	}
 	// The sessions this one started report by themselves, however long they take.
-	if covered, err := r.sessions.ExpectReports(r.sessionID, ids); err != nil {
+	var open []string
+	for _, id := range ids {
+		if !wait.finished(id) {
+			open = append(open, id)
+		}
+	}
+	if covered, err := r.sessions.ExpectReports(r.sessionID, open); err != nil {
 		return nil, err
 	} else if covered {
 		return marshalResult(map[string]any{
