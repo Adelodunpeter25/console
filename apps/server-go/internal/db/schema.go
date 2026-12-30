@@ -179,6 +179,16 @@ func InitGlobalDB(db *sql.DB) error {
 		CREATE UNIQUE INDEX IF NOT EXISTS idx_saved_prompts_name
 			ON saved_prompts(name COLLATE NOCASE);
 
+		-- What each global prompt looked like when it last matched the account.
+		-- It lives beside the prompts so a reset database is not mistaken for
+		-- the user deleting everything.
+		CREATE TABLE IF NOT EXISTS prompt_sync (
+			prompt_id TEXT PRIMARY KEY,
+			account_id TEXT NOT NULL,
+			version INTEGER NOT NULL,
+			checksum TEXT NOT NULL
+		);
+
 		-- Composer drafts synced across devices, one per chat. The body is the
 		-- console.v1.ChatDraft as protojson; updated_at is lifted out so the
 		-- last-write-wins check does not need to parse it.

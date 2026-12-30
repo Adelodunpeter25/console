@@ -1,4 +1,4 @@
-const VERSION = 5;
+const VERSION = 6;
 
 /** Creates and migrates the account tables. Skipped on wake once the version is stored. */
 export function migrate(storage: DurableObjectStorage): void {
@@ -29,6 +29,14 @@ export function migrate(storage: DurableObjectStorage): void {
 			updated_by TEXT NOT NULL DEFAULT '', deleted_at INTEGER
 		);
 		CREATE TABLE IF NOT EXISTS skill_servers (
+			server_id TEXT PRIMARY KEY, applied TEXT NOT NULL DEFAULT '{}', synced_at INTEGER NOT NULL
+		);
+		CREATE TABLE IF NOT EXISTS prompts (
+			id TEXT PRIMARY KEY, name TEXT NOT NULL, content TEXT NOT NULL, enabled INTEGER NOT NULL,
+			version INTEGER NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+			updated_by TEXT NOT NULL DEFAULT '', deleted_at INTEGER
+		);
+		CREATE TABLE IF NOT EXISTS prompt_servers (
 			server_id TEXT PRIMARY KEY, applied TEXT NOT NULL DEFAULT '{}', synced_at INTEGER NOT NULL
 		);
 		CREATE TABLE IF NOT EXISTS enroll_requests (

@@ -3,8 +3,10 @@ use console_core::Prompt;
 use console_ui::input::ComposerInput;
 use console_ui::settings::{
     BrowserPage, BrowserProfileRow, DeletedChatsPage, IntegrationsPage, KeybindingsPage,
-    ModelsPage, ProjectsPage, ProvidersPage, SettingsShell, SettingsTab, UpdatesPage, UsagePage,
+    ModelsPage, ProjectsPage, ProvidersPage, SettingsShell, SettingsTab, SyncItem, SyncItemModal,
+    SyncRow, UpdatesPage, UsagePage, kit,
 };
+use console_ui::theme::Theme;
 use gpui::prelude::FluentBuilder;
 use gpui::{
     App, AppContext, Context, Entity, FocusHandle, Focusable, InteractiveElement, IntoElement,
@@ -51,7 +53,7 @@ pub struct SettingsWindow {
     rename_form_open: bool,
     /// Same mirror for the speech-to-text Connect dialog.
     stt_form_open: bool,
-    /// Same mirror for the Add server and Rename server dialogs.
+    /// Same mirror for the Account tab's dialogs.
     account_dialog_open: bool,
     _subscriptions: Vec<gpui::Subscription>,
 }
@@ -109,8 +111,10 @@ impl SettingsWindow {
         let update_subscription = Some(cx.observe(&handles.update, |_, _, cx| cx.notify()));
         let account_subscription = Some(cx.observe(&handles.account, |this, account, cx| {
             let account = account.read(cx);
-            this.account_dialog_open =
-                account.add_server.is_some() || account.rename_server.is_some();
+            this.account_dialog_open = account.add_server.is_some()
+                || account.rename_server.is_some()
+                || account.selected_prompt().is_some()
+                || account.selected_skill().is_some();
             this.server_page_open = account
                 .open_server
                 .as_ref()
@@ -563,10 +567,12 @@ impl SettingsWindow {
         sections
     }
 
-    /// The Account tab's open dialog, if any: rename a server or add one.
+    /// The Account tab's open dialog, if any: rename a server, add one, or the
+    /// details of a synced prompt or skill.
     fn render_account_dialog(
         &self,
         app_entity: &Entity<ConsoleDesktopApp>,
+        on_select_tab: &Rc<dyn Fn(SettingsTab, &mut Window, &mut App) + 'static>,
         cx: &App,
     ) -> Option<gpui::AnyElement> {
         let account = app_entity.read(cx).account.read(cx);
@@ -602,6 +608,76 @@ impl SettingsWindow {
             );
         }
 
+        let changed = |at: i64| console_shared::time::format_time_ago(at, now_ms(), "a while ago");
+        if let Some(prompt) = account.selected_prompt() {
+            let total = account.prompts.as_ref().map_or(0, |p| p.servers_total);
+            let open = on_select_tab.clone();
+            return Some(
+                SyncItemModal {
+                    name: prompt.name.clone(),
+                    text: prompt.content.clone(),
+                    version: None,
+                    changed: changed(prompt.updated_at),
+                    from: prompt.updated_by.clone(),
+                    servers: format!("{} of {total}", prompt.servers_synced),
+                    hint: "Edits and deletes on the Prompts page reach every server.",
+                    action: kit::button(
+                        &Theme::current(cx),
+                        "sync-open-prompts",
+                        "Open in Prompts",
+                        true,
+                        move |w, cx| open(SettingsTab::Prompts, w, cx),
+                    )
+                    .into_any_element(),
+                    on_close,
+                }
+                .into_any_element(),
+            );
+        }
+        if let Some(skill) = account.selected_skill() {
+            let app_handle = self.app.clone();
+            let key = skill.key.clone();
+            let name = skill.name.clone();
+            return Some(
+                SyncItemModal {
+                    name: skill.name.clone(),
+                    text: skill.description.clone(),
+                    version: Some(skill.version.to_string()),
+                    changed: changed(skill.updated_at),
+                    from: skill.updated_by.clone(),
+                    servers: format!("{} of {}", skill.servers_synced, account.skills.servers_total),
+                    hint: "To change a skill, edit its file on any server.",
+                    action: kit::danger_button(
+                        &Theme::current(cx),
+                        "skill-delete",
+                        "Delete",
+                        move |window, cx| {
+                            let Some(app) = app_handle.upgrade() else {
+                                return;
+                            };
+                            let key = key.clone();
+                            let reply = window.prompt(
+                                gpui::PromptLevel::Warning,
+                                &format!("Delete {name}?"),
+                                Some("It is removed from your account and from the copies on your servers. This can't be undone."),
+                                &["Delete", "Cancel"],
+                                cx,
+                            );
+                            cx.spawn(async move |cx| {
+                                if reply.await.ok() == Some(0) {
+                                    app.update(cx, |this, cx| this.delete_skill(key, cx));
+                                }
+                            })
+                            .detach();
+                        },
+                    )
+                    .into_any_element(),
+                    on_close,
+                }
+                .into_any_element(),
+            );
+        }
+
         let add = account.add_server.as_ref()?;
         let name = self.add_server_name_input.read(cx).content().to_string();
         let command = account
@@ -612,10 +688,7 @@ impl SettingsWindow {
             .code
             .as_ref()
             .map(|c| {
-                let now = std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map(|d| d.as_millis() as i64)
-                    .unwrap_or_default();
+                let now = now_ms();
                 let left = c.expires_at - now;
                 if left > 0 {
                     format!(
@@ -723,6 +796,13 @@ impl SettingsWindow {
         self.mcp.fetch_mcp_servers_for(server, client, cx);
         cx.notify();
     }
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or_default()
 }
 
 fn pending_rows(
@@ -1065,10 +1145,7 @@ impl Render for SettingsWindow {
             }
             SettingsTab::Account => {
                 let account = app.account.read(cx);
-                let now = std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map(|d| d.as_millis() as i64)
-                    .unwrap_or_default();
+                let now = now_ms();
                 let server_row = |s: &console_core::account::AccountServer| {
                     console_ui::settings::AccountServerRow {
                         id: s.id.clone(),
@@ -1099,54 +1176,57 @@ impl Render for SettingsWindow {
                             .unwrap_or_default(),
                         update: account.updates.get(&s.id).cloned().unwrap_or_default(),
                     });
-                let skills_summary = {
-                    let n = account.skills.skills.len();
-                    let word = if n == 1 { "skill" } else { "skills" };
-                    let total = account.skills.servers_total;
-                    let servers = if total == 1 { "server" } else { "servers" };
-                    format!("{n} {word} · on {total} {servers}")
-                };
-                let skills_page = account.skills_open.then(|| {
-                    let total = account.skills.servers_total;
-                    console_ui::settings::SkillsPage {
-                        skills: account
-                            .skills
-                            .skills
-                            .iter()
-                            .map(|s| {
-                                let synced = s.servers_synced >= total;
-                                console_ui::settings::SkillRow {
-                                    key: s.key.clone(),
-                                    name: s.name.clone(),
-                                    description: s.description.clone(),
-                                    content: s.content.clone(),
-                                    version: s.version.to_string(),
-                                    changed: format!(
-                                        "{}{}",
-                                        console_shared::time::format_time_ago(s.updated_at, now, "a while ago"),
-                                        if s.updated_by.is_empty() { String::new() } else { format!(" · {}", s.updated_by) },
-                                    ),
-                                    synced,
-                                    servers: format!("{} of {}", s.servers_synced, total),
-                                }
-                            })
-                            .collect(),
-                        selected: account.skill_selected.clone(),
-                        import: account.skills.import.as_ref().map(|i| {
-                            let mut lines = vec![format!(
-                                "{} skills were already on your servers. They are now on your account and copied to every server.",
-                                i.added
-                                    .iter()
-                                    .chain(i.conflicts.iter().map(|c| &c.name))
-                                    .collect::<std::collections::HashSet<_>>()
-                                    .len()
-                            )];
-                            for c in &i.conflicts {
-                                lines.push(format!("{} was different on two servers. Kept the newest, from {}.", c.name, c.from));
-                            }
-                            lines
-                        }),
+                let sync_summary = {
+                    let count = |n: usize, word: &str| {
+                        format!("{n} {word}{}", if n == 1 { "" } else { "s" })
+                    };
+                    let skills = count(account.skills.skills.len(), "skill");
+                    match &account.prompts {
+                        Some(p) => format!("{}, {skills}", count(p.prompts.len(), "prompt")),
+                        None => skills,
                     }
+                };
+                let sync_page = account.sync_open.then(|| console_ui::settings::SyncPage {
+                    prompts: account.prompts.as_ref().map(|p| {
+                        p.prompts
+                            .iter()
+                            .map(|p| SyncRow {
+                                item: SyncItem::Prompt(p.key.clone()),
+                                name: p.name.clone(),
+                                // One line is shown, so a long prompt is not laid out whole.
+                                line: p
+                                    .content
+                                    .split_whitespace()
+                                    .take(40)
+                                    .collect::<Vec<_>>()
+                                    .join(" "),
+                            })
+                            .collect()
+                    }),
+                    skills: account
+                        .skills
+                        .skills
+                        .iter()
+                        .map(|s| SyncRow {
+                            item: SyncItem::Skill(s.key.clone()),
+                            name: s.name.clone(),
+                            line: s.description.clone(),
+                        })
+                        .collect(),
+                    import: account.skills.import.as_ref().map(|i| {
+                        let mut lines = vec![format!(
+                            "{} skills were already on your servers. They are now on your account and copied to every server.",
+                            i.added
+                                .iter()
+                                .chain(i.conflicts.iter().map(|c| &c.name))
+                                .collect::<std::collections::HashSet<_>>()
+                                .len()
+                        )];
+                        for c in &i.conflicts {
+                            lines.push(format!("{} was different on two servers. Kept the newest, from {}.", c.name, c.from));
+                        }
+                        lines
+                    }),
                 });
                 let on_open: Rc<dyn Fn(String, &mut Window, &mut App) + 'static> = {
                     let app_handle = self.app.clone();
@@ -1302,69 +1382,30 @@ impl Render for SettingsWindow {
                     pending: pending_rows(&account.pending),
                     servers,
                     detail,
-                    skills_page,
-                    skills_summary,
-                    on_skills: {
+                    sync_page,
+                    sync_summary,
+                    on_sync: {
                         let app_handle = self.app.clone();
                         Rc::new(move |_w, cx| {
                             if let Some(app) = app_handle.upgrade() {
-                                app.update(cx, |this, cx| this.show_skills_page(true, cx));
+                                app.update(cx, |this, cx| this.show_sync_page(true, cx));
                             }
                         })
                     },
-                    on_skills_back: {
+                    on_sync_back: {
                         let app_handle = self.app.clone();
                         Rc::new(move |_w, cx| {
                             if let Some(app) = app_handle.upgrade() {
-                                app.update(cx, |this, cx| this.show_skills_page(false, cx));
+                                app.update(cx, |this, cx| this.show_sync_page(false, cx));
                             }
                         })
                     },
-                    on_skill_select: {
+                    on_sync_select: {
                         let app_handle = self.app.clone();
-                        Rc::new(move |key, _w, cx| {
+                        Rc::new(move |item, _w, cx| {
                             if let Some(app) = app_handle.upgrade() {
-                                app.update(cx, |this, cx| this.select_skill(Some(key), cx));
+                                app.update(cx, |this, cx| this.select_sync_item(item, cx));
                             }
-                        })
-                    },
-                    on_skill_close: {
-                        let app_handle = self.app.clone();
-                        Rc::new(move |_w, cx| {
-                            if let Some(app) = app_handle.upgrade() {
-                                app.update(cx, |this, cx| this.select_skill(None, cx));
-                            }
-                        })
-                    },
-                    on_skill_delete: {
-                        let app_handle = self.app.clone();
-                        Rc::new(move |key: String, window, cx| {
-                            let Some(app) = app_handle.upgrade() else {
-                                return;
-                            };
-                            let name = app
-                                .read(cx)
-                                .account
-                                .read(cx)
-                                .skills
-                                .skills
-                                .iter()
-                                .find(|s| s.key == key)
-                                .map(|s| s.name.clone())
-                                .unwrap_or_else(|| "this skill".to_string());
-                            let reply = window.prompt(
-                                gpui::PromptLevel::Warning,
-                                &format!("Delete {name}?"),
-                                Some("It is removed from your account and from the copies on your servers. This can't be undone."),
-                                &["Delete", "Cancel"],
-                                cx,
-                            );
-                            cx.spawn(async move |cx| {
-                                if reply.await.ok() == Some(0) {
-                                    app.update(cx, |this, cx| this.delete_skill(key, cx));
-                                }
-                            })
-                            .detach();
                         })
                     },
                     on_skill_import_done: {
@@ -2013,7 +2054,7 @@ impl Render for SettingsWindow {
         };
 
         let account_dialog = (active_tab == SettingsTab::Account)
-            .then(|| self.render_account_dialog(&app_entity, cx))
+            .then(|| self.render_account_dialog(&app_entity, &on_select_tab, cx))
             .flatten();
 
         div()

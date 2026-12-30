@@ -4,6 +4,7 @@ import { publicKeys } from "../token.ts";
 import { login, logout, me, signup } from "./auth.ts";
 import { deviceRoute, listDevices, revokeOtherDevices } from "./devices.ts";
 import { createCode, enrollRedeem, enrollRequest, enrollStatus } from "./enroll.ts";
+import { listPrompts, syncPrompts } from "./prompts.ts";
 import { sendPush, setPushToken } from "./push.ts";
 import { serveShare } from "./shares.ts";
 import { dismissSkillImport, listSkills, skillRoute, syncSkills } from "./skills.ts";
@@ -33,6 +34,7 @@ const PUBLIC: Record<string, (request: Request) => Promise<Response>> = {
 	"POST /v1/servers/artifacts/unshare": unshareArtifact,
 	"POST /v1/servers/push": sendPush,
 	"POST /v1/servers/skills/sync": syncSkills,
+	"POST /v1/servers/prompts/sync": syncPrompts,
 	"POST /v1/app/token": serverAccessToken,
 };
 
@@ -50,6 +52,8 @@ async function appRoute(request: Request, path: string): Promise<Response> {
 			return listSkills(accountId);
 		case "POST /v1/app/skills/import/dismiss":
 			return dismissSkillImport(accountId);
+		case "GET /v1/app/prompts":
+			return listPrompts(accountId);
 		case "GET /v1/app/devices":
 			return listDevices(accountId, sessionId);
 		case "POST /v1/app/devices/revoke-others":

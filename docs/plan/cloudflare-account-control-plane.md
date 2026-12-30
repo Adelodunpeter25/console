@@ -631,6 +631,19 @@ This feature syncs the user-level `~/.agents/skills` skill library through the a
 - console skills list: show account skill names, versions, and descriptions.
 - console skills sync: run an immediate two-way sync check. Normal operation is automatic; this is only for debugging and explicit refresh.
 
+### 9.6 Global prompts
+
+Global saved prompts sync through the account the same way. Project prompts, MCP servers and model choices stay on each server.
+
+- Prompts are rows in each server's global database, matched across servers by prompt id. `prompt_sync` in that database records the account version and checksum of each prompt when the two last matched, so edits and deletes are found by comparing, whichever route or tool made them.
+- Every two minutes, and when the heartbeat's `prompts_revision` moves, a server calls POST /v1/servers/prompts/sync with what it changed, deleted and holds, and applies what comes back. Open apps get the usual prompt events.
+- Two servers edited the same prompt: the newest edit wins. A delete wins unless the prompt was edited on another server since this one last synced, or after the delete.
+- Two prompts share a name: identical text is merged into one; otherwise both are kept and the later arrival is renamed "Name (server)".
+- A project prompt that already uses the name on a server is left alone, and the global one is not added there until the name is free.
+- Moving a global prompt to a project removes it from the account and the other servers. Moving it back adds it again.
+- Prompts over 64 KB are not synced.
+- GET /v1/app/prompts lists the prompts for the apps, with the servers that hold the current version. Adding, editing and deleting stays on a server's own prompt routes.
+
 ## 10. Token design
 
 Use compact custom JWT-like strings signed with ES256.
