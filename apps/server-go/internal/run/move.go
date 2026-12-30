@@ -161,6 +161,8 @@ func (m movableChats) Retire(chat string, to remote.Moved) error {
 	return nil
 }
 
+func (m movableChats) ChildrenChanged(chat string) { m.s.sessions.PublishChildren(chat) }
+
 func (m movableChats) Changed(chat string) { m.s.sessions.PublishUpdated(chat) }
 
 func (m movableChats) Providers(ctx context.Context, provider, model string) (list []remote.Provider, has bool) {

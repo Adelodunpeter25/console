@@ -64,6 +64,7 @@ func (s *Service) forceSettle(sessionID string, hub *Hub) {
 	}
 	s.answerAsks(asks, session.ChildStopped, "")
 	s.endWedgedChild(sessionID, ar)
+	s.sessions.PublishToStarters(sessionID)
 	slog.Error("run watchdog: no hub frames, force-settling run", "session", sessionID)
 	hub.Close(OutcomeAborted)
 	s.decisions.RejectAllForSession(sessionID, "Run watchdog timeout")
@@ -161,6 +162,7 @@ func (s *Service) armAbortSettle(sessionID string, ar *activeRun) {
 		if s.releaseSlot(sessionID, ar.hub) {
 			s.answerAsks(asks, session.ChildStopped, "")
 			s.endWedgedChild(sessionID, ar)
+			s.sessions.PublishToStarters(sessionID)
 			slog.Warn("run abort: run did not settle, force-releasing session", "session", sessionID)
 			ar.hub.Close(OutcomeAborted)
 			s.decisions.RejectAllForSession(sessionID, "Run aborted")

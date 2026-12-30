@@ -134,7 +134,7 @@ func latestBusEvents(batch []events.Event) []events.Event {
 			return false
 		}
 		switch e.Entity {
-		case events.EntitySession, events.EntitySessionFileChanges, events.EntitySessionPullRequests:
+		case events.EntitySession, events.EntitySessionFileChanges, events.EntitySessionPullRequests, events.EntitySessionChildren:
 			return true
 		}
 		return false

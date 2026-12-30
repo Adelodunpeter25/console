@@ -106,6 +106,7 @@ func (s *Service) launchFailed(sessionID string, failure string) {
 	if err != nil {
 		slog.Warn("record failed launch failed", "session", sessionID, "error", err)
 	}
+	s.sessions.PublishToStarters(sessionID)
 	if parent != "" {
 		s.wakeIfIdle(parent)
 	}

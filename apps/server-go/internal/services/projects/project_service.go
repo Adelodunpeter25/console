@@ -8,6 +8,7 @@ import (
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/db"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/events"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/session"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/types"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/utils"
 )
@@ -126,6 +127,33 @@ func (s *ProjectService) List() ([]types.ProjectInfo, error) {
 	return withProjectKeys(kept), nil
 }
 
+// startersOf lists the sessions above those of a project, which list them among
+// their own.
+func (s *ProjectService) startersOf(projectID string) ([]string, error) {
+	if !session.PilotEnabled() {
+		return nil, nil
+	}
+	rows, err := s.manager.Global().Query(`
+		WITH RECURSIVE above(id) AS (
+			SELECT parent_session_id FROM sessions WHERE project_id = ? AND parent_session_id IS NOT NULL
+			UNION
+			SELECT s.parent_session_id FROM sessions s JOIN above a ON s.id = a.id WHERE s.parent_session_id IS NOT NULL
+		) SELECT id FROM above`, projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
 // Delete closes cached session connections, removes the project's storage
 // tree, then clears the global index rows.
 func (s *ProjectService) Delete(projectID string) (bool, error) {
@@ -178,6 +206,10 @@ func (s *ProjectService) Delete(projectID string) (bool, error) {
 	if _, err := s.manager.Global().Exec(`DELETE FROM saved_prompts WHERE project_id = ?`, projectID); err != nil {
 		slog.Warn("delete project prompts failed", "project", projectID, "error", err)
 	}
+	starters, err := s.startersOf(projectID)
+	if err != nil {
+		return false, err
+	}
 	pilotRows, err := s.manager.Global().Query(`SELECT session_id FROM pilot_projects WHERE project_id = ?`, projectID)
 	if err != nil {
 		return false, err
@@ -228,6 +260,11 @@ func (s *ProjectService) Delete(projectID string) (bool, error) {
 	if n > 0 {
 		for _, id := range sessionIDs {
 			events.PublishFrom(s.origin, events.EntitySession, id, events.OpDeleted, "")
+		}
+		for _, id := range starters {
+			if !slices.Contains(sessionIDs, id) {
+				events.PublishFrom(s.origin, events.EntitySessionChildren, id, events.OpUpdated, "")
+			}
 		}
 		for _, id := range pilotIDs {
 			events.PublishFrom(s.origin, events.EntitySession, id, events.OpUpdated, "")

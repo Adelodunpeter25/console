@@ -287,6 +287,7 @@ func (r *Runtime) sessionsCreate(ctx context.Context, args map[string]any) (*jsk
 			if err := r.sessions.StartChildLaunch(header.ID, *parentID); err != nil {
 				return nil, err
 			}
+			r.sessions.PublishChildren(*parentID)
 		}
 		// The run service owns the shared launch flows: make the folder in the
 		// background, then run the prompt when it is there. The launch state

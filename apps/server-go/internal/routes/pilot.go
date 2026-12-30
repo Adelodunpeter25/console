@@ -217,7 +217,7 @@ func RegisterPilotRoutes(app *fiber.App, projects *projectssvc.ProjectService, s
 			if err != nil {
 				return sessionError(c, fiber.StatusInternalServerError, "encode failed")
 			}
-			out = append(out, fiber.Map{"session": json.RawMessage(raw), "server": child.Server, "state": child.State, "lastReport": child.LastReport})
+			out = append(out, fiber.Map{"session": json.RawMessage(raw), "server": child.Server, "state": child.State, "lastReport": child.LastReport, "offline": child.Offline})
 		}
 		return c.JSON(fiber.Map{"success": true, "data": out})
 	}))

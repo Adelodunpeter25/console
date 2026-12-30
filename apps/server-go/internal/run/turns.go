@@ -102,6 +102,7 @@ func (s *Service) execute(ctx context.Context, sessionID, runID string, first Pr
 			}
 			if s.releaseSlot(sessionID, hub) {
 				s.decisions.RejectAllForSession(sessionID, "Run ended")
+				s.sessions.PublishToStarters(sessionID)
 			}
 			hub.Broadcast(loop.Event{Kind: loop.EventSessionEnd})
 			if waiting {

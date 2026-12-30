@@ -96,6 +96,8 @@ type away struct {
 	// following is set while a goroutine asks about the session.
 	following bool
 	forgotten bool
+	// silent is set while its server cannot be asked.
+	silent bool
 	// kick makes a follower that waits to try again do so now.
 	kick chan struct{}
 }
@@ -127,6 +129,15 @@ func (s *Service) awayOf(id string) *away {
 // change edits the record, on disk first: what could not be saved did not
 // happen.
 func (s *Service) change(a *away, edit func(*awayRecord)) (awayRecord, error) {
+	before := a.child()
+	rec, err := s.save(a, edit)
+	if err == nil && a.child() != before {
+		s.Chats.ChildrenChanged(rec.Chat)
+	}
+	return rec, err
+}
+
+func (s *Service) save(a *away, edit func(*awayRecord)) (awayRecord, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	next := a.rec.clone()
@@ -266,6 +277,7 @@ func (s *Service) StartSession(ctx context.Context, server string, req SessionRe
 	s.mu.Lock()
 	s.away[id] = a
 	s.mu.Unlock()
+	s.Chats.ChildrenChanged(req.Chat)
 
 	var out sessionStarted
 	err = s.do(ctx, peer, id, "sessionStart", in, &out)
@@ -273,6 +285,7 @@ func (s *Service) StartSession(ctx context.Context, server string, req SessionRe
 	if err != nil {
 		if unsure = s.mayRun(peer, id, err); !unsure {
 			s.forgetAway(a)
+			s.Chats.ChildrenChanged(req.Chat)
 			return nil, err
 		}
 	}
@@ -454,7 +467,57 @@ func (s *Service) StopAll(chat string) []string {
 // AwayChild is a session on another server in the list of those a chat started.
 type AwayChild struct {
 	ID, Chat, Server, Title, Branch, State, LastReport string
-	since                                              int64
+	// Offline is set while its server cannot be asked, so State is the last one
+	// known.
+	Offline bool
+	since   int64
+}
+
+func (a *away) child() AwayChild {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	rec := &a.rec
+	child := AwayChild{ID: rec.ID, Chat: rec.Chat, Server: rec.ServerName, Title: rec.Title, Branch: rec.Branch, State: "idle"}
+	for i, p := range rec.Prompts {
+		if i == 0 {
+			child.since = p.At
+		}
+		if p.GaveUp {
+			child.State = "unknown"
+		}
+		if !p.Ended || p.GaveUp {
+			continue
+		}
+		if child.LastReport = p.State.Reply; child.LastReport == "" {
+			child.LastReport = p.State.Error
+		}
+		switch p.State.State {
+		case SessionDone:
+			child.State = "finished"
+		case SessionStopped:
+			child.State = "stopped"
+		default:
+			child.State = "failed"
+		}
+	}
+	if open := rec.open(); open != nil {
+		child.State, child.Offline = "running", a.silent
+		if len(open.Asked) > 0 {
+			child.State = "waiting"
+		}
+	}
+	return child
+}
+
+// setSilent notes whether the session's server can be asked at the moment.
+func (s *Service) setSilent(a *away, silent bool) {
+	before := a.child()
+	a.mu.Lock()
+	a.silent = silent
+	a.mu.Unlock()
+	if after := a.child(); after != before {
+		s.Chats.ChildrenChanged(after.Chat)
+	}
 }
 
 // AwaySessions lists the sessions that these chats started on other servers,
@@ -463,39 +526,7 @@ func (s *Service) AwaySessions(chats ...string) []AwayChild {
 	var out []AwayChild
 	for _, chat := range chats {
 		for _, a := range s.awaysOf(chat) {
-			a.mu.Lock()
-			rec := a.rec.clone()
-			a.mu.Unlock()
-			child := AwayChild{ID: rec.ID, Chat: rec.Chat, Server: rec.ServerName, Title: rec.Title, Branch: rec.Branch, State: "idle"}
-			for i, p := range rec.Prompts {
-				if i == 0 {
-					child.since = p.At
-				}
-				if p.GaveUp {
-					child.State = "unknown"
-				}
-				if !p.Ended || p.GaveUp {
-					continue
-				}
-				if child.LastReport = p.State.Reply; child.LastReport == "" {
-					child.LastReport = p.State.Error
-				}
-				switch p.State.State {
-				case SessionDone:
-					child.State = "finished"
-				case SessionStopped:
-					child.State = "stopped"
-				default:
-					child.State = "failed"
-				}
-			}
-			if open := rec.open(); open != nil {
-				child.State = "running"
-				if len(open.Asked) > 0 {
-					child.State = "waiting"
-				}
-			}
-			out = append(out, child)
+			out = append(out, a.child())
 		}
 	}
 	slices.SortFunc(out, func(a, b AwayChild) int { return cmp.Compare(a.since, b.since) })
@@ -861,6 +892,9 @@ func (s *Service) keepAsking(a *away) {
 		}
 		a.mu.Unlock()
 		err := s.askOnce(ctx, a)
+		if ctx.Err() == nil {
+			s.setSilent(a, err != nil && (!isRefused(err) || isOffline(err) || errors.Is(err, ErrOff)))
+		}
 		pause := wait
 		switch {
 		case err == nil:
@@ -898,7 +932,7 @@ func (s *Service) keepAsking(a *away) {
 // askOnce delivers what is owed and asks about the oldest open prompt once.
 func (s *Service) askOnce(ctx context.Context, a *away) error {
 	a.mu.Lock()
-	rec := a.rec.clone()
+	rec, silent := a.rec.clone(), a.silent
 	a.mu.Unlock()
 	peer, err := s.awayPeer(rec)
 	if isRefused(err) && !isOffline(err) && err != ErrOff {
@@ -907,6 +941,13 @@ func (s *Service) askOnce(ctx context.Context, a *away) error {
 	}
 	if err != nil {
 		return err
+	}
+	if silent {
+		// The question below can stay open for a while, so say now that it is back.
+		if err := s.reach(ctx, peer); err != nil {
+			return err
+		}
+		s.setSilent(a, false)
 	}
 	if len(rec.Stop) > 0 {
 		if err := s.exchange(ctx, peer, "sessionStop", sessionAsk{Chat: rec.ID, IDs: rec.Stop, All: rec.StopAll}, nil, nil, 0, nil); err != nil {

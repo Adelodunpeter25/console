@@ -46,6 +46,8 @@ type Chats interface {
 	Retire(chat string, to Moved) error
 	// Changed tells the apps to look at the chat again.
 	Changed(chat string)
+	// ChildrenChanged tells them that a session the chat started changed.
+	ChildrenChanged(chat string)
 
 	// Providers lists the models this server can use, and has reports one.
 	Providers(ctx context.Context, provider, model string) (list []Provider, has bool)

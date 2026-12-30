@@ -32,6 +32,8 @@ func (s *Service) StopAll(sessionID string) ([]string, error) {
 		if hub != nil && openQuestions(s.savedQuestions(id)) > 0 && s.endToWait(id, hub) || s.abortRun(id, errRunAborted) {
 			stopped = append(stopped, id)
 		}
+		// One whose folder was still being made has no run to end.
+		s.sessions.PublishToStarters(id)
 	}
 	for _, id := range ids {
 		if s.remote != nil {

@@ -605,6 +605,7 @@ func (s *Service) StartRun(sessionID string, dto Prompt) (*Hub, error) {
 	}
 	s.lastStopped.Delete(sessionID)
 	s.startChildRun(header, runID, dto)
+	s.sessions.PublishToStarters(sessionID)
 	if !dto.Synthetic {
 		s.latestPrompts.Store(sessionID, dto.ClientMessageID)
 	}

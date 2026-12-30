@@ -183,3 +183,7 @@ func (s *SessionService) SessionModel(pilotID string) (provider, modelID string,
 func (s *SessionService) SetSessionModel(pilotID, provider, modelID string) error {
 	return s.inner.SetSessionModel(pilotID, provider, modelID)
 }
+
+func (s *SessionService) PublishChildren(sessionID string) { s.inner.PublishChildren(sessionID) }
+
+func (s *SessionService) PublishToStarters(sessionID string) { s.inner.PublishToStarters(sessionID) }

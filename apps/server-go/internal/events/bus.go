@@ -38,6 +38,9 @@ const (
 	EntityDraft               = "draft"
 	EntitySessionPullRequests = "session_pull_requests"
 	EntitySessionFileChanges  = "session_file_changes"
+	// EntitySessionChildren says that the sessions below one changed, those that
+	// are in no list included. The id is that of the session above.
+	EntitySessionChildren = "session_children"
 	// EntityJob and EntityMcpServer carry no payload: a client waiting on one
 	// refetches it.
 	EntityJob       = "job"

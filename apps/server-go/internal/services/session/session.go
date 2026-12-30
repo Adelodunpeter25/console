@@ -174,6 +174,9 @@ func (s *Service) Create(opts types.CreateSessionOptions) (types.SessionHeader, 
 		return types.SessionHeader{}, err
 	}
 	s.publishCreated(id)
+	if opts.ParentSessionID != nil {
+		s.PublishChildren(*opts.ParentSessionID)
+	}
 
 	return types.SessionHeader{
 		ID: id, Title: title, Cwd: cwd, ProjectID: projectID,
@@ -642,6 +645,7 @@ func (s *Service) SoftDelete(sessionID string) (bool, error) {
 		_, _ = s.manager.Global().Exec(`DELETE FROM automations WHERE session_id = ?`, sessionID)
 		_, _ = s.manager.Global().Exec(`DELETE FROM webhook_subscriptions WHERE session_id = ?`, sessionID)
 		s.publishDeleted(sessionID)
+		s.PublishToStarters(sessionID)
 	}
 	return n > 0, nil
 }

@@ -101,6 +101,7 @@ func (s *Service) Restore(sessionID string) (bool, error) {
 	n, _ := res.RowsAffected()
 	if n > 0 {
 		s.publishUpdated(sessionID)
+		s.PublishToStarters(sessionID)
 	}
 	return n > 0, nil
 }
@@ -158,6 +159,10 @@ func (s *Service) PermanentDelete(sessionID string) (bool, error) {
 		}
 	}
 
+	parent, err := s.parentOf(sessionID)
+	if err != nil {
+		return false, err
+	}
 	res, err := s.manager.Global().Exec(`DELETE FROM sessions WHERE id = ?`, sessionID)
 	if err != nil {
 		return false, err
@@ -172,6 +177,9 @@ func (s *Service) PermanentDelete(sessionID string) (bool, error) {
 		_, _ = s.manager.Global().Exec(`DELETE FROM session_pull_requests WHERE session_id = ?`, sessionID)
 		_, _ = s.manager.Global().Exec(`DELETE FROM session_child_runs WHERE child_session_id = ? OR parent_session_id = ?`, sessionID, sessionID)
 		s.publishDeleted(sessionID)
+		if parent != "" {
+			s.PublishChildren(parent)
+		}
 	}
 	return n > 0, nil
 }
