@@ -226,7 +226,7 @@ func (c *promptCache) snapshot(sessionID string) (string, bool) {
 
 // listSections are one entry per line, so a change can be reported as the
 // lines added and removed rather than the whole list again.
-var listSections = map[string]bool{"skills": true, "domain-rules": true}
+var listSections = map[string]bool{"skills": true, "domain-rules": true, "servers": true}
 
 func describeChange(name, prev, cur string) string {
 	if !listSections[name] {
