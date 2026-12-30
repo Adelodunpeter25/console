@@ -7,10 +7,11 @@
 
 use super::ConsoleDesktopApp;
 use console_core::account::{
-    self, AccountApi, AccountDevice, AccountServer, AccountSession, AccountSkills, EnrollCode,
-    PendingEnrollment, ServerAddress,
+    self, AccountApi, AccountDevice, AccountPrompt, AccountPrompts, AccountServer, AccountSession,
+    AccountSkill, AccountSkills, EnrollCode, PendingEnrollment, ServerAddress,
 };
 use console_ui::input::ComposerInput;
+use console_ui::settings::SyncItem;
 use gpui::{AppContext, Context, Entity, Window};
 use std::collections::{HashMap, HashSet};
 
@@ -60,9 +61,11 @@ pub struct AccountState {
     /// The server whose page is showing.
     pub open_server: Option<String>,
     pub skills: AccountSkills,
-    /// The skills list is showing; the key is the one selected.
-    pub skills_open: bool,
-    pub skill_selected: Option<String>,
+    /// None until the control plane has answered; an older one never does.
+    pub prompts: Option<AccountPrompts>,
+    /// The Sync page is showing; the item is the one whose details are open.
+    pub sync_open: bool,
+    pub sync_selected: Option<SyncItem>,
     pub updates: HashMap<String, console_ui::settings::ServerUpdateState>,
     pub internet: HashMap<String, console_ui::settings::InternetSettings>,
     pub remote_access: HashMap<String, console_ui::settings::RemoteAccess>,
@@ -77,6 +80,26 @@ pub struct AccountState {
     /// Login screen: creating an account rather than signing in.
     pub creating: bool,
     pub password_visible: bool,
+}
+
+impl AccountState {
+    pub fn selected_prompt(&self) -> Option<&AccountPrompt> {
+        let Some(SyncItem::Prompt(key)) = &self.sync_selected else {
+            return None;
+        };
+        self.prompts
+            .as_ref()?
+            .prompts
+            .iter()
+            .find(|p| &p.key == key)
+    }
+
+    pub fn selected_skill(&self) -> Option<&AccountSkill> {
+        let Some(SyncItem::Skill(key)) = &self.sync_selected else {
+            return None;
+        };
+        self.skills.skills.iter().find(|s| &s.key == key)
+    }
 }
 
 /// The login form's fields.
@@ -481,11 +504,12 @@ impl ConsoleDesktopApp {
         });
         cx.spawn(async move |entity, cx| {
             let api = AccountApi::default();
-            let (servers, devices_now, pending, skills_now) = futures::join!(
+            let (servers, devices_now, pending, skills_now, prompts_now) = futures::join!(
                 api.servers(&session.token),
                 api.devices(&session.token),
                 api.pending(&session.token),
-                api.skills(&session.token)
+                api.skills(&session.token),
+                api.prompts(&session.token)
             );
             let _ = cx.update(|cx| {
                 let Some(app) = entity.upgrade() else { return };
@@ -512,6 +536,9 @@ impl ConsoleDesktopApp {
                             }
                             if let Ok(skills) = skills_now {
                                 state.skills = skills;
+                            }
+                            if let Ok(prompts) = prompts_now {
+                                state.prompts = Some(prompts);
                             }
                             state.loading = false;
                             cx.notify();
@@ -1309,10 +1336,10 @@ impl ConsoleDesktopApp {
         .detach();
     }
 
-    pub fn show_skills_page(&mut self, open: bool, cx: &mut Context<Self>) {
+    pub fn show_sync_page(&mut self, open: bool, cx: &mut Context<Self>) {
         self.account.update(cx, |state, cx| {
-            state.skills_open = open;
-            state.skill_selected = None;
+            state.sync_open = open;
+            state.sync_selected = None;
             cx.notify();
         });
         if open {
@@ -1320,9 +1347,9 @@ impl ConsoleDesktopApp {
         }
     }
 
-    pub fn select_skill(&mut self, key: Option<String>, cx: &mut Context<Self>) {
+    pub fn select_sync_item(&mut self, item: SyncItem, cx: &mut Context<Self>) {
         self.account.update(cx, |state, cx| {
-            state.skill_selected = key;
+            state.sync_selected = Some(item);
             cx.notify();
         });
     }
@@ -1343,7 +1370,7 @@ impl ConsoleDesktopApp {
                             this.account_failed(error, cx);
                         } else {
                             this.account
-                                .update(cx, |state, _| state.skill_selected = None);
+                                .update(cx, |state, _| state.sync_selected = None);
                         }
                         this.refresh_account_forced(cx);
                     });
@@ -1422,9 +1449,13 @@ impl ConsoleDesktopApp {
 
     pub fn close_account_dialogs(&mut self, cx: &mut Context<Self>) {
         self.account.update(cx, |state, cx| {
-            if state.add_server.is_some() || state.rename_server.is_some() {
+            if state.add_server.is_some()
+                || state.rename_server.is_some()
+                || state.sync_selected.is_some()
+            {
                 state.add_server = None;
                 state.rename_server = None;
+                state.sync_selected = None;
                 cx.notify();
             }
         });
