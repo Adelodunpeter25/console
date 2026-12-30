@@ -10,6 +10,7 @@ package systemprompt
 
 import (
 	"fmt"
+	"runtime"
 	"strings"
 )
 
@@ -207,7 +208,8 @@ func renderWorkstation(env EnvironmentInfo) string {
 	if env.BoxPath != "" {
 		lines = append(lines,
 			fmt.Sprintf("Box: this session runs inside an isolated copy of the project at %s.", env.BoxPath),
-			"Box rules: writes outside the box are blocked and the original project folder is never modified — you are free to experiment, install, delete, and break things. Temp files and package caches are redirected inside the box automatically. Run console.box.status() for more details about the box.")
+			"Box rules: writes outside the box are blocked and the original project folder is never modified — you are free to experiment, install, delete, and break things. Temp files and package caches are redirected inside the box automatically. Run console.box.status() for more details about the box.",
+			boxMacHint())
 	}
 	if env.WorktreePath != "" {
 		if env.WorktreeBranch != "" {
@@ -241,6 +243,15 @@ func ModeNotice(mode ApprovalMode) string {
 	default:
 		return ""
 	}
+}
+
+// boxMacHint warns about tools that spawn their own sandbox, which cannot
+// run inside a box sandbox on macOS.
+func boxMacHint() string {
+	if runtime.GOOS != "darwin" {
+		return ""
+	}
+	return "macOS note: `swift build` inside the box fails with `sandbox_apply: Operation not permitted` because SwiftPM sandboxes its own manifest compilation and nested sandboxes are blocked. Use `swift build --disable-sandbox` (and the same flag for other swift package commands)."
 }
 
 // BuildSystemPrompt runs discovery then assembles the final prompt string.
