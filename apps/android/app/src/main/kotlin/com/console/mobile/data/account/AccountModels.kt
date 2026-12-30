@@ -84,6 +84,24 @@ data class AccountSkills(
     val import: SkillImport? = null,
 )
 
+/** One global prompt on the account. */
+@Serializable
+data class AccountPrompt(
+    val key: String,
+    val name: String = "",
+    val content: String = "",
+    @SerialName("updated_at") val updatedAt: Long = 0,
+    @SerialName("updated_by") val updatedBy: String = "",
+    /** How many of the account's servers have this version. */
+    @SerialName("servers_synced") val serversSynced: Int = 0,
+)
+
+@Serializable
+data class AccountPrompts(
+    val prompts: List<AccountPrompt> = emptyList(),
+    @SerialName("servers_total") val serversTotal: Int = 0,
+)
+
 /** A machine waiting for this account to approve it. */
 @Serializable
 data class PendingEnrollment(

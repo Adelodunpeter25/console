@@ -53,7 +53,7 @@ func (c *client) do(ctx context.Context, method, path, bearer string, in, out an
 		return err
 	}
 	defer res.Body.Close()
-	raw, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+	raw, _ := io.ReadAll(io.LimitReader(res.Body, 32<<20))
 	if res.StatusCode >= 300 {
 		var e struct {
 			Error struct{ Code, Message string } `json:"error"`
@@ -85,6 +85,7 @@ type heartbeatReply struct {
 	AccountID    string `json:"account_id"`
 	Peers        []Peer `json:"peers"`
 	SkillsRev    int64  `json:"skills_revision"`
+	PromptsRev   int64  `json:"prompts_revision"`
 }
 
 // Peer is another server on the same account.

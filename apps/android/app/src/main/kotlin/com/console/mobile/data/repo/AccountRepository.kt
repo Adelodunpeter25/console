@@ -37,6 +37,8 @@ private const val TOKEN_MIN_REUSE_MS = 60_000L
 data class AccountOverview(
     val devices: List<AccountDevice> = emptyList(),
     val skills: com.console.mobile.data.account.AccountSkills = com.console.mobile.data.account.AccountSkills(),
+    /** Null until the control plane has answered; an older one never does. */
+    val prompts: com.console.mobile.data.account.AccountPrompts? = null,
     val pending: List<PendingEnrollment> = emptyList(),
     /** Server id to reachability; null while the first check runs. */
     val online: Map<String, Boolean?> = emptyMap(),
@@ -218,6 +220,8 @@ class AccountRepository(
     ) = withContext(Dispatchers.IO) { withToken { api.renameDevice(it, id, name) } }
 
     suspend fun skills() = withContext(Dispatchers.IO) { withToken { api.skills(it) } }
+
+    suspend fun prompts() = withContext(Dispatchers.IO) { withToken { api.prompts(it) } }
 
     suspend fun deleteSkill(key: String) = withContext(Dispatchers.IO) { withToken { api.deleteSkill(it, key) } }
 

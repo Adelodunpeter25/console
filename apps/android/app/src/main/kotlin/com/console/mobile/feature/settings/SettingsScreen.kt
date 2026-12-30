@@ -68,7 +68,7 @@ fun SettingsScreen(
             }
 
             SettingsSection.Account -> {
-                AccountSettings(onBack = { section = null })
+                AccountSettings(onBack = { section = null }, onOpenPrompts = { section = SettingsSection.Prompts })
             }
 
             SettingsSection.Providers -> {
