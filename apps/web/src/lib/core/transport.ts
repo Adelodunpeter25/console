@@ -45,13 +45,28 @@ export class Transport {
 
 	/** Reads an `{ success, data }` reply and throws the server's error when it failed. */
 	async envelope(path: string, options: RequestOptions = {}): Promise<Envelope> {
-		const { status, bytes } = await this.#read(path, options, "application/json");
+		return (await this.#envelope(path, options)).body;
+	}
+
+	/** An envelope together with the reply's headers, for the ETag of a file. */
+	async envelopeWithHeaders(
+		path: string,
+		options: RequestOptions = {},
+	): Promise<{ body: Envelope; headers: Headers }> {
+		return this.#envelope(path, options);
+	}
+
+	async #envelope(
+		path: string,
+		options: RequestOptions = {},
+	): Promise<{ body: Envelope; headers: Headers }> {
+		const { status, bytes, headers } = await this.#read(path, options, "application/json");
 		const body = parseEnvelope(bytes);
 		if (!body?.success) {
 			if (!body && status < 400) throw new Error("The server sent an unexpected reply.");
 			throw new HttpError(status, body?.error);
 		}
-		return body;
+		return { body, headers };
 	}
 
 	async data(path: string, options?: RequestOptions): Promise<unknown> {
@@ -105,7 +120,7 @@ export class Transport {
 			headers: { Accept: accept, ...options.headers },
 		});
 		try {
-			return { status: response.status, bytes: await readAll(response, timer) };
+			return { status: response.status, bytes: await readAll(response, timer), headers: response.headers };
 		} finally {
 			timer.end();
 		}

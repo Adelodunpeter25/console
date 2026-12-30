@@ -22,6 +22,7 @@ import { Dictation } from "./dictation.ts";
 import { EventBus } from "./event-bus.ts";
 import { NewChat } from "./new-chat.ts";
 import { Sessions } from "./sessions.ts";
+import { TerminalShells } from "./terminal.ts";
 
 export type ServerOptions = {
 	id: string;
@@ -45,6 +46,8 @@ export class ServerHandle {
 	/** The sidebar, with the actions of its rows. */
 	readonly sessions: Sessions;
 	readonly catalog: Catalog;
+	/** The shells of the terminal pane, one per project. */
+	readonly terminals: TerminalShells;
 	/** The mic of the composers; one take at a time. */
 	readonly dictation: Dictation;
 	readonly #options: ServerOptions;
@@ -64,6 +67,7 @@ export class ServerHandle {
 		this.#options = options;
 		this.sessions = new Sessions(client.sessions, (message) => this.#error.set(message));
 		this.catalog = new Catalog(client.providers);
+		this.terminals = new TerminalShells(client.terminals);
 		this.dictation = new Dictation(client.stt);
 		void this.dictation.refresh();
 		this.#bus = new EventBus(client.events, {

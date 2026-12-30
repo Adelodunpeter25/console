@@ -11,6 +11,7 @@ import { ProviderService } from "./services/provider.ts";
 import { RunService } from "./services/run.ts";
 import { SessionService } from "./services/session.ts";
 import { SttService } from "./services/stt.ts";
+import { TerminalService } from "./services/terminal.ts";
 import { UsageService } from "./services/usage.ts";
 import { type TokenSource, Transport } from "./transport.ts";
 
@@ -31,6 +32,7 @@ export class ServerClient {
 	readonly fs: FsService;
 	readonly git: GitService;
 	readonly mcp: McpService;
+	readonly terminals: TerminalService;
 
 	constructor(url: string, tokens: TokenSource) {
 		const http = new Transport(url, tokens);
@@ -49,5 +51,6 @@ export class ServerClient {
 		this.fs = new FsService(http);
 		this.git = new GitService(http);
 		this.mcp = new McpService(http);
+		this.terminals = new TerminalService(http);
 	}
 }

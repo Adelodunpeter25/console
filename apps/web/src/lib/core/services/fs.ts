@@ -1,8 +1,28 @@
-import { FsExistsResultSchema } from "$lib/gen/console/v1/fs_pb";
+import { FsBrowseResultSchema, FsExistsResultSchema, FsFileContentSchema, SaveFileResponseSchema } from "$lib/gen/console/v1/fs_pb";
+import { HttpError } from "../errors.ts";
 import type { Transport } from "../transport.ts";
 import { decode } from "../types/common.ts";
 
 const query = (path: string) => new URLSearchParams({ path }).toString();
+
+/** The file was saved by someone else between the read and the save. */
+export class FileChangedError extends Error {
+	constructor() {
+		super("The file changed on disk. Reload it and apply your edit again.");
+		this.name = "FileChangedError";
+	}
+}
+
+/** One row of a directory listing. */
+export type DirEntry = {
+	name: string;
+	path: string;
+	isDir: boolean;
+	size?: number;
+	previewKind?: string;
+	iconKey?: string;
+	isHidden: boolean;
+};
 
 /** Files on the server's machine: whether they exist, and the bytes of the ones a chat shows. */
 export class FsService {
@@ -12,6 +32,48 @@ export class FsService {
 
 	constructor(http: Transport) {
 		this.#http = http;
+	}
+
+	/** Lists one directory. */
+	async browse(
+		path: string,
+		options: { hidden?: boolean; signal?: AbortSignal } = {},
+	): Promise<{ path: string; parent?: string; entries: DirEntry[] }> {
+		const params = new URLSearchParams({ path });
+		if (options.hidden) params.set("hidden", "true");
+		const data = await this.#http.data(`/api/fs/browse?${params}`, { signal: options.signal });
+		const reply = decode(FsBrowseResultSchema, data);
+		return {
+			path: reply.currentPath,
+			parent: reply.parentPath || undefined,
+			entries: reply.entries.map((entry) => ({
+				name: entry.name,
+				path: entry.path,
+				isDir: entry.isDir,
+				size: entry.size === undefined ? undefined : Number(entry.size),
+				previewKind: entry.previewKind || undefined,
+				iconKey: entry.iconKey || undefined,
+				isHidden: entry.isHidden,
+			})),
+		};
+	}
+
+	/** The text of one file, with the ETag a save is checked against. */
+	async read(path: string, signal?: AbortSignal): Promise<{ content: string; etag?: string }> {
+		const { body, headers } = await this.#http.envelopeWithHeaders(`/api/fs/file?${query(path)}`, { signal });
+		const reply = decode(FsFileContentSchema, body.data);
+		return { content: reply.content, etag: headers.get("ETag") || undefined };
+	}
+
+	/** Saves a file, refusing with `fileChanged` when it moved on disk since it was read. */
+	async save(path: string, content: string, etag?: string): Promise<{ etag?: string }> {
+		try {
+			const data = await this.#http.data("/api/fs/save", { method: "POST", body: { path, content, baseEtag: etag } });
+			return { etag: decode(SaveFileResponseSchema, data).etag || undefined };
+		} catch (error) {
+			if (error instanceof HttpError && error.status === 409) throw new FileChangedError();
+			throw error;
+		}
 	}
 
 	/** Cached, since a chat names the same files again and again. */

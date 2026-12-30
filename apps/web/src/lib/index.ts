@@ -13,7 +13,8 @@ export {
 	type ThinkingLevel,
 	thinkingLevelLabel,
 } from "./core/types/model.ts";
-export type { Branch } from "./core/services/git.ts";
+export type { Branch, Commit, GitFileChange, GitStatus } from "./core/services/git.ts";
+export type { DirEntry } from "./core/services/fs.ts";
 export type { Notification } from "./core/types/notification.ts";
 export type { UsageLimit, UsageReport } from "./core/types/usage.ts";
 export type { Project } from "./core/types/project.ts";
@@ -30,5 +31,6 @@ export type { BranchMode, NewChat, NewChatChoices } from "./state/new-chat.ts";
 export type { Dictation, DictationState } from "./state/dictation.ts";
 export type { ServerHandle } from "./state/server.ts";
 export type { SessionRow, Sessions, SidebarModel, SidebarSection } from "./state/sessions.ts";
+export type { TerminalShell, TerminalShells, TerminalStatus } from "./state/terminal.ts";
 export type { Subagent } from "./state/subagents.ts";
 export type { TranscriptView, TurnView } from "./state/transcript.ts";

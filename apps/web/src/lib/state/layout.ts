@@ -1,11 +1,15 @@
 import type { KeyValueStorage } from "$lib/core/account.ts";
 import { type Readable, Store } from "$lib/core/store.ts";
 
-/** What one pane shows. A pane holds a single view and has no tabs: opening a chat replaces the view. */
-export type PaneView = { kind: "chat"; sessionId: string };
+/** What one pane shows: a chat, or one of the working surfaces. */
+export type PaneView =
+	| { kind: "chat"; sessionId: string; cwd?: string }
+	| { kind: "terminal" | "files" | "changes"; cwd?: string };
 
 export type LayoutState = {
 	view?: PaneView;
+	/** The chat to come back to when a working surface is showing. */
+	lastChatId?: string;
 	/** The new-chat card is up. */
 	creating: boolean;
 	sidebarHidden: boolean;
@@ -25,7 +29,7 @@ export class Layout {
 
 	constructor(storage: KeyValueStorage) {
 		this.#storage = storage;
-		let saved: { sidebarHidden?: unknown; serverId?: unknown; sessionId?: unknown } = {};
+		let saved: { sidebarHidden?: unknown; serverId?: unknown; sessionId?: unknown; lastChatId?: unknown; view?: unknown } = {};
 		try {
 			saved = JSON.parse(storage.getItem(KEY) ?? "{}");
 		} catch {
@@ -34,12 +38,21 @@ export class Layout {
 		const text = (value: unknown) => (typeof value === "string" && value ? value : undefined);
 		const serverId = text(saved.serverId);
 		const sessionId = text(saved.sessionId);
+		// A chat belongs to the server it was saved with; a working surface keeps its project.
+		const savedView = saved.view && typeof saved.view === "object" ? (saved.view as PaneView) : undefined;
+		const view = serverId
+			? sessionId
+				? { kind: "chat" as const, sessionId, cwd: savedView?.cwd }
+				: savedView && savedView.kind !== "chat"
+					? savedView
+					: undefined
+			: undefined;
 		this.#state = new Store<LayoutState>({
 			creating: false,
 			sidebarHidden: saved.sidebarHidden === true,
 			serverId,
-			// A chat belongs to the server it was saved with.
-			view: serverId && sessionId ? { kind: "chat", sessionId } : undefined,
+			view,
+			lastChatId: text(saved.lastChatId),
 		});
 	}
 
@@ -47,8 +60,28 @@ export class Layout {
 		return this.#state;
 	}
 
-	openChat = (sessionId: string) => {
-		this.#set({ view: { kind: "chat", sessionId }, creating: false });
+	openChat = (sessionId: string, cwd?: string) => {
+		if (!sessionId) return;
+		this.#set({ view: { kind: "chat", sessionId, cwd }, lastChatId: sessionId, creating: false });
+		this.#save();
+	};
+
+	/** Opens one of the working surfaces, keeping the project it had. */
+	openView = (kind: "terminal" | "files" | "changes", cwd?: string) => {
+		const previous = this.#state.get();
+		this.#set({
+			view: { kind, cwd: cwd ?? previous.view?.cwd },
+			lastChatId: previous.view?.kind === "chat" ? previous.view.sessionId : previous.lastChatId,
+			creating: false,
+		});
+		this.#save();
+	};
+
+	/** Names the project the shown view works on. */
+	setCwd = (cwd: string) => {
+		const view = this.#state.get().view;
+		if (!view) return;
+		this.#set({ view: { ...view, cwd } });
 		this.#save();
 	};
 
@@ -66,8 +99,9 @@ export class Layout {
 
 
 	closeIf(sessionId: string) {
-		const { view } = this.#state.get();
+		const { view, lastChatId } = this.#state.get();
 		if (view?.kind === "chat" && view.sessionId === sessionId) this.close();
+		if (lastChatId === sessionId) this.#set({ lastChatId: undefined });
 	}
 
 	startCreating = () => this.#set({ creating: true });
@@ -84,8 +118,17 @@ export class Layout {
 	}
 
 	#save() {
-		const { sidebarHidden, serverId, view } = this.#state.get();
-		this.#storage.setItem(KEY, JSON.stringify({ sidebarHidden, serverId, sessionId: view?.sessionId }));
+		const { sidebarHidden, serverId, view, lastChatId } = this.#state.get();
+		this.#storage.setItem(
+			KEY,
+			JSON.stringify({
+				sidebarHidden,
+				serverId,
+				sessionId: view?.kind === "chat" ? view.sessionId : undefined,
+				lastChatId,
+				view,
+			}),
+		);
 	}
 
 	#set(change: Partial<LayoutState>) {

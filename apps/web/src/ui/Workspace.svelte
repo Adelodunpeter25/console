@@ -82,7 +82,9 @@
 	<Pane
 		{view}
 		{handle}
-		cwd={model.current && handle?.sessions.items.find((item) => item.id === (view?.kind === "chat" ? view.sessionId : ""))?.cwd}
+		projects={model.current?.projects ?? []}
+		{layout}
+		chatCwd={model.current && handle?.sessions.items.find((item) => item.id === (view?.kind === "chat" ? view.sessionId : ""))?.cwd}
 		onopen={layout.openChat}
 	/>
 	{#if creating && handle}

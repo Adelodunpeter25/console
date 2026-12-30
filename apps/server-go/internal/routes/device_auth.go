@@ -31,7 +31,10 @@ func bearer(c fiber.Ctx) string {
 func deviceStreamPath(path string) bool {
 	return (strings.HasPrefix(path, "/api/devices/") && strings.HasSuffix(path, "/stream")) ||
 		path == "/api/computer/ws" ||
-		(strings.HasPrefix(path, "/api/sessions/") && strings.HasSuffix(path, "/browser/ws"))
+		(strings.HasPrefix(path, "/api/sessions/") && strings.HasSuffix(path, "/browser/ws")) ||
+		// A browser opening the terminal websocket cannot send the
+		// Authorization header either, so it signs the socket the same way.
+		path == "/api/terminals"
 }
 
 func browserPlayerPath(path string) bool {
