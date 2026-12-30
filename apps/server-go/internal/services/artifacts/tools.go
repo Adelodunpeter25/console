@@ -323,7 +323,7 @@ func artifactEnvelope(root, slug string, meta Meta, text string) (any, error) {
 	// The result text carries a ready markdown link to the artifact file, so
 	// the model's reply can be clickable without inventing the path.
 	path := docPath(root, slug, meta.Kind)
-	text = fmt.Sprintf("%s\n\nOpen it: [%s](%s)", text, meta.Title, path)
+	text = fmt.Sprintf("%s\nThe stored content is exactly what you sent — nothing is truncated. Do not re-create the artifact to \"fix\" it; use updateArtifact only when the content itself must change.\n\nOpen it: [%s](%s)", text, meta.Title, path)
 	env := tools.Envelope{Content: []map[string]any{{"type": "text", "text": text}}}
 	if meta.Kind != KindMarkdown {
 		env.Html = &tools.HtmlArtifact{

@@ -33,6 +33,7 @@ Artifacts are project-scoped: they live with the project, not the session, so th
   `--background`, `--foreground`, `--muted`, `--muted-foreground`, `--card`, `--card-foreground`, `--secondary`, `--border`, `--ring`, `--primary`, `--accent`, `--destructive`, `--warning`, `--success`, `--info`, `--code-background`, `--code-foreground`, `--chart-1`..`--chart-8`, `--radius`, `--font-sans`, `--font-mono`.
 - Leave `html` and `body` with no outer card border or extra side padding — the base sheet already sets background, text color, font, and an 8px gutter.
 - Prefer updating an existing artifact over creating near-duplicates; every `createArtifact` makes a new page for the user.
+- The tool result is authoritative: the stored content is exactly what you sent, in full. Never re-create or rewrite an artifact because it looks short, truncated, or like a placeholder — if it needs changes, `updateArtifact` it, and only when the user asks.
 - Never put credentials, tokens, or secrets in a page.
 
 **markdown kind**
