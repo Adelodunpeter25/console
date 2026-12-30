@@ -28,14 +28,15 @@ const ghVersionTimeout = 5 * time.Second
 // IntegrationInfo is the detector's plain-Go shape. Mirrors
 // console.v1.IntegrationStatus one-to-one; empty Version/Path mean absent.
 type IntegrationInfo struct {
-	ID          string
-	Name        string
-	Description string
-	Installed   bool
-	Version     string
-	Path        string
-	InstallURL  string
-	InstallHint string
+	ID             string
+	Name           string
+	Description    string
+	Installed      bool
+	Version        string
+	Path           string
+	InstallURL     string
+	InstallHint    string
+	InstallPercent int
 	// LatestVersion/UpdateAvailable are filled from the cached update
 	// check (see update.go); zero values until a check has succeeded.
 	LatestVersion   string
@@ -45,7 +46,7 @@ type IntegrationInfo struct {
 // ListIntegrations reports every known binary integration. gh is universal;
 // the Linux desktop row only exists where the Computer tab needs it.
 func ListIntegrations() []IntegrationInfo {
-	items := []IntegrationInfo{CheckGhCLI(), CheckAgentBrowser()}
+	items := []IntegrationInfo{CheckGhCLI(), CheckAgentBrowser(), CheckTinyASR()}
 	if runtime.GOOS == "linux" {
 		items = append(items, CheckDesktop(), CheckBrowser())
 	}

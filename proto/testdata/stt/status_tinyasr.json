@@ -1,0 +1,1 @@
+{"configured":true,"source":"stored","model":"tinyasr (en)","updatedAt":"2026-12-30T18:00:00Z","maxAudioBytes":4194304,"accounts":[{"provider":"tinyasr","source":"stored","updatedAt":"2026-12-30T18:00:00Z","active":true}],"tinyasrState":"ready","tinyasrPercent":100}

@@ -51,4 +51,16 @@ class IntegrationsFixtureTest {
         assertNull(row.version)
         assertNull(row.binary_path)
     }
+
+    @Test
+    fun decodesDownloadingFixture() {
+        val response = responseAdapter.fromJson(fixture("response_downloading.json"))!!
+        assertEquals(1, response.integrations.size)
+        val row = response.integrations[0]
+        assertEquals("tinyasr", row.id)
+        assertEquals(false, row.installed)
+        assertEquals(62, row.install_percent)
+        assertNull(row.version)
+        assertNull(row.binary_path)
+    }
 }

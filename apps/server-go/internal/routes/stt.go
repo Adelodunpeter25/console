@@ -142,6 +142,13 @@ func sttStatusToProto(status stt.Status) *consolev1.SttStatus {
 		Model:         status.Model,
 		MaxAudioBytes: uint32(status.MaxAudioBytes),
 	}
+	if status.TinyASRState != "" {
+		out.TinyasrState = proto.String(status.TinyASRState)
+		out.TinyasrPercent = proto.Uint32(uint32(status.TinyASRPercent))
+	}
+	if status.TinyASRStateErr != "" {
+		out.TinyasrError = proto.String(status.TinyASRStateErr)
+	}
 	if status.Source != "" {
 		out.Source = proto.String(status.Source)
 	}

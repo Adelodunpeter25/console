@@ -23,6 +23,7 @@ const (
 	ProviderCloudflare = "cloudflare"
 	ProviderGroq       = "groq"
 	ProviderOpenAI     = "openai"
+	ProviderTinyASR    = "tinyasr"
 
 	// CloudflareModel stays the turbo Whisper variant already used here.
 	CloudflareModel = "@cf/openai/whisper-large-v3-turbo"
@@ -32,6 +33,7 @@ const (
 	// OpenAIModel is OpenAI's recommended transcription model; the older
 	// whisper-1 / gpt-4o transcription models are deprecated.
 	OpenAIModel = "gpt-transcribe"
+	// TinyASRModel is defined in tinyasr_provider.go ("tinyasr (en)").
 	// MaxAudioBytes matches Cloudflare's audio input cap for CPU models. The
 	// HTTP route allows a little more than this so multipart overhead does not
 	// reject a payload that is itself within the limit.
@@ -44,7 +46,7 @@ const (
 var (
 	// ErrNotConfigured is returned before any network call so an unconfigured
 	// server reports the fixable problem instead of an opaque upstream 401.
-	ErrNotConfigured         = errors.New("speech-to-text is not configured; add a Cloudflare, Groq or OpenAI account")
+	ErrNotConfigured         = errors.New("speech-to-text is not configured; add a Cloudflare, Groq, OpenAI or TinyASR account")
 	ErrEmptyAccountID        = errors.New("a Cloudflare account ID is required")
 	ErrEmptyAPIKey           = errors.New("an API key is required")
 	ErrUnknownProvider       = errors.New("unknown speech-to-text provider")
@@ -94,14 +96,17 @@ type AccountStatus struct {
 // Status is what GET /api/stt/status returns. The top-level credential fields
 // describe the active account so older clients keep working.
 type Status struct {
-	Configured     bool
-	Source         string
-	AccountID      string
-	Model          string
-	UpdatedAt      time.Time
-	MaxAudioBytes  int
-	ActiveProvider string
-	Accounts       []AccountStatus
+	Configured      bool
+	Source          string
+	AccountID       string
+	Model           string
+	UpdatedAt       time.Time
+	MaxAudioBytes   int
+	ActiveProvider  string
+	Accounts        []AccountStatus
+	TinyASRState    string
+	TinyASRPercent  int
+	TinyASRStateErr string
 }
 
 // Path resolves the store file. CONSOLE_STT_CONFIG_PATH wins (tests, unusual
@@ -135,7 +140,7 @@ func Load() (Stored, error) {
 func normalize(stored Stored) Stored {
 	accounts := make([]StoredAccount, 0, len(stored.Accounts)+1)
 	for _, account := range stored.Accounts {
-		if account.Provider == ProviderCloudflare || account.Provider == ProviderGroq || account.Provider == ProviderOpenAI {
+		if account.Provider == ProviderCloudflare || account.Provider == ProviderGroq || account.Provider == ProviderOpenAI || account.Provider == ProviderTinyASR {
 			accounts = append(accounts, account)
 		}
 	}
@@ -177,6 +182,8 @@ func normalizeProvider(provider string) (string, error) {
 		return ProviderGroq, nil
 	case ProviderOpenAI:
 		return ProviderOpenAI, nil
+	case ProviderTinyASR:
+		return ProviderTinyASR, nil
 	default:
 		return "", fmt.Errorf("%w: %q", ErrUnknownProvider, provider)
 	}
@@ -188,6 +195,8 @@ func ProviderModel(provider string) string {
 		return GroqModel
 	case ProviderOpenAI:
 		return OpenAIModel
+	case ProviderTinyASR:
+		return TinyASRModel
 	}
 	return CloudflareModel
 }
@@ -201,7 +210,11 @@ func Set(provider, accountID, apiKey string) error {
 	}
 	accountID = strings.TrimSpace(accountID)
 	apiKey = strings.TrimSpace(apiKey)
-	if apiKey == "" {
+	if provider == ProviderTinyASR {
+		// No key: the account is the choice itself. Selecting TinyASR starts
+		// the model download on this server right away.
+		EnsureTinyASR(nil)
+	} else if apiKey == "" {
 		return ErrEmptyAPIKey
 	}
 	if provider == ProviderCloudflare {
@@ -211,7 +224,7 @@ func Set(provider, accountID, apiKey string) error {
 		if strings.HasPrefix(accountID, "cfat_") {
 			return ErrSwappedCredentials
 		}
-	} else {
+	} else if provider != ProviderTinyASR {
 		accountID = ""
 	}
 	stored, err := Load()
@@ -298,6 +311,19 @@ func envCredentials(provider string) (Credentials, bool) {
 }
 
 func credentialsFor(provider string, stored Stored) (Credentials, bool) {
+	if provider == ProviderTinyASR {
+		// Keyless: no env credential; the stored account (or the env opt-in)
+		// is the whole credential. Status/download state carries the rest.
+		if os.Getenv("CONSOLE_STT_PROVIDER") == ProviderTinyASR {
+			return Credentials{Provider: provider, Source: SourceEnv}, true
+		}
+		for _, account := range stored.Accounts {
+			if account.Provider == provider {
+				return Credentials{Provider: provider, Source: SourceStored}, true
+			}
+		}
+		return Credentials{}, false
+	}
 	if creds, ok := envCredentials(provider); ok {
 		return creds, true
 	}
@@ -334,7 +360,7 @@ func Resolve() (Credentials, error) {
 }
 
 func accountStatuses(stored Stored) []AccountStatus {
-	accounts := make([]AccountStatus, 0, len(stored.Accounts)+3)
+	accounts := make([]AccountStatus, 0, len(stored.Accounts)+4)
 	shadowed := map[string]bool{}
 	for _, provider := range []string{ProviderCloudflare, ProviderGroq, ProviderOpenAI} {
 		if creds, ok := envCredentials(provider); ok {
@@ -347,6 +373,9 @@ func accountStatuses(stored Stored) []AccountStatus {
 		}
 	}
 	for _, account := range stored.Accounts {
+		if account.Provider == ProviderTinyASR {
+			continue // appended separately below (keyless, with download state)
+		}
 		if shadowed[account.Provider] {
 			continue
 		}
@@ -357,6 +386,7 @@ func accountStatuses(stored Stored) []AccountStatus {
 			UpdatedAt: account.UpdatedAt,
 		})
 	}
+	appendTinyASRAccount(&accounts, stored)
 	active := activeProvider(stored.ActiveProvider, accounts)
 	for i := range accounts {
 		accounts[i].Active = accounts[i].Provider == active
@@ -365,7 +395,7 @@ func accountStatuses(stored Stored) []AccountStatus {
 }
 
 func activeProvider(preferred string, accounts []AccountStatus) string {
-	for _, provider := range []string{preferred, ProviderCloudflare, ProviderGroq, ProviderOpenAI} {
+	for _, provider := range []string{preferred, ProviderCloudflare, ProviderGroq, ProviderOpenAI, ProviderTinyASR} {
 		for _, account := range accounts {
 			if account.Provider == provider {
 				return provider
@@ -373,6 +403,27 @@ func activeProvider(preferred string, accounts []AccountStatus) string {
 		}
 	}
 	return ProviderCloudflare
+}
+
+// appendTinyASRAccount adds the keyless TinyASR account when it is stored
+// or opted into via CONSOLE_STT_PROVIDER. Its download state rides on Status.
+func appendTinyASRAccount(accounts *[]AccountStatus, stored Stored) bool {
+	for _, account := range stored.Accounts {
+		if account.Provider != ProviderTinyASR {
+			continue
+		}
+		*accounts = append(*accounts, AccountStatus{
+			Provider:  ProviderTinyASR,
+			Source:    SourceStored,
+			UpdatedAt: account.UpdatedAt,
+		})
+		return true
+	}
+	if os.Getenv("CONSOLE_STT_PROVIDER") == ProviderTinyASR {
+		*accounts = append(*accounts, AccountStatus{Provider: ProviderTinyASR, Source: SourceEnv})
+		return true
+	}
+	return false
 }
 
 // CurrentStatus reports configured providers without exposing their keys.
@@ -391,6 +442,14 @@ func CurrentStatus() (Status, error) {
 		Accounts:       accounts,
 	}
 	status.Model = ProviderModel(status.ActiveProvider)
+	dl := TinyASRDownloadStatus()
+	status.TinyASRState = dl.State
+	status.TinyASRPercent = dl.Percent
+	status.TinyASRStateErr = dl.Error
+	if (dl.State == "" || dl.State == "idle") && TinyASRInstalled() {
+		status.TinyASRState = "ready"
+		status.TinyASRPercent = 100
+	}
 	for _, account := range accounts {
 		if !account.Active {
 			continue

@@ -113,6 +113,9 @@ install: build-server
 	@bash apps/server-go/scripts/fetch-voxl-lib.sh && \
 		cp apps/server-go/third_party/voxl/libvoxl.* "$(INSTALL_DIR)/" || \
 		echo "NOTE: voxl fetch failed; Computer streaming tab may be unavailable (rerun scripts/fetch-voxl-lib.sh)." >&2
+	@bash apps/server-go/scripts/fetch-tinyasr-lib.sh && \
+		cp apps/server-go/third_party/tinyasr/libtinyasr.* "$(INSTALL_DIR)/" || \
+		echo "NOTE: tinyasr fetch failed; local speech-to-text may be unavailable (rerun scripts/fetch-tinyasr-lib.sh)." >&2
 	@was_running=0; \
 	if [ -x "$(INSTALL_DIR)/console$(EXEEXT)" ] && "$(INSTALL_DIR)/console$(EXEEXT)" status | grep -q "is running"; then \
 		was_running=1; \

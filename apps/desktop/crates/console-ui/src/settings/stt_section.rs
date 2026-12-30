@@ -26,10 +26,21 @@ use gpui::{
 };
 use std::rc::Rc;
 
+fn tinyasr_state_label(status: Option<&console_core::types::SttStatus>) -> String {
+    let Some(status) = status else { return String::new() };
+    match status.tinyasr_state.as_deref() {
+        Some("downloading") => format!("Downloading model \u{2026} {}%", status.tinyasr_percent.unwrap_or(0)),
+        Some("error") => "Model download failed \u{2014} see Integrations".to_string(),
+        Some("ready") => "Ready".to_string(),
+        _ => String::new(),
+    }
+}
+
 pub fn stt_provider_name(provider: &str) -> &'static str {
     match provider {
         "groq" => "Groq",
         "openai" => "OpenAI",
+        "tinyasr" => "TinyASR",
         _ => "Cloudflare",
     }
 }
@@ -38,7 +49,7 @@ pub fn stt_provider_name(provider: &str) -> &'static str {
 /// useful tab. All three configured falls back to Cloudflare (replacing its
 /// key through the same sheet is still allowed).
 fn next_unconfigured_provider(accounts: &[console_core::types::SttAccountStatus]) -> String {
-    for provider in ["cloudflare", "groq", "openai"] {
+    for provider in ["cloudflare", "groq", "openai", "tinyasr"] {
         if !accounts.iter().any(|account| account.provider == provider) {
             return provider.to_string();
         }
@@ -109,7 +120,7 @@ impl RenderOnce for SttSection {
                 .unwrap_or("a provider");
             format!("Active: {name} — transcribes recordings with {model}.")
         } else {
-            "Add a Cloudflare, Groq or OpenAI credential to dictate recordings into text."
+            "Add a Cloudflare, Groq, OpenAI credential, or TinyASR (free, no key — model installs from Integrations), to dictate recordings into text."
                 .to_string()
         };
 
@@ -138,6 +149,9 @@ impl RenderOnce for SttSection {
                 })
                 .when(is_active, |el| {
                     el.child(tag(&theme, "Active", theme.success))
+                })
+                .when(is_active && provider == "tinyasr", |el| {
+                    el.child(tag(&theme, tinyasr_state_label(self.status.as_ref()), theme.text_secondary))
                 })
                 .when(!is_active, |el| {
                     el.child(quiet_button(
@@ -291,12 +305,18 @@ impl RenderOnce for SttConfigModal {
                     .gap(px(8.0))
                     .child(tab("cloudflare", "Cloudflare", provider == "cloudflare"))
                     .child(tab("groq", "Groq", provider == "groq"))
-                    .child(tab("openai", "OpenAI", provider == "openai")),
+                    .child(tab("openai", "OpenAI", provider == "openai"))
+                    .child(tab("tinyasr", "TinyASR", provider == "tinyasr")),
             )
             .children((provider == "cloudflare").then(|| {
                 field("Cloudflare account ID", self.account_input.clone())
             }))
-            .child(if provider == "cloudflare" {
+            .child(if provider == "tinyasr" {
+                div()
+                    .text_size(px(11.5))
+                    .text_color(theme.text_secondary)
+                    .child("Free on this server — no API key. The English model (~32 MB) downloads to the server from Settings \u{2192} Integrations; the server falls back to your cloud provider until it is ready.")
+            } else if provider == "cloudflare" {
                 field("Cloudflare API token", self.key_input.clone())
             } else if provider == "openai" {
                 field("OpenAI API key", self.key_input.clone())

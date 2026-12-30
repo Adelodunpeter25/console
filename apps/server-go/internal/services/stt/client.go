@@ -110,9 +110,44 @@ func (c *Client) TranscribeFile(ctx context.Context, audio []byte, contentType, 
 		return transcribeOpenAI(ctx, c.http, c.openaiBaseURL, creds.APIKey, audio, filenameFor(contentType, filename))
 	case ProviderCloudflare:
 		return transcribeCloudflare(ctx, c.http, c.cloudflareBaseURL, creds.AccountID, creds.APIKey, audio, contentType)
+	case ProviderTinyASR:
+		return c.transcribeViaTinyASR(ctx, audio, contentType, filename)
 	default:
 		return "", fmt.Errorf("%w: %s", ErrUnknownProvider, creds.Provider)
 	}
+}
+
+// transcribeViaTinyASR transcribes with the on-server TinyASR model. When
+// TinyASR is chosen but not yet ready (library or model missing), dictation
+// falls back to the next configured cloud provider rather than failing;
+// only with no fallback does it report the install fix.
+func (c *Client) transcribeViaTinyASR(ctx context.Context, audio []byte, contentType, filename string) (string, error) {
+	text, err := transcribeTinyASR(ctx, audio)
+	if err == nil {
+		return text, nil
+	}
+	if !errors.Is(err, ErrTinyASRNotReady) {
+		return "", err
+	}
+	stored, lerr := Load()
+	if lerr != nil {
+		return "", err
+	}
+	for _, provider := range []string{ProviderCloudflare, ProviderGroq, ProviderOpenAI} {
+		creds, ok := credentialsFor(provider, stored)
+		if !ok {
+			continue
+		}
+		switch provider {
+		case ProviderGroq:
+			return transcribeGroq(ctx, c.http, c.groqBaseURL, creds.APIKey, audio, contentType, filename)
+		case ProviderOpenAI:
+			return transcribeOpenAI(ctx, c.http, c.openaiBaseURL, creds.APIKey, audio, filenameFor(contentType, filename))
+		default:
+			return transcribeCloudflare(ctx, c.http, c.cloudflareBaseURL, creds.AccountID, creds.APIKey, audio, contentType)
+		}
+	}
+	return "", err
 }
 
 func transcribeCloudflare(ctx context.Context, client *http.Client, baseURL, accountID, apiKey string, audio []byte, contentType string) (string, error) {

@@ -1,0 +1,1 @@
+{"integrations":[{"id":"tinyasr","name":"TinyASR","description":"Free speech-to-text on this server (English). No API key; transcribes dictation locally instead of a paid cloud Whisper.","installed":false,"installUrl":"https://huggingface.co/TelegramMessenger/TinyASR","installHint":"Install downloads the English model to this server.","installPercent":62}]}

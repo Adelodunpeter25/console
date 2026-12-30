@@ -56,8 +56,11 @@ type IntegrationStatus struct {
 	// is only ever true together with a latest_version greater than version.
 	LatestVersion   *string `protobuf:"bytes,9,opt,name=latest_version,json=latestVersion,proto3,oneof" json:"latest_version,omitempty"`
 	UpdateAvailable *bool   `protobuf:"varint,10,opt,name=update_available,json=updateAvailable,proto3,oneof" json:"update_available,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// Download progress for integrations installed by downloading files to
+	// this server (TinyASR model). Optional: absent when not downloading.
+	InstallPercent *uint32 `protobuf:"varint,11,opt,name=install_percent,json=installPercent,proto3,oneof" json:"install_percent,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *IntegrationStatus) Reset() {
@@ -160,6 +163,13 @@ func (x *IntegrationStatus) GetUpdateAvailable() bool {
 	return false
 }
 
+func (x *IntegrationStatus) GetInstallPercent() uint32 {
+	if x != nil && x.InstallPercent != nil {
+		return *x.InstallPercent
+	}
+	return 0
+}
+
 type IntegrationsResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Integrations  []*IntegrationStatus   `protobuf:"bytes,1,rep,name=integrations,proto3" json:"integrations,omitempty"`
@@ -209,7 +219,7 @@ var File_console_v1_integrations_proto protoreflect.FileDescriptor
 const file_console_v1_integrations_proto_rawDesc = "" +
 	"\n" +
 	"\x1dconsole/v1/integrations.proto\x12\n" +
-	"console.v1\"\xb3\x03\n" +
+	"console.v1\"\xf5\x03\n" +
 	"\x11IntegrationStatus\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12 \n" +
@@ -223,14 +233,16 @@ const file_console_v1_integrations_proto_rawDesc = "" +
 	"\finstall_hint\x18\b \x01(\tR\vinstallHint\x12*\n" +
 	"\x0elatest_version\x18\t \x01(\tH\x03R\rlatestVersion\x88\x01\x01\x12.\n" +
 	"\x10update_available\x18\n" +
-	" \x01(\bH\x04R\x0fupdateAvailable\x88\x01\x01B\f\n" +
+	" \x01(\bH\x04R\x0fupdateAvailable\x88\x01\x01\x12,\n" +
+	"\x0finstall_percent\x18\v \x01(\rH\x05R\x0einstallPercent\x88\x01\x01B\f\n" +
 	"\n" +
 	"_installedB\n" +
 	"\n" +
 	"\b_versionB\x0e\n" +
 	"\f_binary_pathB\x11\n" +
 	"\x0f_latest_versionB\x13\n" +
-	"\x11_update_available\"Y\n" +
+	"\x11_update_availableB\x12\n" +
+	"\x10_install_percent\"Y\n" +
 	"\x14IntegrationsResponse\x12A\n" +
 	"\fintegrations\x18\x01 \x03(\v2\x1d.console.v1.IntegrationStatusR\fintegrationsBUZSgithub.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1;consolev1b\x06proto3"
 

@@ -38,6 +38,9 @@ message IntegrationStatus {
   // is only ever true together with a latest_version greater than version.
   optional string latest_version = 9;
   optional bool update_available = 10;
+  // Download progress for integrations installed by downloading files to
+  // this server (TinyASR model). Optional: absent when not downloading.
+  optional uint32 install_percent = 11;
 }
 
 message IntegrationsResponse {

@@ -102,6 +102,9 @@ type upgradeTarget struct {
 	// libvoxl is dlopened at runtime (best-effort). Empty on Windows, which has no build.
 	voxlPath  string
 	voxlAsset string
+	// libtinyasr is dlopened at runtime (best-effort). Empty on Windows, which has no build yet.
+	tinyasrPath  string
+	tinyasrAsset string
 	// boxPath is the tiny Landlock box-exec helper (Linux only; empty elsewhere, where confinement needs no re-exec). Best-effort: without it the server re-execs itself per boxed command.
 	boxPath  string
 	boxAsset string
@@ -164,6 +167,13 @@ func resolveUpgradeTarget() (upgradeTarget, error) {
 	case "macos":
 		voxlAsset, voxlFile = "libvoxl-"+suffix+".dylib", "libvoxl.dylib"
 	}
+	tinyasrAsset, tinyasrFile := "", ""
+	switch osName {
+	case "linux":
+		tinyasrAsset, tinyasrFile = "libtinyasr-"+suffix+".so", "libtinyasr.so"
+	case "macos":
+		tinyasrAsset, tinyasrFile = "libtinyasr-"+suffix+".dylib", "libtinyasr.dylib"
+	}
 	boxAsset, boxFile := "", ""
 	if osName == "linux" {
 		boxAsset, boxFile = "console-box-exec-"+suffix, "console-box-exec"
@@ -182,6 +192,13 @@ func resolveUpgradeTarget() (upgradeTarget, error) {
 		return filepath.Join(dir, voxlFile)
 	}
 
+	tinyasrAt := func(dir string) string {
+		if tinyasrFile == "" {
+			return ""
+		}
+		return filepath.Join(dir, tinyasrFile)
+	}
+
 	// A Go binary is always compiled, so the binary swaps itself in place —
 	// unless running under `go run` (temp exe), where we target the install
 	// dir (overridable via CONSOLE_INSTALL_DIR).
@@ -192,6 +209,7 @@ func resolveUpgradeTarget() (upgradeTarget, error) {
 			libPath: filepath.Join(dir, libFile), libAsset: libAsset,
 			cuaPath: filepath.Join(dir, cuaFile), cuaAsset: cuaAsset,
 			voxlPath: voxlAt(dir), voxlAsset: voxlAsset,
+			tinyasrPath: tinyasrAt(dir), tinyasrAsset: tinyasrAsset,
 			boxPath: boxAt(dir), boxAsset: boxAsset,
 		}, nil
 	}
@@ -215,6 +233,7 @@ func resolveUpgradeTarget() (upgradeTarget, error) {
 		libPath: filepath.Join(prefix, libFile), libAsset: libAsset,
 		cuaPath: filepath.Join(prefix, cuaFile), cuaAsset: cuaAsset,
 		voxlPath: voxlAt(prefix), voxlAsset: voxlAsset,
+		tinyasrPath: tinyasrAt(prefix), tinyasrAsset: tinyasrAsset,
 		boxPath: boxAt(prefix), boxAsset: boxAsset,
 	}, nil
 }
@@ -294,6 +313,9 @@ func (t upgradeTarget) assets() []asset {
 	}
 	if t.voxlPath != "" {
 		list = append(list, asset{t.voxlAsset, t.voxlPath, 0o644, false, "Computer tab may be unavailable"})
+	}
+	if t.tinyasrPath != "" {
+		list = append(list, asset{t.tinyasrAsset, t.tinyasrPath, 0o644, false, "local speech-to-text will be unavailable"})
 	}
 	if t.boxPath != "" {
 		list = append(list, asset{t.boxAsset, t.boxPath, 0o755, false, "boxed commands will be slower"})
