@@ -1,29 +1,20 @@
 package browser
 
+// Agent Browser page reading: content, query, extract, scroll, snapshot,
+// locate, waits, history, markdown read, and snapshot diff. Mirrors the old
+// driver op semantics (same result text/shape) so the kernel sees no change.
+
 import (
 	"context"
 	"fmt"
-	"strings"
-	"time"
-
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/tools"
 	"github.com/MoeForge/moego/json"
 	"github.com/chromedp/chromedp"
+	"strconv"
+	"strings"
+	"time"
 )
 
-// The remaining page actions over Agent Browser (the required engine).
-// Each mirrors the old driver op semantics (same result text/shape) so the
-// kernel sees no change. All run through abEval, which binds the session
-// to this tab's CDP target first.
-
-func capResult(s string) string {
-	if len(s) > 30000 {
-		return strings.ToValidUTF8(s[:30000], "") + "\n...[truncated: " + fmt.Sprint(len(s)) + " chars total]"
-	}
-	return s
-}
-
-// abGetContent mirrors the driver's content op: whole-page innerText, or the
-// first 20 matches' text for a selector.
 func (m *Manager) abGetContent(ctx context.Context, e *tabEntry, selector string) (string, error) {
 	lit, _ := json.Marshal(selector)
 	script := fmt.Sprintf(`(() => {
@@ -45,6 +36,7 @@ func (m *Manager) abGetContent(ctx context.Context, e *tabEntry, selector string
 
 // abQuery mirrors the driver's query op: up to 30 visible matches as
 // {selector, count, items}, or the driver's plain no-match text.
+
 func (m *Manager) abQuery(ctx context.Context, e *tabEntry, selector string) (string, error) {
 	lit, _ := json.Marshal(selector)
 	script := fmt.Sprintf(`(() => {
@@ -349,3 +341,299 @@ func (m *Manager) abScroll(ctx context.Context, e *tabEntry, specText string) (s
 	}
 	return capResult(val), nil
 }
+
+func (m *Manager) abSnapshotFull(ctx context.Context, e *tabEntry, req tools.BrowserActionRequest) (string, error) {
+	if err := m.abEnsureBound(ctx, e); err != nil {
+		return "", err
+	}
+	args := []string{"snapshot", "-i", "-c"}
+	if req.URLs {
+		args = append(args, "-u")
+	}
+	if req.Depth > 0 {
+		args = append(args, "-d", strconv.Itoa(req.Depth))
+	}
+	if req.Selector != "" {
+		args = append(args, "--selector", req.Selector)
+	}
+	if req.Delta {
+		args = append(args, "--delta")
+		if req.Full {
+			args = append(args, "--full")
+		}
+	}
+	return m.abRun(ctx, e, args...)
+}
+
+func (m *Manager) abGetBox(ctx context.Context, e *tabEntry, target string) (float64, float64, float64, float64, error) {
+	out, err := m.abDo(ctx, e, "get", "box", target)
+	if err != nil {
+		return 0, 0, 0, 0, err
+	}
+	vals := map[string]float64{}
+	for _, line := range strings.Split(out, "\n") {
+		f := strings.Fields(line)
+		if len(f) == 2 {
+			if v, e2 := strconv.ParseFloat(f[1], 64); e2 == nil {
+				vals[strings.TrimSuffix(f[0], ":")] = v
+			}
+		}
+	}
+	if _, ok := vals["width"]; !ok {
+		return 0, 0, 0, 0, fmt.Errorf("could not read the element box from agent-browser")
+	}
+	return vals["x"], vals["y"], vals["width"], vals["height"], nil
+}
+
+// stampedTarget resolves a semantic locator (text=/role=) to a concrete CSS
+// selector by stamping the match: the element gets a data-console-target
+// attribute, so native AB commands (get box, select, click) can address it.
+// The stamp is cleared after use. Read-only geometry comes back in the same
+// eval for drag/rightClick points.
+
+func (m *Manager) stampedTarget(ctx context.Context, e *tabEntry, selector string) (target string, cx, cy float64, found bool, err error) {
+	var script string
+	if strings.HasPrefix(selector, "text=") {
+		want := strings.TrimPrefix(selector, "text=")
+		lit, _ := json.Marshal(want)
+		script = "(() => { const want = " + string(lit) + "; const els = Array.from(document.querySelectorAll('body *')); const el = els.find(x => (x.innerText||'').trim() === want) || els.find(x => (x.innerText||'').includes(want)); if (!el) return ''; el.setAttribute('data-console-target','1'); const r = el.getBoundingClientRect(); return JSON.stringify({x:r.x+r.width/2,y:r.y+r.height/2}); })()"
+	} else if role, name, ok := parseRoleLocator(selector); ok {
+		rlit, _ := json.Marshal(role)
+		nlit, _ := json.Marshal(name)
+		script = "(() => { const role = " + string(rlit) + "; const name = " + string(nlit) + "; const els = Array.from(document.querySelectorAll('*')); const hit = els.find(x => { const r = (x.getAttribute && x.getAttribute('role')) || x.tagName.toLowerCase(); const n = (x.getAttribute && (x.getAttribute('aria-label') || '' )) || x.innerText || ''; return r === role && (!name || String(n).trim().includes(name)); }); if (!hit) return ''; hit.setAttribute('data-console-target','1'); const r = hit.getBoundingClientRect(); return JSON.stringify({x:r.x+r.width/2,y:r.y+r.height/2}); })()"
+	} else {
+		return abTarget("", selector), 0, 0, true, nil
+	}
+	out, err := m.abEval(ctx, e, script)
+	if err != nil {
+		return "", 0, 0, false, err
+	}
+	out = strings.TrimSpace(out)
+	if out == "" {
+		return "", 0, 0, false, nil
+	}
+	var pt struct {
+		X float64 `json:"x"`
+		Y float64 `json:"y"`
+	}
+	if err := json.Unmarshal([]byte(out), &pt); err != nil {
+		return "", 0, 0, false, err
+	}
+	return "[data-console-target='1']", pt.X, pt.Y, true, nil
+}
+
+func (m *Manager) clearStamp(ctx context.Context, e *tabEntry) {
+	_, _ = m.abEval(ctx, e, "document.querySelectorAll('[data-console-target]').forEach(x => x.removeAttribute('data-console-target'))")
+}
+
+// pointOf returns the viewport center of a ref/selector target, or the
+// given pixels when both are set.
+
+func (m *Manager) pointOf(ctx context.Context, e *tabEntry, ref, selector string, x, y *float64) (float64, float64, error) {
+	if x != nil && y != nil {
+		return *x, *y, nil
+	}
+	if ref != "" || !strings.HasPrefix(selector, "text=") && !strings.HasPrefix(selector, "role=") {
+		bx, by, bw, bh, err := m.abGetBox(ctx, e, abTarget(ref, selector))
+		if err != nil {
+			return 0, 0, err
+		}
+		return bx + bw/2, by + bh/2, nil
+	}
+	target, cx, cy, found, err := m.stampedTarget(ctx, e, selector)
+	defer m.clearStamp(ctx, e)
+	_ = target
+	if err != nil {
+		return 0, 0, err
+	}
+	if !found {
+		return 0, 0, fmt.Errorf("no element matches %s", selector)
+	}
+	return cx, cy, nil
+}
+
+func (m *Manager) abWaitFor(ctx context.Context, e *tabEntry, req tools.BrowserActionRequest) (tools.BrowserActionResult, error) {
+	if err := m.abEnsureBound(ctx, e); err != nil {
+		return abFailResult(e, err), nil
+	}
+	timeoutMs := req.TimeoutMs
+	if timeoutMs <= 0 {
+		timeoutMs = defaultWaitTimeoutMs
+	}
+	if timeoutMs > maxWaitTimeoutMs {
+		timeoutMs = maxWaitTimeoutMs
+	}
+	timeoutArg := strconv.Itoa(timeoutMs)
+	deadline := time.Now().Add(time.Duration(timeoutMs) * time.Millisecond)
+	netSince := int64(0)
+	if e.debug != nil {
+		netSince, _ = e.debug.seqs()
+	}
+	fail := func(msg string) tools.BrowserActionResult {
+		url, title := m.refreshTabMeta(e)
+		return tools.BrowserActionResult{Error: msg + "\n" + formatTabHeader(e.id, title, url)}
+	}
+	waitOK := func(args ...string) bool {
+		_, err := m.abRun(ctx, e, args...)
+		return err == nil
+	}
+	okAll := true
+	if req.Selector != "" {
+		if !waitOK("wait", req.Selector, "--timeout", timeoutArg) {
+			okAll = false
+		}
+	}
+	if okAll && req.Text != "" {
+		if !waitOK("wait", "--text", req.Text, "--timeout", timeoutArg) {
+			okAll = false
+		}
+	}
+	if okAll && req.URLContains != "" {
+		pattern := req.URLContains
+		if !strings.Contains(pattern, "*") {
+			pattern = "*" + pattern + "*"
+		}
+		if !waitOK("wait", "--url", pattern, "--timeout", timeoutArg) {
+			okAll = false
+		}
+	}
+	if okAll && req.WaitNetworkIdle {
+		if !waitOK("wait", "--load", "networkidle", "--timeout", timeoutArg) {
+			okAll = false
+		}
+	}
+	if okAll && req.WaitResponse != "" {
+		found := false
+		if e.debug != nil {
+			for time.Now().Before(deadline) && !found {
+				if _, ok := e.debug.responseSince(netSince, strings.TrimSpace(req.WaitResponse)); ok {
+					found = true
+				}
+				time.Sleep(150 * time.Millisecond)
+			}
+		}
+		if !found {
+			okAll = false
+		}
+	}
+	if okAll && req.WaitStable {
+		if !m.waitStable(ctx, e, deadline) {
+			okAll = false
+		}
+	}
+	if !okAll {
+		msg := fmt.Sprintf("Timed out after %dms waiting for the condition", timeoutMs)
+		if e.debug != nil && req.WaitNetworkIdle {
+			if pend := e.debug.inflightSnapshot(""); len(pend) > 0 {
+				msg += "\nStill loading: " + pendingSummary(pend)
+			}
+		}
+		return fail(msg), nil
+	}
+	url, title := m.refreshTabMeta(e)
+	return tools.BrowserActionResult{Result: fmt.Sprintf("Condition met\n%s", formatTabHeader(e.id, title, url))}, nil
+}
+
+func (m *Manager) waitStable(ctx context.Context, e *tabEntry, deadline time.Time) bool {
+	lastSig, lastChange := "", time.Now()
+	for time.Now().Before(deadline) {
+		sig, err := m.abEval(ctx, e, domSigJS)
+		if err == nil {
+			if sig != lastSig {
+				lastSig, lastChange = sig, time.Now()
+			}
+			if time.Since(lastChange) >= 500*time.Millisecond {
+				return true
+			}
+		}
+		time.Sleep(150 * time.Millisecond)
+	}
+	return false
+}
+
+func (m *Manager) abHistory(ctx context.Context, e *tabEntry, verb string) (tools.BrowserActionResult, error) {
+	out, err := m.abDo(ctx, e, verb)
+	if err != nil {
+		return abFailResult(e, err), nil
+	}
+	url, title := m.refreshTabMeta(e)
+	body := strings.TrimSpace(out)
+	if body == "" {
+		body = verb + " done."
+	}
+	return tools.BrowserActionResult{Result: formatTabHeader(e.id, title, url) + "\n\n" + body}, nil
+}
+
+func (m *Manager) abDiff(ctx context.Context, e *tabEntry) (tools.BrowserActionResult, error) {
+	out, err := m.abDo(ctx, e, "diff", "snapshot")
+	if err != nil {
+		return abFailResult(e, err), nil
+	}
+	url, title := m.refreshTabMeta(e)
+	return tools.BrowserActionResult{Result: formatTabHeader(e.id, title, url) + "\n\n" + capResult(out)}, nil
+}
+
+// abRead reads the rendered page as markdown (or an outline/filtered view).
+// Selector carries the mode: "outline" or a filter substring.
+
+func (m *Manager) abRead(ctx context.Context, e *tabEntry, req tools.BrowserActionRequest) (tools.BrowserActionResult, error) {
+	args := []string{"read"}
+	if req.Selector == "outline" {
+		args = append(args, "--outline")
+	} else if strings.TrimSpace(req.Selector) != "" {
+		args = append(args, "--filter", req.Selector)
+	}
+	out, err := m.abDo(ctx, e, args...)
+	if err != nil {
+		return abFailResult(e, err), nil
+	}
+	return tools.BrowserActionResult{Result: capResult(out)}, nil
+}
+
+func (m *Manager) abLocate(ctx context.Context, e *tabEntry, req tools.BrowserActionRequest) (tools.BrowserActionResult, error) {
+	selector := strings.TrimSpace(req.Selector)
+	ref := strings.TrimSpace(req.Ref)
+	if ref == "" && selector == "" {
+		return tools.BrowserActionResult{Error: "[tab " + e.id + "] locate needs a selector or ref"}, nil
+	}
+	target := abTarget(ref, selector)
+	var bx, by, bw, bh float64
+	var boxErr error
+	if ref == "" && (strings.HasPrefix(selector, "text=") || strings.HasPrefix(selector, "role=")) {
+		stamped, cx, cy, found, err := m.stampedTarget(ctx, e, selector)
+		defer m.clearStamp(ctx, e)
+		if err != nil {
+			return abFailResult(e, err), nil
+		}
+		if !found {
+			return tools.BrowserActionResult{Error: fmt.Sprintf("[tab %s] No visible match for selector: %s", e.id, selector)}, nil
+		}
+		bx, by, bw, bh, boxErr = cx, cy, 0, 0, nil
+		_ = stamped
+	} else {
+		bx, by, bw, bh, boxErr = m.abGetBox(ctx, e, target)
+	}
+	label := target
+	disabled := false
+	if boxErr == nil {
+		if d, lerr := m.elementDisabled(ctx, e, target, selector); lerr == nil {
+			disabled = d
+		}
+	}
+	rect := map[string]any{"x": bx, "y": by, "width": bw, "height": bh}
+	payload := map[string]any{"label": label, "disabled": disabled, "rect": rect}
+	raw, _ := json.Marshal(payload)
+	return tools.BrowserActionResult{Result: string(raw)}, nil
+}
+
+func (m *Manager) elementDisabled(ctx context.Context, e *tabEntry, target, selector string) (bool, error) {
+	lit, _ := json.Marshal(target)
+	script := "(() => { const el = document.querySelector(" + string(lit) + "); if (!el) return false; return !!(el.disabled || el.getAttribute('aria-disabled') === 'true'); })()"
+	out, err := m.abEval(ctx, e, script)
+	if err != nil {
+		return false, err
+	}
+	return strings.TrimSpace(out) == "true", nil
+}
+
+// pendingSummary names up to a few in-flight requests for a timeout message.
