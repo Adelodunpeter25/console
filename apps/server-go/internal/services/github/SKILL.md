@@ -44,6 +44,9 @@ Read methods: `pr.list`, `pr.read`, `pr.comments`, `pr.threads`,
 - `pr.create` makes a draft by default and returns the same detail as
   `pr.read`, so draft state is visible immediately. Never merge immediately
   after creating; get review first and mark it ready with `pr.ready`.
+- In a linked worktree (the workstation block says so), use that
+  worktree's branch as `head`: push it, then create the PR from it.
+  Never make a new branch for the PR unless the user asks.
 - `pr.link({number})` attaches a PR you did not create to this session; do
   it whenever you are handed a PR to follow or babysit. The session then
   wakes on merge or close, requested changes, failing checks and new

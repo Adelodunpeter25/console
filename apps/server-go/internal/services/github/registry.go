@@ -63,7 +63,7 @@ func githubCatalog() []methodDef {
 		{name: "pr.create", description: "Open a pull request; it starts as a draft unless draft is false. Returns the same detail as pr.read.", requiresFullAccess: true, args: prTarget(false, map[string]ArgSpec{
 			"project_id": str(false, "project whose repository to use"),
 			"title":      str(true, "pull request title"),
-			"head":       str(true, "head branch"),
+			"head":       str(true, "head branch; in a linked worktree use the worktree branch — push it first, do not create a new branch"),
 			"base":       str(true, "base branch"),
 			"body":       str(false, "description"),
 			"draft":      boolean(false, "defaults to true"),

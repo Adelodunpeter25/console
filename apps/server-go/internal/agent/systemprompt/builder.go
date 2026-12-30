@@ -209,6 +209,17 @@ func renderWorkstation(env EnvironmentInfo) string {
 			fmt.Sprintf("Box: this session runs inside an isolated copy of the project at %s.", env.BoxPath),
 			"Box rules: writes outside the box are blocked and the original project folder is never modified — you are free to experiment, install, delete, and break things. Temp files and package caches are redirected inside the box automatically. Run console.box.status() for more details about the box.")
 	}
+	if env.WorktreePath != "" {
+		if env.WorktreeBranch != "" {
+			lines = append(lines,
+				fmt.Sprintf("Worktree: this session runs in a linked git worktree at %s, on branch %s.", env.WorktreePath, env.WorktreeBranch),
+				fmt.Sprintf("Worktree rules: stay on branch %s — commit, push, and open pull requests from it. Do not create a new branch (git checkout -b / git switch -c) unless the user explicitly asks.", env.WorktreeBranch))
+		} else {
+			lines = append(lines,
+				fmt.Sprintf("Worktree: this session runs in a linked git worktree at %s, at a detached HEAD.", env.WorktreePath),
+				"Worktree rules: do not create a new branch unless the user explicitly asks; if one is needed to push or open a pull request, ask the user first.")
+		}
+	}
 
 	out := []string{"# Workstation", "<workstation>"}
 	for _, l := range lines {
