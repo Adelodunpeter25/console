@@ -67,6 +67,9 @@ func (m movableChats) Release(chat string) { session.ReleaseMove(chat) }
 
 // runningIn says what in the chat has to end before it can move, or "".
 func (s *Service) runningIn(sessionID string) string {
+	if header, err := s.sessions.Header(sessionID); err == nil && header != nil && header.Temporary {
+		return "This is a temporary session, which stays on its server."
+	}
 	if s.IsActive(sessionID) {
 		return "The chat is working. Stop it or wait until it is done."
 	}

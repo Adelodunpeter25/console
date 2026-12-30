@@ -59,8 +59,9 @@ func (r *Runtime) authorityElsewhere() (string, error) {
 	return r.ceilingOrDefault(), nil
 }
 
-// createElsewhere starts a session on another server. level is how deep it is.
-func (r *Runtime) createElsewhere(ctx context.Context, server string, level int, args map[string]any) (*jskernel.Result, error) {
+// createElsewhere starts a session on another server. level is how deep it is,
+// and autoSettle the days after which it settles there.
+func (r *Runtime) createElsewhere(ctx context.Context, server string, level, autoSettle int, args map[string]any) (*jskernel.Result, error) {
 	if r.servers == nil || r.sessionID == "" {
 		return nil, errors.New("other servers are not available here")
 	}
@@ -95,7 +96,7 @@ func (r *Runtime) createElsewhere(ctx context.Context, server string, level int,
 		}
 		return nil, errors.New("plan mode is read-only, so no session is started on another server. Call await requestFullAccess('short reason') if the user asked you to do the work")
 	}
-	req := remote.SessionRequest{Chat: r.sessionID, Large: large, Level: level}
+	req := remote.SessionRequest{Chat: r.sessionID, Large: large, Level: level, AutoSettleDays: autoSettle}
 	req.Model, _ = args["model"].(string)
 	req.Provider, _ = args["provider"].(string)
 	req.Thinking, _ = args["thinking_level"].(string)

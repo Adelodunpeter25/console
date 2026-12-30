@@ -222,11 +222,12 @@ func (t *subagentTool) ExecuteCall(ctx context.Context, call tools.ToolCall) (an
 // foreground-to-background promotion.
 const subagentForegroundTimeout = 2 * time.Minute
 
-// subagentMaxTurns bounds a nested run's tool turns. A hit returns the findings
+// SubagentMaxTurns bounds a nested run's tool turns. A hit returns the findings
 // so far instead of an error or an unbounded run.
-const subagentMaxTurns = 150
+const SubagentMaxTurns = 150
 
-const subagentReportFormat = `When the task is done, report compactly in these lines:
+// SubagentReportFormat is how a subagent's or a temporary session's report looks.
+const SubagentReportFormat = `When the task is done, report compactly in these lines:
 Answer: <direct answer>
 Evidence: <file:line or URL for each key claim>
 Changes: <files changed, or none>
@@ -386,7 +387,7 @@ func (c *SubagentContext) run(ctx context.Context, job *subagentJob) (any, error
 		}
 	}
 	agent := New(c.Provider, executor, nil)
-	agent.SystemPrompt = fmt.Sprintf("You are a specialized subagent (%s).\n%s\n%s", job.Role, c.SystemPrompt, subagentReportFormat)
+	agent.SystemPrompt = fmt.Sprintf("You are a specialized subagent (%s).\n%s\n%s", job.Role, c.SystemPrompt, SubagentReportFormat)
 	agent.Setup = c.Setup
 	// An explicit per-call model overrides the parent run's; the provider
 	// stays the parent's, so the request rides the same credential.
@@ -461,7 +462,7 @@ func (c *SubagentContext) run(ctx context.Context, job *subagentJob) (any, error
 					Args: callArgs[event.Result.ToolCallID], Status: status, Error: errText,
 				})
 				turnIndex++
-				if turnIndex >= subagentMaxTurns {
+				if turnIndex >= SubagentMaxTurns {
 					job.Partial = true
 					stop()
 				}
@@ -473,7 +474,7 @@ func (c *SubagentContext) run(ctx context.Context, job *subagentJob) (any, error
 		final = "Subagent finished with no text output."
 	}
 	if job.Partial {
-		final = fmt.Sprintf("PARTIAL (turn cap %d reached):\n%s", subagentMaxTurns, final)
+		final = fmt.Sprintf("PARTIAL (turn cap %d reached):\n%s", SubagentMaxTurns, final)
 	}
 	emit(EventSubagentEnd, SubagentEndInfo{SubagentID: job.ID, Status: "completed", Summary: final, TotalTurns: totalTurns})
 	return textResult(fmt.Sprintf("Subagent [%s] Completed Task:\n%s", job.Name, final)), nil

@@ -205,6 +205,8 @@ type SessionRequest struct {
 	Large bool
 	// Level is how many sessions deep the new one is, itself included.
 	Level int
+	// AutoSettleDays settles it there after that many days without activity.
+	AutoSettleDays int
 }
 
 // AwaySession is a session on another server as the agent sees it.
@@ -242,7 +244,7 @@ func (s *Service) StartSession(ctx context.Context, server string, req SessionRe
 	if !options.ModelAvailable {
 		return nil, refusedf("%s is not signed in to %s, or does not have %s. Pass a provider and model that it has: %s", name, req.Provider, req.Model, options.names())
 	}
-	in := sessionStart{Prompt: req.Prompt, Mode: req.Mode, Thinking: req.Thinking, Inherited: req.Inherited, Level: req.Level,
+	in := sessionStart{Prompt: req.Prompt, Mode: req.Mode, Thinking: req.Thinking, Inherited: req.Inherited, Level: req.Level, AutoSettleDays: req.AutoSettleDays,
 		arriving: arriving{From: req.Chat, Provider: req.Provider, Model: req.Model}}
 	in.Prompt.ID, in.Prompt.Mode = randomID(), req.Mode
 	defer func() {

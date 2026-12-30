@@ -178,6 +178,9 @@ func (r *Runtime) sessionsFork(_ context.Context, args map[string]any) (*jskerne
 	if err != nil {
 		return nil, err
 	}
+	if caller, err := r.sessions.Header(r.sessionID); err == nil && caller != nil && caller.Temporary {
+		return nil, fmt.Errorf("a temporary session cannot start or copy sessions")
+	}
 	header, err := r.sessions.Fork(id, messageID)
 	if err != nil {
 		return nil, err

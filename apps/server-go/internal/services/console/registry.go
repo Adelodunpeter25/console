@@ -212,6 +212,7 @@ func catalogWith(servers, conductor bool) []methodDef {
 		}, handler: (*Runtime).savedPromptsDelete},
 	}
 	if conductor {
+		withFamilyOptions(primaries)
 		primaries = append(primaries,
 			methodDef{name: "session.children", description: "List the sessions this one started and the ones those started: state (running, waiting for the user, finished, failed, stopped, interrupted, idle), branch, last report and tokens, and server for one on another server. Reports arrive by themselves, so never poll this.", handler: (*Runtime).sessionsChildren},
 		)

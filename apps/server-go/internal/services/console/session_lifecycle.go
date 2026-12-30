@@ -2,6 +2,7 @@ package console
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"github.com/MoeForge/moego/json"
 
@@ -137,16 +138,33 @@ func (r *Runtime) sessionsCreate(ctx context.Context, args map[string]any) (*jsk
 			return nil, err
 		}
 	}
+	if callingHeader != nil && callingHeader.Temporary {
+		return nil, errors.New("no session was started: a temporary session cannot start one; say in your final reply what still needs a session")
+	}
 	if callingHeader != nil && session.ConductorEnabled() {
 		if level >= maxLevel {
 			return nil, fmt.Errorf("no session was started: sessions can be three levels deep, and this one is already on the third; use spawnContext for a helper, or say in your final reply what still needs a session")
 		}
 		parentID = &callingHeader.ID
 	}
+	temporary, err := optionalBool(args, "temporary", false)
+	if err != nil {
+		return nil, err
+	}
+	autoSettle, err := autoSettleDays(args)
+	if err != nil {
+		return nil, err
+	}
+	if (temporary || autoSettle > 0) && parentID == nil {
+		return nil, errors.New("temporary and auto_settle_days only work while the Conductor experiment is on")
+	}
+	if temporary {
+		return r.createTemporary(ctx, callingHeader, args)
+	}
 	if server, err := optionalString(args, "server"); err != nil {
 		return nil, err
 	} else if server != "" && server != tools.LocalServer {
-		return r.createElsewhere(ctx, server, level+1, args)
+		return r.createElsewhere(ctx, server, level+1, autoSettle, args)
 	}
 
 	// When model is omitted, inherit the calling session's model, provider,
@@ -251,7 +269,7 @@ func (r *Runtime) sessionsCreate(ctx context.Context, args map[string]any) (*jsk
 	if launchWorktree {
 		createSpec = nil
 	}
-	header, err := r.sessions.Create(types.CreateSessionOptions{Title: "", Cwd: cwd, ProjectID: projectPtr, ModelID: model, Provider: provider, ApprovalMode: approval, ThinkingLevel: thinkingPtr, Worktree: createSpec, ResolvedWorktree: sharedWorktree, ParentSessionID: parentID})
+	header, err := r.sessions.Create(types.CreateSessionOptions{Title: "", Cwd: cwd, ProjectID: projectPtr, ModelID: model, Provider: provider, ApprovalMode: approval, ThinkingLevel: thinkingPtr, Worktree: createSpec, ResolvedWorktree: sharedWorktree, ParentSessionID: parentID, AutoSettleDays: autoSettle})
 	if err != nil {
 		return nil, err
 	}
@@ -328,6 +346,12 @@ func (r *Runtime) sessionsDelete(_ context.Context, args map[string]any) (*jsker
 	// Nobody can answer its question any more.
 	if run, err := r.sessions.WaitingChildRun(id); err == nil && run != nil {
 		_ = r.sessions.EndChildRun(run.RunID, session.ChildStopped, "It was deleted while it waited for the user's answer.")
+	}
+	// Its temporary sessions go with it, once they have stopped.
+	if ids, err := r.sessions.TemporaryChildren(id); err == nil && r.abort != nil {
+		for _, child := range ids {
+			r.abort(child)
+		}
 	}
 	return &jskernel.Result{StructuredContent: json.RawMessage(`{"deleted":true}`)}, nil
 }

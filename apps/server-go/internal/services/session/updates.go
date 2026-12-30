@@ -60,6 +60,36 @@ func (s *Service) ExpiredSettledSessions(cutoffMillis int64) ([]string, error) {
 	return ids, rows.Err()
 }
 
+// OverdueSessions lists the chats that settle by themselves now, oldest first:
+// no activity for as long as they were given, and not pinned, snoozed, waiting
+// for the user, or waiting for a session they started. Taking a chat back from
+// settled, snoozed or pinned starts its time again.
+func (s *Service) OverdueSessions() ([]string, error) {
+	rows, err := s.manager.Global().Query(`
+		SELECT id FROM sessions
+		WHERE auto_settle_days IS NOT NULL AND settled_at IS NULL AND deleted_at IS NULL
+			AND pinned_at IS NULL AND moved_to IS NULL AND temporary = 0
+			AND MAX(updated_at, COALESCE(auto_settle_from, 0), COALESCE(snoozed_until, 0)) <= ? - auto_settle_days * 86400000
+			AND NOT EXISTS (
+				SELECT 1 FROM session_child_runs r
+				WHERE r.child_session_id = sessions.id AND r.state = ?
+					OR r.parent_session_id = sessions.id AND r.state IN (?, ?))
+		ORDER BY updated_at`, utils.NowMillis(), ChildWaiting, ChildRunning, ChildWaiting)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
 // Restore clears the soft-delete mark. It succeeds for any known id, even
 // one that was not deleted.
 func (s *Service) Restore(sessionID string) (bool, error) {
@@ -586,7 +616,8 @@ func (s *Service) SetPinned(sessionID string, pinned bool) error {
 		return nil
 	}
 	_, err := s.manager.Global().Exec(
-		`UPDATE sessions SET pinned_at = NULL WHERE id = ?`, sessionID)
+		`UPDATE sessions SET auto_settle_from = CASE WHEN pinned_at IS NULL THEN auto_settle_from ELSE ? END, pinned_at = NULL WHERE id = ?`,
+		utils.NowMillis(), sessionID)
 	if err != nil {
 		return err
 	}

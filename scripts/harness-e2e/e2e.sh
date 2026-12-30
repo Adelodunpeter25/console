@@ -392,6 +392,46 @@ feature false >/dev/null
 check "off: children route is not there" "$(curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $TOKEN" "$API/api/sessions/$COND/children")" 404
 check "off: stop all is not there" "$(post "/api/sessions/$COND/stop-all")" 404
 
+echo "== conductor: temporary sessions and auto settle"
+feature true >/dev/null
+temporaries() { gdb "select count(*) from sessions where temporary=1"; }
+BEFORE="$(sessions)"; REPORTS="$(sdb "$COND" "select count(*) from messages where role='user' and text like '%Temporary session%'")"
+curl -sS "$FAKE/__ctl" -X POST --data '{"delay":4}' >/dev/null
+( run_code "$COND" 'await console.session.create({prompt: "look around", temporary: true})' ) & RP=$!
+TEMP=""
+for _ in $(seq 60); do TEMP="$(gdb "select id from sessions where temporary=1 limit 1")"; [[ -n "$TEMP" ]] && break; sleep 0.5; done
+[[ -n "$TEMP" ]] && ok "a temporary session starts" || bad "no temporary session was started"
+check "named after its prompt" "$(gdb "select title from sessions where id='$TEMP'")" "Look around"
+check "it is in no list" "$(sessions)" "$BEFORE"
+check "but among its starter's sessions" "$(get "/api/sessions/$COND/children" | jq -r --arg s "$TEMP" '.data[] | select(.session.id==$s) | .session.temporary')" true
+wait $RP; curl -sS "$FAKE/__ctl" -X POST --data '{"delay":0}' >/dev/null
+for _ in $(seq 60); do [[ "$(temporaries)" == 0 ]] && break; sleep 0.5; done
+check "deleted once its report is read" "$(temporaries)" 0
+check "its report is in the starter's history" "$(sdb "$COND" "select count(*) from messages where role='user' and text like '%Temporary session%'")" "$((REPORTS + 1))"
+check "its files are gone" "$(find "$WORK/server" -name "$TEMP*" 2>/dev/null | wc -l | tr -d ' ')" 0
+BEFORE="$(gdb 'select count(*) from sessions')"
+run_code "$COND" 'await console.session.create({prompt: "hello", temporary: true, cwd: "/tmp"})'
+run_code "$COND" 'await console.session.create({prompt: "hello", auto_settle_days: 0})'
+check "options that make no sense create nothing" "$(gdb 'select count(*) from sessions')" "$BEFORE"
+
+settled() { gdb "select settled_at is not null from sessions where id='$1'"; }
+age() { gdb "update sessions set updated_at=updated_at-4*86400000, auto_settle_from=null where id='$1'"; }
+run_code "$COND" 'await console.session.create({prompt: "hello", auto_settle_days: 3})'; sleep 3
+SETTLES="$(newest_child "$COND")"
+run_code "$COND" 'await console.session.create({prompt: "hello"})'; sleep 3
+STAYS="$(newest_child "$COND")"
+stop_server; start_server; sleep 1
+check "not settled before its time" "$(settled "$SETTLES")" 0
+stop_server; age "$SETTLES"; age "$STAYS"; start_server; sleep 1
+check "settled after its time" "$(settled "$SETTLES")" 1
+check "never without the option" "$(settled "$STAYS")" 0
+post "/api/sessions/$SETTLES/unsettle" >/dev/null
+stop_server; start_server; sleep 1
+check "taken back by hand, its time starts again" "$(settled "$SETTLES")" 0
+stop_server; age "$SETTLES"; gdb "update sessions set pinned_at=1 where id='$SETTLES'"; start_server; sleep 1
+check "a pinned chat is left alone" "$(settled "$SETTLES")" 0
+feature false >/dev/null
+
 echo "== cache warming"
 stop_server
 CACHE_WARMING=on CACHE_WARMING_TTL=14 start_server

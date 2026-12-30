@@ -37,6 +37,7 @@ const MaxAutoWakes = 50
 // ChildReport is an ended child run its parent has not read.
 type ChildReport struct {
 	RunID, ChildID, Title, State, Summary string
+	Temporary                             bool
 }
 
 // ChildRun is a child run that has not ended.
@@ -173,7 +174,7 @@ func (s *Service) childRuns(where string, args ...any) ([]ChildRun, error) {
 // OwedReports lists what a parent has not read yet, oldest first.
 func (s *Service) OwedReports(parentID string) ([]ChildReport, error) {
 	rows, err := s.manager.Global().Query(`
-		SELECT r.run_id, r.child_session_id, COALESCE(c.title, ''), r.state, COALESCE(r.summary, '')
+		SELECT r.run_id, r.child_session_id, COALESCE(c.title, ''), r.state, COALESCE(r.summary, ''), COALESCE(c.temporary, 0)
 		FROM session_child_runs r LEFT JOIN sessions c ON c.id = r.child_session_id
 		WHERE r.parent_session_id = ? AND r.delivered_at IS NULL AND r.ended_at IS NOT NULL
 		ORDER BY r.ended_at`, parentID)
@@ -184,7 +185,7 @@ func (s *Service) OwedReports(parentID string) ([]ChildReport, error) {
 	var out []ChildReport
 	for rows.Next() {
 		var report ChildReport
-		if err := rows.Scan(&report.RunID, &report.ChildID, &report.Title, &report.State, &report.Summary); err != nil {
+		if err := rows.Scan(&report.RunID, &report.ChildID, &report.Title, &report.State, &report.Summary, &report.Temporary); err != nil {
 			return nil, err
 		}
 		out = append(out, report)

@@ -95,6 +95,7 @@ type activeRun struct {
 	hub    *Hub
 	cancel context.CancelCauseFunc
 	done   chan struct{}
+	pins   *accountPins
 }
 
 // Service coordinates agent runs: one active run per session, abort, and
@@ -184,6 +185,9 @@ type Service struct {
 	// lastStopped marks the chats whose last run was stopped: the reports they
 	// have not read wait for the next turn.
 	lastStopped sync.Map
+	// temporaryRuns holds, by temporary session, what its last run closes at its
+	// very end.
+	temporaryRuns sync.Map
 	// away tracks the reports from sessions on other servers.
 	away awayReports
 	// Lookup resolves a provider id to a backend (overridable in tests).
@@ -571,7 +575,17 @@ func (s *Service) StartRun(sessionID string, dto Prompt) (*Hub, error) {
 	}
 	// Listed before the lock and the hold are looked at again: a move or a Stop
 	// all that begins meanwhile either finds this run or is found here.
-	s.active[sessionID] = &activeRun{runID: runID, hub: hub, cancel: cancel, done: done}
+	pins := &accountPins{}
+	if header.Temporary && header.ParentSessionID != nil {
+		// It works for the run that started it, so on that run's accounts.
+		if starter := s.active[*header.ParentSessionID]; starter != nil && starter.pins != nil {
+			pins = starter.pins
+		}
+	}
+	if header.Temporary {
+		s.temporaryRuns.Store(sessionID, done)
+	}
+	s.active[sessionID] = &activeRun{runID: runID, hub: hub, cancel: cancel, done: done, pins: pins}
 	s.mu.Unlock()
 	err = s.moveLock(sessionID)
 	if err == nil && s.held(sessionID) {
@@ -596,7 +610,7 @@ func (s *Service) StartRun(sessionID string, dto Prompt) (*Hub, error) {
 
 	go func() {
 		defer crashreport.Recover()
-		s.execute(ctx, sessionID, runID, dto, firstProvider, providerID, hub, done)
+		s.execute(ctx, sessionID, runID, dto, firstProvider, providerID, hub, done, pins)
 	}()
 	go func() {
 		defer crashreport.Recover()
@@ -611,13 +625,13 @@ func (s *Service) StartRun(sessionID string, dto Prompt) (*Hub, error) {
 // and its detached bash jobs and background/promoted subagents, but queued
 // prompts survive: each starts as its own run once the slot frees.
 func (s *Service) Abort(sessionID string) bool {
-	aborted := s.abortRun(sessionID)
+	aborted := s.abortRun(sessionID, errRunAborted)
 	s.stopDetached(sessionID)
 	return aborted
 }
 
-func (s *Service) abortRun(sessionID string) bool {
-	ar := s.cancelActive(sessionID, errRunAborted)
+func (s *Service) abortRun(sessionID string, cause error) bool {
+	ar := s.cancelActive(sessionID, cause)
 	if ar == nil {
 		return false
 	}
@@ -633,7 +647,8 @@ func (s *Service) abortRun(sessionID string) bool {
 	return true
 }
 
-// stopDetached ends the shells and background/promoted subagents of a session.
+// stopDetached ends the shells, background/promoted subagents and temporary
+// sessions of a session.
 // They outlive the run that started them, so this is needed even when no run is
 // active.
 func (s *Service) stopDetached(sessionID string) {
@@ -651,6 +666,7 @@ func (s *Service) stopDetached(sessionID string) {
 	if s.remote != nil {
 		s.remote.StopChat(sessionID)
 	}
+	s.stopTemporary(sessionID)
 }
 
 // AbortAll cancels every active run (server shutdown). It signals cancellation

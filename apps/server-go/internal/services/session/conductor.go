@@ -44,7 +44,7 @@ func (s *Service) LatestModel(projectID string) (modelID, provider string, think
 	var level sql.NullString
 	err = s.manager.Global().QueryRow(`
 		SELECT model_id, provider, thinking_level FROM sessions
-		WHERE deleted_at IS NULL
+		WHERE deleted_at IS NULL AND temporary = 0
 		ORDER BY project_id IS ? DESC, updated_at DESC LIMIT 1`, projectID).Scan(&modelID, &provider, &level)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", "", nil, nil

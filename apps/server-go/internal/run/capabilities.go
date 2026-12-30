@@ -98,6 +98,8 @@ type loadContext struct {
 	browserHandler tools.BrowserHandler
 	// ask puts a question to the user.
 	ask tools.AskHandler
+	// files is the chat whose copy of the project calls on other servers use.
+	files string
 }
 
 // Capabilities lists every built-in capability, in popup order.

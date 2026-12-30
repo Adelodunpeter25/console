@@ -64,11 +64,16 @@ func logLevelFromEnv() slog.Level {
 // daemon log cleanup while it is alive.
 const retentionSweepInterval = time.Hour
 
-// startDeletedChatSweep soft-deletes chats settled past retention and purges
+// startDeletedChatSweep settles chats whose time for it is up, soft-deletes chats
+// settled past retention and purges
 // soft-deleted chats past retention, once immediately, then hourly. It returns
 // a stop func for shutdown.
 func startDeletedChatSweep(runs *run.Service) func() {
 	sweep := func() {
+		runs.ClearTemporary()
+		if settled := runs.SettleOverdueSessions(); len(settled) > 0 {
+			slog.Info("settled chats after the time they were given", "count", len(settled))
+		}
 		if deleted := runs.DeleteExpiredSettledSessions(); len(deleted) > 0 {
 			slog.Info("deleted chats settled for more than 7 days", "count", len(deleted))
 		}

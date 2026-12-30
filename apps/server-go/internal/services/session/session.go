@@ -146,9 +146,9 @@ func (s *Service) Create(opts types.CreateSessionOptions) (types.SessionHeader, 
 	if _, err := s.manager.Global().Exec(`
 		INSERT INTO sessions
 			(id, title, cwd, project_id, model_id, provider, message_count, status, approval_mode, thinking_level, created_at, updated_at,
-				worktree_path, worktree_branch, worktree_repo, box_path, box_source, box_name, parent_session_id, conductor, held)
+				worktree_path, worktree_branch, worktree_repo, box_path, box_source, box_name, parent_session_id, conductor, temporary, auto_settle_days, held)
 		VALUES (?, ?, ?, ?, ?, ?, 0, 'idle', ?, ?, ?, ?,
-			?, ?, ?, ?, ?, ?, ?, ?, COALESCE((SELECT held FROM sessions WHERE id = ?), 0))`,
+			?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, 0), COALESCE((SELECT held FROM sessions WHERE id = ?), 0))`,
 		id, title, cwd, projectID, modelID, provider, approvalMode, opts.ThinkingLevel, now, now,
 		worktreeCol(opts.ResolvedWorktree, func(w *types.SessionWorktree) string { return w.Path }),
 		worktreeCol(opts.ResolvedWorktree, func(w *types.SessionWorktree) string { return w.Branch }),
@@ -156,7 +156,7 @@ func (s *Service) Create(opts types.CreateSessionOptions) (types.SessionHeader, 
 		boxCol(opts.ResolvedBox, func(b *types.SessionBox) string { return b.Path }),
 		boxCol(opts.ResolvedBox, func(b *types.SessionBox) string { return b.Source }),
 		boxCol(opts.ResolvedBox, func(b *types.SessionBox) string { return b.Name }),
-		opts.ParentSessionID, opts.Conductor, opts.ParentSessionID,
+		opts.ParentSessionID, opts.Conductor, opts.Temporary, opts.AutoSettleDays, opts.ParentSessionID,
 	); err != nil {
 		return types.SessionHeader{}, err
 	}
@@ -183,6 +183,7 @@ func (s *Service) Create(opts types.CreateSessionOptions) (types.SessionHeader, 
 		Worktree:        opts.ResolvedWorktree,
 		Box:             opts.ResolvedBox,
 		ParentSessionID: opts.ParentSessionID,
+		Temporary:       opts.Temporary,
 		Conductor:       opts.Conductor,
 	}, nil
 }
@@ -248,9 +249,9 @@ func (s *Service) ListPage(f ListFilter) (list []types.SessionHeader, hasMore bo
 }
 
 // listSessions lists the matching sessions in the given order; a negative limit
-// means all of them.
+// means all of them. Temporary ones are never among them.
 func (s *Service) listSessions(f ListFilter, order string, limit int) ([]types.SessionHeader, error) {
-	whereClauses := []string{"1=1"}
+	whereClauses := []string{"temporary = 0"}
 	var args []any
 
 	switch {
@@ -585,7 +586,8 @@ func (s *Service) Settle(sessionID string) (bool, error) {
 // definition.
 func (s *Service) Unsettle(sessionID string) (bool, error) {
 	res, err := s.manager.Global().Exec(
-		`UPDATE sessions SET settled_at = NULL WHERE id = ?`, sessionID)
+		`UPDATE sessions SET auto_settle_from = CASE WHEN settled_at IS NULL THEN auto_settle_from ELSE ? END, settled_at = NULL WHERE id = ?`,
+		utils.NowMillis(), sessionID)
 	if err != nil {
 		return false, err
 	}

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/loop"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 	consolev1 "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/session"
@@ -154,6 +155,9 @@ func BackgroundWorkNotification(sessionID string) *consolev1.NotificationEvent {
 
 // NotifyReadState pushes the read-state signal.
 func (s *Service) NotifyReadState(sessionID string) {
+	if header, err := s.sessions.Header(sessionID); err == nil && header != nil && header.Temporary {
+		return
+	}
 	if bus := s.notifier(); bus != nil {
 		bus.Push(ReadStateNotification(sessionID))
 	}
@@ -218,6 +222,10 @@ func (s *Service) NotifySessionDeleted(sessionID string) {
 		s.browserManager.DropSession(sessionID)
 	}
 	s.forgetChat(sessionID)
+	go func() {
+		defer crashreport.Recover()
+		s.clearTemporary()
+	}()
 	if bus := s.notifier(); bus != nil {
 		bus.Push(SessionDeletedNotification(sessionID))
 	}
@@ -225,6 +233,9 @@ func (s *Service) NotifySessionDeleted(sessionID string) {
 
 // notifyResumed pushes the silent resume signal for a wake turn.
 func (s *Service) notifyResumed(sessionID, message string) {
+	if header, err := s.sessions.Header(sessionID); err == nil && header != nil && header.Temporary {
+		return
+	}
 	if bus := s.notifier(); bus != nil {
 		bus.Push(ResumedNotification(sessionID, message))
 	}
@@ -239,7 +250,7 @@ func (s *Service) notifyEvent(ctx context.Context, sessionID string, event loop.
 	}
 	title := ""
 	if header, err := s.sessions.Header(sessionID); err == nil && header != nil {
-		if session.IsSnoozed(*header) {
+		if session.IsSnoozed(*header) || header.Temporary {
 			return
 		}
 		title = header.Title
@@ -255,7 +266,7 @@ func (s *Service) notifyDone(sessionID string) {
 	}
 	title := ""
 	if header, err := s.sessions.Header(sessionID); err == nil && header != nil {
-		if session.IsSnoozed(*header) {
+		if session.IsSnoozed(*header) || header.Temporary {
 			return
 		}
 		title = header.Title

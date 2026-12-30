@@ -57,7 +57,7 @@ func (r remoteSessions) Create(ctx context.Context, c remote.NewSession) error {
 	}
 	opts := types.CreateSessionOptions{
 		ID: c.Chat, Cwd: c.Cwd, ProjectNull: c.Cwd == "", ModelID: c.Model, Provider: c.Provider,
-		ApprovalMode: string(permissions.Normalize(c.Mode)),
+		ApprovalMode: string(permissions.Normalize(c.Mode)), AutoSettleDays: max(c.AutoSettleDays, 0),
 	}
 	if c.Thinking != "" {
 		switch err := roles.ValidateLevel(r.s.resolveModel(ctx, c.Provider, c.Model), c.Thinking); {

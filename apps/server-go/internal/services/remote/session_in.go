@@ -59,6 +59,8 @@ type NewSession struct {
 	// Inherited says that nobody asked for Thinking, so it is left out when the
 	// model does not have it.
 	Inherited bool
+	// AutoSettleDays settles it after that many days without activity; 0 never.
+	AutoSettleDays int
 }
 
 // SessionPrompt is one prompt for a session on another server.
@@ -132,6 +134,8 @@ type sessionStart struct {
 	Thinking  string        `json:"thinking,omitempty"`
 	Inherited bool          `json:"inherited,omitempty"`
 	Level     int           `json:"level,omitempty"`
+	// AutoSettleDays is ignored by a server that is older than it.
+	AutoSettleDays int `json:"autoSettleDays,omitempty"`
 }
 
 type sessionStarted struct {
@@ -322,7 +326,7 @@ func (s *Service) placeSession(ctx context.Context, peer cloudauth.Peer, owner, 
 		return h, err
 	}
 	err = s.Sessions.Create(ctx, NewSession{Chat: chat, Cwd: a.Cwd, Project: a.Project, Tree: a.Tree,
-		Provider: in.Provider, Model: in.Model, Mode: in.Mode, Thinking: in.Thinking, Inherited: in.Inherited})
+		Provider: in.Provider, Model: in.Model, Mode: in.Mode, Thinking: in.Thinking, Inherited: in.Inherited, AutoSettleDays: in.AutoSettleDays})
 	if err != nil {
 		return h, err
 	}

@@ -18,7 +18,8 @@ import (
 // the next turn when the previous settled cleanly. A failed turn holds
 // (not auto-runs, not drops) any staged prompt. One hub spans the whole
 // chain so subscribers keep gap-free sequence numbers.
-func (s *Service) execute(ctx context.Context, sessionID, runID string, first Prompt, firstProvider loop.Provider, firstProviderID string, hub *Hub, done chan struct{}) {
+func (s *Service) execute(ctx context.Context, sessionID, runID string, first Prompt, firstProvider loop.Provider, firstProviderID string, hub *Hub, done chan struct{}, pins *accountPins) {
+	defer s.clearTemporary()
 	defer close(done)
 	defer func() {
 		// Pre-write snapshots are only meaningful for the run that captured
@@ -35,9 +36,6 @@ func (s *Service) execute(ctx context.Context, sessionID, runID string, first Pr
 
 	current, currentCtx := first, ctx
 	currentProvider, currentProviderID := firstProvider, firstProviderID
-	// Per-run account pins: the provider's active account is resolved once
-	// per run and stays pinned even if the user switches (decision 7).
-	pins := &accountPins{}
 	// Mark working once per run, not per turn: a drained staged prompt keeps
 	// the same run (and therefore the same status) across its turns.
 	s.setStatus(sessionID, "working")

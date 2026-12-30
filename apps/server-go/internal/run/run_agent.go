@@ -12,9 +12,11 @@ import (
 type loopStream = stream.Stream[loop.Event]
 
 // runAgentEvents pumps one agent's flat provider stream into the desktop wire
-// vocabulary. Terminal metrics are logged once per turn.
-func (s *Service) runAgentEvents(ctx context.Context, sessionID, providerID, modelID string, agent *loop.Agent, events *loopStream, hub *Hub) error {
+// vocabulary. Terminal metrics are logged once per turn. maxResults ends the run
+// after that many tool results; 0 never does.
+func (s *Service) runAgentEvents(ctx context.Context, sessionID, providerID, modelID string, agent *loop.Agent, events *loopStream, hub *Hub, maxResults int) error {
 	turner := newTurnTranslator(hub)
+	results := 0
 	defer func() {
 		total := agent.Usage.Snapshot().Total()
 		slog.Info("run usage", "session", sessionID, "provider", providerID, "model", modelID,
@@ -43,5 +45,10 @@ func (s *Service) runAgentEvents(ctx context.Context, sessionID, providerID, mod
 		}
 		turner.translate(event)
 		s.notifyEvent(ctx, sessionID, event)
+		if event.Kind == loop.EventToolResult {
+			if results++; results == maxResults {
+				s.endForGood(sessionID, errRunCapped)
+			}
+		}
 	}
 }

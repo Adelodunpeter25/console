@@ -122,3 +122,19 @@ func (s *SessionService) Held(sessionID string) (bool, error) {
 func (s *SessionService) ReleaseHold(sessionID string) error {
 	return s.inner.ReleaseHold(sessionID)
 }
+
+func (s *SessionService) SpentSessions() ([]session.SpentSession, error) {
+	return s.inner.SpentSessions()
+}
+
+func (s *SessionService) TemporaryChildren(parentID string) ([]string, error) {
+	return s.inner.TemporaryChildren(parentID)
+}
+
+func (s *SessionService) ReportQuietly(childID string) error {
+	return s.inner.ReportQuietly(childID)
+}
+
+func (s *SessionService) OverdueSessions() ([]string, error) {
+	return s.inner.OverdueSessions()
+}

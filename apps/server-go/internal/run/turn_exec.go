@@ -237,6 +237,9 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 		askHandler = s.askUnlessMessaged(sessionID, askHandler)
 		accessHandler = askHandler
 	}
+	if header.Temporary {
+		askHandler, accessHandler = askNobody, askNobody
+	}
 	// Bound before the tool list: requestFullAccess closes over both.
 	var registry *tools.Registry
 	var executor *loop.Executor
@@ -443,7 +446,7 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 		}
 		return string(mode)
 	}
-	loadCtx = &loadContext{sessionID: sessionID, projectID: projectID, cwd: header.Cwd, mode: runMode, caps: caps, browserHandler: s.browserManager.HandlerFor(sessionID), ask: askHandler}
+	loadCtx = &loadContext{sessionID: sessionID, projectID: projectID, cwd: header.Cwd, mode: runMode, caps: caps, browserHandler: s.browserManager.HandlerFor(sessionID), ask: askHandler, files: filesChat(header)}
 	for _, failure := range s.loadCapabilities(loadCtx, registry) {
 		user.Content += "\n\n" + failure
 	}
@@ -594,6 +597,10 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 		hub.Broadcast(loop.Event{Kind: loop.EventError, Text: err.Error()})
 		return err
 	}
-	return s.runAgentEvents(ctx, sessionID, providerID, modelID, agent, events, hub)
+	maxResults := 0
+	if header.Temporary {
+		maxResults = resultsLeft(history)
+	}
+	return s.runAgentEvents(ctx, sessionID, providerID, modelID, agent, events, hub, maxResults)
 
 }

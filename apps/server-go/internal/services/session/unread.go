@@ -10,9 +10,10 @@ import (
 // IsUnread is the one definition of unread, derived from the two timestamps.
 // A chat with no recorded activity is never unread, so rows from before the
 // columns existed stay quiet after an upgrade. A running chat shows its
-// spinner and a settled chat is filed away, so neither is unread.
+// spinner and a settled chat is filed away, so neither is unread. A temporary
+// session reports to the one that started it, not to the user.
 func IsUnread(h types.SessionHeader) bool {
-	if h.LastActivityAt == nil || h.SettledAt != nil || h.Status == "working" || IsSnoozed(h) {
+	if h.LastActivityAt == nil || h.SettledAt != nil || h.Status == "working" || h.Temporary || IsSnoozed(h) {
 		return false
 	}
 	return h.LastReadAt == nil || *h.LastActivityAt > *h.LastReadAt

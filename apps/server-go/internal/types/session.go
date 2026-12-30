@@ -85,6 +85,12 @@ type CreateSessionOptions struct {
 	ParentSessionID *string `json:"-"`
 	// Conductor marks a project's conductor chat — never set by clients.
 	Conductor bool `json:"-"`
+	// Temporary marks a hidden session that is deleted once the one that started
+	// it has read its report — never set by clients.
+	Temporary bool `json:"-"`
+	// AutoSettleDays settles the session after that many days without activity; 0
+	// never does — never set by clients.
+	AutoSettleDays int `json:"-"`
 }
 
 // CreateWorktreeSpec is the client-facing worktree request.
