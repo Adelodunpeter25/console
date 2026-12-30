@@ -876,7 +876,7 @@ fun ChatScreen(
                     onDismiss = { AppContainer.appStateHolder.consumeSheetFile() },
                     onOpenFiles = { path, forceEditor ->
                         AppContainer.appStateHolder.consumeSheetFile()
-                        AppContainer.appStateHolder.openFile(path, forceEditor = forceEditor)
+                        AppContainer.appStateHolder.openFile(path, forceEditor = forceEditor, line = file.line)
                         jumpToProjectTab(MobileTab.Files)
                     },
                     onOpenHtmlPreview = { path ->

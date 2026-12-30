@@ -27,6 +27,7 @@ import io.github.rosemoe.sora.text.CharPosition
 import io.github.rosemoe.sora.text.ContentReference
 import io.github.rosemoe.sora.widget.CodeEditor
 import io.github.rosemoe.sora.widget.SymbolPairMatch
+import androidx.core.view.doOnLayout
 import io.github.rosemoe.sora.widget.schemes.EditorColorScheme
 
 /**
@@ -194,17 +195,36 @@ class ConsoleLanguage(
     }
 }
 
-/** Jump once per (text, line): `update` runs on every recomposition and must not fight the user's scrolling. */
+private data class PendingLineJump(val textHash: Int, val line: Int)
+
+/**
+ * Jump once per (text, line): `update` runs on every recomposition and must not fight the user's
+ * scrolling. The jump waits for the editor's first layout with the new text in place - issuing
+ * it pre-layout computes the scroll against a zero-height viewport and lands at the top, and
+ * Sora's own pending-jump handling (nested-scroll-8+) replays it on size change when the jump
+ * was requested pre-layout. The tag is only consumed once the jump has actually been issued
+ * post-layout, so a lost first attempt can still be retried by a later recomposition.
+ */
 private fun scrollToLine(
     editor: CodeEditor,
     code: String,
     line: Int?,
 ) {
     if (line == null) return
-    val key = code.hashCode() to line
-    if (editor.tag == key) return
-    editor.tag = key
-    editor.post { editor.jumpToLine((line - 1).coerceIn(0, (editor.lineCount - 1).coerceAtLeast(0))) }
+    val jump = PendingLineJump(code.hashCode(), line)
+    if (editor.tag == jump) return
+    val target = (line - 1).coerceIn(0, (editor.lineCount - 1).coerceAtLeast(0))
+    if (editor.height > 0) {
+        editor.tag = jump
+        editor.jumpToLine(target)
+    } else {
+        editor.doOnLayout {
+            if (editor.tag != jump && editor.lineCount > 0) {
+                editor.tag = jump
+                editor.jumpToLine(target.coerceIn(0, editor.lineCount - 1))
+            }
+        }
+    }
 }
 
 @Composable

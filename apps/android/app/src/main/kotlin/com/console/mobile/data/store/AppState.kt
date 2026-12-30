@@ -20,6 +20,8 @@ data class AppState(
     val selectedSessionId: String? = null,
     /** A file a link asked to open; the Files screen consumes it. */
     val pendingFilePath: String? = null,
+    /** The line [pendingFilePath]'s link pointed at, when it carried one. */
+    val pendingFileLine: Int? = null,
     /** A file to reveal (select + expand ancestors) in the tree, not open. */
     val pendingRevealPath: String? = null,
     /** When true, open an HTML file directly in the code editor instead of prompting. */
@@ -47,6 +49,7 @@ class AppStateHolder(
     fun openFile(
         path: String,
         forceEditor: Boolean = false,
+        line: Int? = null,
     ) {
         _state.update { cur ->
             cur.copy(
@@ -54,6 +57,7 @@ class AppStateHolder(
                 activeTab = MobileTab.Files,
                 pendingFilePath = path,
                 pendingFileForceEditor = forceEditor,
+                pendingFileLine = line,
             )
         }
     }
@@ -75,7 +79,7 @@ class AppStateHolder(
     }
 
     fun consumePendingFile() {
-        _state.update { it.copy(pendingFilePath = null, pendingFileForceEditor = false) }
+        _state.update { it.copy(pendingFilePath = null, pendingFileForceEditor = false, pendingFileLine = null) }
     }
 
     fun openFileInSheet(
