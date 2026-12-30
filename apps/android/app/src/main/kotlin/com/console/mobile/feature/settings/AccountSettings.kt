@@ -93,7 +93,10 @@ import java.util.Date
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AccountSettings(onBack: () -> Unit) {
+fun AccountSettings(
+    onBack: () -> Unit,
+    onOpenPrompts: () -> Unit,
+) {
     val repo = AppContainer.accountRepository
     val session by repo.session.collectAsStateWithLifecycle()
     val servers by repo.servers.collectAsStateWithLifecycle()
@@ -106,7 +109,7 @@ fun AccountSettings(onBack: () -> Unit) {
     var refreshing by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var detail by remember { mutableStateOf<String?>(null) }
-    var showSkills by remember { mutableStateOf(false) }
+    var showSync by remember { mutableStateOf(false) }
     var job by remember { mutableStateOf<Job?>(null) }
     val scope = rememberCoroutineScope()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -127,11 +130,13 @@ fun AccountSettings(onBack: () -> Unit) {
                     val newPending = runCatching { repo.pendingEnrollments() }.getOrNull()
                     val newDevices = runCatching { repo.devices() }.getOrNull()
                     val newSkills = runCatching { repo.skills() }.getOrNull()
+                    val newPrompts = runCatching { repo.prompts() }.getOrNull()
                     repo.overview.update { o ->
                         o.copy(
                             pending = newPending ?: o.pending,
                             devices = newDevices ?: o.devices,
                             skills = newSkills ?: o.skills,
+                            prompts = newPrompts ?: o.prompts,
                             online = list.associate { it.id to o.online[it.id] },
                         )
                     }
@@ -177,13 +182,16 @@ fun AccountSettings(onBack: () -> Unit) {
     }
     // A change on the details page needs a fresh list, past the window above.
 
-    if (showSkills) {
-        BackHandler { showSkills = false }
-        SkillsPage(
+    if (showSync) {
+        BackHandler { showSync = false }
+        SyncPage(
+            prompts = overview.prompts,
             skills = overview.skills,
+            loading = overview.loadedAt == 0L,
             refreshing = refreshing,
             onRefresh = { refresh(force = true, showSpinner = true) },
-            onBack = { showSkills = false },
+            onBack = { showSync = false },
+            onOpenPrompts = onOpenPrompts,
             onChanged = { refresh(force = true) },
         )
         return
@@ -283,14 +291,20 @@ fun AccountSettings(onBack: () -> Unit) {
                     }
 
                     val skillCount = overview.skills.skills.size
-                    Section("Skills") {
+                    val promptCount = overview.prompts?.prompts?.size
+                    val syncSummary =
+                        listOfNotNull(
+                            promptCount?.let { "$it ${if (it == 1) "prompt" else "prompts"}" },
+                            "$skillCount ${if (skillCount == 1) "skill" else "skills"}",
+                        ).joinToString(", ")
+                    Section("Sync") {
                         Row(
-                            Modifier.fillMaxWidth().clickable { showSkills = true }.padding(horizontal = 18.dp, vertical = 14.dp),
+                            Modifier.fillMaxWidth().clickable { showSync = true }.padding(horizontal = 18.dp, vertical = 14.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             RowText(
-                                "Account skills",
-                                "$skillCount ${if (skillCount == 1) "skill" else "skills"} · on ${overview.skills.serversTotal} ${if (overview.skills.serversTotal == 1) "server" else "servers"}",
+                                "Prompts and skills",
+                                syncSummary,
                                 modifier = Modifier.weight(1f),
                             )
                             Icon(TablerIcons.Outline.ChevronRight, contentDescription = null, tint = NewTheme.TextMuted, modifier = Modifier.size(20.dp))

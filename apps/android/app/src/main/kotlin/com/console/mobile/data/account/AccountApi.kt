@@ -104,6 +104,8 @@ class AccountApi(
     fun skills(token: String): com.console.mobile.data.account.AccountSkills =
         call("GET", "/v1/app/skills", com.console.mobile.data.account.AccountSkills.serializer(), token)!!
 
+    fun prompts(token: String): AccountPrompts = call("GET", "/v1/app/prompts", AccountPrompts.serializer(), token)!!
+
     fun deleteSkill(
         token: String,
         key: String,
