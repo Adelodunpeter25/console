@@ -65,7 +65,7 @@ func LoadCredential() (Credential, error) {
 // Save/Clear (which replace the file) take effect on the next call
 // exactly as with the uncached load, while back-to-back agent spawns
 // reuse one parse instead of re-reading three times per command
-// (AppendToEnv once, RedactSecrets twice). The cached token lives only
+// (AppendToEnv once, secrets.Redact twice). The cached token lives only
 // in process memory and is never logged.
 type cachedCredential struct {
 	cred  Credential

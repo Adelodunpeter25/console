@@ -177,6 +177,9 @@ type Options struct {
 	PlainResults bool
 	// MemoryLimit caps JavaScript heap allocation in bytes. Default is 128 MiB (DefaultMemoryLimit). Negative value means unbounded.
 	MemoryLimit int64
+	// Redact, when set, cleans the text pulled out of one evaluation before it
+	// is cut or spilled.
+	Redact func(text string) string
 	// Spill saves text over MaxResultText and returns its path, so the cut
 	// part can still be read. Nil drops it.
 	Spill func(text string) (path string, err error)
@@ -1059,6 +1062,9 @@ func (r *Runtime) renderCompletion(completion moejs.Value) ([]map[string]any, er
 
 // capText bounds the text pulled out of one evaluation.
 func (r *Runtime) capText(text string) string {
+	if r.opts.Redact != nil {
+		text = r.opts.Redact(text)
+	}
 	if len(text) <= r.opts.MaxResultText {
 		return text
 	}

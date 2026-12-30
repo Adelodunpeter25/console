@@ -19,6 +19,7 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/background"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/jskernel"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/remote"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/secrets"
 )
 
 // SetRemote attaches the account's other servers. Without it chats only work
@@ -145,7 +146,7 @@ func (c *chatServers) Run(ctx context.Context, server string, call tools.ToolCal
 		res = tools.ToolResult{Content: err.Error(), IsError: true}
 	}
 	res.ToolCallID, res.ToolName, res.Args = call.ID, call.Name, call.Arguments
-	return res
+	return loop.RedactResult(res)
 }
 
 // startSubagent starts a subagent here that works on another server from its
@@ -470,7 +471,7 @@ func (s *Service) watchRemoteJob(peer cloudauth.Peer, sessionID, runID string, c
 		case state.ExitCode != 0:
 			status, failure = background.StatusFailed, fmt.Sprintf("Command exited with code %d", state.ExitCode)
 		}
-		_, _ = work.Complete(item.ID, sessionID, status, state.Output, failure,
+		_, _ = work.Complete(item.ID, sessionID, status, secrets.Redact(state.Output), failure,
 			map[string]string{"exit_code": fmt.Sprint(state.ExitCode)})
 	}()
 }
