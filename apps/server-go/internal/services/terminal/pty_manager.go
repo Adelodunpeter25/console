@@ -456,6 +456,7 @@ func (m *PtyManager) Spawn(params types.TerminalSpawnParams) (*PtySession, error
 	env := make([]string, 0, len(base)+8)
 	env = append(env, base...)
 	env = append(env, "TERM=xterm-256color", "CONSOLE_TERMINAL=true", "CONSOLE_TERMINAL_ID="+id)
+	env = m.ports.MarkEnv(env)
 	// Per-spawn, not in the cached base: connecting or disconnecting GitHub
 	// takes effect on the next terminal without a server restart. Lets `gh`
 	// in interactive shells use the stored PAT instead of a browser login,

@@ -256,11 +256,11 @@ func Run() error {
 
 	ports := terminal.NewPortRegistry()
 	defer ports.CloseAll()
-	if p, err := strconv.Atoi(os.Getenv("PORT")); err == nil {
-		ports.Reserve(p)
-	} else {
-		ports.Reserve(3000)
+	port, err := strconv.Atoi(os.Getenv("PORT"))
+	if err != nil {
+		port = 3000
 	}
+	ports.Reserve(port)
 	ports.LoadDismissed(filepath.Join(utils.ConsoleStorageDir(), "removed-ports.json"))
 	ports.StartReaper(5 * time.Second)
 	notifications := notification.NewService()
@@ -277,6 +277,8 @@ func Run() error {
 		slog.Error("failed to load server identity", "error", err)
 		return err
 	}
+	// With the port, because two servers can share one storage folder.
+	ports.SetServer(identity.ID + ":" + strconv.Itoa(port))
 	authManager := auth.NewManager(manager, tokenIssuer)
 	authManager.Identity = identity
 	// No pairing grant is minted here, and none is printed. A grant is a
@@ -580,12 +582,13 @@ func portLinksEnabled() bool {
 // startPortLinks gives every forwarded port its own public hostname.
 func startPortLinks(manager *opentunnel.Manager, ports *terminal.PortRegistry, stopTunnel func()) func() {
 	links := &opentunnel.PortLinks{
-		Manager:  manager,
-		Ports:    ports.Forwarded,
-		Dial:     terminal.DialLoopbackContext,
-		Reserve:  ports.Reserve,
-		Release:  ports.Release,
-		OnChange: ports.URLsChanged,
+		Manager:     manager,
+		Ports:       ports.Forwarded,
+		Dial:        terminal.DialLoopbackContext,
+		ProbeHeader: terminal.PortLinkHeader,
+		Reserve:     ports.Reserve,
+		Release:     ports.Release,
+		OnChange:    ports.URLsChanged,
 	}
 	ports.SetURLFunc(links.URL)
 	ctx, cancel := context.WithCancel(context.Background())
