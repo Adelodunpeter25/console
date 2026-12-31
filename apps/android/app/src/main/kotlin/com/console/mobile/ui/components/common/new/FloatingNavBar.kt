@@ -84,7 +84,7 @@ fun FloatingNavBar(
                     contentColor = NewTheme.TextPrimary,
                 ) {
                     Icon(
-                        if (activeTab == FloatingNavTab.Pilot) PilotIconVector else TablerIcons.Outline.Edit,
+                        TablerIcons.Outline.Edit,
                         contentDescription = if (activeTab == FloatingNavTab.Pilot) "New pilot" else "New chat",
                         modifier = Modifier.size(22.dp),
                     )
