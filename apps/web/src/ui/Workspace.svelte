@@ -1,13 +1,14 @@
 <script lang="ts">
 	import { app } from "../app.ts";
+	import { windowShortcuts } from "./utils/shortcuts.ts";
+	import { createToggles } from "./utils/toggles.svelte.ts";
+	import { useReadable } from "./utils/use-readable.svelte.ts";
 	import Icon from "./components/Icon.svelte";
 	import IconButton from "./components/IconButton.svelte";
 	import NewChatCard from "./components/NewChatCard.svelte";
 	import Sidebar from "./sidebar/Sidebar.svelte";
-	import { windowShortcuts } from "./utils/shortcuts.ts";
-	import { createToggles } from "./utils/toggles.svelte.ts";
-	import { useReadable } from "./utils/use-readable.svelte.ts";
-	import Pane from "./workspace/Pane.svelte";
+	import PaneTree from "./workspace/PaneTree.svelte";
+	import { findLeaf, leaves, tabId } from "$lib/state/workspace.ts";
 
 	let { name, email }: { name: string; email: string } = $props();
 
@@ -16,8 +17,11 @@
 
 	const layout = app.layout;
 	const shown = useReadable(() => layout.state);
+	const dirty = useReadable(() => layout.dirty);
 	const chosen = $derived(shown.current?.serverId);
-	const view = $derived(shown.current?.view);
+	const root = $derived(shown.current?.root);
+	const activePaneId = $derived(shown.current?.activePaneId);
+	const zoomedPaneId = $derived(shown.current?.zoomedPaneId);
 	const creating = $derived(shown.current?.creating ?? false);
 	const hidden = $derived(shown.current?.sidebarHidden ?? false);
 
@@ -31,10 +35,98 @@
 	const handle = $derived($servers && serverId ? app.server(serverId) : undefined);
 	const model = useReadable(() => handle?.sessions);
 
-	// Keeps the saved server, and with it the saved chat, only while that server is still the one shown.
+	// Keeps the saved server, and with it the saved workspace, only while that server is still the one shown.
 	$effect(() => {
 		if (serverId && serverId !== chosen) layout.selectServer(serverId);
 	});
+
+	const activeChatId = $derived.by(() => {
+		const pane = activePaneId ? (root ? findLeaf(root, activePaneId) : undefined) : undefined;
+		const tab = pane?.tabs.find((tab) => tab.type === "chat" && `${tab.type}:${tab.sessionId}` === pane.activeTabId);
+		return tab?.type === "chat" ? tab.sessionId : undefined;
+	});
+
+	// The chat a workspace is saved under: its newest chat tab, if it has one.
+	const workspaceSession = $derived.by(() => {
+		if (!root) return undefined;
+		let best: { at: number; id: string } | undefined;
+		for (const leaf of leaves(root)) {
+			for (const tab of leaf.tabs) {
+				if (tab.type !== "chat") continue;
+				const at = tab.lastActiveAtMs ?? 0;
+				if (!best || at > best.at) best = { at, id: tab.sessionId };
+			}
+		}
+		return best?.id;
+	});
+
+	const chatCwd = $derived(
+		model.current && handle && activeChatId
+			? handle.sessions.items.find((item) => item.id === activeChatId)?.cwd
+			: undefined,
+	);
+
+	const chatTitle = (sessionId: string) => handle?.sessions.items.find((item) => item.id === sessionId)?.title;
+	void chatTitle;
+
+	// Open tabs carry the session's title, as the desktop renames them.
+	$effect(() => {
+		void dirty.current;
+		if (!handle) return;
+		for (const session of handle.sessions.items) {
+			if (session.title) layout.renameChat(session.id, session.title);
+		}
+	});
+
+	// --- The workspace follows the server, and the server follows the workspace. ---
+
+	const restored = new Set<string>();
+	const versions = new Map<string, number>();
+
+	// A chat opened from the URL or the sidebar first asks what the server kept of it.
+	$effect(() => {
+		const session = workspaceSession;
+		if (!session || !handle || restored.has(session)) return;
+		restored.add(session);
+		void handle.client.layouts
+			.get(session)
+			.then((saved) => {
+				if (saved) {
+					versions.set(session, saved.version);
+					try {
+						const parsed = JSON.parse(saved.layoutJson);
+						void layout.applyPersisted(parsed);
+					} catch {
+						// A layout that does not parse is the same as none.
+					}
+				}
+			})
+			.catch(() => undefined);
+	});
+
+	// Changes push 500 ms after the last one, as the desktop debounces its save.
+	$effect(() => {
+		const tick = dirty.current;
+		const session = workspaceSession;
+		if (!session || !handle || !tick) return;
+		const timer = setTimeout(() => {
+			void handle.client.layouts
+				.save(session, versions.get(session) ?? 0, JSON.stringify(layout.persisted()))
+				.then((saved) => versions.set(session, saved.version))
+				.catch(() => undefined);
+		}, 500);
+		return () => clearTimeout(timer);
+	});
+
+	// --- The URL carries the open chat, so a reload lands straight on it. ---
+
+	$effect(() => {
+		const session = activeChatId ?? workspaceSession;
+		const wanted = session ? `#/chat/${session}` : "";
+		if (location.hash !== wanted) history.replaceState(null, "", wanted || location.pathname + location.search);
+	});
+
+	// --- The desktop's shortcuts. ---
 
 	$effect(() =>
 		windowShortcuts({
@@ -46,8 +138,40 @@
 				event.preventDefault();
 				layout.toggleSidebar();
 			},
+			"$mod+w": (event) => {
+				event.preventDefault();
+				const pane = activePaneId ? (root ? findLeaf(root, activePaneId) : undefined) : root ? leaves(root)[0] : undefined;
+				if (pane?.activeTabId) layout.closeTab(pane.id, pane.activeTabId);
+			},
 		}),
 	);
+
+	// alt-1..9: the nth tab of the focused pane, as the desktop binds them.
+	$effect(() => {
+		const handlers: Record<string, (event: KeyboardEvent) => void> = {};
+		for (const digit of [1, 2, 3, 4, 5, 6, 7, 8, 9]) {
+			handlers[`alt-${digit}`] = (event) => {
+				event.preventDefault();
+				const pane = activePaneId ? (root ? findLeaf(root, activePaneId) : undefined) : undefined;
+				const tab = pane?.tabs[digit - 1];
+				if (pane && tab) {
+					layout.selectPane(pane.id);
+					layout.selectTab(pane.id, tabId(tab));
+				}
+			};
+		}
+		return windowShortcuts(handlers);
+	});
+
+	// A URL like #/chat/<id> opens straight onto that chat, before anything restores.
+	$effect(() => {
+		const wanted = /#\/chat\/([0-9a-f-]+)/.exec(location.hash)?.[1];
+		if (wanted && !openedFromUrl) {
+			openedFromUrl = true;
+			layout.openChat(wanted);
+		}
+	});
+	let openedFromUrl = false;
 
 	/** Opens the new-chat card, with a project picked when the sidebar's plus names one. */
 	function startChat(projectId?: string) {
@@ -61,32 +185,36 @@
 
 <div class="workspace">
 	{#if !hidden}
-	<Sidebar
-		servers={$servers}
-		{serverId}
-		model={model.current}
-		activeId={view?.kind === "chat" ? view.sessionId : undefined}
-		{toggles}
-		account={{ name, email }}
-		onselectserver={selectServer}
-		onopen={layout.openChat}
-		sessions={handle?.sessions}
-		onnew={startChat}
-		onhide={() => layout.setSidebarHidden(true)}
-		ondeleted={layout.closeIf}
-		onsignout={() => app.account.signOut()}
-	/>
+		<Sidebar
+			servers={$servers}
+			{serverId}
+			model={model.current}
+			activeId={activeChatId}
+			{toggles}
+			account={{ name, email }}
+			onselectserver={selectServer}
+			onopen={layout.openChat}
+			sessions={handle?.sessions}
+			onnew={startChat}
+			onhide={() => layout.setSidebarHidden(true)}
+			ondeleted={layout.closeIf}
+			onsignout={() => app.account.signOut()}
+		/>
 	{:else}
 		<span class="reveal"><IconButton icon="panel-left" label="Show sidebar" onclick={() => layout.setSidebarHidden(false)} /></span>
 	{/if}
-	<Pane
-		{view}
-		{handle}
-		projects={model.current?.projects ?? []}
-		{layout}
-		chatCwd={model.current && handle?.sessions.items.find((item) => item.id === (view?.kind === "chat" ? view.sessionId : ""))?.cwd}
-		onopen={layout.openChat}
-	/>
+	<main class="desk">
+		{#if root && handle}
+			<PaneTree
+				node={zoomedPaneId ? (findLeaf(root, zoomedPaneId) ?? root) : root}
+				{layout}
+				projects={model.current?.projects ?? []}
+				{handle}
+				{chatCwd}
+				onopen={layout.openChat}
+			/>
+		{/if}
+	</main>
 	{#if creating && handle}
 		{#key handle.id}
 			<NewChatCard {handle} onclose={layout.stopCreating} onopen={layout.openChat} />
@@ -100,6 +228,13 @@
 		display: flex;
 		flex: none;
 		height: 100vh;
+		overflow: hidden;
+	}
+
+	.desk {
+		display: flex;
+		flex: 1;
+		min-width: 0;
 		overflow: hidden;
 	}
 

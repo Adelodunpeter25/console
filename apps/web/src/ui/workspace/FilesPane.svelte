@@ -14,7 +14,7 @@
 					? `${(size / 1024 ** 2).toFixed(1)} MB`
 					: `${(size / 1024 ** 3).toFixed(1)} GB`;
 
-	let { handle, cwd }: { handle: ServerHandle; cwd: string } = $props();
+	let { handle, cwd, initialPath }: { handle: ServerHandle; cwd: string; initialPath?: string } = $props();
 
 	type Listing = { path: string; parent?: string; entries: DirEntry[] };
 
@@ -105,6 +105,18 @@
 		const showHidden = hidden;
 		open = undefined;
 		void browse(path, showHidden);
+	});
+
+	// A file tab opens straight onto its file, as the desktop's editor does.
+	$effect(() => {
+		if (!initialPath || open) return;
+		open = { path: initialPath, content: "", dirty: true };
+		void handle.client.fs
+			.read(initialPath)
+			.then(({ content, etag }) => {
+				if (open?.path === initialPath) open = { path: initialPath, content, etag, dirty: false };
+			})
+			.catch(() => undefined);
 	});
 </script>
 

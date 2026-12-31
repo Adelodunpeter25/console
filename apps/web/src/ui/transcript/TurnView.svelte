@@ -122,7 +122,16 @@
 		display: flex;
 		flex-direction: column;
 		gap: 14px;
-	}
+		/* A sent message arrives with a small rise, as the desktop plays it. */
+		animation: arrive 200ms ease-out;
+		}
+
+		@keyframes arrive {
+		from {
+			opacity: 0;
+			transform: translateY(9px);
+		}
+		}
 
 	.reply {
 		display: flex;

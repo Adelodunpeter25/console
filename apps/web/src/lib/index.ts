@@ -26,7 +26,7 @@ export type { Catalog } from "./state/catalog.ts";
 export type { Chip, ChatChanges, ChatController, ChatLaunch, RunState } from "./state/chat.ts";
 export type { ChatSettings, ChatSettingsValue } from "./state/chat-settings.ts";
 export type { Composer, ComposerState, StagedImage } from "./state/composer.ts";
-export type { Layout, LayoutState, PaneView } from "./state/layout.ts";
+export type { Layout, LayoutState } from "./state/layout.ts";
 export type { BranchMode, NewChat, NewChatChoices } from "./state/new-chat.ts";
 export type { Dictation, DictationState } from "./state/dictation.ts";
 export type { ServerHandle } from "./state/server.ts";

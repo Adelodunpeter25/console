@@ -4,6 +4,7 @@ import { AutomationService } from "./services/automation.ts";
 import { EventsService } from "./services/events.ts";
 import { FsService } from "./services/fs.ts";
 import { GitService } from "./services/git.ts";
+import { LayoutService } from "./services/layout.ts";
 import { McpService } from "./services/mcp.ts";
 import { PromptService } from "./services/prompt.ts";
 import { ProjectService } from "./services/project.ts";
@@ -31,6 +32,7 @@ export class ServerClient {
 	readonly fs: FsService;
 	readonly git: GitService;
 	readonly mcp: McpService;
+	readonly layouts: LayoutService;
 
 	constructor(url: string, tokens: TokenSource) {
 		const http = new Transport(url, tokens);
@@ -49,5 +51,6 @@ export class ServerClient {
 		this.fs = new FsService(http);
 		this.git = new GitService(http);
 		this.mcp = new McpService(http);
+		this.layouts = new LayoutService(http);
 	}
 }
