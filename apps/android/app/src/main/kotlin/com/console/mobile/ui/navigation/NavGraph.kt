@@ -88,6 +88,8 @@ fun AppNavGraph() {
     val pilotServers by com.console.mobile.data.store.PilotAvailability.servers.collectAsStateWithLifecycle()
     val pilotOn = pilotServers.values.any { it }
     var newPilotOpen by remember { androidx.compose.runtime.mutableStateOf(false) }
+    // Back from a chat returns to the page it was opened from.
+    var chatFromPilot by remember { androidx.compose.runtime.mutableStateOf(false) }
     val account by AppContainer.accountRepository.session.collectAsStateWithLifecycle()
     if (account == null) {
         LoginScreen()
@@ -264,8 +266,13 @@ fun AppNavGraph() {
                             run {
                                 ChatScreen(
                                     onBackToHome = {
-                                        AppContainer.appStateHolder.setActiveTab(com.console.mobile.data.store.MobileTab.Home)
-                                        navController.open(RouteHome)
+                                        if (chatFromPilot) {
+                                            chatFromPilot = false
+                                            navController.openTab(RoutePilot)
+                                        } else {
+                                            AppContainer.appStateHolder.setActiveTab(com.console.mobile.data.store.MobileTab.Home)
+                                            navController.open(RouteHome)
+                                        }
                                     },
                                     onOpenTab = { tab ->
                                         when (tab) {
@@ -479,6 +486,7 @@ fun AppNavGraph() {
                         composable<RoutePilot> {
                             PilotScreen(
                                 onOpenChat = { id ->
+                                    chatFromPilot = true
                                     AppContainer.appStateHolder.openChatSession(id)
                                     navController.open(RouteChat)
                                 },
@@ -570,6 +578,7 @@ fun AppNavGraph() {
                         onDismiss = { newPilotOpen = false },
                         onCreated = { id ->
                             newPilotOpen = false
+                            chatFromPilot = true
                             AppContainer.appStateHolder.openChatSession(id)
                             navController.open(RouteChat)
                         },

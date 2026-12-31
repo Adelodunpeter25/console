@@ -33,7 +33,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path.endswith("/models"):
-            return self._json(200, {"data": [{"id": "fake-model"}]})
+            return self._json(200, {"data": [{"id": "fake-model"}, {"id": "minimax-m4"}]})
         self._json(404, {})
 
     def do_POST(self):
