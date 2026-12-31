@@ -124,6 +124,7 @@
 {#if !collapsed}
 	{#each section.rows as row (row.session.id)}
 		<ContextMenu items={() => menu(row)}>
+			<div class={["slot", flat && "flat"]}>
 			<div
 				role="presentation"
 				class="hover"
@@ -148,6 +149,7 @@
 				oncancel={() => (renaming = undefined)}
 			/>
 			</div>
+			</div>
 		</ContextMenu>
 	{/each}
 {/if}
@@ -161,3 +163,14 @@
 {#if snoozing}
 	<SnoozeDialog onsnooze={(until) => snoozing && sessions.snooze(snoozing, until)} onclose={() => (snoozing = undefined)} />
 {/if}
+
+<style>
+	/* The desktop's row wrapper: 2px under each row and 6px indent. */
+	.slot {
+		padding: 0 0 2px 6px;
+	}
+
+	.slot.flat {
+		padding-left: 0;
+	}
+</style>

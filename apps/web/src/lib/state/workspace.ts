@@ -162,7 +162,15 @@ export function closeTab(state: WorkspaceOps, paneId: string, tabId_: string): W
 	if (!leaf) return state;
 	const closed = leaf.tabs.find((tab) => tabId(tab) === tabId_);
 	const tabs = leaf.tabs.filter((tab) => tabId(tab) !== tabId_);
-	if (tabs.length === 0) return closePane({ ...state, root: replaceLeaf(state.root, paneId, { ...leaf, tabs, activeTabId: null }) }, paneId);
+	if (tabs.length === 0) {
+		// The desktop keeps the split and leaves an empty pane in place, so
+		// closing the last tab of Files or an editor never snaps the chat wide.
+		return {
+			...state,
+			root: replaceLeaf(state.root, paneId, { ...leaf, tabs, activeTabId: null }),
+			activePaneId: state.activePaneId === paneId ? leaves(state.root).find((other) => other.id !== paneId)?.id : state.activePaneId,
+		};
+	}
 	const wasActive = leaf.activeTabId === tabId_;
 	if (!wasActive) return { ...state, root: replaceLeaf(state.root, paneId, { ...leaf, tabs }) };
 	const remaining = [...tabs].sort((a, b) => (b.lastActiveAtMs ?? 0) - (a.lastActiveAtMs ?? 0))[0] ?? tabs[Math.max(leaf.tabs.indexOf(closed!) - 1, 0)];
