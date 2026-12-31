@@ -31,6 +31,5 @@ export type { BranchMode, NewChat, NewChatChoices } from "./state/new-chat.ts";
 export type { Dictation, DictationState } from "./state/dictation.ts";
 export type { ServerHandle } from "./state/server.ts";
 export type { SessionRow, Sessions, SidebarModel, SidebarSection } from "./state/sessions.ts";
-export type { TerminalShell, TerminalShells, TerminalStatus } from "./state/terminal.ts";
 export type { Subagent } from "./state/subagents.ts";
 export type { TranscriptView, TurnView } from "./state/transcript.ts";

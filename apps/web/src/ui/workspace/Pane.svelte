@@ -7,7 +7,6 @@
 	import Chat from "./Chat.svelte";
 	import ChangesPane from "./ChangesPane.svelte";
 	import FilesPane from "./FilesPane.svelte";
-	import TerminalPane from "./TerminalPane.svelte";
 
 	let {
 		view,
@@ -42,9 +41,6 @@
 			<button class={{ active: kind === "chat" }} onclick={() => lastChatId && layout.openChat(lastChatId)} disabled={!lastChatId || kind === "chat"}>
 				<Icon name="chat-round-line" size={14} /> Chat
 			</button>
-			<button class={{ active: kind === "terminal" }} onclick={() => layout.openView("terminal", cwd)}>
-				<Icon name="square-terminal" size={14} /> Terminal
-			</button>
 			<button class={{ active: kind === "files" }} onclick={() => layout.openView("files", cwd)}>
 				<Icon name="folder" size={14} /> Files
 			</button>
@@ -78,11 +74,7 @@
 				<EmptyState title="No chat open" hint="Pick a chat from the sidebar to read it." />
 			{/if}
 		{:else if handle && cwd}
-			{#if kind === "terminal"}
-				{#key cwd}
-					<TerminalPane shells={handle.terminals} {cwd} />
-				{/key}
-			{:else if kind === "files"}
+			{#if kind === "files"}
 				<FilesPane {handle} {cwd} />
 			{:else}
 				<ChangesPane {handle} {cwd} />

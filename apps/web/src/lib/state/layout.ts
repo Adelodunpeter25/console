@@ -4,7 +4,7 @@ import { type Readable, Store } from "$lib/core/store.ts";
 /** What one pane shows: a chat, or one of the working surfaces. */
 export type PaneView =
 	| { kind: "chat"; sessionId: string; cwd?: string }
-	| { kind: "terminal" | "files" | "changes"; cwd?: string };
+	| { kind: "files" | "changes"; cwd?: string };
 
 export type LayoutState = {
 	view?: PaneView;
@@ -67,7 +67,7 @@ export class Layout {
 	};
 
 	/** Opens one of the working surfaces, keeping the project it had. */
-	openView = (kind: "terminal" | "files" | "changes", cwd?: string) => {
+	openView = (kind: "files" | "changes", cwd?: string) => {
 		const previous = this.#state.get();
 		this.#set({
 			view: { kind, cwd: cwd ?? previous.view?.cwd },
