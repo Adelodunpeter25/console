@@ -623,6 +623,37 @@ class OkHttpConsoleApi(
             ?: throw ApiException("Failed to create session")
     }
 
+    override suspend fun createPilot(
+        projectId: String,
+        payload: NewPilot,
+    ): String {
+        val body =
+            buildJsonObject {
+                put("new", true)
+                if (payload.name.isNotBlank()) put("name", payload.name.trim())
+                if (payload.modelId.isNotBlank()) {
+                    put("provider", payload.provider)
+                    put("modelId", payload.modelId)
+                }
+                if (payload.thinkingLevel.isNotBlank()) put("thinkingLevel", payload.thinkingLevel)
+                if (payload.approvalMode.isNotBlank()) put("approvalMode", payload.approvalMode)
+                if (payload.projectIds.isNotEmpty()) put("projectIds", JsonArray(payload.projectIds.map { JsonPrimitive(it) }))
+                if (payload.sessionModelId.isNotBlank()) {
+                    put(
+                        "sessionModel",
+                        buildJsonObject {
+                            put("provider", payload.sessionProvider)
+                            put("modelId", payload.sessionModelId)
+                        },
+                    )
+                }
+            }
+        val raw = http.post("/api/projects/$projectId/pilot", body.toString())
+        val element = http.unwrap(raw, JsonElement.serializer(), "create pilot")
+        return (element as? JsonObject)?.get("id")?.let { (it as? JsonPrimitive)?.contentOrNull }
+            ?: throw ApiException("Failed to create the pilot")
+    }
+
     private fun createBody(payload: CreateSessionDto): kotlinx.serialization.json.JsonObject {
         val body = ConsoleJson.encodeToJsonElement(CreateSessionDto.serializer(), payload) as kotlinx.serialization.json.JsonObject
         if (!payload.clearProject) return body

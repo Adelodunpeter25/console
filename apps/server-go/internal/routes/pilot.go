@@ -83,6 +83,7 @@ func RegisterPilotRoutes(app *fiber.App, projects *projectssvc.ProjectService, s
 			Provider      string      `json:"provider"`
 			ModelID       string      `json:"modelId"`
 			ThinkingLevel string      `json:"thinkingLevel"`
+			ApprovalMode  string      `json:"approvalMode"`
 			ProjectIDs    []string    `json:"projectIds"`
 			SessionModel  *pilotModel `json:"sessionModel"`
 		}
@@ -108,7 +109,7 @@ func RegisterPilotRoutes(app *fiber.App, projects *projectssvc.ProjectService, s
 				return sessionError(c, fiber.StatusBadRequest, "Project '"+missing+"' not found.")
 			}
 			opts := services.PilotOptions{
-				Name: body.Name, Provider: body.Provider, ModelID: body.ModelID, Thinking: body.ThinkingLevel, ProjectIDs: body.ProjectIDs,
+				Name: body.Name, Provider: body.Provider, ModelID: body.ModelID, Thinking: body.ThinkingLevel, ApprovalMode: body.ApprovalMode, ProjectIDs: body.ProjectIDs,
 			}
 			if body.SessionModel != nil {
 				opts.SessionProvider, opts.SessionModelID = body.SessionModel.Provider, body.SessionModel.ModelID

@@ -87,6 +87,7 @@ fun AppNavGraph() {
     val savedServers by AppContainer.environmentsStateHolder.state.collectAsStateWithLifecycle()
     val pilotServers by com.console.mobile.data.store.PilotAvailability.servers.collectAsStateWithLifecycle()
     val pilotOn = pilotServers.values.any { it }
+    var newPilotOpen by remember { androidx.compose.runtime.mutableStateOf(false) }
     val account by AppContainer.accountRepository.session.collectAsStateWithLifecycle()
     if (account == null) {
         LoginScreen()
@@ -549,12 +550,32 @@ fun AppNavGraph() {
                                 }
                             },
                             onNewChat = {
+                                if ((activeNavTab ?: lastNavTab) == FloatingNavTab.Pilot) {
+                                    newPilotOpen = true
+                                    return@FloatingNavBar
+                                }
                                 val id = AppContainer.startNewChat()
                                 AppContainer.appStateHolder.openChatSession(id)
                                 navController.open(RouteChat)
                             },
                         )
                     }
+                }
+            }
+            if (newPilotOpen) {
+                val pilotServer = pilotServers.entries.firstOrNull { it.value }?.key
+                if (pilotServer != null) {
+                    com.console.mobile.feature.pilot.NewPilotSheet(
+                        serverId = pilotServer,
+                        onDismiss = { newPilotOpen = false },
+                        onCreated = { id ->
+                            newPilotOpen = false
+                            AppContainer.appStateHolder.openChatSession(id)
+                            navController.open(RouteChat)
+                        },
+                    )
+                } else {
+                    newPilotOpen = false
                 }
             }
             MoveChatSheet()

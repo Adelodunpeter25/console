@@ -91,6 +91,19 @@ data class RemoteAccessStatus(
     val protected: Boolean,
 )
 
+/** What a new pilot is set up with. A blank model, thinking level or name follows the server's defaults. */
+data class NewPilot(
+    val name: String = "",
+    val provider: String = "",
+    val modelId: String = "",
+    val thinkingLevel: String = "",
+    val approvalMode: String = "",
+    /** The projects it works in besides its own. */
+    val projectIds: List<String> = emptyList(),
+    val sessionProvider: String = "",
+    val sessionModelId: String = "",
+)
+
 /** A feature still being tried out, as its server describes it. */
 data class ExperimentalFeature(
     val id: String,
@@ -231,6 +244,12 @@ interface ConsoleApi {
     suspend fun getSessionPrompts(id: String): List<com.console.mobile.data.model.SessionPrompt>
 
     suspend fun createSession(payload: CreateSessionDto): SessionHeader
+
+    /** POST /api/projects/:id/pilot with new: a pilot chat whose own folder is [projectId]. Returns its id. */
+    suspend fun createPilot(
+        projectId: String,
+        payload: NewPilot,
+    ): String
 
     /**
      * POST /api/sessions/with-prompt — create chat [id] and start its first run

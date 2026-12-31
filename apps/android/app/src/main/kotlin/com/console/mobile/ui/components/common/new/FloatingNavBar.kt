@@ -83,7 +83,11 @@ fun FloatingNavBar(
                     containerColor = NewTheme.Card,
                     contentColor = NewTheme.TextPrimary,
                 ) {
-                    Icon(TablerIcons.Outline.Edit, contentDescription = "New chat", modifier = Modifier.size(22.dp))
+                    Icon(
+                        if (activeTab == FloatingNavTab.Pilot) PilotIconVector else TablerIcons.Outline.Edit,
+                        contentDescription = if (activeTab == FloatingNavTab.Pilot) "New pilot" else "New chat",
+                        modifier = Modifier.size(22.dp),
+                    )
                 }
             },
             modifier = Modifier.height(NavBarHeight),

@@ -131,6 +131,8 @@ var pilotMu sync.Mutex
 type PilotOptions struct {
 	Name                        string
 	Provider, ModelID, Thinking string
+	// ApprovalMode is plan-mode or full-access; left out it is plan-mode.
+	ApprovalMode string
 	// SessionProvider and SessionModelID are what the sessions it starts run on.
 	SessionProvider, SessionModelID string
 	// ProjectIDs are the projects it works in besides its own.
@@ -174,7 +176,7 @@ func (s *SessionService) createPilot(project types.ProjectInfo, made int, opts P
 	}
 	create := types.CreateSessionOptions{
 		Title: title, Cwd: project.Path, ProjectID: &project.ID,
-		ModelID: opts.ModelID, Provider: opts.Provider, Pilot: true,
+		ModelID: opts.ModelID, Provider: opts.Provider, ApprovalMode: opts.ApprovalMode, Pilot: true,
 	}
 	if opts.Thinking != "" {
 		create.ThinkingLevel = &opts.Thinking
