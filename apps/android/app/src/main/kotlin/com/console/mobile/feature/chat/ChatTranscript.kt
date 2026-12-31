@@ -63,6 +63,8 @@ internal fun ChatTranscript(
     onExpandToolCall: (messageId: String, callId: String) -> Unit = { _, _ -> },
     // Space the composer and its pills occupy over the bottom of the list.
     bottomClearance: Dp = 120.dp,
+    /** Extra space under the header, for a strip that sits there. */
+    topExtra: Dp = 0.dp,
     // LazyColumn row index of each user prompt, in turn order; a turn spans several rows.
     onUserRows: (List<Int>) -> Unit = {},
 ) {
@@ -116,7 +118,7 @@ internal fun ChatTranscript(
             SelectionContainer {
                 LazyColumn(
                     state = listState,
-                    contentPadding = PaddingValues(top = PageHeaderHeight + 8.dp, bottom = bottomClearance),
+                    contentPadding = PaddingValues(top = PageHeaderHeight + 8.dp + topExtra, bottom = bottomClearance),
                     modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
                 ) {
                     turns.forEachIndexed { index, turn ->

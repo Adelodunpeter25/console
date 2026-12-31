@@ -451,6 +451,15 @@ fun ChatScreen(
             .joinToString(" · ")
             .ifEmpty { null }
 
+    val isPilotChat = com.console.mobile.data.repo.findSessionHeader(sessionId, projectState.sessionsByServer)?.pilot == true
+    var pilotSheet by remember(sessionId) { mutableStateOf(false) }
+    val pilotChildren =
+        com.console.mobile.feature.pilot.rememberPilotChildren(
+            sessionId = sessionId,
+            isPilot = isPilotChat,
+            refreshKey = chat.running,
+        )
+
     // Prompt list for the pill's sheet: the server's full list, cached per chat
     // and refetched only when a new prompt changes the newest user message.
     var promptsSheet by remember { mutableStateOf(false) }
@@ -606,6 +615,7 @@ fun ChatScreen(
                                         userRows.addAll(rows)
                                     },
                                     bottomClearance = (bottomChromeHeight - imeInset).coerceAtLeast(1.dp) + 16.dp,
+                                    topExtra = if (isPilotChat) com.console.mobile.feature.pilot.PILOT_STRIP_HEIGHT else 0.dp,
                                     onExpandToolCall = { messageId, callId ->
                                         AppContainer.chatRepository.fetchToolResult(sessionId, messageId, callId)
                                     },
@@ -634,6 +644,14 @@ fun ChatScreen(
                     onOpenTerminal = { jumpToProjectTab(MobileTab.Terminal) },
                     modifier = Modifier.align(Alignment.TopCenter),
                 )
+
+                if (isPilotChat) {
+                    com.console.mobile.feature.pilot.PilotSessionsStrip(
+                        children = pilotChildren,
+                        onClick = { pilotSheet = true },
+                        modifier = Modifier.align(Alignment.TopCenter).padding(top = PageHeaderHeight),
+                    )
+                }
 
                 val cardTab = shownBrowserTab(agentBrowserTabs)
                 val cardMode = BrowserCards.modes[sessionId]
@@ -810,6 +828,18 @@ fun ChatScreen(
                         }
                     }
                 }
+            }
+
+            if (pilotSheet) {
+                com.console.mobile.feature.pilot.PilotSessionsSheet(
+                    children = pilotChildren,
+                    pilotId = sessionId,
+                    onDismiss = { pilotSheet = false },
+                    onOpen = { id ->
+                        pilotSheet = false
+                        AppContainer.appStateHolder.openChatSession(id)
+                    },
+                )
             }
 
             if (promptsSheet) {

@@ -623,6 +623,29 @@ class OkHttpConsoleApi(
             ?: throw ApiException("Failed to create session")
     }
 
+    override suspend fun getSessionChildren(sessionId: String): List<SessionChild>? {
+        val root = replyIfKnown { http.get("/api/sessions/$sessionId/children") } ?: return null
+        val rows = (root["data"] as? JsonArray) ?: return emptyList()
+        return rows.filterIsInstance<JsonObject>().mapNotNull { row ->
+            fun text(o: JsonObject?, name: String) = (o?.get(name) as? JsonPrimitive)?.contentOrNull
+            val session = row["session"] as? JsonObject ?: return@mapNotNull null
+            val tokens = row["tokens"] as? JsonObject
+            val worktree = session["worktree"] as? JsonObject
+            SessionChild(
+                id = text(session, "id") ?: return@mapNotNull null,
+                title = text(session, "title").orEmpty(),
+                parentId = text(session, "parentSessionId"),
+                state = text(row, "state").orEmpty(),
+                lastReport = text(row, "lastReport").orEmpty(),
+                inputTokens = (tokens?.get("input") as? JsonPrimitive)?.longOrNull ?: 0L,
+                outputTokens = (tokens?.get("output") as? JsonPrimitive)?.longOrNull ?: 0L,
+                branch = text(worktree, "branch"),
+                otherProject = (row["otherProject"] as? JsonPrimitive)?.booleanOrNull ?: false,
+                server = text(row, "server"),
+            )
+        }
+    }
+
     override suspend fun createPilot(
         projectId: String,
         payload: NewPilot,

@@ -91,6 +91,22 @@ data class RemoteAccessStatus(
     val protected: Boolean,
 )
 
+/** One session below a pilot: how it stands, its last report and what it has used. */
+data class SessionChild(
+    val id: String,
+    val title: String,
+    val parentId: String?,
+    /** running, waiting, finished, failed, stopped, interrupted, or "" when no run was recorded. */
+    val state: String,
+    val lastReport: String,
+    val inputTokens: Long,
+    val outputTokens: Long,
+    val branch: String?,
+    val otherProject: Boolean,
+    /** Set for one on another server, which has no chat to open here. */
+    val server: String?,
+)
+
 /** What a new pilot is set up with. A blank model, thinking level or name follows the server's defaults. */
 data class NewPilot(
     val name: String = "",
@@ -244,6 +260,9 @@ interface ConsoleApi {
     suspend fun getSessionPrompts(id: String): List<com.console.mobile.data.model.SessionPrompt>
 
     suspend fun createSession(payload: CreateSessionDto): SessionHeader
+
+    /** GET /api/sessions/:id/children: the sessions below a pilot at every level, with where each stands. Null when the server has no Pilot. */
+    suspend fun getSessionChildren(sessionId: String): List<SessionChild>?
 
     /** POST /api/projects/:id/pilot with new: a pilot chat whose own folder is [projectId]. Returns its id. */
     suspend fun createPilot(
