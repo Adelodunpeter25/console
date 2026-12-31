@@ -37,6 +37,7 @@
 		width: 100%;
 		height: 32px;
 		margin-top: 4px;
+		margin-bottom: 4px;
 		padding-right: 8px;
 		border-radius: 8px;
 	}
