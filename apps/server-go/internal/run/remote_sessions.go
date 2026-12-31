@@ -214,7 +214,7 @@ func (s *Service) goesOnWithChildren(chat string, asking bool) bool {
 		return true
 	}
 	_, stopped := s.lastStopped.Load(chat)
-	return !stopped && s.owesWake(chat)
+	return !stopped && s.owesWake(chat) && !s.shutOut(chat)
 }
 
 // promptResult reads from the stored chat how a prompt ended, which a restart

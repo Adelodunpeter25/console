@@ -127,7 +127,7 @@ func (s *Service) wakeIfIdle(sessionID string) {
 		if openQuestions(s.savedQuestions(sessionID)) > 0 {
 			return
 		}
-	} else if !s.hasNews(sessionID) {
+	} else if !s.hasNews(sessionID) || s.shutOut(sessionID) {
 		return
 	}
 	if s.remote != nil && s.remote.Closing() {
@@ -136,6 +136,16 @@ func (s *Service) wakeIfIdle(sessionID string) {
 	if _, err := s.StartRun(sessionID, Prompt{Synthetic: true}); err != nil && !errors.Is(err, ErrActive) {
 		slog.Warn("background wake failed", "session", sessionID, "error", err)
 	}
+}
+
+// shutOut reports whether the session's latest message is from a server that may
+// no longer work here. News waits there until the user writes in it.
+func (s *Service) shutOut(sessionID string) bool {
+	if s.remote == nil {
+		return false
+	}
+	prompts := s.remote.ShutOut(sessionID)
+	return len(prompts) > 0 && s.answersTo(sessionID, prompts)
 }
 
 // hasNews reports whether something should wake the session.

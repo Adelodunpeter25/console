@@ -394,6 +394,18 @@ func (s *Service) lets(serverID string) bool {
 	return err == nil && settings.permits(serverID)
 }
 
+// ShutOut lists the prompts of a server that may no longer work here in a
+// session it started, or nil.
+func (s *Service) ShutOut(chat string) []string {
+	s.mu.Lock()
+	h, ok := s.hosted[chat]
+	s.mu.Unlock()
+	if !ok || s.lets(h.ServerID) {
+		return nil
+	}
+	return h.Prompts
+}
+
 // stopHosted ends what servers that may no longer work here started in sessions
 // here. What the user started there goes on.
 func (s *Service) stopHosted(allowed func(serverID string) bool) {

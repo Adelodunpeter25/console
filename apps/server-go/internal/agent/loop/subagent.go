@@ -226,7 +226,7 @@ const subagentForegroundTimeout = 2 * time.Minute
 // so far instead of an error or an unbounded run.
 const SubagentMaxTurns = 150
 
-// SubagentReportFormat is how a subagent's or a temporary session's report looks.
+// SubagentReportFormat is how a subagent's report looks.
 const SubagentReportFormat = `When the task is done, report compactly in these lines:
 Answer: <direct answer>
 Evidence: <file:line or URL for each key claim>
