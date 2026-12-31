@@ -166,7 +166,7 @@ pub(crate) struct InlineFileMentionText {
     )>,
     /// Hover state for pasted-text and file chips.
     text_hover: Option<gpui::Entity<crate::common::text_hover::TextChipHover>>,
-    last_layout: std::cell::RefCell<Option<gpui::TextLayout>>,
+    last_layout: Rc<std::cell::RefCell<Option<gpui::TextLayout>>>,
     /// Bare URLs underlined and clickable, like assistant links (user prompts).
     link_handler: Option<LinkHandler>,
 }
@@ -180,7 +180,7 @@ impl InlineFileMentionText {
             on_image_click: None,
             image_hover: None,
             text_hover: None,
-            last_layout: std::cell::RefCell::new(None),
+            last_layout: Rc::new(std::cell::RefCell::new(None)),
             link_handler: None,
         }
     }
@@ -215,16 +215,12 @@ impl InlineFileMentionText {
         self
     }
 
-    /// Make this text selectable inside the transcript: its flat text and
-    /// layout join the frame's selection registry, and the active selection
-    /// washes across it.
-    pub(crate) fn text_layout(&self) -> gpui::TextLayout {
-        // The layout is rebuilt during request_layout; callers only hold
-        // this handle for hit-testing in the next frame's menu closure.
-        self.last_layout
-            .borrow()
-            .clone()
-            .unwrap_or_default()
+    /// Shared handle to the most recently laid-out text, written during
+    /// request_layout. Callers clone it into hit-test closures so a menu
+    /// built this frame can still resolve the pointer against last frame's
+    /// geometry (or this frame's, once layout runs).
+    pub(crate) fn layout_handle(&self) -> Rc<std::cell::RefCell<Option<gpui::TextLayout>>> {
+        self.last_layout.clone()
     }
 
     pub(crate) fn with_selection(mut self, selection: TranscriptSelection, key: TextKey) -> Self {

@@ -379,7 +379,7 @@ impl RenderOnce for UserMessageBubble {
                 .clone();
             let menu_links: Vec<(std::ops::Range<usize>, String)> =
                 crate::common::file_mention_chip::bare_web_url_links(&message_text, &mentions);
-            let layout = message_text_element.text_layout();
+            let layout_handle = message_text_element.layout_handle();
             let open_browser = self.link_handler.clone();
             let target_for_hit = hit_target.clone();
             let wrapper = div().child(message_text_element);
@@ -391,6 +391,9 @@ impl RenderOnce for UserMessageBubble {
                             menu_id,
                             &handle,
                             move |position| {
+                                let Some(layout) = layout_handle.borrow().clone() else {
+                                    return false;
+                                };
                                 let index = layout.index_for_position(position).unwrap_or_else(|i| i);
                                 let found = menu_links
                                     .iter()
