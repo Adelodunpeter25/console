@@ -1,377 +1,577 @@
 <script lang="ts">
+	import { untrack } from "svelte";
 	import type { GitFileChange, ServerHandle } from "$lib/index.ts";
+	import { formatTimeAgo } from "$lib/shared/time.ts";
 	import DiffView from "../components/DiffView.svelte";
-	import DropdownMenu from "../components/DropdownMenu.svelte";
-	import IconButton from "../components/IconButton.svelte";
-	import InlineError from "../components/InlineError.svelte";
 	import Icon from "../components/Icon.svelte";
-	import { fileIconUrl } from "../utils/file-icons.ts";
+	import FileIcon from "../components/FileIcon.svelte";
+	import { badgeColor, badgeForCode, badgeLabel } from "../utils/git-badges.ts";
 	import type { DiffRow } from "../utils/diff.ts";
 
 	let { handle, cwd }: { handle: ServerHandle; cwd: string } = $props();
 
 	type Commit = { sha: string; shortSha: string; subject: string; author: string; date: string };
 
-	/** What the middle column lists: the working tree, or one commit's files. */
-	let mode = $state<"worktree" | "history">("worktree");
-	let branch = $state("");
+	/** A commit sha reviews that commit; undefined reviews the working tree. */
+	let commit = $state<string>();
+	let commitInfo = $state<Commit>();
+	let rows = $state<readonly GitFileChange[]>([]);
 	let isRepository = $state(true);
-	let files = $state<readonly GitFileChange[]>([]);
-	let commits = $state<readonly Commit[]>([]);
-	let error = $state<string>();
 	let loading = $state(false);
-	/** The file whose diff fills the right column, or the commit being inspected. */
-	let selected = $state<string>();
-	let selectedCommit = $state<Commit>();
-	let diff = $state<readonly DiffRow[]>([]);
-	let diffPath = $state<string>();
-	let branches = $state<{ name: string; current: boolean }[]>([]);
+	let error = $state<string>();
+	/** Files whose patch is opened inline, like the desktop's review tab. */
+	let expanded = $state<Set<string>>(new Set());
+	let diffs = $state<Map<string, readonly DiffRow[]>>(new Map());
+	let diffErrors = $state<Set<string>>(new Set());
+	let diffNotes = $state<Map<string, string>>(new Map());
+	let pickerOpen = $state(false);
+	let query = $state("");
+	let commits = $state<Commit[]>([]);
+	let commitsLoading = $state(false);
+	let hasMore = $state(false);
 
-	async function refresh() {
-		loading = true;
+	const commitLabel = $derived(commit ? (commitInfo?.subject ?? commit.slice(0, 7)) : "Working tree");
+	const commitTime = $derived(commitInfo ? `${formatTimeAgo(Date.parse(commitInfo.date))} · ${commitInfo.author}` : undefined);
+	const totalAdditions = $derived(rows.reduce((sum, row) => sum + (row.additions ?? 0), 0));
+	const totalDeletions = $derived(rows.reduce((sum, row) => sum + (row.deletions ?? 0), 0));
+
+	const baseName = (path: string) => path.split(/[/\\]/).at(-1) ?? path;
+	/** Parent dir shortened to its last three segments, as the desktop displays it. */
+	function shortParentDir(path: string): string {
+		const parent = path.replace(/[/\\][^/\\]*$/, "");
+		if (!parent) return "";
+		const segments = parent.split(/[/\\]/).filter(Boolean);
+		if (segments.length <= 3 || parent.length <= 28) return parent;
+		return `…/${segments.slice(-3).join("/")}`;
+	}
+
+	const signature = (list: readonly GitFileChange[]) => JSON.stringify(list.map((f) => [f.path, f.status, f.additions, f.deletions]));
+	let lastSignature = "";
+
+	function key(path: string) {
+		return `${commit ?? "worktree"}:${path}`;
+	}
+
+	async function fetchDiffs(paths: Iterable<string>) {
+		const wantedCommit = commit;
+		const wantedCwd = cwd;
+		for (const path of paths) {
+			const k = `${wantedCommit ?? "worktree"}:${path}`;
+			if (diffs.has(k) || diffErrors.has(k) || diffNotes.has(k)) continue;
+			try {
+				const parsed = await handle.client.git.diff(wantedCwd, { file: path, commit: wantedCommit });
+				if (commit !== wantedCommit || cwd !== wantedCwd) return;
+				const next = new Map(diffs);
+				next.set(k, parsed);
+				diffs = next;
+			} catch (caught) {
+				const message = caught instanceof Error ? caught.message : "";
+				if (message.includes("too large") || message.includes("binary")) {
+					const next = new Map(diffNotes);
+					next.set(k, message || "Patch too large to show");
+					diffNotes = next;
+				} else {
+					diffErrors = new Set(diffErrors).add(k);
+				}
+			}
+		}
+	}
+
+	async function loadRows() {
+		const wantedCommit = commit;
+		const wantedCwd = cwd;
+		loading = rows.length === 0;
 		error = undefined;
 		try {
-			const status = await handle.client.git.status(cwd);
-			isRepository = status.isRepository;
-			branch = status.branch;
-			files = status.files;
-			void handle.client.git.branches(cwd).then((reply) => {
-				if (reply.isRepository) branches = reply.branches.filter(({ remote }) => !remote);
-			});
-			if (mode === "history" && !selectedCommit) await loadHistory();
-			if (selected && !status.files.some(({ path }) => path === selected)) {
-				selected = undefined;
-				diff = [];
-				diffPath = undefined;
+			const [status, history] = await Promise.all([
+				wantedCommit ? undefined : handle.client.git.status(wantedCwd),
+				wantedCommit ? handle.client.git.commitFiles(wantedCwd, wantedCommit) : undefined,
+			]);
+			if (commit !== wantedCommit || cwd !== wantedCwd) return;
+			if (status) {
+				isRepository = status.isRepository;
+				rows = status.files;
+				commitInfo = undefined;
+			} else if (history) {
+				rows = history;
+			}
+			const sig = signature(rows);
+			if (sig !== lastSignature) {
+				lastSignature = sig;
+				// Expanded rows stay open, but their patch is refreshed against the new status.
+				if (expanded.size > 0) {
+					diffs = new Map();
+					diffErrors = new Set();
+					diffNotes = new Map();
+					void fetchDiffs(expanded);
+				}
 			}
 		} catch (caught) {
-			error = caught instanceof Error ? caught.message : "Could not read the repository.";
+			error = caught instanceof Error ? caught.message : "Could not read the changes.";
 		} finally {
 			loading = false;
 		}
 	}
 
-	async function loadHistory() {
-		try {
-			const page = await handle.client.git.commits(cwd, { limit: 50 });
-			commits = page.commits;
-		} catch (caught) {
-			error = caught instanceof Error ? caught.message : "Could not read the history.";
-		}
-	}
+	// The working tree changes under the reader; project commits don't.
+	$effect(() => {
+		void cwd;
+		void commit;
+		untrack(() => {
+			rows = [];
+			expanded = new Set();
+			diffs = new Map();
+			diffErrors = new Set();
+			diffNotes = new Map();
+			lastSignature = "";
+			commitInfo = commits.find((entry) => entry.sha === commit);
+			void loadRows();
+		});
+		const timer = commit
+			? undefined
+			: setInterval(() => void untrack(() => loadRows()), 3_000);
+		return () => { if (timer) clearInterval(timer); };
+	});
 
-	async function showDiff(path: string) {
-		selectedCommit = undefined;
-		selected = path;
-		diffPath = path;
+	async function loadCommits(loadMore = false) {
+		commitsLoading = true;
 		try {
-			diff = await handle.client.git.diff(cwd, { file: path });
-		} catch (caught) {
-			error = caught instanceof Error ? caught.message : "Could not read the diff.";
-		}
-	}
-
-	async function showCommit(commit: Commit) {
-		selectedCommit = commit;
-		selected = undefined;
-		diffPath = undefined;
-		try {
-			const [page, touched] = await Promise.all([
-				handle.client.git.commits(cwd, { limit: 50 }),
-				handle.client.git.commitFiles(cwd, commit.sha),
-			]);
-			commits = page.commits;
-			files = touched;
-		} catch (caught) {
-			error = caught instanceof Error ? caught.message : "Could not read the commit.";
-		}
-	}
-
-	async function showCommitDiff(path: string) {
-		if (!selectedCommit) return;
-		selected = path;
-		diffPath = path;
-		try {
-			diff = await handle.client.git.diff(cwd, { file: path, commit: selectedCommit.sha });
-		} catch (caught) {
-			error = caught instanceof Error ? caught.message : "Could not read the diff.";
-		}
-	}
-
-	async function chooseBranch(branch: string) {
-		error = undefined;
-		try {
-			await handle.client.git.checkout(cwd, branch);
-			await refresh();
-		} catch (caught) {
-			error = caught instanceof Error ? caught.message : "Could not switch the branch.";
+			const before = loadMore ? commits.at(-1)?.sha : undefined;
+			const page = await handle.client.git.commits(cwd, { limit: 50, query, before });
+			commits = loadMore ? [...commits, ...page.commits] : page.commits;
+			hasMore = page.hasMore;
+		} catch {
+			// The picker shows whatever history has already loaded.
+		} finally {
+			commitsLoading = false;
 		}
 	}
 
 	$effect(() => {
-		const path = cwd;
-		mode = "worktree";
-		selected = undefined;
-		selectedCommit = undefined;
-		diff = [];
-		diffPath = undefined;
-		commits = [];
-		void refresh();
+		if (!pickerOpen) return;
+		void query;
+		const timer = setTimeout(() => void loadCommits(), query ? 180 : 0);
+		return () => clearTimeout(timer);
 	});
+
+	function toggle(path: string) {
+		const next = new Set(expanded);
+		if (next.delete(path)) {
+			expanded = next;
+			return;
+		}
+		next.add(path);
+		expanded = next;
+		void fetchDiffs([path]);
+	}
+
+	function pick(sha: string | undefined) {
+		pickerOpen = false;
+		query = "";
+		commitInfo = sha ? commits.find((entry) => entry.sha === sha) : undefined;
+		commit = sha;
+	}
 </script>
 
-<div class="changes">
-	<div class="bar">
-		<button class={{ active: mode === "worktree" }} onclick={() => (mode = "worktree")}>Working tree</button>
-		<button class={{ active: mode === "history" }} onclick={() => { mode = "history"; if (!commits.length) void loadHistory(); }}>History</button>
-		{#if branch && branches.length > 1}
-			<DropdownMenu
-				choices={branches.map(({ name }) => ({ value: name, label: name }))}
-				selected={branch}
-				onchoose={chooseBranch}
-				heading="Branch"
-				side="bottom"
-			>
-				{#snippet trigger()}
-					<button class="branch">
-						<Icon name="git-branch" size={12} /> {branch} <Icon name="chevron-down" size={11} />
-					</button>
-				{/snippet}
-			</DropdownMenu>
-		{:else if branch}
-			<span class="branch"><Icon name="git-branch" size={12} /> {branch}</span>
-		{/if}
-		<IconButton icon="refresh" label="Refresh" onclick={refresh} />
-	</div>
-	{#if error}
-		<div class="notice"><InlineError>{error}</InlineError></div>
-	{/if}
-	{#if !isRepository}
-		<span class="empty">Not a git repository.</span>
-	{:else}
-		<div class="split">
-			<div class="side">
-				{#if mode === "worktree"}
-					{#each files as file (file.staged ? `s:${file.path}` : file.path)}
-						<button class={["row", { picked: selected === file.path }]} onclick={() => showDiff(file.path)}>
-							<img class="icon" src={fileIconUrl(file.path)} alt="" width={14} height={14} draggable="false" />
-							<span class="name" title={file.path}>{file.path.split("/").pop()}</span>
-							{#if file.staged}<span class="tag">staged</span>{/if}
-							<span class="badge {file.status}">{file.status}</span>
-						</button>
-					{:else}
-						{#if !loading}<span class="empty">No changes. The tree is clean.</span>{/if}
-					{/each}
-				{:else}
-					{#each commits as commit (commit.sha)}
-						<button class={["row", { picked: selectedCommit?.sha === commit.sha }]} onclick={() => showCommit(commit)}>
-							<span class="name" title={commit.subject}>{commit.subject}</span>
-							<span class="sha">{commit.shortSha}</span>
-						</button>
-					{/each}
-				{/if}
-			</div>
-			<div class="detail">
-				{#if selectedCommit}
-					<div class="commit">
-						<span class="subject">{selectedCommit.subject}</span>
-						<span class="meta">{selectedCommit.author} · {selectedCommit.date} · {selectedCommit.shortSha}</span>
+<svelte:window
+	onkeydown={(event) => { if (event.key === "Escape" && pickerOpen) pickerOpen = false; }}
+	onpointerdown={(event) => {
+		if (pickerOpen && !(event.target as HTMLElement).closest(".picker, .chip")) pickerOpen = false;
+	}}
+/>
+
+<div class="review">
+	<div class="header">
+		<div class="chip-wrap">
+			<button type="button" class="chip" class:open={pickerOpen} onclick={() => (pickerOpen = !pickerOpen)}>
+				<Icon name={commit ? "git-commit-horizontal" : "file-diff"} size={14} />
+				<span class="chip-label">{commitLabel}</span>
+				<Icon name="chevron-down" size={12} />
+			</button>
+			{#if pickerOpen}
+				<div class="picker">
+					<div class="picker-search">
+						<Icon name="search" size={13} />
+						<input bind:value={query} placeholder="Search commits…" spellcheck="false" />
 					</div>
-					{#each files as file (file.path)}
-						<button class={["row", "file", { picked: selected === file.path }]} onclick={() => showCommitDiff(file.path)}>
-							<span class="name">{file.path}</span>
-							<span class="badge {file.status}">{file.status}</span>
-						</button>
-					{/each}
-				{:else if diffPath}
-					<div class="commit"><span class="subject">{diffPath}</span></div>
-					<DiffView rows={diff} maxHeight={10_000} />
-				{:else}
-					<span class="empty">Pick a file to read its diff.</span>
-				{/if}
-			</div>
+					<div class="picker-list">
+						{#if !query.trim()}
+							<button type="button" class={["picker-row", !commit && "picked"]} onclick={() => pick(undefined)}>
+								<Icon name="file-diff" size={14} />
+								<span class="picker-label">Working tree</span>
+							</button>
+						{/if}
+						{#each commits as entry (entry.sha)}
+							<button type="button" class={["picker-row", commit === entry.sha && "picked"]} onclick={() => pick(entry.sha)}>
+								<Icon name="git-commit-horizontal" size={14} />
+								<span class="picker-label">{entry.subject}</span>
+								<span class="picker-sha">{entry.shortSha}</span>
+							</button>
+						{/each}
+						{#if commitsLoading && commits.length === 0}<div class="picker-empty">Loading history…</div>{/if}
+						{#if commits.length === 0 && !commitsLoading && query.trim()}<div class="picker-empty">No matching commits</div>{/if}
+						{#if hasMore}
+							<button type="button" class="more" onclick={() => void loadCommits(true)} disabled={commitsLoading}>
+								{commitsLoading ? "Loading…" : "Load more"}
+							</button>
+						{/if}
+					</div>
+				</div>
+			{/if}
 		</div>
-	{/if}
+		<div class="counts">
+			<span class="files-count">{rows.length} {rows.length === 1 ? "file" : "files"}</span>
+			{#if totalAdditions > 0}<span class="adds">+{totalAdditions}</span>{/if}
+			{#if totalDeletions > 0}<span class="dels">-{totalDeletions}</span>{/if}
+			{#if commitTime}<span class="time">{commitTime}</span>{/if}
+		</div>
+	</div>
+
+	<div class="list">
+		{#if error}
+			<div class="error">{error}</div>
+		{:else if loading && rows.length === 0}
+			<div class="empty">Loading changes…</div>
+		{:else if rows.length === 0}
+			<div class="empty">{commit ? "Nothing changed in this commit" : "No uncommitted changes"}</div>
+		{:else}
+			{#each rows as row (row.path)}
+				{@render entry(row)}
+			{/each}
+		{/if}
+	</div>
 </div>
 
+{#snippet entry(row: GitFileChange)}
+	{@const isOpen = expanded.has(row.path)}
+	{@const badge = badgeForCode(row.status)}
+	{@const color = badge ? badgeColor[badge] : "var(--text-secondary)"}
+	{@const k = key(row.path)}
+	<div class="entry">
+		<button type="button" class="row" onclick={() => toggle(row.path)}>
+			<div class="left">
+				<span class="chevron"><Icon name={isOpen ? "chevron-down" : "chevron-right"} size={11} /></span>
+				<FileIcon path={row.path} iconKey={row.iconKey} size={14} />
+				<span class="name-title" title={row.path}>{baseName(row.path)}</span>
+				<span class="dir" title={row.path}>{shortParentDir(row.path)}</span>
+			</div>
+			<div class="right">
+				{#if row.status !== "R" || (row.additions ?? 0) + (row.deletions ?? 0) > 0}
+					<div class="counts">
+						<span class="adds">+{row.additions ?? 0}</span>
+						<span class="dels">-{row.deletions ?? 0}</span>
+					</div>
+				{/if}
+				<span class="badge" style:border-color={color} style:color={color}>{badge ? badgeLabel[badge] : "?"}</span>
+			</div>
+		</button>
+		{#if isOpen}
+			{#if diffs.has(k)}
+				<div class="diff"><DiffView rows={diffs.get(k)!} maxHeight={10_000} /></div>
+			{:else if diffErrors.has(k)}
+				<div class="note danger">Could not load this patch</div>
+			{:else if diffNotes.has(k)}
+				<div class="note">{diffNotes.get(k)}</div>
+			{:else}
+				<div class="note">Loading patch…</div>
+			{/if}
+		{/if}
+	</div>
+{/snippet}
+
 <style>
-	.changes {
-		display: flex;
-		flex: 1;
-		flex-direction: column;
-		min-height: 0;
-		overflow: hidden;
-	}
-
-	.bar {
-		display: flex;
-		flex: none;
-		align-items: center;
-		gap: 2px;
-		padding: 6px 12px;
-		border-bottom: 1px solid var(--border);
-	}
-
-	.bar button {
-		padding: 5px 10px;
-		border: none;
-		border-radius: 8px;
-		background: none;
-		color: var(--text-tertiary);
-		font: inherit;
-		font-size: 12.5px;
-		cursor: pointer;
-	}
-
-	.bar button:hover {
-		background: var(--hover);
-		color: var(--text-secondary);
-	}
-
-	.bar button.active {
-		color: var(--text);
-	}
-
-	.branch {
-		display: flex;
-		align-items: center;
-		gap: 5px;
-		margin-left: auto;
-		border: none;
-		background: none;
-		color: var(--text-tertiary);
-		font: inherit;
-		font-size: 12px;
-		cursor: pointer;
-	}
-
-	.notice {
-		flex: none;
-		padding: 8px 12px 0;
-	}
-
-	.split {
-		display: flex;
-		flex: 1;
-		min-height: 0;
-	}
-
-	.side {
-		display: flex;
-		flex: none;
-		flex-direction: column;
-		width: 260px;
-		overflow: auto;
-		border-right: 1px solid var(--border);
-		padding: 4px 6px 12px;
-	}
-
-	.detail {
+	.review {
 		display: flex;
 		flex: 1;
 		flex-direction: column;
 		min-width: 0;
-		overflow: auto;
-		padding: 10px 14px;
+		min-height: 0;
+		overflow: hidden;
+		background: var(--canvas);
 	}
 
-	.row {
-		display: flex;
+	.header {
 		flex: none;
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+		padding: 8px 12px;
+		border-bottom: 1px solid var(--border);
+	}
+
+	.chip-wrap {
+		position: relative;
+	}
+
+	.chip {
+		display: flex;
 		align-items: center;
 		gap: 8px;
 		width: 100%;
-		padding: 6px 8px;
-		border: none;
+		padding: 7px 10px;
+		border: 1px solid var(--border);
 		border-radius: 8px;
-		background: none;
+		background: var(--surface);
 		color: var(--text);
 		font: inherit;
-		font-size: 12.5px;
+		font-size: 12px;
 		text-align: left;
 		cursor: pointer;
 	}
 
-	.row:hover {
-		background: var(--hover);
+	.chip:hover,
+	.chip.open {
+		border-color: var(--border-strong);
 	}
 
-	.row.picked {
-		background: var(--overlay-strong);
-	}
-
-	.row.file {
-		width: auto;
-	}
-
-	.icon {
-		flex: none;
-	}
-
-	.name {
+	.chip-label {
 		flex: 1;
+		min-width: 0;
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
 
-	.sha {
-		flex: none;
+	.picker {
+		position: absolute;
+		top: calc(100% + 6px);
+		left: 0;
+		right: 0;
+		z-index: 40;
+		display: flex;
+		flex-direction: column;
+		border: 1px solid var(--border-strong);
+		border-radius: 8px;
+		background: var(--menu);
+		box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+		overflow: hidden;
+	}
+
+	.picker-search {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		padding: 8px 10px;
+		border-bottom: 1px solid var(--border);
+		color: var(--text-tertiary);
+	}
+
+	.picker-search input {
+		flex: 1;
+		min-width: 0;
+		border: 0;
+		background: none;
+		color: var(--text);
+		font: inherit;
+		font-size: 12px;
+		outline: 0;
+	}
+
+	.picker-list {
+		max-height: 320px;
+		overflow-y: auto;
+		padding: 4px;
+	}
+
+	.picker-row {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		width: 100%;
+		height: 30px;
+		padding: 0 8px;
+		border: none;
+		border-radius: 4px;
+		background: none;
+		color: var(--text-secondary);
+		font: inherit;
+		font-size: 12px;
+		text-align: left;
+		cursor: pointer;
+	}
+
+	.picker-row:hover,
+	.picker-row.picked {
+		background: var(--overlay);
+		color: var(--text);
+	}
+
+	.picker-label {
+		flex: 1;
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.picker-sha,
+	.picker-empty,
+	.more {
 		color: var(--text-tertiary);
 		font-family: var(--font-mono);
 		font-size: 11px;
 	}
 
-	.tag {
-		flex: none;
-		color: var(--text-tertiary);
-		font-size: 10.5px;
+	.picker-empty {
+		padding: 8px;
 	}
 
-	.badge {
-		flex: none;
-		width: 16px;
-		color: var(--text-tertiary);
+	.more {
+		width: 100%;
+		padding: 6px;
+		border: none;
+		background: none;
+		cursor: pointer;
+	}
+
+	.counts {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		font-size: 12px;
+		color: var(--text-secondary);
+	}
+
+	.adds,
+	.dels {
 		font-family: var(--font-mono);
 		font-size: 11px;
-		text-align: center;
 	}
 
-	.badge.M {
-		color: var(--warning);
-	}
-
-	.badge.A,
-	.badge.C {
+	.adds {
 		color: var(--success);
 	}
 
-	.badge.D {
+	.dels {
 		color: var(--danger);
 	}
 
-	.commit {
+	.time {
+		flex: 1;
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		text-align: right;
+		font-size: 11px;
+		color: var(--text-tertiary);
+	}
+
+	.list {
+		flex: 1;
+		min-height: 0;
+		overflow-y: auto;
+	}
+
+	.entry {
+		width: 100%;
+	}
+
+	.row {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 8px;
+		width: 100%;
+		height: 34px;
+		padding: 0 14px;
+		border: none;
+		background: none;
+		font: inherit;
+		text-align: left;
+		cursor: pointer;
+	}
+
+	.row:hover {
+		background: var(--overlay);
+	}
+
+	.left,
+	.right {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		min-width: 0;
+	}
+
+	.left {
+		flex: 1;
+	}
+
+	.chevron {
 		display: flex;
 		flex: none;
-		flex-direction: column;
-		gap: 2px;
-		margin-bottom: 10px;
+		color: var(--text-tertiary);
 	}
 
-	.subject {
+	.name-title {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		font-size: 12px;
+		font-weight: 500;
 		color: var(--text);
-		font-size: 13px;
 	}
 
-	.meta {
+	.dir {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		font-family: var(--font-mono);
+		font-size: 10px;
 		color: var(--text-tertiary);
-		font-size: 11.5px;
 	}
 
-	.empty {
-		display: block;
-		padding: 24px;
+	.right .counts {
+		min-width: 64px;
+		justify-content: flex-end;
+		gap: 8px;
+	}
+
+	.badge {
+		display: flex;
+		flex: none;
+		align-items: center;
+		justify-content: center;
+		width: 18px;
+		height: 18px;
+		border: 1px solid;
+		border-radius: 4px;
+		font-size: 10px;
+		font-weight: 700;
+	}
+
+	.diff {
+		overflow-x: auto;
+		font-size: 11px;
+		line-height: 18px;
+	}
+
+	.note {
+		padding: 6px 14px;
+		font-size: 11px;
 		color: var(--text-tertiary);
-		font-size: 12.5px;
+	}
+
+	.note.danger {
+		color: var(--danger);
+	}
+
+	.empty,
+	.error {
+		padding: 48px 16px;
+		text-align: center;
+		font-size: 12px;
+		color: var(--text-tertiary);
+	}
+
+	.error {
+		color: var(--danger);
+	}
+
+	:global(.diff div) {
+		font-size: 11px;
 	}
 </style>

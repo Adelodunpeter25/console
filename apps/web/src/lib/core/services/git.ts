@@ -11,6 +11,7 @@ export type GitFileChange = {
 	staged: boolean;
 	additions?: number;
 	deletions?: number;
+	iconKey?: string;
 };
 
 export type GitStatus = {
@@ -46,6 +47,7 @@ export class GitService {
 				staged: file.staged,
 				additions: file.additions === undefined ? undefined : Number(file.additions),
 				deletions: file.deletions === undefined ? undefined : Number(file.deletions),
+				iconKey: file.iconKey || undefined,
 			})),
 			totalFiles: reply.totalFiles === undefined ? undefined : Number(reply.totalFiles),
 			totalAdditions: reply.totalAdditions === undefined ? undefined : Number(reply.totalAdditions),
@@ -75,11 +77,12 @@ export class GitService {
 
 	async commits(
 		path: string,
-		options: { before?: string; limit?: number; signal?: AbortSignal } = {},
+		options: { before?: string; limit?: number; query?: string; signal?: AbortSignal } = {},
 	): Promise<{ commits: Commit[]; hasMore: boolean; next?: string }> {
 		const params = new URLSearchParams({ path });
 		if (options.before) params.set("before", options.before);
 		if (options.limit) params.set("limit", String(options.limit));
+		if (options.query) params.set("q", options.query);
 		const data = await this.#http.data(`/api/git/log?${params}`, { signal: options.signal });
 		const reply = decode(GitCommitsResponseSchema, data);
 		return {
@@ -92,7 +95,14 @@ export class GitService {
 	async commitFiles(path: string, sha: string, signal?: AbortSignal): Promise<GitFileChange[]> {
 		const data = await this.#http.data(`/api/git/commit-files?${new URLSearchParams({ path, commit: sha })}`, { signal });
 		const reply = decode(GitCommitFilesResponseSchema, data);
-		return reply.files.map((file) => ({ path: file.path, status: file.status, staged: file.staged }));
+		return reply.files.map((file) => ({
+			path: file.path,
+			status: file.status,
+			staged: file.staged,
+			additions: file.additions === undefined ? undefined : Number(file.additions),
+			deletions: file.deletions === undefined ? undefined : Number(file.deletions),
+			iconKey: file.iconKey || undefined,
+		}));
 	}
 
 	async branches(path: string, signal?: AbortSignal): Promise<{ isRepository: boolean; branches: Branch[] }> {
