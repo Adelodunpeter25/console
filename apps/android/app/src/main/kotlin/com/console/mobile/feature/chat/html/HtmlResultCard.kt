@@ -70,7 +70,7 @@ fun HtmlResultCard(
     onOpenPreview: (HtmlArtifact) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val displayTitle = artifact.title.ifBlank { artifact.path.substringAfterLast('/') }
+    val displayTitle = htmlArtifactDisplayName(artifact.path, artifact.title)
     var menuOpen by remember { mutableStateOf(false) }
     // Held by the open chat, so it survives the card scrolling away and the run
     // ending, and resets when the chat is closed and reopened.

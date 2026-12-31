@@ -9,6 +9,13 @@ import androidx.compose.ui.Modifier
 import com.console.mobile.ui.components.common.new.PageHeader
 import com.console.mobile.ui.theme.NewTheme
 
+/** Display name for an HTML artifact: the title, or the file name without its
+ *  .html suffix, so the header and card never show a raw filename. */
+internal fun htmlArtifactDisplayName(path: String, title: String): String {
+    val name = title.ifBlank { path.substringAfterLast('/') }
+    return name.removeSuffix(".html").removeSuffix(".htm").ifBlank { name }
+}
+
 /**
  * Full-screen sandboxed preview for a rendered HTML page, with the option to
  * open it in the system browser.
@@ -20,12 +27,11 @@ fun HtmlPreviewScreen(
     onBack: () -> Unit,
     onOpenExternalUrl: (String) -> Unit,
 ) {
-    val headerTitle = title.ifBlank { path.substringAfterLast('/') }
+    val headerTitle = htmlArtifactDisplayName(path, title)
 
     Column(modifier = Modifier.fillMaxSize().background(NewTheme.Background)) {
         PageHeader(
             title = headerTitle,
-            subtitle = path.substringAfterLast('/'),
             onBack = onBack,
         )
         HtmlPreviewWebView(
