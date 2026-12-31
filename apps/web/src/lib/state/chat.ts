@@ -267,6 +267,7 @@ export class ChatController {
 		const prompt = text.trim();
 		if (!prompt) return;
 		this.dismissError();
+		this.#suggestions.set([]);
 		const submission = { prompt, contextFiles: [], images: [], annotations: [] };
 		if (this.#isRunning) this.#enqueue(submission);
 		else this.#start(submission);

@@ -12,6 +12,7 @@
 	const changes = useReadable(() => chat.changes);
 	const work = useReadable(() => chat.backgroundWork);
 	const subagents = useReadable(() => chat.subagents);
+	const run = useReadable(() => chat.run);
 	const suggestions = useReadable(() => chat.chips);
 
 	let picked = $state<string>();
@@ -27,7 +28,7 @@
 	const agents = $derived(subagents.current ?? []);
 	const summary = $derived(changes.current?.summary);
 	const drawable = $derived(!!summary && summary.files > 0 && (summary.additions > 0 || summary.deletions > 0));
-	const chips = $derived(suggestions.current ?? []);
+	const chips = $derived(run.current && run.current.status !== "idle" ? [] : suggestions.current ?? []);
 	const agentRunning = $derived(agents.some((a) => a.status === "running"));
 
 	const statusLabel = (status: string) => (status === "running" ? "Running" : status === "completed" ? "Done" : status === "aborted" ? "Aborted" : "Error");
