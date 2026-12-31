@@ -1,7 +1,10 @@
 package com.console.mobile.feature.browser
 
 import android.annotation.SuppressLint
+import android.content.Context
+import android.content.ContextWrapper
 import android.util.Log
+import android.view.MotionEvent
 import android.webkit.ConsoleMessage
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
@@ -10,6 +13,7 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -38,12 +42,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleStartEffect
 import com.console.mobile.AppContainer
 import com.console.mobile.data.model.AgentBrowserTab
@@ -132,6 +138,13 @@ private class BrowserBridge(
     }
 }
 
+private tailrec fun Context.activityLifecycle(): Lifecycle? =
+    when (this) {
+        is ComponentActivity -> lifecycle
+        is ContextWrapper -> baseContext.activityLifecycle()
+        else -> null
+    }
+
 /** The server's active tab, which follows the agent. */
 fun shownBrowserTab(tabs: List<AgentBrowserTab>): AgentBrowserTab? = tabs.firstOrNull { it.active } ?: tabs.firstOrNull()
 
@@ -141,7 +154,7 @@ fun shownBrowserTab(tabs: List<AgentBrowserTab>): AgentBrowserTab? = tabs.firstO
  * keep receiving frames in the background. [pictureWidth] asks for a smaller
  * picture than the full one.
  */
-@SuppressLint("SetJavaScriptEnabled")
+@SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
 @Composable
 fun AgentBrowserPlayer(
     sessionId: String,
@@ -178,6 +191,10 @@ fun AgentBrowserPlayer(
             controller.pending = false
         }
     }
+    val driving by rememberUpdatedState(controller?.control == BrowserControl.You)
+    val latestTabId by rememberUpdatedState(tabId)
+    val context = LocalContext.current
+    val activityLifecycle = remember(context) { context.activityLifecycle() }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var pageReady by remember { mutableStateOf(false) }
     var streamUrl by remember(serverId, sessionId, tabId) { mutableStateOf("") }
@@ -196,7 +213,15 @@ fun AgentBrowserPlayer(
             wv.evaluateJavascript("window.__consoleBrowser && window.__consoleBrowser.start('$escaped')", null)
         }
         onStopOrDispose {
-            if (webViewRef === wv) wv?.evaluateJavascript("window.__consoleBrowser && window.__consoleBrowser.pause()", null)
+            // Control outlives a change of tab, and for a while a trip to another
+            // app, which may be where the sign-in code is. Closing gives it back.
+            val keep =
+                when {
+                    activityLifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) == false -> "hold"
+                    latestTabId != tabId -> "switch"
+                    else -> ""
+                }
+            if (webViewRef === wv) wv?.evaluateJavascript("window.__consoleBrowser && window.__consoleBrowser.pause('$keep')", null)
             controller?.control = BrowserControl.Agent
         }
     }
@@ -243,10 +268,17 @@ fun AgentBrowserPlayer(
                         }
                     }
                 loadUrl(BROWSER_PLAYER_URL)
+                // A sheet around the page would take a downward drag for itself.
+                setOnTouchListener { view, event ->
+                    if (driving && event.actionMasked == MotionEvent.ACTION_DOWN) {
+                        view.parent?.requestDisallowInterceptTouchEvent(true)
+                    }
+                    false
+                }
                 webViewRef = this
-                controller?.webView = this
             }
         },
+        update = { wv -> controller?.webView = wv },
         onRelease = { wv ->
             if (controller?.webView === wv) controller.webView = null
             webViewRef = null
@@ -267,7 +299,8 @@ fun AgentBrowserContent(
     val tabId = shownBrowserTab(tabs)?.id
     var streamStatus by remember(tabId) { mutableStateOf("idle") }
     var hasPicture by remember(tabId) { mutableStateOf(false) }
-    val controller = remember(sessionId, tabId) { BrowserControlState() }
+    // Kept across tabs: control belongs to the chat's browser, and so does the player.
+    val controller = remember(sessionId) { BrowserControlState() }
 
     Column(modifier = modifier.fillMaxSize().background(NewTheme.Background)) {
         if (tabId != null) {
