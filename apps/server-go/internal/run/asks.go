@@ -9,7 +9,6 @@ import (
 	"slices"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/loop"
-	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/background"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/session"
 )
 
@@ -58,7 +57,7 @@ func (s *Service) endAsks(ctx context.Context, sessionID string, hub *Hub, turnE
 			summary = "It ended without a reply."
 		}
 	}
-	s.answerAsks(asks, state, cutReport(summary, background.SummaryLimit))
+	s.answerAsks(asks, state, validText(summary))
 }
 
 // lastTurnReply is what the session said last since it read a message, or "".

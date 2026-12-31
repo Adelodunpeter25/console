@@ -28,8 +28,8 @@ const (
 const Durable = "durable"
 
 // SummaryLimit caps the compact completion summary carried to a parent
-// session, in characters. Longer work output belongs in the work's backend. A
-// subagent has none, so its report is kept whole.
+// session, in characters. Longer work output belongs in the work's backend. The
+// report of a subagent, or of a session on another server, is kept whole.
 const SummaryLimit = 10_000
 
 // Status is the durable lifecycle state exposed to callbacks and
@@ -214,7 +214,8 @@ func (m *Manager) finish(workID, sessionID string, status Status, summary, failu
 		return work, nil
 	}
 	rec.work.Status = status
-	truncated := rec.work.Kind != KindSubagent && utf8.RuneCountInString(summary) > SummaryLimit
+	report := rec.work.Kind == KindSubagent || rec.work.Metadata[Durable] != ""
+	truncated := !report && utf8.RuneCountInString(summary) > SummaryLimit
 	if truncated {
 		summary = boundedText(summary, SummaryLimit)
 	}

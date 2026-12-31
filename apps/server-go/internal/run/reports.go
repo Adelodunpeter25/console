@@ -18,7 +18,9 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/types"
 )
 
-// reportsLimit caps the replies of all reports read at once, in characters.
+// reportsLimit caps the replies when several reports are read at once, in
+// characters. They are one message, and compaction cannot shorten the newest
+// one, so without a limit they could outgrow the context window.
 const reportsLimit = 40_000
 
 func (dto Prompt) startedBy() string {
@@ -76,7 +78,7 @@ func (s *Service) endChildRun(ctx context.Context, sessionID, runID string, runE
 	default:
 		summary = lastAssistantExcerpt(s.sessions, sessionID)
 	}
-	summary = cutReport(summary, background.SummaryLimit)
+	summary = validText(summary)
 	if s.remote != nil && state != session.ChildWaiting {
 		summary = strings.TrimSpace(summary + "\n" + s.remote.NotBrought(sessionID))
 	}
@@ -207,7 +209,11 @@ func (s *Service) owedReports(sessionID string) reports {
 		}
 		fmt.Fprintf(&b, "%s %q (%s): %s\n", kind, report.Title, where, reportState(report.State))
 		if report.Summary != "" {
-			b.WriteString(cutReport(report.Summary, reportsLimit/len(last)) + "\n")
+			summary := validText(report.Summary)
+			if len(last) > 1 {
+				summary = cutReport(summary, reportsLimit/len(last))
+			}
+			b.WriteString(summary + "\n")
 		}
 		below, err := s.sessions.OpenChildTitles(report.ChildID)
 		if err != nil {
@@ -237,9 +243,10 @@ func reportState(state string) string {
 	return state
 }
 
+// validText is needed because a message that is not valid UTF-8 cannot be saved.
+func validText(text string) string { return strings.ToValidUTF8(text, "\uFFFD") }
+
 func cutReport(text string, limit int) string {
-	// A message that is not valid UTF-8 cannot be saved.
-	text = strings.ToValidUTF8(text, "\uFFFD")
 	if utf8.RuneCountInString(text) <= limit {
 		return text
 	}

@@ -440,15 +440,10 @@ func reportText(n remote.News) string {
 		end += fmt.Sprintf("\nconsole.session.read({session_id: %q}) has the full transcript, console.session.prompt({session_id: %q, prompt}) follows up.", n.Session, n.Session)
 	}
 	head := fmt.Sprintf("Session %s on %s: %s\n", n.Session, n.Server, word)
-	reply := n.State.Reply
-	if reply == "" {
+	if n.State.Reply == "" {
 		return head + end
 	}
-	const cut = " … [cut]"
-	if room := background.SummaryLimit - len(head) - len(end) - 40; len(reply) > room {
-		reply = strings.ToValidUTF8(reply[:room-len(cut)], "") + cut
-	}
-	return head + "\nIts last reply:\n" + reply + "\n" + end
+	return head + "\nIts last reply:\n" + n.State.Reply + "\n" + end
 }
 
 func (r remoteSessions) Asked(n remote.News, q remote.Question) {
