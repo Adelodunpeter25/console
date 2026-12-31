@@ -42,6 +42,7 @@ import com.console.mobile.ui.components.common.new.PageHeader
 import com.console.mobile.ui.components.common.new.PageHeaderHeight
 import com.console.mobile.ui.components.common.new.PilotIconVector
 import com.console.mobile.ui.components.common.new.RollingDotSpinner
+import com.console.mobile.ui.components.common.new.ServerIconVector
 import com.console.mobile.ui.theme.NewTheme
 import console.v1.SessionListItem
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
@@ -71,11 +72,14 @@ fun PilotScreen(onOpenChat: (String) -> Unit = {}) {
                 emptySet(),
             )
         }
+    val onServers = pilotServers.filterValues { it }.keys
+    val showServer = onServers.size > 1
     val sections =
         remember(merged, sessionStatuses, pilotServers) {
             buildPilotSections(
-                merged.sessions,
+                merged.sessions.filter { s -> merged.serverOf[s.id]?.id in onServers },
                 merged.projects,
+                serverNameOf = { if (showServer) merged.serverOf[it.id]?.name else null },
                 isWorking = {
                     sessionStatuses[it.id] == com.console.mobile.data.model.SessionStatus.Working || working(it)
                 },
@@ -186,13 +190,21 @@ private fun PilotRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Text(
-                pilotSummary(card),
-                color = if (card.needsYou > 0) NewTheme.Warning else NewTheme.TextMuted,
-                fontSize = 12.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (card.serverName != null) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Icon(ServerIconVector, contentDescription = card.serverName, tint = NewTheme.TextSecondary, modifier = Modifier.size(12.dp))
+                        Text(card.serverName, color = NewTheme.TextSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                Text(
+                    pilotSummary(card),
+                    color = if (card.needsYou > 0) NewTheme.Warning else NewTheme.TextMuted,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
         if (card.below.isNotEmpty()) {
             Box(

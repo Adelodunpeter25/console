@@ -34,6 +34,9 @@ import com.console.mobile.ui.components.common.new.TextInput
 import com.console.mobile.ui.components.confirmAlert
 import com.console.mobile.ui.components.picker.ModelPickerSheet
 import com.console.mobile.ui.components.picker.ProjectPickerSheet
+import com.console.mobile.ui.components.picker.ServerPickerSheet
+import com.console.mobile.ui.components.common.new.ServerIconVector
+import androidx.compose.foundation.layout.Spacer
 import com.console.mobile.ui.components.picker.ThinkingLevelPickerSheet
 import com.console.mobile.ui.theme.NewTheme
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
@@ -44,25 +47,29 @@ import io.github.lyxnx.compose.ui.tablericons.outline.Lock
 import io.github.lyxnx.compose.ui.tablericons.outline.Robot
 import kotlinx.coroutines.launch
 
-private enum class Picking { None, PilotModel, SessionModel, Thinking, Access, OwnProject, MoreProjects }
+private enum class Picking { None, Server, PilotModel, SessionModel, Thinking, Access, OwnProject, MoreProjects }
 
 /** Sets up a new pilot: name, the project it lives in and the others it works in, models, thinking level and access. */
 @Composable
 fun NewPilotSheet(
-    serverId: String,
+    /** The servers that have Pilot on; the first is chosen to begin with. */
+    serverIds: List<String>,
     onDismiss: () -> Unit,
     onCreated: (String) -> Unit,
 ) {
     val projectState by AppContainer.projectStateHolder.state.collectAsStateWithLifecycle()
+    val environments by AppContainer.environmentsStateHolder.state.collectAsStateWithLifecycle()
+    val servers = environments.environments.filter { it.id in serverIds }
+    var serverId by remember { mutableStateOf(servers.firstOrNull()?.id ?: serverIds.first()) }
     val providerState by AppContainer.providerStateHolder.slices.collectFor(serverId)
     val projects = projectState.projectsOf(serverId)
 
     var name by remember { mutableStateOf("") }
-    var ownProject by remember { mutableStateOf(projects.firstOrNull()?.id) }
-    var extraProjects by remember { mutableStateOf(setOf<String>()) }
-    var model by remember { mutableStateOf<Pair<String, String?>?>(null) }
-    var sessionModel by remember { mutableStateOf<Pair<String, String?>?>(null) }
-    var thinking by remember { mutableStateOf<String?>(null) }
+    var ownProject by remember(serverId) { mutableStateOf(projects.firstOrNull()?.id) }
+    var extraProjects by remember(serverId) { mutableStateOf(setOf<String>()) }
+    var model by remember(serverId) { mutableStateOf<Pair<String, String?>?>(null) }
+    var sessionModel by remember(serverId) { mutableStateOf<Pair<String, String?>?>(null) }
+    var thinking by remember(serverId) { mutableStateOf<String?>(null) }
     var access by remember { mutableStateOf(ApprovalMode.PlanMode) }
     var picking by remember { mutableStateOf(Picking.None) }
     var creating by remember { mutableStateOf(false) }
@@ -81,6 +88,17 @@ fun NewPilotSheet(
     val own = projects.firstOrNull { it.id == ownProject }
 
     BaseSheet(onDismiss = onDismiss, title = "New pilot", skipPartiallyExpanded = true) {
+        if (servers.size > 1) {
+            Text("Server", color = NewTheme.Accent, fontSize = 13.sp, modifier = Modifier.padding(start = 12.dp, bottom = 6.dp))
+            SectionCard {
+                FieldRow(
+                    title = "Server",
+                    value = servers.firstOrNull { it.id == serverId }?.name ?: "",
+                    icon = { Icon(ServerIconVector, null, tint = NewTheme.TextSecondary, modifier = Modifier.size(18.dp)) },
+                ) { picking = Picking.Server }
+            }
+            Spacer(Modifier.size(18.dp))
+        }
         TextInput(label = "Name", value = name, onValueChange = { name = it }, placeholder = "Pilot")
 
         Text("Projects", color = NewTheme.Accent, fontSize = 13.sp, modifier = Modifier.padding(start = 12.dp, top = 18.dp, bottom = 6.dp))
@@ -169,6 +187,17 @@ fun NewPilotSheet(
 
     when (picking) {
         Picking.None -> Unit
+        Picking.Server ->
+            ServerPickerSheet(
+                servers = servers,
+                selectedId = serverId,
+                onDismiss = { picking = Picking.None },
+                onSelect = {
+                    serverId = it.id
+                    picking = Picking.None
+                },
+            )
+
         Picking.PilotModel ->
             ModelPickerSheet(
                 serverId = serverId,

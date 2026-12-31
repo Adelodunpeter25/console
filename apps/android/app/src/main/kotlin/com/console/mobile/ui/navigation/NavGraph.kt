@@ -571,10 +571,10 @@ fun AppNavGraph() {
                 }
             }
             if (newPilotOpen) {
-                val pilotServer = pilotServers.entries.firstOrNull { it.value }?.key
-                if (pilotServer != null) {
+                val pilotServerIds = pilotServers.entries.filter { it.value }.map { it.key }
+                if (pilotServerIds.isNotEmpty()) {
                     com.console.mobile.feature.pilot.NewPilotSheet(
-                        serverId = pilotServer,
+                        serverIds = pilotServerIds,
                         onDismiss = { newPilotOpen = false },
                         onCreated = { id ->
                             newPilotOpen = false

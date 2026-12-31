@@ -12,6 +12,8 @@ internal data class PilotNode(
 /** One pilot with everything below it, and how that stands. */
 internal data class PilotCard(
     val pilot: SessionListItem,
+    /** The server it is on, shown when there is more than one. */
+    val serverName: String?,
     val below: List<PilotNode>,
     val working: Int,
     val needsYou: Int,
@@ -27,10 +29,14 @@ internal data class PilotSection(
 internal const val ALL_PROJECTS_KEY = "all-projects"
 
 /** The chats list without pilots and the sessions below them: those are shown on the Pilot page. */
-fun withoutPilotFamilies(sessions: List<SessionListItem>): List<SessionListItem> {
+fun withoutPilotFamilies(
+    sessions: List<SessionListItem>,
+    /** Only a server with Pilot on lists them on the Pilot page, so only its families leave Chats. */
+    pilotOn: (SessionListItem) -> Boolean = { true },
+): List<SessionListItem> {
     if (sessions.none { it.pilot }) return sessions
     val hidden = HashSet<String>()
-    sessions.filter { it.pilot }.forEach { hidden += it.id }
+    sessions.filter { it.pilot && pilotOn(it) }.forEach { hidden += it.id }
     var grew = true
     while (grew) {
         grew = false
@@ -52,6 +58,7 @@ internal fun buildPilotSections(
     projects: List<ProjectInfo>,
     isWorking: (SessionListItem) -> Boolean,
     needsYou: (SessionListItem) -> Boolean,
+    serverNameOf: (SessionListItem) -> String? = { null },
 ): List<PilotSection> {
     val childrenOf = sessions.filter { it.parent_session_id != null }.groupBy { it.parent_session_id }
     fun below(id: String, depth: Int): List<PilotNode> =
@@ -62,6 +69,7 @@ internal fun buildPilotSections(
             val nodes = below(pilot.id, 1)
             PilotCard(
                 pilot = pilot,
+                serverName = serverNameOf(pilot),
                 below = nodes,
                 working = nodes.count { isWorking(it.session) },
                 needsYou = nodes.count { needsYou(it.session) } + if (needsYou(pilot)) 1 else 0,
