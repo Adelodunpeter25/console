@@ -89,6 +89,10 @@ impl ConsoleDesktopApp {
                 let url = bv.current_url().unwrap_or("").to_string();
                 (title, url)
             };
+            // WebKit reports the host (e.g. `127.0.0.1:3201`) as the page
+            // title when an HTML page has no <title>. For artifact tabs that
+            // would replace the artifact's name with the local serve URL.
+            let page_title = (new_title != default_browser_title(&new_url)).then(|| new_title.clone());
             let mut changed = false;
             for leaf in this.workspace_root.leaves_mut() {
                 for tab in &mut leaf.tabs {
@@ -106,13 +110,14 @@ impl ConsoleDesktopApp {
                                 changed = true;
                             }
                         }
-                        // Artifact tabs have no url field: the page title
-                        // (the artifact's name) is the only thing to sync.
-                        WorkspaceTabConfig::Artifact { title, .. } if tab_key == bid => {
-                            if *title != new_title {
-                                *title = new_title.clone();
-                                changed = true;
-                            }
+                        // Artifact tabs have no url field: sync a real page
+                        // title, but never the host:port fallback WebKit uses
+                        // when the page has no <title>.
+                        WorkspaceTabConfig::Artifact { title, .. }
+                            if tab_key == bid && page_title.as_deref().is_some_and(|t| *title != t) =>
+                        {
+                            *title = page_title.clone().unwrap();
+                            changed = true;
                         }
                         _ => {}
                     }
@@ -135,11 +140,12 @@ impl ConsoleDesktopApp {
                                     changed = true;
                                 }
                             }
-                            WorkspaceTabConfig::Artifact { title, .. } if tab_key == bid => {
-                                if *title != new_title {
-                                    *title = new_title.clone();
-                                    changed = true;
-                                }
+                            WorkspaceTabConfig::Artifact { title, .. }
+                                if tab_key == bid
+                                    && page_title.as_deref().is_some_and(|t| *title != t) =>
+                            {
+                                *title = page_title.clone().unwrap();
+                                changed = true;
                             }
                             _ => {}
                         }
