@@ -214,6 +214,7 @@
 		min-width: 0;
 		min-height: 0;
 		overflow: hidden;
+		background: var(--chat-canvas);
 	}
 
 	.leaf.dim {
