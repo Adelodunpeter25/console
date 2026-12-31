@@ -97,15 +97,6 @@ func (s *Service) ChildRunParent(runID string) (string, error) {
 	return parent, err
 }
 
-// ReportQuietly leaves what the child still has to report for the parent's next
-// turn instead of waking it.
-func (s *Service) ReportQuietly(childID string) error {
-	_, err := s.manager.Global().Exec(
-		`UPDATE session_child_runs SET started_by = ? WHERE child_session_id = ? AND delivered_at IS NULL`,
-		StartedByUser, childID)
-	return err
-}
-
 // ReportChildRun makes a run the user started wake the parent after all, because
 // it went on to a turn that was not theirs.
 func (s *Service) ReportChildRun(runID string) error {

@@ -33,7 +33,7 @@ type Sessions interface {
 	Working(chat string, prompts []string) bool
 	// Stop ends what these prompts started, and nothing the user started since.
 	// With all, the sessions that this one started end too.
-	Stop(chat string, prompts []string, all bool) error
+	Stop(chat string, prompts []string) error
 	Answer(chat string, a SessionAnswer) error
 	Read(chat string, limit, before int64) (json.RawMessage, error)
 
@@ -383,7 +383,7 @@ func (s *Service) promptHosted(h hosted, p SessionPrompt) error {
 	_, err := s.Sessions.Prompt(h.Chat, p)
 	if err == nil && !s.lets(h.ServerID) {
 		// Access was turned off meanwhile, before this could be found.
-		err = errors.Join(errStopped, s.Sessions.Stop(h.Chat, []string{p.ID}, false))
+		err = errors.Join(errStopped, s.Sessions.Stop(h.Chat, []string{p.ID}))
 	}
 	return err
 }
@@ -407,7 +407,7 @@ func (s *Service) stopHosted(allowed func(serverID string) bool) {
 	s.mu.Unlock()
 	for _, h := range stop {
 		if s.Sessions.Working(h.Chat, h.Prompts) {
-			if err := s.Sessions.Stop(h.Chat, h.Prompts, true); err != nil {
+			if err := s.Sessions.Stop(h.Chat, h.Prompts); err != nil {
 				slog.Warn("remote: could not stop a session", "chat", h.Chat, "error", err)
 			}
 		}
@@ -467,7 +467,7 @@ func (s *Service) handleSession(ctx context.Context, peer cloudauth.Peer, op str
 		}
 		return nil, s.promptHosted(h, *in.Prompt)
 	case "sessionStop":
-		return nil, s.Sessions.Stop(in.Chat, in.IDs, false)
+		return nil, s.Sessions.Stop(in.Chat, in.IDs)
 	case "sessionAnswer":
 		if in.Answer == nil {
 			return nil, refusedf("the request could not be read")

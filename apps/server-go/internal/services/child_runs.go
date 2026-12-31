@@ -110,14 +110,6 @@ func (s *SessionService) Children(sessionID string) ([]session.ChildStatus, erro
 	return s.inner.Children(sessionID)
 }
 
-func (s *SessionService) Below(sessionID string) ([]string, error) {
-	return s.inner.Below(sessionID)
-}
-
-func (s *SessionService) ReportQuietly(childID string) error {
-	return s.inner.ReportQuietly(childID)
-}
-
 func (s *SessionService) OverdueSessions() ([]string, error) {
 	return s.inner.OverdueSessions()
 }

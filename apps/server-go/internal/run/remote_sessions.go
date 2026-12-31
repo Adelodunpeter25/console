@@ -303,7 +303,7 @@ func (r remoteSessions) Working(chat string, prompts []string) bool {
 	return (r.s.IsActive(chat) || r.s.goesOn(chat, false)) && r.s.answersTo(chat, prompts)
 }
 
-func (r remoteSessions) Stop(chat string, prompts []string, all bool) error {
+func (r remoteSessions) Stop(chat string, prompts []string) error {
 	for try := 0; ; try++ {
 		queue, err := r.s.sessions.ListQueuedPrompts(chat)
 		if err != nil {
@@ -318,9 +318,6 @@ func (r remoteSessions) Stop(chat string, prompts []string, all bool) error {
 		}
 		if r.s.answersTo(chat, prompts) {
 			r.s.Abort(chat)
-			if all && session.PilotEnabled() {
-				r.s.stopBelow(chat)
-			}
 			return nil
 		}
 		// A prompt that has just left the queue is seen in a moment.
@@ -328,43 +325,6 @@ func (r remoteSessions) Stop(chat string, prompts []string, all bool) error {
 			return nil
 		}
 		time.Sleep(200 * time.Millisecond)
-	}
-}
-
-// stopBelow ends every session below chat, those on other servers included. None
-// of them wakes the one above it, or that would go on.
-func (s *Service) stopBelow(chat string) {
-	ids, err := s.sessions.Below(chat)
-	if err != nil {
-		slog.Warn("read sessions below failed", "session", chat, "error", err)
-	}
-	for _, id := range ids {
-		if err := s.sessions.ReportQuietly(id); err != nil {
-			slog.Warn("quiet report failed", "session", id, "error", err)
-		}
-	}
-	for _, id := range ids {
-		queue, err := s.sessions.ListQueuedPrompts(id)
-		if err != nil {
-			slog.Warn("read queue failed", "session", id, "error", err)
-		}
-		for _, qp := range queue {
-			if qp.Source == "" {
-				continue
-			}
-			if _, err := s.RemoveQueuedPrompt(id, qp.ID); err != nil {
-				slog.Warn("remove queued prompt failed", "session", id, "error", err)
-			}
-		}
-		s.Abort(id)
-	}
-	for _, away := range s.AwaySessions(append(ids, chat)...) {
-		if away.State != "running" && away.State != "waiting" {
-			continue
-		}
-		if _, err := s.remote.StopSession(context.Background(), away.ID); err != nil {
-			slog.Warn("stop session on another server failed", "session", away.ID, "error", err)
-		}
 	}
 }
 

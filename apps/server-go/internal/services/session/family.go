@@ -63,24 +63,6 @@ func (s *Service) Children(sessionID string) ([]ChildStatus, error) {
 	return out, rows.Err()
 }
 
-// Below lists the ids of the sessions below sessionID at every level.
-func (s *Service) Below(sessionID string) ([]string, error) {
-	rows, err := s.manager.Global().Query(family+`SELECT id FROM family WHERE id <> ?`, sessionID, sessionID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		out = append(out, id)
-	}
-	return out, rows.Err()
-}
-
 // RunState is State, except that a run nobody recorded still shows: active says
 // whether the session is working now.
 func (c ChildStatus) RunState(active bool) string {
