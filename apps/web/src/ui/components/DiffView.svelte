@@ -1,7 +1,24 @@
 <script lang="ts">
 	import type { DiffRow } from "../utils/diff.ts";
+	import { escapeCode, highlighter, loadHighlighter, type Highlighter } from "../utils/highlighter.ts";
 
-	let { rows, maxHeight = 320 }: { rows: readonly DiffRow[]; maxHeight?: number } = $props();
+	let {
+		rows,
+		maxHeight = 320,
+		lang,
+	}: { rows: readonly DiffRow[]; maxHeight?: number; lang?: string } = $props();
+
+	let syntax = $state.raw<Highlighter | undefined>(highlighter());
+
+	$effect(() => {
+		if (!lang || rows.length === 0 || syntax) return;
+		void loadHighlighter().then((api) => (syntax = api));
+	});
+
+	const colored = $derived.by(() => {
+		const api = lang ? syntax : undefined;
+		return rows.map((row) => (api ? api.highlight(row.text, lang!) ?? escapeCode(row.text) : escapeCode(row.text)));
+	});
 </script>
 
 <div class="diff" style:max-height="{maxHeight}px" role="table">
@@ -10,7 +27,7 @@
 			<span class="no">{row.kind === "added" ? "" : row.oldNo || ""}</span>
 			<span class="no">{row.kind === "removed" ? "" : row.newNo || ""}</span>
 			<span class="sign">{row.kind === "added" ? "+" : row.kind === "removed" ? "-" : ""}</span>
-			<span class="text">{row.text}</span>
+			<span class="text">{@html colored[index]}</span>
 		</div>
 	{/each}
 </div>
@@ -50,11 +67,9 @@
 
 	.added {
 		background: rgba(98, 201, 135, 0.12);
-		color: #b9e8c8;
 	}
 
 	.removed {
 		background: rgba(226, 114, 106, 0.12);
-		color: #f0b8b3;
 	}
 </style>

@@ -2,6 +2,8 @@
 	import type { ServerHandle } from "$lib/index.ts";
 	import IconButton from "../components/IconButton.svelte";
 	import InlineError from "../components/InlineError.svelte";
+	import { escapeCode, highlighter, loadHighlighter } from "../utils/highlighter.ts";
+	import { languageForPath } from "../utils/language.ts";
 
 	/** One file open in an editor tab, as the desktop's File tab is. */
 	let { handle, path }: { handle: ServerHandle; path: string } = $props();
@@ -12,6 +14,22 @@
 	let saving = $state(false);
 	let error = $state<string>();
 	let loaded = $state<string>();
+	let syntax = $state.raw(highlighter());
+	let pre = $state<HTMLPreElement>();
+	let area = $state<HTMLTextAreaElement>();
+
+	// The Wasm highlighter loads once, on the first code file opened.
+	$effect(() => {
+		const lang = languageForPath(path);
+		if (!lang || syntax) return;
+		void loadHighlighter().then((api) => (syntax = api));
+	});
+
+	const html = $derived.by(() => {
+		const lang = languageForPath(path);
+		if (syntax && lang) return syntax.highlight(content, lang) ?? escapeCode(content);
+		return escapeCode(content);
+	});
 
 	$effect(() => {
 		const wanted = path;
@@ -59,6 +77,12 @@
 			error = "Could not download the file.";
 		}
 	}
+
+	function syncScroll() {
+		if (!pre || !area) return;
+		pre.scrollTop = area.scrollTop;
+		pre.scrollLeft = area.scrollLeft;
+	}
 </script>
 
 <div class="editor">
@@ -72,17 +96,22 @@
 		<div class="notice"><InlineError>{error}</InlineError></div>
 	{/if}
 	{#if loaded === path}
-		<textarea
-			bind:value={content}
-			spellcheck="false"
-			oninput={() => (dirty = true)}
-			onkeydown={(event) => {
-				if ((event.metaKey || event.ctrlKey) && event.key === "s") {
-					event.preventDefault();
-					void save();
-				}
-			}}
-		></textarea>
+		<div class="body">
+			<pre class="syntax" aria-hidden="true" bind:this={pre}><code>{@html html}{content.endsWith("\n") ? " " : ""}</code></pre>
+			<textarea
+				bind:this={area}
+				bind:value={content}
+				spellcheck="false"
+				onscroll={syncScroll}
+				oninput={() => (dirty = true)}
+				onkeydown={(event) => {
+					if ((event.metaKey || event.ctrlKey) && event.key === "s") {
+						event.preventDefault();
+						void save();
+					}
+				}}
+			></textarea>
+		</div>
 	{/if}
 </div>
 
@@ -142,17 +171,50 @@
 		padding: 8px 12px 0;
 	}
 
-	textarea {
+	.body {
+		position: relative;
 		flex: 1;
 		min-height: 0;
+		background: var(--chat-canvas);
+	}
+
+	.syntax,
+	textarea {
+		position: absolute;
+		inset: 0;
+		margin: 0;
 		padding: 12px;
 		border: none;
-		outline: none;
-		resize: none;
-		background: var(--chat-canvas);
-		color: var(--text);
 		font-family: var(--font-mono);
 		font-size: 12.5px;
 		line-height: 1.5;
+		tab-size: 4;
+		white-space: pre;
+		overflow: auto;
+	}
+
+	.syntax {
+		width: max-content;
+		min-width: 100%;
+		min-height: 100%;
+		color: var(--text);
+		pointer-events: none;
+		overflow: hidden;
+	}
+
+	textarea {
+		z-index: 1;
+		width: 100%;
+		height: 100%;
+		resize: none;
+		outline: none;
+		background: none;
+		color: transparent;
+		-webkit-text-fill-color: transparent;
+		caret-color: var(--text);
+	}
+
+	textarea::selection {
+		background: rgba(143, 180, 232, 0.28);
 	}
 </style>

@@ -6,6 +6,7 @@
 	import Icon from "../components/Icon.svelte";
 	import FileIcon from "../components/FileIcon.svelte";
 	import { badgeColor, badgeForCode, badgeLabel } from "../utils/git-badges.ts";
+	import { languageForPath } from "../utils/language.ts";
 	import type { DiffRow } from "../utils/diff.ts";
 
 	let { handle, cwd }: { handle: ServerHandle; cwd: string } = $props();
@@ -267,7 +268,7 @@
 		</button>
 		{#if isOpen}
 			{#if diffs.has(k)}
-				<div class="diff"><DiffView rows={diffs.get(k)!} maxHeight={10_000} /></div>
+				<div class="diff"><DiffView rows={diffs.get(k)!} lang={languageForPath(row.path)} maxHeight={10_000} /></div>
 			{:else if diffErrors.has(k)}
 				<div class="note danger">Could not load this patch</div>
 			{:else if diffNotes.has(k)}

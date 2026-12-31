@@ -48,6 +48,9 @@ const theme: Theme = {
 
 const escape = (text: string) => text.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 
+/** Escaped plain text, for before the highlighter has loaded or an unknown language. */
+export const escapeCode = escape;
+
 function span(token: ThemedToken, plain: string | undefined) {
 	const text = escape(token.content);
 	const flags = token.fontStyle ?? 0;
