@@ -42,6 +42,7 @@ import com.console.mobile.feature.browser.AgentBrowserScreen
 import com.console.mobile.feature.changes.ChangesScreen
 import com.console.mobile.feature.chat.ChatScreen
 import com.console.mobile.feature.chat.html.HtmlPreviewScreen
+import com.console.mobile.feature.pilot.PilotScreen
 import com.console.mobile.feature.computer.ComputerScreen
 import com.console.mobile.feature.devices.DevicesScreen
 import com.console.mobile.feature.files.FilesScreen
@@ -84,6 +85,8 @@ fun AppNavGraph() {
     val appState by AppContainer.appStateHolder.state.collectAsStateWithLifecycle()
 
     val savedServers by AppContainer.environmentsStateHolder.state.collectAsStateWithLifecycle()
+    val pilotServers by com.console.mobile.data.store.PilotAvailability.servers.collectAsStateWithLifecycle()
+    val pilotOn = pilotServers.values.any { it }
     val account by AppContainer.accountRepository.session.collectAsStateWithLifecycle()
     if (account == null) {
         LoginScreen()
@@ -204,6 +207,8 @@ fun AppNavGraph() {
         val currentRoute = backStackEntry?.destination?.route.orEmpty()
         val activeNavTab =
             when {
+                currentRoute.contains("RoutePilot", ignoreCase = true) -> FloatingNavTab.Pilot
+
                 currentRoute.contains("RoutePullRequests", ignoreCase = true) -> FloatingNavTab.PullRequests
 
                 currentRoute.contains("RouteUsage", ignoreCase = true) -> FloatingNavTab.Usage
@@ -466,6 +471,9 @@ fun AppNavGraph() {
                                 onBack = { navController.popBackStack() },
                             )
                         }
+                        composable<RoutePilot> {
+                            PilotScreen()
+                        }
                         composable<RouteUsage> {
                             UsageSettings(onBack = null)
                         }
@@ -505,12 +513,17 @@ fun AppNavGraph() {
                         FloatingNavBar(
                             activeTab = activeNavTab ?: lastNavTab,
                             hazeState = navHazeState,
+                            showPilot = pilotOn,
                             onSelectTab = { tab ->
                                 if (tab == activeNavTab) return@FloatingNavBar
                                 when (tab) {
                                     FloatingNavTab.Chats -> {
                                         AppContainer.appStateHolder.setActiveTab(com.console.mobile.data.store.MobileTab.Home)
                                         navController.open(RouteHome)
+                                    }
+
+                                    FloatingNavTab.Pilot -> {
+                                        navController.openTab(RoutePilot)
                                     }
 
                                     FloatingNavTab.PullRequests -> {

@@ -39,7 +39,7 @@ func experimentalFeatures(remotes *remote.Service) []feature {
 		{
 			id:          session.PilotFeature,
 			name:        "Pilot",
-			description: "A Pilot chat splits work over sessions it starts and tells you what came of it. The apps have no button for it yet.",
+			description: "A Pilot chat splits work over sessions it starts and tells you what came of it. Shows as a tab on the phone.",
 			on:          session.PilotEnabled,
 			set:         session.SetPilot,
 		},

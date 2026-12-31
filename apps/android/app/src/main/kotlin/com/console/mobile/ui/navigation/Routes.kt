@@ -24,6 +24,8 @@ import kotlinx.serialization.Serializable
 
 @Serializable object RoutePorts
 
+@Serializable object RoutePilot
+
 @Serializable object RoutePullRequests
 
 @Serializable data class RoutePullRequest(

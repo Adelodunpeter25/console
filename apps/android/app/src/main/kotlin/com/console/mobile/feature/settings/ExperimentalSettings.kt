@@ -28,6 +28,8 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.console.mobile.AppContainer
 import com.console.mobile.data.api.ExperimentalFeature
+import com.console.mobile.data.store.PILOT_FEATURE_ID
+import com.console.mobile.data.store.PilotAvailability
 import com.console.mobile.data.store.settingsServerId
 import com.console.mobile.ui.components.common.new.Banner
 import com.console.mobile.ui.components.common.new.EmptyView
@@ -106,6 +108,7 @@ private class ExperimentalFeatures(
             if (id != null && answer.isFailure) answer = attempt { api.experimentalFeatures() }
             if (asked != revision) return@launch
             features = answer.getOrNull()
+            publishPilot()
             outdated = answer.isSuccess && features == null
             // Saved after all, so there is nothing to report.
             error = failed.takeUnless { features.orEmpty().any { it.id == id && it.enabled == enabled } }
@@ -113,6 +116,10 @@ private class ExperimentalFeatures(
             // A toggle tapped while this one ran goes next.
             toggles.finish()?.let { (nextId, nextEnabled) -> startChange(nextId, nextEnabled) } ?: toggles.clear()
         }
+    }
+
+    private fun publishPilot() {
+        features?.firstOrNull { it.id == PILOT_FEATURE_ID }?.let { PilotAvailability.set(serverId, it.enabled) }
     }
 
     /** Start a queued toggle change; its row already shows the flipped value. */
@@ -147,6 +154,7 @@ private class ExperimentalFeatures(
             if (answer.isFailure) answer = attempt { api.experimentalFeatures() }
             if (asked != revision) return@launch
             features = answer.getOrNull()
+            publishPilot()
             outdated = answer.isSuccess && features == null
             error = failed.takeUnless { features.orEmpty().any { it.id == id && it.enabled == enabled } }
             loading = false

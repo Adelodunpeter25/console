@@ -208,6 +208,11 @@ object AppContainer {
             usageRepository.loadAllUsage(serverId)
             promptsRepository.loadPrompts(serverId)
             authRepository.loadStatus(serverId)
+            backgroundScope.launch {
+                runCatching { settingsServers.api(serverId)?.experimentalFeatures() }.getOrNull()
+                    ?.firstOrNull { it.id == com.console.mobile.data.store.PILOT_FEATURE_ID }
+                    ?.let { com.console.mobile.data.store.PilotAvailability.set(serverId, it.enabled) }
+            }
             // Usage reads a key provider (OpenCode Go) as connected from
             // whether a key is stored, so warm it with the rest at startup;
             // otherwise it only becomes known after visiting Providers.

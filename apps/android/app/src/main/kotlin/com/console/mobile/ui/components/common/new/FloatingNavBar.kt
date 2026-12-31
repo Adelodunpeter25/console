@@ -37,7 +37,7 @@ import io.github.lyxnx.compose.ui.tablericons.outline.Message
 import io.github.lyxnx.compose.ui.tablericons.outline.Settings
 import io.github.lyxnx.compose.ui.tablericons.outline.TrendingUp
 
-enum class FloatingNavTab { Chats, PullRequests, Usage, Settings }
+enum class FloatingNavTab { Chats, Pilot, PullRequests, Usage, Settings }
 
 /*
  * Floating pill navigation bar paired with a New Chat FAB (option #3).
@@ -60,6 +60,7 @@ fun FloatingNavBar(
     activeTab: FloatingNavTab,
     onSelectTab: (FloatingNavTab) -> Unit,
     onNewChat: () -> Unit,
+    showPilot: Boolean = false,
     modifier: Modifier = Modifier,
     @Suppress("UNUSED_PARAMETER") hazeState: HazeState? = null,
 ) {
@@ -88,6 +89,9 @@ fun FloatingNavBar(
             modifier = Modifier.height(NavBarHeight),
         ) {
             NavPillItem(TablerIcons.Outline.Message, "Chats", activeTab == FloatingNavTab.Chats) { onSelectTab(FloatingNavTab.Chats) }
+            if (showPilot) {
+                NavPillItem(PilotIconVector, "Pilot", activeTab == FloatingNavTab.Pilot) { onSelectTab(FloatingNavTab.Pilot) }
+            }
             NavPillItem(TablerIcons.Outline.GitPullRequest, "Pull Requests", activeTab == FloatingNavTab.PullRequests) {
                 onSelectTab(FloatingNavTab.PullRequests)
             }
