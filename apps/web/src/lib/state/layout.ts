@@ -26,230 +26,421 @@ import {
 } from "./workspace.ts";
 
 export type LayoutState = WorkspaceOps & {
-	/** The project the working tabs act on. */
+	/** The checkout the active desk's working tabs act on. */
 	cwd?: string;
 	/** The new-chat card is up. */
 	creating: boolean;
 	sidebarHidden: boolean;
 	/** The server the user picked; none until they do. */
 	serverId?: string;
+	/** The desktop's workspace key for the active desk. */
+	deskKey?: string;
+};
+
+/** One desk: a pane tree and its checkout, saved under a workspace key. */
+type Desk = WorkspaceOps & { cwd?: string };
+
+type SavedShape = {
+	desks?: Record<string, { root: unknown; activePaneId?: unknown; zoomedPaneId?: unknown; cwd?: unknown }>;
+	activeDeskKey?: unknown;
+	serverId?: unknown;
+	sidebarHidden?: unknown;
+	/** The old single-desk shape, migrated into one desk on first load. */
+	root?: unknown;
+	activePaneId?: unknown;
+	zoomedPaneId?: unknown;
+	cwd?: unknown;
 };
 
 const KEY = "console.workspace";
+const SESSION_SEP = "::session::";
+const SERVER_SEP = "::srv::";
+
+/** The desktop's key shape: server, project and one chat (or worktree) per desk. */
+export const sessionWorkspaceKey = (serverId: string | undefined, projectId: string | undefined, sessionId: string) =>
+	`${serverId ?? "none"}${SERVER_SEP}${projectId ?? "none"}${SESSION_SEP}${sessionId}`;
+
+export const sessionOfWorkspaceKey = (key?: string): string | undefined => key?.split(SESSION_SEP)[1];
+
+export const projectOfWorkspaceKey = (key?: string): string | undefined =>
+	key?.split(SESSION_SEP)[0]?.split(SERVER_SEP)[1];
 
 /**
- * What the window shows: the pane tree with its tabs, the new-chat card and the
- * sidebar. It lives here, not in a component, so the sidebar, the tab bar and
- * the shortcuts all read and change the same thing. Every change saves, and
- * bumps #dirty for the server push the workspace effect makes.
+ * One desk per chat, as on the desktop: choosing a chat parks the outgoing desk
+ * whole and restores the target desk with its own split, tabs and checkout.
+ * Every change saves to IndexedDB, and content changes mark the desk dirty for
+ * the per-session layout push.
  */
 export class Layout {
 	readonly #storage: KeyValueStorage;
 	readonly #state: Store<LayoutState>;
 	readonly #dirty = new Store<number>(0);
+	/** The desk the next server push should save; may be a parked desk. */
+	readonly #dirtyKey = new Store<string | undefined>(undefined);
+
+	#desks = new Map<string, Desk>();
+	#activeKey?: string;
+	#creating = false;
+	#sidebarHidden = false;
+	#serverId?: string;
 
 	constructor(storage: KeyValueStorage) {
 		this.#storage = storage;
-		let saved: Partial<LayoutState> & { root?: unknown; activePaneId?: unknown; cwd?: unknown } = {};
+		let saved: SavedShape = {};
 		try {
 			saved = JSON.parse(storage.getItem(KEY) ?? "{}");
 		} catch {
 			// An unreadable saved layout is the same as none.
 		}
-		const root = parseTree(saved.root) ?? emptyWorkspace();
-		this.#state = new Store<LayoutState>({
-			root,
-			activePaneId: typeof saved.activePaneId === "string" ? saved.activePaneId : undefined,
-			cwd: typeof saved.cwd === "string" ? saved.cwd : undefined,
-			creating: false,
-			sidebarHidden: saved.sidebarHidden === true,
-			serverId: typeof saved.serverId === "string" ? saved.serverId : undefined,
-		});
+
+		if (saved.desks && typeof saved.desks === "object") {
+			for (const [key, value] of Object.entries(saved.desks)) {
+				if (key.startsWith("none::")) continue; // a desk migrated before the server was known
+				const root = parseTree(value.root);
+				if (!root) continue;
+				this.#desks.set(key, {
+					root,
+					activePaneId: typeof value.activePaneId === "string" ? value.activePaneId : undefined,
+					zoomedPaneId: typeof value.zoomedPaneId === "string" ? value.zoomedPaneId : undefined,
+					cwd: typeof value.cwd === "string" ? value.cwd : undefined,
+				});
+			}
+			if (typeof saved.activeDeskKey === "string" && this.#desks.has(saved.activeDeskKey)) {
+				this.#activeKey = saved.activeDeskKey;
+			}
+		}
+		this.#sidebarHidden = saved.sidebarHidden === true;
+		this.#serverId = typeof saved.serverId === "string" ? saved.serverId : undefined;
+
+		if (!saved.desks && saved.root) {
+			// Migrate the web's former single global desk to its chat's desk.
+			const root = parseTree(saved.root);
+			if (root) {
+				const chat = newestChat(root)?.sessionId;
+				const key = chat ? sessionWorkspaceKey(this.#serverId, undefined, chat) : undefined;
+				const desk: Desk = {
+					root,
+					activePaneId: typeof saved.activePaneId === "string" ? saved.activePaneId : undefined,
+					zoomedPaneId: typeof saved.zoomedPaneId === "string" ? saved.zoomedPaneId : undefined,
+					cwd: typeof saved.cwd === "string" ? saved.cwd : undefined,
+				};
+				if (key) {
+					this.#desks.set(key, desk);
+					this.#activeKey = key;
+				} else {
+					this.#desks.set("::desk::main", desk);
+					this.#activeKey = "::desk::main";
+				}
+			}
+		}
+
+		this.#state = new Store<LayoutState>(this.#view());
 	}
 
 	get state(): Readable<LayoutState> {
 		return this.#state;
 	}
 
-	/** Bumps whenever the tree changes, for the effect that pushes it to the server. */
+	/** Bumps whenever a desk's content changes, for the per-session layout push. */
 	get dirty(): Readable<number> {
 		return this.#dirty;
 	}
 
-	openChat = (sessionId: string, cwd?: string) => {
+	/** The workspace key of the desk that most recently changed. */
+	get dirtyKey(): Readable<string | undefined> {
+		return this.#dirtyKey;
+	}
+
+	openChat = (sessionId: string, cwd?: string, projectId?: string) => {
 		if (!sessionId) return;
-		this.#apply(openTab(this.#current(), this.#targetPane(), { type: "chat", sessionId, title: "" }, cwd));
-		this.#set({ creating: false, cwd: cwd ?? this.#state.get().cwd });
+		const key = sessionWorkspaceKey(this.#serverId, projectId, sessionId);
+		// The URL can open a chat before its session metadata arrives, creating
+		// a desk under "none"; adopt that desk under the qualified key instead
+		// of starting a second one.
+		for (const existingKey of [...this.#desks.keys()]) {
+			if (existingKey === key || sessionOfWorkspaceKey(existingKey) !== sessionId) continue;
+			const existing = this.#desks.get(existingKey)!;
+			this.#desks.delete(existingKey);
+			if (!this.#desks.has(key)) this.#desks.set(key, existing);
+			if (this.#activeKey === existingKey) this.#activeKey = key;
+		}
+		if (key !== this.#activeKey) {
+			// Park the outgoing desk whole; opening this chat later brings it back.
+			this.#activeKey = key;
+			if (!this.#desks.has(key)) {
+				const first = leafNode([{ type: "chat", sessionId, title: "" }]);
+				first.activeTabId = `chat:${sessionId}`;
+				this.#desks.set(key, { root: first, activePaneId: first.id, cwd });
+			}
+		} else {
+			const desk = this.#desk();
+			this.#desks.set(key, { ...desk, ...openTab(desk, this.#targetPane(), { type: "chat", sessionId, title: "" }, cwd) });
+		}
+		// A chat lives in exactly one workspace, even across projects.
+		for (const [otherKey, desk] of this.#desks) {
+			if (otherKey === key) continue;
+			const cleaned = removeChatTab(desk.root, sessionId);
+			if (cleaned !== desk.root) this.#desks.set(otherKey, { ...desk, root: cleaned });
+		}
+		this.#creating = false;
+		this.#refresh(false);
 	};
 
 	/** Opens one of the working surfaces, in the pane beside the chat, as the desktop splits. */
 	openWorking = (kind: "files" | "changes", cwd?: string) => {
-		const session = newestChat(this.#current().root)?.sessionId;
+		const session = sessionOfWorkspaceKey(this.#activeKey) ?? newestChat(this.#current().root)?.sessionId;
 		const tab: WorkspaceTab =
 			kind === "files"
 				? { type: "fileTree", title: "Files" }
 				: { type: "changesReview", sessionId: session, title: "Changes: Working tree" };
-		this.#apply(openWorkingTab(this.#current(), tab, cwd ?? this.#state.get().cwd));
-		this.#set({ creating: false });
+		this.#update((desk) => openWorkingTab(desk, tab, cwd ?? desk.cwd));
+		this.#creating = false;
 	};
 
 	/** Opens one file, from the tree or a link, in the pane beside the chat. */
 	openFile = (path: string, cwd?: string) => {
-		this.#apply(
-			openWorkingTab(this.#current(), { type: "file", path, title: path.split("/").filter(Boolean).pop() ?? path }, cwd ?? this.#state.get().cwd),
+		this.#update((desk) =>
+			openWorkingTab(desk, { type: "file", path, title: path.split("/").filter(Boolean).pop() ?? path }, cwd ?? desk.cwd),
 		);
-		this.#set({ creating: false });
+		this.#creating = false;
 	};
 
-	selectTab = (paneId: string, id: string) => this.#apply(selectTab(this.#current(), paneId, id));
+	selectTab = (paneId: string, id: string) => this.#update((desk) => selectTab(desk, paneId, id));
 
 	/** Points the keyboard and new tabs at a pane, on any press inside it. */
 	selectPane = (paneId: string) => {
-		if (this.#state.get().activePaneId === paneId) return;
-		this.#state.update((state) => ({ ...state, activePaneId: paneId }));
-		this.#save();
+		const desk = this.#desk();
+		if (desk.activePaneId === paneId) return;
+		this.#desks.set(this.#activeKey!, { ...desk, activePaneId: paneId });
+		this.#refresh(false);
 	};
 
-	closeTab = (paneId: string, id: string) => this.#apply(closeTab(this.#current(), paneId, id));
+	closeTab = (paneId: string, id: string) => {
+		const desk = this.#desk();
+		const after = closeTab(desk, paneId, id);
+		// Closing a chat tab parks its desk whole, as the desktop does, so its
+		// files and editors come back when that chat is opened again.
+		const park = id.startsWith("chat:") && leaves(after.root).some((leaf) => leaf.tabs.length > 0);
+		if (park) {
+			const key = this.#activeKey;
+			this.#dirtyKey.set(key);
+			this.#dirty.update((n) => n + 1);
+			this.#activeKey = undefined;
+			this.#refresh(false);
+			return;
+		}
+		this.#update(() => after);
+	};
 
-	splitPane = (paneId: string, direction: "horizontal" | "vertical") => this.#apply(splitPane(this.#current(), paneId, direction));
+	splitPane = (paneId: string, direction: "horizontal" | "vertical") =>
+		this.#update((desk) => splitPane(desk, paneId, direction));
 
 	moveTabToPane = (tab: WorkspaceTab, fromPaneId: string | undefined, toPaneId: string) =>
-		this.#apply(moveTabToPane(this.#current(), tab, fromPaneId, toPaneId));
+		this.#update((desk) => moveTabToPane(desk, tab, fromPaneId, toPaneId));
 
 	splitForDrop = (paneId: string, zone: "left" | "right" | "top" | "bottom", tab: WorkspaceTab) =>
-		this.#apply(splitForDrop(this.#current(), paneId, zone, tab));
+		this.#update((desk) => splitForDrop(desk, paneId, zone, tab));
 
-	toggleZoom = (paneId: string) => this.#apply(toggleZoom(this.#current(), paneId));
+	toggleZoom = (paneId: string) => this.#update((desk) => toggleZoom(desk, paneId));
 
-	closePane = (paneId: string) => this.#apply(closePane(this.#current(), paneId));
+	closePane = (paneId: string) => this.#update((desk) => closePane(desk, paneId));
 
-	resizeSplit = (splitId: string, size0: number) => {
-		this.#state.update((state) => ({ ...state, ...resizeSplit(state, splitId, size0) }));
-		this.#save();
-	};
+	resizeSplit = (splitId: string, size0: number) => this.#update((desk) => resizeSplit(desk, splitId, size0));
 
-	/** Names the project the working tabs act on. */
+	/** Names the checkout the active desk's working tabs act on. */
 	setCwd = (cwd: string) => {
-		this.#set({ cwd });
+		this.#update((desk) => ({ ...desk, cwd }));
 	};
 
 	/** A chat tab follows the session's title, as the desktop renames open tabs. */
 	renameChat = (sessionId: string, title: string) => {
 		if (!title.trim()) return;
 		const trimmed = title.split("\n").find((line) => line.trim())?.trim() ?? "";
-		const walk = (node: WorkspaceNode): WorkspaceNode => {
-			if (node.type === "leaf") {
-				let changed = false;
-				const tabs = node.tabs.map((tab) => {
-					if (tab.type === "chat" && tab.sessionId === sessionId && tab.title !== trimmed) {
-						changed = true;
-						return { ...tab, title: trimmed };
-					}
-					return tab;
-				});
-				return changed ? { ...node, tabs } : node;
+		let changed = false;
+		for (const [key, desk] of this.#desks) {
+			const root = renameChatInTree(desk.root, sessionId, trimmed);
+			if (root !== desk.root) {
+				this.#desks.set(key, { ...desk, root });
+				changed = true;
 			}
-			const [a, b] = [walk(node.children[0]), walk(node.children[1])];
-			return a === node.children[0] && b === node.children[1] ? node : { ...node, children: [a, b] };
-		};
-		const root = walk(this.#state.get().root);
-		if (root !== this.#state.get().root) this.#set({ root });
+		}
+		if (changed) this.#refresh(true);
 	};
 
-	/** Applies a layout the server kept for this chat, when it has something to show. */
-	applyPersisted = (json: unknown) => {
+	/** Applies a layout the server kept for this chat to its own desk. */
+	applyPersisted = (json: unknown, sessionId?: string) => {
 		const root = parseTree(json);
 		if (!root || leaves(root).every((leaf) => leaf.tabs.length === 0)) return false;
 		const empty = leaves(root).filter((leaf) => leaf.tabs.length === 0);
-		const cleaned = empty.length ? this.#pruneEmpties(root) : root;
-		this.#set({ root: cleaned, zoomedPaneId: undefined });
+		const cleaned = empty.length ? pruneEmpties(root) : root;
+		const key = sessionId
+			? [...this.#desks.keys()].find((k) => sessionOfWorkspaceKey(k) === sessionId) ?? sessionWorkspaceKey(this.#serverId, undefined, sessionId)
+			: this.#activeKey;
+		if (!key) return false;
+		const desk = this.#desks.get(key);
+		this.#desks.set(key, { ...(desk ?? emptyWorkspace()), root: cleaned, zoomedPaneId: undefined });
+		this.#refresh(false);
 		return true;
 	};
 
-	#pruneEmpties(node: WorkspaceNode): WorkspaceNode {
-		let state: WorkspaceOps = { root: node };
-		for (const leaf of leaves(node)) if (leaf.tabs.length === 0) state = closeIfEmpty(state);
-		return state.root;
-	}
-
-	/** Leaves the chat shown, for one that was deleted. */
-	closeIf(sessionId: string) {
-		const state = this.#state.get();
+	/** Deletes the desk of a chat that was settled or deleted. */
+	closeIf = (sessionId: string) => {
 		let changed = false;
-		const walk = (node: WorkspaceNode): WorkspaceNode => {
-			if (node.type === "leaf") {
-				const tabs = node.tabs.filter((tab) => !(tab.type === "chat" && tab.sessionId === sessionId));
-				if (tabs.length !== node.tabs.length) changed = true;
-				return { ...node, tabs, activeTabId: tabs.some((tab) => tabId(tab) === node.activeTabId) ? node.activeTabId : (tabs.at(-1) ? tabId(tabs.at(-1)!) : null) };
+		for (const [key, desk] of this.#desks) {
+			if (sessionOfWorkspaceKey(key) === sessionId) {
+				this.#desks.delete(key);
+				if (this.#activeKey === key) this.#activeKey = undefined;
+				changed = true;
+			} else {
+				const root = removeChatTab(desk.root, sessionId);
+				if (root !== desk.root) {
+					this.#desks.set(key, { ...desk, root });
+					changed = true;
+				}
 			}
-			return node;
-		};
-		const afterTabs = walk(state.root);
-		if (!changed) return;
-		this.#apply({ ...state, root: afterTabs });
-		// A leaf the chat left empty closes, as the desktop clears it.
-		this.#apply(closeIfEmpty(this.#state.get()));
-	}
-
-	/** Moves to another server, which shows a fresh workspace until one is built. */
-	selectServer = (serverId: string) => {
-		this.#set({ serverId, root: emptyWorkspace(), activePaneId: undefined, zoomedPaneId: undefined, creating: false });
-		this.#save();
+		}
+		if (changed) this.#refresh(false);
 	};
 
-	startCreating = () => this.#set({ creating: true });
+	/** Moves to another server, parking this server's desks under their keys. */
+	selectServer = (serverId: string) => {
+		if (serverId !== this.#serverId) {
+			this.#serverId = serverId;
+			this.#activeKey = undefined;
+		}
+		this.#creating = false;
+		this.#refresh(false);
+	};
 
-	stopCreating = () => this.#set({ creating: false });
+	startCreating = () => {
+		this.#creating = true;
+		this.#refresh(false);
+	};
 
-	toggleSidebar = () => this.#setHidden(!this.#state.get().sidebarHidden);
+	stopCreating = () => {
+		this.#creating = false;
+		this.#refresh(false);
+	};
+
+	toggleSidebar = () => this.#setHidden(!this.#sidebarHidden);
 
 	setSidebarHidden = (hidden: boolean) => this.#setHidden(hidden);
 
 	#setHidden(sidebarHidden: boolean) {
-		this.#set({ sidebarHidden });
+		this.#sidebarHidden = sidebarHidden;
+		this.#refresh(false);
+	}
+
+	/** Saved shape for the server push: the desktop's PersistedWorkspace for one desk. */
+	persistedFor = (key?: string): unknown => {
+		const target = key ?? this.#activeKey;
+		const desk = target ? this.#desks.get(target) : undefined;
+		const root = desk?.root ?? emptyWorkspace();
+		return {
+			id: target ?? "__default__",
+			...(desk?.cwd ? { cwd: desk.cwd } : {}),
+			root: serializeTree(root, target ? projectOfWorkspaceKey(target) : undefined),
+			activePaneId: desk?.activePaneId ?? undefined,
+		};
+	};
+
+	#view(): LayoutState {
+		const desk = this.#desks.get(this.#activeKey!) ?? this.#emptyDesk();
+		return {
+			...desk,
+			creating: this.#creating,
+			sidebarHidden: this.#sidebarHidden,
+			serverId: this.#serverId,
+			deskKey: this.#activeKey,
+		};
+	}
+
+	#emptyDesk(): Desk {
+		return { root: emptyWorkspace() };
+	}
+
+	#desk(): Desk {
+		return this.#desks.get(this.#activeKey!) ?? this.#emptyDesk();
 	}
 
 	#current(): WorkspaceOps {
-		const { root, activePaneId, zoomedPaneId } = this.#state.get();
+		const { root, activePaneId, zoomedPaneId } = this.#desk();
 		return { root, activePaneId, zoomedPaneId };
 	}
 
-	/** The pane a new tab goes to: the focused one, or the first there is. */
 	#targetPane(): string {
-		const { root, activePaneId } = this.#state.get();
+		const { root, activePaneId } = this.#desk();
 		const list = leaves(root);
 		return (activePaneId && list.some(({ id }) => id === activePaneId) ? activePaneId : list[0]?.id) ?? leafNode().id;
 	}
 
-	#apply(state: WorkspaceOps) {
-		this.#set({ root: state.root, activePaneId: state.activePaneId, zoomedPaneId: state.zoomedPaneId });
+	#update(change: (desk: Desk) => WorkspaceOps) {
+		const key = this.#activeKey;
+		if (!key) return;
+		const desk = this.#desk();
+		const next = change(desk);
+		this.#desks.set(key, { ...next, cwd: desk.cwd });
+		this.#dirtyKey.set(key);
+		this.#refresh(true);
 	}
 
-	#set(change: Partial<LayoutState>) {
-		this.#state.update((state) => ({ ...state, ...change }));
+	#refresh(dirty: boolean) {
+		this.#state.set(this.#view());
 		this.#save();
+		if (dirty) this.#dirty.update((n) => n + 1);
 	}
 
 	#save() {
-		const { root, activePaneId, cwd, sidebarHidden, serverId, creating, zoomedPaneId } = this.#state.get();
-		this.#storage.setItem(KEY, JSON.stringify({ root: serializeTree(root), activePaneId, zoomedPaneId, cwd, sidebarHidden, serverId }));
-		this.#dirty.update((n) => n + 1);
-	}
-
-	/** Saved shape for the server push: the desktop's PersistedWorkspace. */
-	persisted(): unknown {
-		const { root, activePaneId, cwd } = this.#state.get();
-		return {
-			id: "__default__",
-			...(cwd ? { cwd } : {}),
-			root: serializeTree(root),
-			activePaneId: activePaneId ?? undefined,
-		};
+		const desks: SavedShape["desks"] = {};
+		for (const [key, desk] of this.#desks) {
+			desks[key] = {
+				root: serializeTree(desk.root, projectOfWorkspaceKey(key)),
+				activePaneId: desk.activePaneId,
+				zoomedPaneId: desk.zoomedPaneId,
+				cwd: desk.cwd,
+			};
+		}
+		this.#storage.setItem(
+			KEY,
+			JSON.stringify({ desks, activeDeskKey: this.#activeKey, serverId: this.#serverId, sidebarHidden: this.#sidebarHidden }),
+		);
 	}
 }
 
-/** The chat a workspace is saved under: its newest chat tab, if it has one. */
+/** The chat a desk is saved under: its newest chat tab, if it has one. */
 export const workspaceChat = (state: LayoutState): string | undefined => newestChat(state.root)?.sessionId;
+
+function renameChatInTree(node: WorkspaceNode, sessionId: string, title: string): WorkspaceNode {
+	if (node.type === "leaf") {
+		let changed = false;
+		const tabs = node.tabs.map((tab) => {
+			if (tab.type === "chat" && tab.sessionId === sessionId && tab.title !== title) {
+				changed = true;
+				return { ...tab, title };
+			}
+			return tab;
+		});
+		return changed ? { ...node, tabs } : node;
+	}
+	const [a, b] = [renameChatInTree(node.children[0], sessionId, title), renameChatInTree(node.children[1], sessionId, title)];
+	return a === node.children[0] && b === node.children[1] ? node : { ...node, children: [a, b] as [WorkspaceNode, WorkspaceNode] };
+}
+
+function removeChatTab(node: WorkspaceNode, sessionId: string): WorkspaceNode {
+	if (node.type === "leaf") {
+		const id = `chat:${sessionId}`;
+		if (!node.tabs.some((tab) => tabId(tab) === id)) return node;
+		const tabs = node.tabs.filter((tab) => tabId(tab) !== id);
+		return { ...node, tabs, activeTabId: tabs.some((tab) => tabId(tab) === node.activeTabId) ? node.activeTabId : (tabs.at(-1) ? tabId(tabs.at(-1)!) : null) };
+	}
+	const [a, b] = [removeChatTab(node.children[0], sessionId), removeChatTab(node.children[1], sessionId)];
+	return a === node.children[0] && b === node.children[1] ? node : { ...node, children: [a, b] as [WorkspaceNode, WorkspaceNode] };
+}
+
+function pruneEmpties(node: WorkspaceNode): WorkspaceNode {
+	let state: WorkspaceOps = { root: node };
+	for (const leaf of leaves(node)) if (leaf.tabs.length === 0) state = closeIfEmpty(state);
+	return state.root;
+}
 
 export { insertTab, leafNode, leaves, tabId, type WorkspaceNode, type WorkspaceTab };

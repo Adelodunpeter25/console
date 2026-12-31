@@ -301,26 +301,30 @@ export const newestChat = (node: WorkspaceNode): (WorkspaceTab & { type: "chat" 
 /** What a leaf or split serializes to; ids are keys only, so plain ones are fine. */
 export type PersistedTab = Record<string, unknown> & { type: string };
 
-export function serializeTree(node: WorkspaceNode): unknown {
+export function serializeTree(node: WorkspaceNode, projectId?: string): unknown {
 	if (node.type === "split") {
 		return {
 			type: "split",
 			id: node.id,
 			direction: node.direction,
 			sizes: node.sizes,
-			children: [serializeTree(node.children[0]), serializeTree(node.children[1])],
+			children: [serializeTree(node.children[0], projectId), serializeTree(node.children[1], projectId)],
 		};
 	}
 	return {
 		type: "leaf",
 		id: node.id,
-		tabs: node.tabs.map(serializeTab),
+		tabs: node.tabs.map((tab) => serializeTab(tab, projectId)),
 		activeTabId: node.activeTabId,
 	};
 }
 
-function serializeTab(tab: WorkspaceTab): PersistedTab {
-	const base: PersistedTab = { type: tab.type, title: tabTitle(tab) };
+function serializeTab(tab: WorkspaceTab, projectId?: string): PersistedTab {
+	const base: PersistedTab = {
+		type: tab.type,
+		title: tabTitle(tab),
+		...(projectId ? { project_id: projectId } : {}),
+	};
 	if (tab.type === "chat") return { ...base, sessionId: tab.sessionId, ...(tab.lastActiveAtMs ? { lastActiveAtMs: tab.lastActiveAtMs } : {}) };
 	if (tab.type === "changesReview") return { ...base, ...(tab.sessionId ? { sessionId: tab.sessionId } : {}) };
 	if (tab.type === "file") return { ...base, path: tab.path, title: tab.title };

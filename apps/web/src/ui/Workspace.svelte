@@ -9,6 +9,7 @@
 	import Sidebar from "./sidebar/Sidebar.svelte";
 	import PaneTree from "./workspace/PaneTree.svelte";
 	import { findLeaf, leaves, tabId } from "$lib/state/workspace.ts";
+	import { sessionOfWorkspaceKey } from "$lib/state/layout.ts";
 	import { composerFocus } from "./utils/focus-composer.svelte.ts";
 
 	let { name, email }: { name: string; email: string } = $props();
@@ -84,19 +85,26 @@
 	const restored = new Set<string>();
 	const versions = new Map<string, number>();
 
-	// A chat opened from the URL or the sidebar first asks what the server kept of it.
+	/** Switching chats switches desks; the session supplies its project and checkout. */
+	function openChat(sessionId: string) {
+		if (!sessionId) return;
+		const session = handle?.sessions.items.find((item) => item.id === sessionId);
+		layout.openChat(sessionId, session?.cwd, session?.projectId);
+	}
+
+	// A chat opened from the URL or the sidebar first asks what the server kept of its desk.
 	$effect(() => {
-		const session = workspaceSession;
+		const session = sessionOfWorkspaceKey(shown.current?.deskKey) ?? workspaceSession;
 		if (!session || !handle || restored.has(session)) return;
 		restored.add(session);
 		void handle.client.layouts
 			.get(session)
 			.then((saved) => {
-				if (saved) {
+				if (saved && sessionOfWorkspaceKey(layout.state.get().deskKey) === session) {
 					versions.set(session, saved.version);
 					try {
 						const parsed = JSON.parse(saved.layoutJson);
-						void layout.applyPersisted(parsed);
+						void layout.applyPersisted(parsed, session);
 					} catch {
 						// A layout that does not parse is the same as none.
 					}
@@ -105,14 +113,15 @@
 			.catch(() => undefined);
 	});
 
-	// Changes push 500 ms after the last one, as the desktop debounces its save.
+	// Changes push 500 ms after the last one, for the desk that changed.
 	$effect(() => {
 		const tick = dirty.current;
-		const session = workspaceSession;
+		const key = layout.dirtyKey.get();
+		const session = sessionOfWorkspaceKey(key) ?? workspaceSession;
 		if (!session || !handle || !tick) return;
 		const timer = setTimeout(() => {
 			void handle.client.layouts
-				.save(session, versions.get(session) ?? 0, JSON.stringify(layout.persisted()))
+				.save(session, versions.get(session) ?? 0, JSON.stringify(layout.persistedFor(key)))
 				.then((saved) => versions.set(session, saved.version))
 				.catch(() => undefined);
 		}, 500);
@@ -168,15 +177,22 @@
 		return windowShortcuts(handlers);
 	});
 
-	// A URL like #/chat/<id> opens straight onto that chat, before anything restores.
-	$effect(() => {
-		const wanted = /#\/chat\/([0-9a-f-]+)/.exec(location.hash)?.[1];
-		if (wanted && !openedFromUrl) {
-			openedFromUrl = true;
-			layout.openChat(wanted);
-		}
-	});
+	// Read the URL's chat before any effect can replace the hash.
+	const chatFromUrl = /#\/chat\/([0-9a-f-]+)/.exec(location.hash)?.[1];
 	let openedFromUrl = false;
+
+	// A URL like #/chat/<id> opens straight onto that chat, with its real project
+	// once the server's session list arrives.
+	$effect(() => {
+		if (!chatFromUrl || openedFromUrl || !handle) return;
+		const stop = handle.sessions.subscribe(() => {
+			if (!handle.sessions.find(chatFromUrl)) return;
+			openedFromUrl = true;
+			openChat(chatFromUrl);
+			stop();
+		});
+		return stop;
+	});
 
 	/** Opens the new-chat card, with a project picked when the sidebar's plus names one. */
 	function startChat(projectId?: string) {
@@ -199,7 +215,7 @@
 			storage={app.storage}
 			account={{ name, email }}
 			onselectserver={selectServer}
-			onopen={layout.openChat}
+			onopen={openChat}
 			sessions={handle?.sessions}
 			onnew={startChat}
 			onhide={() => layout.setSidebarHidden(true)}
@@ -217,13 +233,13 @@
 				projects={model.current?.projects ?? []}
 				{handle}
 				{chatCwd}
-				onopen={layout.openChat}
+				onopen={openChat}
 			/>
 		{/if}
 	</main>
 	{#if creating && handle}
 		{#key handle.id}
-			<NewChatCard {handle} onclose={layout.stopCreating} onopen={layout.openChat} />
+			<NewChatCard {handle} onclose={layout.stopCreating} onopen={openChat} />
 		{/key}
 	{/if}
 </div>
