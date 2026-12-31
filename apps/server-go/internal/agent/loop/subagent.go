@@ -234,10 +234,27 @@ Changes: <files changed, or none>
 Risks: <remaining risk or follow-up, or none>
 Do not paste tool transcripts.`
 
-// runForeground runs a subagent while the parent waits, then promotes it to
+// register lists the subagent as work of the session, which is what lets the
+// user see and stop it.
+func (c *SubagentContext) register(job *subagentJob, cancel context.CancelFunc, waited bool) (background.Work, error) {
+	meta := job.metadata()
+	meta[background.FullPrompt] = job.Prompt
+	work, err := c.BackgroundWork.Register(background.Options{
+		SessionID: c.SessionID, ParentRunID: c.ParentRunID, ParentCallID: job.CallID,
+		Kind:     background.KindSubagent,
+		Metadata: meta,
+		Waited:   waited,
+	})
+	if err != nil {
+		return work, err
+	}
+	return work, c.BackgroundWork.SetCancel(work.ID, cancel)
+}
+
+// runForeground runs a subagent while the parent waits, then leaves it to
 // background work once subagentForegroundTimeout elapses. The run is detached
-// from the parent's cancellation only after promotion; while waiting, the
-// parent's ctx is watched so aborting the run still stops the subagent.
+// from the parent's cancellation only then; while waiting, the parent's ctx is
+// watched so aborting the run still stops the subagent.
 func (c *SubagentContext) runForeground(ctx context.Context, job *subagentJob) (any, error) {
 	// Without background-work wiring there is nothing to promote to; run inline.
 	if c.BackgroundWork == nil || c.SessionID == "" {
@@ -245,6 +262,11 @@ func (c *SubagentContext) runForeground(ctx context.Context, job *subagentJob) (
 	}
 
 	runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	work, err := c.register(job, cancel, true)
+	if err != nil {
+		cancel()
+		return nil, tools.NewToolError("Could not start subagent: %v", err)
+	}
 	type outcome struct {
 		result any
 		err    error
@@ -253,6 +275,7 @@ func (c *SubagentContext) runForeground(ctx context.Context, job *subagentJob) (
 	go func() {
 		defer crashreport.Recover()
 		result, err := c.run(runCtx, job)
+		c.completeBackground(work.ID, job, runCtx, result, err)
 		done <- outcome{result: result, err: err}
 	}()
 
@@ -260,34 +283,34 @@ func (c *SubagentContext) runForeground(ctx context.Context, job *subagentJob) (
 	defer timer.Stop()
 	select {
 	case <-ctx.Done():
-		cancel()
-		return nil, tools.NewToolError("Subagent [%s] cancelled by user abort.", job.Name)
+	case <-runCtx.Done():
 	case out := <-done:
-		cancel()
-		return out.result, out.err
+		if runCtx.Err() == nil {
+			cancel()
+			return out.result, out.err
+		}
 	case <-timer.C:
-		work, err := c.BackgroundWork.Register(background.Options{
-			SessionID: c.SessionID, ParentRunID: c.ParentRunID, ParentCallID: job.CallID,
-			Kind:     background.KindSubagent,
-			Metadata: job.metadata(),
-		})
-		if err != nil {
-			cancel()
-			return nil, tools.NewToolError("Subagent [%s] could not be moved to the background: %v", job.Name, err)
+		if c.BackgroundWork.Detach(work.ID, c.SessionID) {
+			return textResult(fmt.Sprintf(
+				"Subagent [%s] was still running after %s, so it was moved to the background.\nBackground work: %s\nYou are notified automatically when it finishes; do not poll or wait.",
+				job.Name, subagentForegroundTimeout, work.ID)), nil
 		}
-		if err := c.BackgroundWork.SetCancel(work.ID, cancel); err != nil {
-			cancel()
-			return nil, tools.NewToolError("Subagent [%s] could not be moved to the background: %v", job.Name, err)
-		}
-		go func() {
-			defer crashreport.Recover()
+		// It ended at this very moment.
+		if runCtx.Err() == nil {
 			out := <-done
-			c.completeBackground(work.ID, job, runCtx, out.result, out.err)
-		}()
-		return textResult(fmt.Sprintf(
-			"Subagent [%s] was still running after %s, so it was moved to the background.\nBackground work: %s\nYou are notified automatically when it finishes; do not poll or wait.",
-			job.Name, subagentForegroundTimeout, work.ID)), nil
+			cancel()
+			return out.result, out.err
+		}
 	}
+	cancel()
+	if ctx.Err() != nil {
+		return nil, tools.NewToolError("Subagent [%s] cancelled by user abort.", job.Name)
+	}
+	// Not an error: it would end the script, and with it the results of the
+	// other subagents the script waits for.
+	return textResult(fmt.Sprintf(
+		"The user stopped subagent [%s] before it finished, so it has no report. Do not start it again unless they ask. Carry on without it.",
+		job.Name)), nil
 }
 
 func (c *SubagentContext) startBackground(ctx context.Context, job *subagentJob) (any, error) {
@@ -296,16 +319,9 @@ func (c *SubagentContext) startBackground(ctx context.Context, job *subagentJob)
 		// starting work whose result would never reach the parent.
 		return c.run(ctx, job)
 	}
-	work, err := c.BackgroundWork.Register(background.Options{
-		SessionID: c.SessionID, ParentRunID: c.ParentRunID, ParentCallID: job.CallID,
-		Kind:     background.KindSubagent,
-		Metadata: job.metadata(),
-	})
-	if err != nil {
-		return nil, tools.NewToolError("Could not start background subagent: %v", err)
-	}
 	childCtx, cancel := context.WithCancel(context.Background())
-	if err := c.BackgroundWork.SetCancel(work.ID, cancel); err != nil {
+	work, err := c.register(job, cancel, false)
+	if err != nil {
 		cancel()
 		return nil, tools.NewToolError("Could not start background subagent: %v", err)
 	}

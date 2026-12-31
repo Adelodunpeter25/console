@@ -27,6 +27,10 @@ const (
 // a restart of this server.
 const Durable = "durable"
 
+// FullPrompt is the metadata key of a subagent's whole prompt, which clients
+// show while it runs. The "prompt" key holds the short line for everything else.
+const FullPrompt = "full_prompt"
+
 // SummaryLimit caps the compact completion summary carried to a parent
 // session, in characters. Longer work output belongs in the work's backend. The
 // report of a subagent, or of a session on another server, is kept whole.
@@ -132,7 +136,7 @@ func (m *Manager) Register(opts Options) (Work, error) {
 	}
 	m.mu.Lock()
 	m.retainLocked()
-	m.works[work.ID] = &backgroundWorkRecord{work: work}
+	m.works[work.ID] = &backgroundWorkRecord{work: cloneWork(work), delivered: opts.Waited}
 	listener := m.listener
 	m.mu.Unlock()
 	m.emit(listener, Event{Type: EventStarted, Work: work})
@@ -145,6 +149,22 @@ type Options struct {
 	ParentCallID string
 	Kind         Kind
 	Metadata     map[string]string
+	// Waited is set when whoever starts the work waits for its result, so the
+	// session does not hear of it a second time. See Detach.
+	Waited bool
+}
+
+// Detach makes work that was waited for report to the session when it ends. It
+// returns false when the work has ended already.
+func (m *Manager) Detach(workID, sessionID string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	rec, err := m.ownedLocked(workID, sessionID)
+	if err != nil || rec.work.Status != StatusRunning {
+		return false
+	}
+	rec.delivered = false
+	return true
 }
 
 // SetCancel attaches the backend cancellation operation. It is deliberately
@@ -234,6 +254,7 @@ func (m *Manager) finish(workID, sessionID string, status Status, summary, failu
 		}
 		rec.work.Metadata[k] = boundedText(v, 500)
 	}
+	delete(rec.work.Metadata, FullPrompt)
 	work := cloneWork(rec.work)
 	listener := m.listener
 	m.mu.Unlock()
