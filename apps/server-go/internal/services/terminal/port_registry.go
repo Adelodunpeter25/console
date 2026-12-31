@@ -9,6 +9,7 @@ import (
 	"github.com/MoeForge/moego/regexp"
 	"log/slog"
 	"net"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -29,6 +30,11 @@ const (
 	// only needs its last bytes. Without a cap, output with no newline (a
 	// \r progress bar) grows the tail and rescans it on every read.
 	maxLineTailBytes = 512
+	// Printed addresses come in bursts; they share one look at the processes.
+	ownedPortsTTL = time.Second
+	// serverMarkEnv names, in the environment of everything a terminal, job or
+	// script starts, the server that started it.
+	serverMarkEnv = "CONSOLE_STARTED_BY"
 )
 
 var (
@@ -36,14 +42,6 @@ var (
 	osc8Pattern      = regexp.MustCompile("\x1b]8;[^\x1b\x07]*?(?:\x07|\x1b\\\\)([\\s\\S]*?)\x1b]8;[^\x1b\x07]*?(?:\x07|\x1b\\\\)")
 	oscPattern       = regexp.MustCompile("\x1b][^\x07]*(?:\x07|\x1b\\\\)")
 	csiPattern       = regexp.MustCompile("\x1b\\[[0-?]*[ -/]*[@-~]")
-
-	defaultCandidatePorts = []int{
-		3000, 3001, 3002, 3003, 3004, 3005, 3008,
-		4000, 4001, 4173, 4200, 4321,
-		5000, 5001, 5173, 5174, 5175,
-		8000, 8001, 8080, 8081, 8088, 8888,
-		9000, 9001, 9090, 10000,
-	}
 )
 
 type PortOwner struct {
@@ -72,6 +70,11 @@ type PortRegistry struct {
 	// Ports the user removed: auto-detection skips them until forwarded by hand.
 	dismissed     map[int]bool
 	dismissedPath string
+	serverMark    string
+
+	ownedMu sync.Mutex
+	owned   map[int]bool
+	ownedAt time.Time
 }
 
 func NewPortRegistry() *PortRegistry {
@@ -84,6 +87,42 @@ func NewPortRegistry() *PortRegistry {
 		nonHTTP:    make(map[int]time.Time),
 		dismissed:  make(map[int]bool),
 	}
+}
+
+// SetServer sets the mark that tells this server's processes from another's.
+// It must stay the same across restarts, and be set before anything is started.
+func (r *PortRegistry) SetServer(mark string) {
+	// A server started from another one's terminal inherits that one's mark,
+	// and would pass it on to its browsers and other helpers.
+	_ = os.Unsetenv(serverMarkEnv)
+	r.mu.Lock()
+	r.serverMark = mark
+	r.mu.Unlock()
+}
+
+// MarkEnv marks a command's environment as started by this server, which is
+// what makes its ports eligible for automatic forwarding.
+func (r *PortRegistry) MarkEnv(env []string) []string {
+	if r == nil {
+		return env
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append(env, serverMarkEnv+"="+r.serverMark)
+}
+
+// startedPorts returns the listening ports of processes this server started.
+func (r *PortRegistry) startedPorts() map[int]bool {
+	r.mu.Lock()
+	mark := r.serverMark
+	r.mu.Unlock()
+	r.ownedMu.Lock()
+	defer r.ownedMu.Unlock()
+	if time.Since(r.ownedAt) >= ownedPortsTTL {
+		r.owned = ownedPorts(mark)
+		r.ownedAt = time.Now()
+	}
+	return r.owned
 }
 
 // SetURLFunc sets how a forwarded port is turned into the public URL clients
@@ -216,7 +255,8 @@ func (r *PortRegistry) registerDetected(port int, owner PortOwner, projectID str
 			if stale || exists {
 				return
 			}
-			if isListening(port) {
+			// Output such as that of ss or docker ps names ports of others.
+			if (!canTellOwner || r.startedPorts()[port]) && isListening(port) {
 				if isPortLink(port) {
 					return
 				}
@@ -380,22 +420,13 @@ func (r *PortRegistry) Release(port int) {
 }
 
 // DetectListening returns listening ports worth forwarding: any port in
-// 1024-65535 that is not ours and not already tracked.
-// Without /proc it falls back to probing common dev ports.
+// 1024-65535 of a process this server started that is not already tracked.
 func (r *PortRegistry) DetectListening() []int {
-	ports, ok := scanListeningPorts()
-	if !ok {
-		ports = nil
-		for i, up := range probePorts(defaultCandidatePorts, isListening) {
-			if up {
-				ports = append(ports, defaultCandidatePorts[i])
-			}
-		}
-	}
+	ports := r.startedPorts()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	out := make([]int, 0, len(ports))
-	for _, p := range ports {
+	for p := range ports {
 		if p < 1024 || r.reserved[p] || r.dismissed[p] {
 			continue
 		}
@@ -411,8 +442,8 @@ func (r *PortRegistry) DetectListening() []int {
 	return out
 }
 
-// autoForward registers newly listening HTTP servers regardless of how they
-// were started, so a nohup/systemd/docker server needs no terminal output.
+// autoForward registers newly listening HTTP servers that this server started,
+// so one that is detached or silent needs no terminal output.
 func (r *PortRegistry) autoForward() {
 	ports := r.DetectListening()
 	count := 0

@@ -354,7 +354,7 @@ func (s *ProjectScriptsService) RunIn(projectID, scriptID, cwd string) (types.Sc
 		return types.ScriptRun{}, err
 	}
 	cmd.Dir = root
-	cmd.Env = boxsvc.WithBoxEnv(BuildScriptEnv(), root)
+	cmd.Env = boxsvc.WithBoxEnv(s.ports.MarkEnv(BuildScriptEnv()), root)
 	cmd.Stdin = nil
 	sysproc.OwnGroup(cmd) // own process group
 	stdout, err := cmd.StdoutPipe()
