@@ -24,7 +24,8 @@ const (
 )
 
 // SummaryLimit caps the compact completion summary carried to a parent
-// session, in characters. Longer work output belongs in the work's backend.
+// session, in characters. Longer work output belongs in the work's backend. A
+// subagent has none, so its report is kept whole.
 const SummaryLimit = 10_000
 
 // Status is the durable lifecycle state exposed to callbacks and
@@ -194,8 +195,11 @@ func (m *Manager) finish(workID, sessionID string, status Status, summary, failu
 		return work, nil
 	}
 	rec.work.Status = status
-	truncated := utf8.RuneCountInString(summary) > SummaryLimit
-	rec.work.Summary = boundedText(summary, SummaryLimit)
+	truncated := rec.work.Kind != KindSubagent && utf8.RuneCountInString(summary) > SummaryLimit
+	if truncated {
+		summary = boundedText(summary, SummaryLimit)
+	}
+	rec.work.Summary = summary
 	rec.work.Error = boundedText(failure, 2000)
 	rec.work.FinishedAt = time.Now().UTC().Format(time.RFC3339Nano)
 	if truncated {

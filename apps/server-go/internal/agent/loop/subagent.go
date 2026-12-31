@@ -231,7 +231,7 @@ Answer: <direct answer>
 Evidence: <file:line or URL for each key claim>
 Changes: <files changed, or none>
 Risks: <remaining risk or follow-up, or none>
-Keep the whole report under 2000 words and do not paste tool transcripts.`
+Do not paste tool transcripts.`
 
 // runForeground runs a subagent while the parent waits, then promotes it to
 // background work once subagentForegroundTimeout elapses. The run is detached
