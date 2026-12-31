@@ -397,19 +397,19 @@ pub fn workspace_image_state(path: &str, cx: &mut App) -> Option<WorkspaceImageS
 /// Decode raw bytes into a `gpui::Image` when the content type (or magic
 /// bytes) names a format GPUI can paint.
 fn decode_image(bytes: &[u8], content_type: &str) -> Option<Arc<gpui::Image>> {
-    let format = gpui::ImageFormat::from_mime_type(content_type).or_else(|| {
-        if bytes.starts_with(&[0x89, 0x50, 0x4e, 0x47]) {
-            Some(gpui::ImageFormat::Png)
-        } else if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
-            Some(gpui::ImageFormat::Jpeg)
-        } else if bytes.starts_with(b"GIF8") {
-            Some(gpui::ImageFormat::Gif)
-        } else if bytes.starts_with(b"RIFF") && bytes.len() > 12 && &bytes[8..12] == b"WEBP" {
-            Some(gpui::ImageFormat::Webp)
-        } else {
-            None
-        }
-    })?;
+    // The header wins over the declared type: a JPEG labelled PNG paints nothing.
+    let sniffed = if bytes.starts_with(&[0x89, 0x50, 0x4e, 0x47]) {
+        Some(gpui::ImageFormat::Png)
+    } else if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        Some(gpui::ImageFormat::Jpeg)
+    } else if bytes.starts_with(b"GIF8") {
+        Some(gpui::ImageFormat::Gif)
+    } else if bytes.starts_with(b"RIFF") && bytes.len() > 12 && &bytes[8..12] == b"WEBP" {
+        Some(gpui::ImageFormat::Webp)
+    } else {
+        None
+    };
+    let format = sniffed.or_else(|| gpui::ImageFormat::from_mime_type(content_type))?;
     Some(Arc::new(gpui::Image::from_bytes(format, bytes.to_vec())))
 }
 

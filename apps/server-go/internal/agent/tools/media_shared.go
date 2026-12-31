@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"mime"
+	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
@@ -227,6 +228,9 @@ func dataURIBody(p string) dataURIParts {
 	body, err := base64.StdEncoding.DecodeString(p[comma+1:])
 	if err != nil {
 		return dataURIParts{mime: mediaType}
+	}
+	if sniffed := http.DetectContentType(body); strings.HasPrefix(sniffed, "image/") {
+		mediaType = sniffed
 	}
 	return dataURIParts{body: body, mime: mediaType}
 }
