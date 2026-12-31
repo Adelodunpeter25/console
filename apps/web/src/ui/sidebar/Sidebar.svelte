@@ -1,6 +1,6 @@
 <script lang="ts">
 	import Icon from "../components/Icon.svelte";
-	import type { ServerEntry, SidebarModel } from "$lib/index.ts";
+	import type { KeyValueStorage, ServerEntry, SidebarModel } from "$lib/index.ts";
 	import type { Sessions } from "$lib/index.ts";
 	import BrandMark from "../components/BrandMark.svelte";
 	import IconButton from "../components/IconButton.svelte";
@@ -18,6 +18,7 @@
 		sessions,
 		activeId,
 		toggles,
+		storage,
 		account,
 		onselectserver,
 		onopen,
@@ -32,6 +33,7 @@
 		sessions?: Sessions;
 		activeId?: string;
 		toggles: ReturnType<typeof createToggles>;
+		storage: KeyValueStorage;
 		account: { name: string; email: string };
 		onselectserver: (id: string) => void;
 		onopen: (sessionId: string) => void;
@@ -51,7 +53,7 @@
 	/** Project ids the list is narrowed to; "none" stands for chats without a project. */
 	function loadFilter(): string[] {
 		try {
-			const saved = JSON.parse(localStorage.getItem(FILTER_KEY) ?? "[]");
+			const saved = JSON.parse(storage.getItem(FILTER_KEY) ?? "[]");
 			return Array.isArray(saved) ? saved.filter((id): id is string => typeof id === "string") : [];
 		} catch {
 			return [];
@@ -77,7 +79,7 @@
 		if (!value) only = [];
 		else only = only.includes(value) ? only.filter((id) => id !== value) : [...only, value];
 		try {
-			localStorage.setItem(FILTER_KEY, JSON.stringify(only));
+			storage.setItem(FILTER_KEY, JSON.stringify(only));
 		} catch {
 			// A full or blocked storage keeps the filter for this session only.
 		}

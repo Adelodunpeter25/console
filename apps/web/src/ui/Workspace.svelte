@@ -14,7 +14,7 @@
 	let { name, email }: { name: string; email: string } = $props();
 
 	const servers = app.servers;
-	const toggles = createToggles(localStorage, "console.sidebar");
+	const toggles = createToggles(app.storage, "console.sidebar");
 
 	const layout = app.layout;
 	const shown = useReadable(() => layout.state);
@@ -196,6 +196,7 @@
 			model={model.current}
 			activeId={activeChatId}
 			{toggles}
+			storage={app.storage}
 			account={{ name, email }}
 			onselectserver={selectServer}
 			onopen={layout.openChat}

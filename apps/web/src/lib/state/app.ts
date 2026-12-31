@@ -30,6 +30,7 @@ export type ConsoleWebOptions = {
 
 /** The whole client. A UI makes one and reads everything from here. */
 export class ConsoleWeb {
+	readonly storage: KeyValueStorage;
 	readonly account: Account;
 	/** What the window shows, shared by the sidebar, the title bar and the shortcuts. */
 	readonly layout: Layout;
@@ -43,6 +44,7 @@ export class ConsoleWeb {
 	#timer?: ReturnType<typeof setInterval>;
 
 	constructor({ storage, controlPlaneUrl, deviceName }: ConsoleWebOptions) {
+		this.storage = storage;
 		this.#api = new AccountApi(controlPlaneUrl ?? DEFAULT_CONTROL_PLANE_URL);
 		this.#tokens = new ServerTokens((serverId) =>
 			this.#signedIn((session) => this.#api.serverToken(session.token, serverId)),
