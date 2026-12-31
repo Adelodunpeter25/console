@@ -217,6 +217,9 @@ func (r *PortRegistry) registerDetected(port int, owner PortOwner, projectID str
 				return
 			}
 			if isListening(port) {
+				if isPortLink(port) {
+					return
+				}
 				r.mu.Lock()
 				stale = r.closed || r.ownerEpoch[key] != epoch
 				r.mu.Unlock()

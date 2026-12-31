@@ -23,6 +23,10 @@ use tokio::task::JoinHandle;
 /// The protocol the device API speaks over iroh. Must match the server.
 pub const ALPN: &[u8] = b"console-device/1";
 
+/// How long a request waits for a stream before that is worth a log line. The
+/// server caps how many are open at once, and one over the cap waits silently.
+const SLOW_OPEN: Duration = Duration::from_secs(2);
+
 struct Shared {
     endpoint: Endpoint,
     addr: EndpointAddr,
@@ -234,7 +238,18 @@ async fn accept_loop(listener: TcpListener, shared: Arc<Shared>) {
 
 /// One local TCP connection <-> one QUIC bidirectional stream.
 async fn pipe(tcp: TcpStream, shared: &Shared) -> Result<()> {
-    let (mut send, mut recv) = shared.open().await?;
+    let open = shared.open();
+    tokio::pin!(open);
+    let (mut send, mut recv) = match tokio::time::timeout(SLOW_OPEN, &mut open).await {
+        Ok(opened) => opened?,
+        Err(_) => {
+            note(format!(
+                "iroh: no stream to the server after {}s, still waiting",
+                SLOW_OPEN.as_secs()
+            ));
+            open.await?
+        }
+    };
     let (mut tcp_r, mut tcp_w) = tcp.into_split();
     let up = async {
         copy(&mut tcp_r, &mut send).await?;

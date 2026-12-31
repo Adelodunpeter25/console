@@ -580,12 +580,13 @@ func portLinksEnabled() bool {
 // startPortLinks gives every forwarded port its own public hostname.
 func startPortLinks(manager *opentunnel.Manager, ports *terminal.PortRegistry, stopTunnel func()) func() {
 	links := &opentunnel.PortLinks{
-		Manager:  manager,
-		Ports:    ports.Forwarded,
-		Dial:     terminal.DialLoopbackContext,
-		Reserve:  ports.Reserve,
-		Release:  ports.Release,
-		OnChange: ports.URLsChanged,
+		Manager:     manager,
+		Ports:       ports.Forwarded,
+		Dial:        terminal.DialLoopbackContext,
+		ProbeHeader: terminal.PortLinkHeader,
+		Reserve:     ports.Reserve,
+		Release:     ports.Release,
+		OnChange:    ports.URLsChanged,
 	}
 	ports.SetURLFunc(links.URL)
 	ctx, cancel := context.WithCancel(context.Background())

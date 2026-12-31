@@ -50,6 +50,11 @@ const (
 	slowDial = 500 * time.Millisecond
 )
 
+// maxStreams is how many streams one client may hold open. Each event stream,
+// WebSocket and pooled HTTP connection is one; at iroh's default of 100 the
+// next one waits in the client without a word on either side.
+const maxStreams = 4096
+
 // halfCloseGrace is how long one direction may stay open after the other
 // has ended.
 const halfCloseGrace = 30 * time.Second
@@ -232,6 +237,9 @@ func (m *Manager) handleIncoming(incoming *iroh.Incoming) {
 		// A wrong-ALPN or otherwise unwanted peer: nothing to serve.
 		m.log().Debug("iroh: connect refused", "error", err)
 		return
+	}
+	if err := conn.SetMaxConcurrentBiStreams(maxStreams); err != nil {
+		m.log().Warn("iroh: could not raise the stream limit", "error", iroh.As(err))
 	}
 	serve := m.serveStream
 	if handler, ok := m.Protocols[string(conn.Alpn())]; ok {

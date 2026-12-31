@@ -173,7 +173,7 @@ pub(crate) async fn await_image_uploads(
     cx: &AsyncApp,
 ) {
     // An upload that hangs must not hold the prompt back forever.
-    const MAX_WAIT: std::time::Duration = std::time::Duration::from_secs(300);
+    const MAX_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
     let started = std::time::Instant::now();
     for upload in claimed {
         let path = loop {

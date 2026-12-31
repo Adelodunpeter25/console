@@ -28,6 +28,9 @@ type PortLinks struct {
 	Ports func() []int
 	// Dial connects to a forwarded port.
 	Dial func(ctx context.Context, port int) (net.Conn, error)
+	// ProbeHeader is sent by a server looking for apps to forward. A link
+	// answers with it so that no server forwards the link itself.
+	ProbeHeader string
 	// Reserve and Release keep the local proxies from being forwarded.
 	Reserve, Release func(port int)
 	// OnChange runs when a link appears or goes away.
@@ -127,7 +130,7 @@ func (p *PortLinks) serve(ctx context.Context, port int, id *Identity, l *portLi
 	}
 	local := ln.Addr().(*net.TCPAddr).Port
 	p.Reserve(local)
-	server := &http.Server{Handler: p.proxy(port), ReadHeaderTimeout: connectTimeout}
+	server := &http.Server{Handler: p.answerProbes(p.proxy(port)), ReadHeaderTimeout: connectTimeout}
 	defer func() {
 		_ = server.Close()
 		p.Release(local)
@@ -162,6 +165,17 @@ func (p *PortLinks) serve(ctx context.Context, port int, id *Identity, l *portLi
 			return
 		}
 	}
+}
+
+func (p *PortLinks) answerProbes(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get(p.ProbeHeader) != "" {
+			w.Header().Set(p.ProbeHeader, "1")
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // proxy presents the request to the app as a local one: dev servers refuse an
