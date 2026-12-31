@@ -356,7 +356,7 @@ MODE=plan-mode run_code "$PILOT" "$CREATE_FULL"; sleep 3
 WORKER="$(newest_child "$PILOT")"
 check "plan mode pilot starts a full access session" "$(mode_of "$WORKER")" full-access
 [[ "$(logged "You are a Pilot. The user talks to you")" -gt 0 ]] && ok "pilot gets its instructions" || bad "no pilot instructions"
-[[ "$(logged "Another session started this one")" -gt 0 ]] && ok "child knows who started it" || bad "child was not told who started it"
+check "a session it starts gets no instructions of its own" "$(logged "Another session started")" 0
 MODE=plan-mode run_code "$PILOT" 'await console.session.create({prompt: "hello"})'; sleep 3
 PLANNER="$(newest_child "$PILOT")"
 check "with no mode named it starts in the pilot's own" "$(mode_of "$PLANNER")" plan-mode

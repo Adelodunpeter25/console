@@ -143,7 +143,7 @@ func (r *Runtime) sessionsCreate(ctx context.Context, args map[string]any) (*jsk
 	}
 	if callingHeader != nil && session.PilotEnabled() {
 		if level >= maxLevel {
-			return nil, fmt.Errorf("no session was started: sessions can be three levels deep, and this one is already on the third; use spawnContext for a helper, or say in your final reply what still needs a session")
+			return nil, fmt.Errorf("no session was started: sessions can be three levels deep, and this one is already on the third; use spawnContext for a helper, or say what still needs a session")
 		}
 		parentID = &callingHeader.ID
 	}
