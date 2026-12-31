@@ -21,13 +21,15 @@
 	import SuggestionList from "../components/SuggestionList.svelte";
 	import { splitMentions } from "../utils/mentions.ts";
 	import { useReadable } from "../utils/use-readable.svelte.ts";
+	import { composerFocus } from "../utils/focus-composer.svelte.ts";
 
 	let {
 		chat,
 		handle,
 		catalog,
 		inputRef = $bindable(),
-	}: { chat: ChatController; handle: ServerHandle; catalog: Catalog; inputRef?: HTMLTextAreaElement } = $props();
+		isActive = false,
+	}: { chat: ChatController; handle: ServerHandle; catalog: Catalog; inputRef?: HTMLTextAreaElement; isActive?: boolean } = $props();
 
 	const composer = $derived(chat.composer);
 	const draft = useReadable(() => chat.composer.state);
@@ -48,6 +50,12 @@
 	let picker = $state<HTMLInputElement>();
 	let drag = $state(false);
 	let lookup: AbortController | undefined;
+
+	// mod+L moves the keyboard into the focused pane's composer, as the desktop binds.
+	$effect(() => {
+		const requested = composerFocus.requested;
+		if (requested > 0 && isActive) inputRef?.focus();
+	});
 
 	const text = $derived(draft.current?.text ?? "");
 	const status = $derived(run.current?.status ?? "idle");

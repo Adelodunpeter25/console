@@ -11,7 +11,8 @@
 		handle,
 		cwd,
 		onopen,
-	}: { chat: ChatController; handle: ServerHandle; cwd?: string; onopen?: (sessionId: string) => void } = $props();
+		active = false,
+	}: { chat: ChatController; handle: ServerHandle; cwd?: string; onopen?: (sessionId: string) => void; active?: boolean } = $props();
 
 	let input = $state<HTMLTextAreaElement>();
 
@@ -62,5 +63,5 @@
 {/snippet}
 
 <ChatTranscript {chat} {pills} />
-<Composer {chat} {handle} catalog={handle.catalog} bind:inputRef={input} />
+<Composer {chat} {handle} catalog={handle.catalog} isActive={active} bind:inputRef={input} />
 <WorkspaceFooter {chat} {handle} sessionId={chat.sessionId} />

@@ -9,7 +9,7 @@
 	import Sidebar from "./sidebar/Sidebar.svelte";
 	import PaneTree from "./workspace/PaneTree.svelte";
 	import { findLeaf, leaves, tabId } from "$lib/state/workspace.ts";
-	import { pathFocus } from "./workspace/focus-path.svelte.ts";
+	import { composerFocus } from "./utils/focus-composer.svelte.ts";
 
 	let { name, email }: { name: string; email: string } = $props();
 
@@ -146,7 +146,7 @@
 			},
 			"$mod+l": (event) => {
 				event.preventDefault();
-				pathFocus.requested++;
+				composerFocus.requested++;
 			},
 		}),
 	);
