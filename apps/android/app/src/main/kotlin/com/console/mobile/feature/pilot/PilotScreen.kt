@@ -34,6 +34,12 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.console.mobile.AppContainer
 import com.console.mobile.data.model.SessionRowStatus
+import com.console.mobile.feature.home.FilterPickerRow
+import com.console.mobile.feature.home.HomeFilterChipsRow
+import com.console.mobile.ui.components.common.new.ActionButton
+import com.console.mobile.ui.components.common.new.BaseSheet
+import com.console.mobile.ui.components.common.new.SectionCard
+import com.console.mobile.ui.components.common.new.SectionDivider
 import com.console.mobile.data.repo.mergeServerLists
 import com.console.mobile.data.store.PilotAvailability
 import com.console.mobile.ui.components.common.new.EmptyView
@@ -73,11 +79,16 @@ fun PilotScreen(onOpenChat: (String) -> Unit = {}) {
             )
         }
     val onServers = pilotServers.filterValues { it }.keys
+    val onEnvironments = environmentsState.environments.filter { it.id in onServers }
     val showServer = onServers.size > 1
-    val sections =
-        remember(merged, sessionStatuses, pilotServers) {
+    var serverFilter by remember { mutableStateOf(AppContainer.preferencesStore.pilotServerFilter?.takeIf { it in onServers }) }
+    var projectFilter by remember { mutableStateOf(AppContainer.preferencesStore.pilotProjectFilters) }
+    var serverPickerOpen by remember { mutableStateOf(false) }
+    var projectPickerOpen by remember { mutableStateOf(false) }
+    val allSections =
+        remember(merged, sessionStatuses, pilotServers, serverFilter) {
             buildPilotSections(
-                merged.sessions.filter { s -> merged.serverOf[s.id]?.id in onServers },
+                merged.sessions.filter { s -> merged.serverOf[s.id]?.id.let { it in onServers && (serverFilter == null || it == serverFilter) } },
                 merged.projects,
                 serverNameOf = { if (showServer) merged.serverOf[it.id]?.name else null },
                 isWorking = {
@@ -88,13 +99,19 @@ fun PilotScreen(onOpenChat: (String) -> Unit = {}) {
                 },
             )
         }
-    var collapsed by rememberSaveable { mutableStateOf(setOf<String>()) }
+    val sections =
+        remember(allSections, projectFilter) {
+            if (projectFilter.isEmpty()) allSections else allSections.filter { it.key in projectFilter }
+        }
+    var collapsed by remember { mutableStateOf(AppContainer.preferencesStore.loadCollapsedPilots()) }
     fun toggle(key: String) {
         collapsed = if (key in collapsed) collapsed - key else collapsed + key
+        AppContainer.preferencesStore.saveCollapsedPilots(collapsed)
     }
 
     Box(modifier = Modifier.fillMaxSize().background(NewTheme.Background)) {
-        if (sections.isEmpty()) {
+        val filtering = serverFilter != null || projectFilter.isNotEmpty()
+        if (allSections.isEmpty()) {
             EmptyView(
                 title = "No pilots yet",
                 description = "A pilot splits a request over sessions and tells you what came of them.",
@@ -106,6 +123,29 @@ fun PilotScreen(onOpenChat: (String) -> Unit = {}) {
                 contentPadding = PaddingValues(top = PageHeaderHeight + 4.dp, bottom = PageBottomPadding),
                 modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
             ) {
+                if (onEnvironments.size > 1 || allSections.isNotEmpty()) {
+                    item(key = "pilot-filters") {
+                        HomeFilterChipsRow(
+                            multiEnv = onEnvironments.size > 1,
+                            envLabel = serverFilter?.let { id -> onEnvironments.firstOrNull { it.id == id }?.name } ?: "All environments",
+                            envActive = serverFilter != null,
+                            onEnvClick = { serverPickerOpen = true },
+                            showProjects = true,
+                            projectLabel = pilotFilterLabel(projectFilter, allSections),
+                            projectActive = projectFilter.isNotEmpty(),
+                            onProjectClick = { projectPickerOpen = true },
+                        )
+                    }
+                }
+                if (sections.isEmpty() && filtering) {
+                    item(key = "pilot-filtered-empty") {
+                        EmptyView(
+                            title = "No pilots match",
+                            description = "Change or clear the filters above.",
+                            icon = PilotIconVector,
+                        )
+                    }
+                }
                 sections.forEachIndexed { index, section ->
                     item(key = "header-${section.key}") {
                         PilotSectionHeader(section, isFirst = index == 0)
@@ -128,6 +168,60 @@ fun PilotScreen(onOpenChat: (String) -> Unit = {}) {
             }
         }
         PageHeader(title = "Pilot", blurred = true, modifier = Modifier.align(Alignment.TopCenter))
+    }
+
+    if (serverPickerOpen) {
+        BaseSheet(onDismiss = { serverPickerOpen = false }, title = "Environments") {
+            SectionCard {
+                FilterPickerRow(label = "All environments", selected = serverFilter == null, onClick = {
+                    serverFilter = null
+                    AppContainer.preferencesStore.pilotServerFilter = null
+                    serverPickerOpen = false
+                })
+                onEnvironments.forEach { env ->
+                    SectionDivider()
+                    FilterPickerRow(label = env.name, selected = serverFilter == env.id, onClick = {
+                        serverFilter = env.id
+                        AppContainer.preferencesStore.pilotServerFilter = env.id
+                        serverPickerOpen = false
+                    })
+                }
+            }
+        }
+    }
+    if (projectPickerOpen) {
+        BaseSheet(onDismiss = { projectPickerOpen = false }, title = "Projects") {
+            SectionCard {
+                FilterPickerRow(label = "All projects", selected = projectFilter.isEmpty(), onClick = {
+                    projectFilter = emptySet()
+                    AppContainer.preferencesStore.pilotProjectFilters = emptySet()
+                })
+                allSections.forEach { section ->
+                    SectionDivider()
+                    FilterPickerRow(
+                        label = if (section.key == ALL_PROJECTS_KEY) "Several projects" else section.title,
+                        selected = section.key in projectFilter,
+                        onClick = {
+                            projectFilter = if (section.key in projectFilter) projectFilter - section.key else projectFilter + section.key
+                            AppContainer.preferencesStore.pilotProjectFilters = projectFilter
+                        },
+                    )
+                }
+            }
+            ActionButton(text = "Done", onClick = { projectPickerOpen = false }, modifier = Modifier.fillMaxWidth().padding(top = 12.dp))
+        }
+    }
+}
+
+private fun pilotFilterLabel(
+    filter: Set<String>,
+    sections: List<PilotSection>,
+): String {
+    val names = filter.mapNotNull { key -> sections.firstOrNull { it.key == key }?.let { if (it.key == ALL_PROJECTS_KEY) "Several projects" else it.title } }
+    return when (names.size) {
+        0 -> "All projects"
+        1 -> names.single()
+        else -> "${names.size} projects"
     }
 }
 

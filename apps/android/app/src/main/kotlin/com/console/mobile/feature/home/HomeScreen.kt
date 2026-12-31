@@ -710,7 +710,7 @@ private fun projectFilterLabel(
 }
 
 @Composable
-private fun HomeFilterChipsRow(
+internal fun HomeFilterChipsRow(
     multiEnv: Boolean,
     envLabel: String,
     envActive: Boolean,
@@ -763,7 +763,7 @@ private fun FilterDropdownChip(
 }
 
 @Composable
-private fun FilterPickerRow(
+internal fun FilterPickerRow(
     label: String,
     selected: Boolean,
     onClick: () -> Unit,

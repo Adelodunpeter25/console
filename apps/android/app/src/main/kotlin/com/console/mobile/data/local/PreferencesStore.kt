@@ -121,6 +121,27 @@ class PreferencesStore(
             prefs.edit().putBoolean(KEY_SHOW_SAVED_COPIES, value).apply()
         }
 
+    /** Pilot rows the user folded on the Pilot page. */
+    fun loadCollapsedPilots(): Set<String> = prefs.getStringSet(KEY_PILOT_COLLAPSED, null)?.toSet() ?: emptySet()
+
+    fun saveCollapsedPilots(ids: Set<String>) {
+        prefs.edit().putStringSet(KEY_PILOT_COLLAPSED, ids).apply()
+    }
+
+    /** The server the Pilot page was last filtered to; null means all. */
+    var pilotServerFilter: String?
+        get() = prefs.getString(KEY_PILOT_SERVER_FILTER, null)
+        set(value) {
+            if (value != null) prefs.edit().putString(KEY_PILOT_SERVER_FILTER, value).apply() else prefs.edit().remove(KEY_PILOT_SERVER_FILTER).apply()
+        }
+
+    /** The project ids the Pilot page was last filtered to, or "all-projects" for pilots that work in several. Empty means all. */
+    var pilotProjectFilters: Set<String>
+        get() = prefs.getStringSet(KEY_PILOT_PROJECT_FILTERS, emptySet())?.toSet() ?: emptySet()
+        set(value) {
+            prefs.edit().putStringSet(KEY_PILOT_PROJECT_FILTERS, value).apply()
+        }
+
     fun loadCollapsedSections(): Set<String> = prefs.getStringSet(KEY_COLLAPSED_SECTIONS, null)?.toSet() ?: setOf("settled", "snoozed")
 
     fun saveCollapsedSections(sections: Set<String>) {
@@ -157,5 +178,8 @@ class PreferencesStore(
         const val KEY_LAST_CHAT_PROJECT = "last_chat_project_id"
         const val KEY_HOME_ENV_FILTER = "home_env_filter"
         const val KEY_HOME_PROJECT_FILTERS = "home_project_filters"
+        const val KEY_PILOT_COLLAPSED = "pilot_collapsed"
+        const val KEY_PILOT_SERVER_FILTER = "pilot_server_filter"
+        const val KEY_PILOT_PROJECT_FILTERS = "pilot_project_filters"
     }
 }

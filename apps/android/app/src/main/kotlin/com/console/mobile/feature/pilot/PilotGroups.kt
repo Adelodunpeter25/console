@@ -79,8 +79,17 @@ internal fun buildPilotSections(
     for (project in projects) {
         perProject[project.id]?.let { sections += PilotSection(project.id, project.name, it) }
     }
-    perProject[null]?.let { sections += PilotSection("general", "General", it) }
     return sections
+}
+
+/** Narrows the cards to the chosen projects; [ALL_PROJECTS_KEY] stands for pilots that work in several. Empty keeps them all. */
+internal fun pilotMatches(
+    pilot: SessionListItem,
+    filter: Set<String>,
+): Boolean {
+    if (filter.isEmpty()) return true
+    val key = if (pilot.pilot_project_ids.size > 1) ALL_PROJECTS_KEY else pilot.project_id
+    return key != null && key in filter
 }
 
 /** "3 working · 1 needs you", or how it ended up. */
