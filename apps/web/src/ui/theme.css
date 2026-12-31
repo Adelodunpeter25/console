@@ -49,6 +49,12 @@
 *::before,
 *::after {
 	box-sizing: border-box;
+	/* The desktop has no native scrollbars; wheel, trackpad and keyboard scrolling still work. */
+	scrollbar-width: none;
+}
+
+*::-webkit-scrollbar {
+	display: none;
 }
 
 html,
