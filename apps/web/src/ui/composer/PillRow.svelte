@@ -19,6 +19,11 @@
 	/** The chip under the pointer, with where it sits: a copy floats over it to show its whole text. */
 	let hovering = $state<{ label: string; left: number; top: number; width: number }>();
 
+	$effect(() => {
+		void chips;
+		hovering = undefined;
+	});
+
 	function hover(event: PointerEvent, label: string) {
 		const box = (event.currentTarget as HTMLElement).getBoundingClientRect();
 		hovering = { label, left: box.left, top: box.top, width: box.width };
@@ -85,7 +90,7 @@
 
 		{#each chips as chip, index (index)}
 			<ContextMenu items={() => chipMenu(chip.prompt)}>
-				<button type="button" class="chip" onpointerenter={(event) => hover(event, chip.label)} onpointerleave={() => (hovering = undefined)} onclick={() => chat.sendText(chip.prompt)}>
+				<button type="button" class="chip" onpointerenter={(event) => hover(event, chip.label)} onpointerleave={() => (hovering = undefined)} onclick={() => { hovering = undefined; chat.sendText(chip.prompt); }}>
 					<span class="badge"><Icon name="arrow-up" size={12} /></span>
 					<span class="chip-text">{chip.label}</span>
 				</button>
