@@ -4,10 +4,12 @@ use std::rc::Rc;
 use gpui::{
     App, BorderStyle, Bounds, Element, ElementId, GlobalElementId, Hsla, InspectorElementId,
     IntoElement, LayoutId, ParentElement, Styled, StyledText, TextRun, TextStyleRefinement,
-    WhiteSpace, Window, div, point, px, quad,
+    UnderlineStyle, WhiteSpace, Window, div, point, px, quad,
 };
 
-use crate::markdown::render::{Palette, TranscriptSelection, range_rects};
+use crate::markdown::file_links::has_valid_web_host;
+use crate::markdown::parser::{BARE_WEB_URL, trimmed_bare_url_end};
+use crate::markdown::render::{LinkHandler, Palette, TranscriptSelection, range_rects};
 use crate::markdown::selection::{RegisteredText, TextKey};
 use crate::theme::Theme;
 
@@ -139,6 +141,7 @@ pub(crate) struct InlineFileMentionLayout {
     /// selection registry's copy snapshot.
     flat_text: String,
     selection: Option<(TranscriptSelection, TextKey)>,
+    links: Vec<(Range<usize>, String)>,
 }
 
 /// One wrapped text layout with file mentions painted inline.
@@ -163,6 +166,9 @@ pub(crate) struct InlineFileMentionText {
     )>,
     /// Hover state for pasted-text and file chips.
     text_hover: Option<gpui::Entity<crate::common::text_hover::TextChipHover>>,
+    last_layout: std::cell::RefCell<Option<gpui::TextLayout>>,
+    /// Bare URLs underlined and clickable, like assistant links (user prompts).
+    link_handler: Option<LinkHandler>,
 }
 
 impl InlineFileMentionText {
@@ -174,7 +180,14 @@ impl InlineFileMentionText {
             on_image_click: None,
             image_hover: None,
             text_hover: None,
+            last_layout: std::cell::RefCell::new(None),
+            link_handler: None,
         }
+    }
+
+    pub(crate) fn link_handler(mut self, handler: Option<LinkHandler>) -> Self {
+        self.link_handler = handler;
+        self
     }
 
     pub(crate) fn text_hover(
@@ -205,10 +218,86 @@ impl InlineFileMentionText {
     /// Make this text selectable inside the transcript: its flat text and
     /// layout join the frame's selection registry, and the active selection
     /// washes across it.
+    pub(crate) fn text_layout(&self) -> gpui::TextLayout {
+        // The layout is rebuilt during request_layout; callers only hold
+        // this handle for hit-testing in the next frame's menu closure.
+        self.last_layout
+            .borrow()
+            .clone()
+            .unwrap_or_default()
+    }
+
     pub(crate) fn with_selection(mut self, selection: TranscriptSelection, key: TextKey) -> Self {
         self.selection = Some((selection, key));
         self
     }
+}
+
+/// Bare web URLs in a prompt, as `(display_range, url)`: same detection as
+/// the markdown linkifier (trimmed end, valid host, no `<` template),
+/// skipping anything inside a mention chip. Ranges are offsets into the
+/// display text InlineFileMentionText shapes (spacers/trails inserted), so
+/// hit-testing and underlining share one source of truth.
+pub(crate) fn bare_web_url_links(
+    text: &str,
+    mentions: &[InlineFileMention],
+) -> Vec<(Range<usize>, String)> {
+    let mut sorted: Vec<InlineFileMention> = mentions.to_vec();
+    sorted.sort_by_key(|m| m.range.start);
+    let mut display_text = String::with_capacity(
+        text.len() + sorted.len() * (FILE_MENTION_SPACER.len() + FILE_MENTION_TRAIL.len()),
+    );
+    let mut chip_ranges: Vec<Range<usize>> = Vec::with_capacity(sorted.len());
+    let mut last_idx = 0;
+    for mention in &sorted {
+        if mention.range.start < last_idx
+            || mention.range.end > text.len()
+            || mention.range.start >= mention.range.end
+            || !text.is_char_boundary(mention.range.start)
+            || !text.is_char_boundary(mention.range.end)
+        {
+            continue;
+        }
+        display_text.push_str(&text[last_idx..mention.range.start]);
+        let spacer_start = display_text.len();
+        display_text.push_str(FILE_MENTION_SPACER);
+        let has_prefix = [
+            console_shared::composer::mentions::CHAT_PATH_PREFIX,
+            console_shared::composer::mentions::SKILL_PATH_PREFIX,
+            console_shared::composer::mentions::MODEL_PATH_PREFIX,
+        ]
+        .iter()
+        .any(|prefix| mention.path.starts_with(prefix));
+        let shown_start = mention.range.start + usize::from(has_prefix);
+        display_text.push_str(&text[shown_start..mention.range.end]);
+        display_text.push_str(FILE_MENTION_TRAIL);
+        chip_ranges.push(spacer_start..display_text.len());
+        last_idx = mention.range.end;
+    }
+    if last_idx < text.len() {
+        display_text.push_str(&text[last_idx..]);
+    }
+    let mut found = Vec::new();
+    let mut cursor = 0;
+    for candidate in BARE_WEB_URL.find_iter(&display_text) {
+        if candidate.start() < cursor {
+            continue;
+        }
+        let end = trimmed_bare_url_end(&display_text, candidate.start(), candidate.end());
+        if end <= candidate.start() {
+            continue;
+        }
+        let overlaps_chip = chip_ranges
+            .iter()
+            .any(|range| candidate.start() < range.end && end > range.start);
+        let url = &display_text[candidate.start()..end];
+        if overlaps_chip || display_text[candidate.end()..].starts_with('<') || !has_valid_web_host(url) {
+            continue;
+        }
+        found.push((candidate.start()..end, url.to_owned()));
+        cursor = end;
+    }
+    found
 }
 
 impl Element for InlineFileMentionText {
@@ -287,10 +376,22 @@ impl Element for InlineFileMentionText {
             display_text.push_str(&self.text[last_idx..]);
         }
 
+        // Bare URLs outside mention chips: underlined, same detection as the
+        // markdown linkifier. Ranges are display-text (spacer-adjusted) offsets.
+        let links: Vec<(Range<usize>, String)> = if self.link_handler.is_some() {
+            bare_web_url_links(&self.text, &self.mentions)
+        } else {
+            Vec::new()
+        };
+
         let mut boundaries = vec![0, display_text.len()];
         for m in &prepared_mentions {
             boundaries.push(m.chip_range.start);
             boundaries.push(m.chip_range.end);
+        }
+        for (range, _) in &links {
+            boundaries.push(range.start);
+            boundaries.push(range.end);
         }
         boundaries.sort_unstable();
         boundaries.dedup();
@@ -301,6 +402,9 @@ impl Element for InlineFileMentionText {
                 let in_mention = prepared_mentions
                     .iter()
                     .any(|m| m.chip_range.start <= range[0] && m.chip_range.end >= range[1]);
+                let in_url = links
+                    .iter()
+                    .any(|(link_range, _)| link_range.start <= range[0] && link_range.end >= range[1]);
                 TextRun {
                     len: range[1] - range[0],
                     font: style.font(),
@@ -310,13 +414,18 @@ impl Element for InlineFileMentionText {
                         style.color
                     },
                     background_color: None,
-                    underline: None,
+                    underline: (in_url && !in_mention).then(|| UnderlineStyle {
+                        color: Some(style.color),
+                        thickness: px(1.0),
+                        wavy: false,
+                    }),
                     strikethrough: None,
                 }
             })
             .collect();
 
         let mut text = StyledText::new(display_text.clone()).with_runs(runs);
+        *self.last_layout.borrow_mut() = Some(text.layout().clone());
         let (text_layout_id, text_layout_state) = window.with_text_style(
             Some(TextStyleRefinement {
                 white_space: Some(WhiteSpace::Normal),
@@ -374,6 +483,7 @@ impl Element for InlineFileMentionText {
                 mention_icons,
                 flat_text: display_text,
                 selection: self.selection.take(),
+                links,
             },
         )
     }
@@ -535,6 +645,34 @@ impl Element for InlineFileMentionText {
             window,
             cx,
         );
+
+        // Bare URLs: pointer cursor, plain click opens (unlike markdown,
+        // whose plain click moves the selection anchor). Cmd/Ctrl-click also
+        // opens, matching them. The context menu lives in UserMessageBubble.
+        if let Some(handler) = self.link_handler.clone() {
+            let laid_out = layout.clone();
+            let link_ranges: Vec<(Range<usize>, String)> = layout_state.links.clone();
+            let mouse = window.mouse_position();
+            if link_ranges
+                .iter()
+                .any(|(range, _)| range_rects(&laid_out, range, 0.0, 0.0).iter().any(|r| r.contains(&mouse)))
+            {
+                window.set_window_cursor_style(gpui::CursorStyle::PointingHand);
+            }
+            window.on_mouse_event(move |event: &gpui::MouseDownEvent, phase, window, cx| {
+                if phase != gpui::DispatchPhase::Bubble
+                    || event.button != gpui::MouseButton::Left
+                {
+                    return;
+                }
+                let index = laid_out.index_for_position(event.position).unwrap_or_else(|i| i);
+                if let Some((_, url)) = link_ranges.iter().find(|(range, _)| range.contains(&index)) {
+                    let url = url.clone();
+                    handler(&url, window, cx);
+                    cx.stop_propagation();
+                }
+            });
+        }
         for mention_icon in &mut layout_state.mention_icons {
             mention_icon.icon.paint(window, cx);
         }

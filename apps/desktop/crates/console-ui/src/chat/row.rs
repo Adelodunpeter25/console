@@ -118,6 +118,7 @@ pub fn transcript_row(
         let user_expanded = view_ref.user_message_expanded(&expand_key);
         let expand_entity = entity.clone();
         let mut bubble = UserMessageBubble::new(content.clone())
+            .link_handler(view_ref.link_handler.clone())
             .created_at(*created_at)
             .plan_mode(approval_mode.as_deref() == Some(ApprovalMode::PlanMode.value()))
             .source(source.clone())

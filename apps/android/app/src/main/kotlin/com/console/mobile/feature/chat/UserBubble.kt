@@ -27,6 +27,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -41,11 +46,16 @@ import com.console.mobile.data.repo.ChatImageLoader
 import com.console.mobile.ui.components.ImagePreviewDialog
 import com.console.mobile.ui.components.ProviderIcon
 import com.console.mobile.ui.theme.Geist
+import com.console.mobile.feature.chat.markdown.WebLinkSheet
+import com.console.mobile.feature.chat.markdown.isWebLink
+import com.console.mobile.feature.chat.markdown.linkLongPress
+import com.console.mobile.feature.chat.markdown.rememberFileLinkMenuState
 import com.console.mobile.ui.theme.NewTheme
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.Bell
 import io.github.lyxnx.compose.ui.tablericons.outline.Bolt
 import io.github.lyxnx.compose.ui.tablericons.outline.Calendar
+import com.console.mobile.feature.chat.markdown.record
 
 /** Brand tint for a provider mark, mirroring desktop's provider_color; null keeps the full-color asset. */
 private fun providerBrandTint(provider: String): androidx.compose.ui.graphics.Color? =
@@ -281,9 +291,31 @@ fun UserBubble(
                         }
                     val maxLines = if (expanded) Int.MAX_VALUE else 4
                     val modelMentions = bubble.modelMentions
-                    if (fileMentions.isEmpty() && skillMentions.isEmpty() && chatMentions.isEmpty() && modelMentions.isEmpty()) {
+                    val noMentions = fileMentions.isEmpty() && skillMentions.isEmpty() && chatMentions.isEmpty() && modelMentions.isEmpty()
+                    val bubbleLinks = remember(displayContent) {
+                        com.console.mobile.feature.chat.markdown.BARE_WEB_URL_REGEX.findAll(displayContent)
+                            .map { trimmed -> com.console.mobile.feature.chat.markdown.trimmedBareUrl(trimmed.value) to trimmed.range.first }
+                            .filter { it.first.isNotEmpty() }
+                            .toList()
+                    }
+                    var pressedUrl by remember(displayContent) { mutableStateOf<String?>(null) }
+                    val linkMenuState = rememberFileLinkMenuState()
+                    if (noMentions) {
+                        val annotated = remember(displayContent, bubbleLinks) {
+                            buildAnnotatedString {
+                                var c = 0
+                                for ((url, at) in bubbleLinks) {
+                                    if (at > c) append(displayContent, c, at)
+                                    pushLink(LinkAnnotation.Url(url, BUBBLE_LINK_STYLES))
+                                    append(url)
+                                    pop()
+                                    c = at + url.length
+                                }
+                                if (c < displayContent.length) append(displayContent, c, displayContent.length)
+                            }
+                        }
                         Text(
-                            displayContent,
+                            annotated,
                             color = NewTheme.OnUserBubble,
                             fontFamily = Geist,
                             fontSize = 17.sp,
@@ -294,7 +326,9 @@ fun UserBubble(
                                 if (!expanded) {
                                     hasOverflow = textLayoutResult.hasVisualOverflow || textLayoutResult.lineCount > 4
                                 }
+                                linkMenuState.record(textLayoutResult)
                             },
+                            modifier = Modifier.linkLongPress(linkMenuState, annotated, accepts = { isWebLink(it) }) { pressedUrl = it },
                         )
                     } else {
                         val (annotated, inlineContent) =
@@ -318,9 +352,12 @@ fun UserBubble(
                                 if (!expanded) {
                                     hasOverflow = textLayoutResult.hasVisualOverflow || textLayoutResult.lineCount > 4
                                 }
+                                linkMenuState.record(textLayoutResult)
                             },
+                            modifier = Modifier.linkLongPress(linkMenuState, annotated, accepts = { isWebLink(it) }) { pressedUrl = it },
                         )
                     }
+                    WebLinkSheet(url = pressedUrl, onDismiss = { pressedUrl = null })
                     if (hasOverflow) {
                         Text(
                             text = if (expanded) "Show less" else "Show more",

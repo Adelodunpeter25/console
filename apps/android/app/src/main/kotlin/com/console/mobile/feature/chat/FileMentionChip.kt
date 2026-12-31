@@ -9,7 +9,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TransformedText
@@ -19,6 +22,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.console.mobile.core.util.FileMention
+import com.console.mobile.feature.chat.markdown.BARE_WEB_URL_REGEX
+import com.console.mobile.feature.chat.markdown.trimmedBareUrl
 import com.console.mobile.ui.components.FileIcon
 import com.console.mobile.ui.theme.ConsoleMonoFamily
 import com.console.mobile.ui.theme.NewTheme
@@ -94,7 +99,7 @@ fun mentionAnnotatedString(
                 val at = item.range.first.coerceIn(0, content.length)
                 val end = (item.range.last + 1).coerceIn(at, content.length)
                 if (at >= cursor) {
-                    append(content.substring(cursor, at))
+                    appendUserPromptUrls(content, cursor, at)
                     appendInlineContent("mention-icon-$index", "[icon]")
                     withStyle(
                         SpanStyle(
@@ -108,10 +113,32 @@ fun mentionAnnotatedString(
                     cursor = end
                 }
             }
-            append(content.substring(cursor))
+            appendUserPromptUrls(content, cursor, content.length)
         }
     return annotated to inlineContent
 }
+
+
+/** Bare web URLs in a user prompt render underlined (bubble text color, no
+ * accent) and clickable, like assistant links; mention chips keep their ranges. */
+private fun AnnotatedString.Builder.appendUserPromptUrls(src: String, start: Int, end: Int) {
+    var cursor = start
+    for (m in BARE_WEB_URL_REGEX.findAll(src.substring(start, end))) {
+        val url = trimmedBareUrl(m.value)
+        if (url.isEmpty()) continue
+        val urlStart = start + m.range.first
+        if (urlStart > cursor) append(src, cursor, urlStart)
+        pushLink(LinkAnnotation.Url(url, BUBBLE_LINK_STYLES))
+        append(url)
+        pop()
+        cursor = urlStart + url.length
+    }
+    if (cursor < end) append(src, cursor, end)
+}
+
+internal val BUBBLE_LINK_STYLES =
+    TextLinkStyles(style = SpanStyle(textDecoration = TextDecoration.Underline))
+
 
 /**
  * One collapsed mention in transformed composer text: original `@path`

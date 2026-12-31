@@ -18,7 +18,7 @@ use regex::Regex;
 /// CommonMark only recognizes angle-bracket autolinks. Transcript content is
 /// conversational, so bare web and socket URLs should be useful without
 /// requiring the author to write `<https://...>` or `[label](https://...)`.
-static BARE_WEB_URL: LazyLock<Regex> = LazyLock::new(|| {
+pub(crate) static BARE_WEB_URL: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"(?i)\b(?:https?|wss?)://[^\s<>"`\\]+"#)
         .expect("bare web URL regex should compile")
 });
@@ -635,7 +635,7 @@ pub fn format_math(text: &str) -> String {
 /// Sentence punctuation and unmatched closing delimiters are prose around a
 /// URL, not part of it. Balanced delimiters remain valid URL characters, as in
 /// Wikipedia paths ending in `(disambiguation)`.
-fn trimmed_bare_url_end(text: &str, start: usize, candidate_end: usize) -> usize {
+pub(crate) fn trimmed_bare_url_end(text: &str, start: usize, candidate_end: usize) -> usize {
     let mut end = candidate_end;
     let mut parens = delimiter_balance(&text[start..end], '(', ')');
     let mut brackets = delimiter_balance(&text[start..end], '[', ']');

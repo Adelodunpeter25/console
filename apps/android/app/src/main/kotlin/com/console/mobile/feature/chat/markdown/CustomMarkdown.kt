@@ -1370,9 +1370,9 @@ private fun formatMath(text: String): String {
     return out
 }
 
-private val BARE_WEB_URL_REGEX = Regex("(?:https?|wss?)://[^\\s<>\"`]+")
+internal val BARE_WEB_URL_REGEX = Regex("(?:https?|wss?)://[^\\s<>\"`]+")
 
-private fun trimmedBareUrl(raw: String): String {
+internal fun trimmedBareUrl(raw: String): String {
     var end = raw.length
     var parens = raw.count { it == '(' } - raw.count { it == ')' }
     var brackets = raw.count { it == '[' } - raw.count { it == ']' }

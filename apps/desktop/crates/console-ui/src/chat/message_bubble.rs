@@ -12,6 +12,7 @@ pub(crate) use super::markdown_helpers::render_selectable_markdown;
 use crate::chat::image::{session_image_ref, session_image_state};
 use crate::common::{InlineFileMention, InlineFileMentionText, attachment_image, copy_button};
 use crate::markdown::render::{LinkHandler, MarkdownView, Palette, TranscriptSelection};
+use crate::primitives::menu::{ContextMenuHandle, MenuItem, context_menu_where};
 use crate::primitives::tooltip::Tooltip;
 use crate::primitives::{IconName, app_icon};
 use crate::theme::Theme;
@@ -20,8 +21,8 @@ use crate::utils::{format_message_time, format_tokens_per_second};
 use super::ThinkingBlock;
 use console_core::{AssistantContentPart, ImageAttachment};
 use gpui::{
-    App, ElementId, FontWeight, IntoElement, ParentElement, RenderOnce, Styled, Window, div, img,
-    prelude::*, px,
+    App, ElementId, FontWeight, InteractiveElement, IntoElement, ParentElement, RenderOnce,
+    Styled, Window, div, img, prelude::*, px,
 };
 
 /// Keep the message as one flat string and return the ranges that should be
@@ -94,6 +95,7 @@ pub struct UserMessageBubble {
     on_preview_image: Option<PreviewImageHandler>,
     expanded: bool,
     on_toggle_expand: Option<Rc<dyn Fn(&mut Window, &mut App) + 'static>>,
+    link_handler: Option<LinkHandler>,
 }
 
 impl UserMessageBubble {
@@ -115,6 +117,7 @@ impl UserMessageBubble {
             on_preview_image: None,
             expanded: false,
             on_toggle_expand: None,
+            link_handler: None,
         }
     }
 
@@ -190,6 +193,11 @@ impl UserMessageBubble {
 
     pub fn on_toggle_expand(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
         self.on_toggle_expand = Some(Rc::new(handler));
+        self
+    }
+
+    pub fn link_handler(mut self, handler: Option<LinkHandler>) -> Self {
+        self.link_handler = handler;
         self
     }
 }
@@ -308,7 +316,7 @@ impl RenderOnce for UserMessageBubble {
                 }) as Rc<dyn Fn(usize, &mut Window, &mut App)>
             });
         let message_text_element = match &self.selection {
-            Some(selection) => InlineFileMentionText::new(message_text.clone(), mentions)
+            Some(selection) => InlineFileMentionText::new(message_text.clone(), mentions.clone())
                 .with_selection(
                     selection.clone(),
                     crate::markdown::selection::TextKey::new(
@@ -316,12 +324,13 @@ impl RenderOnce for UserMessageBubble {
                         0,
                     ),
                 ),
-            None => InlineFileMentionText::new(message_text.clone(), mentions),
+            None => InlineFileMentionText::new(message_text.clone(), mentions.clone()),
         };
         let message_text_element = match on_image_click {
             Some(handler) => message_text_element.on_image_click(handler),
             None => message_text_element,
         };
+        let message_text_element = message_text_element.link_handler(self.link_handler.clone());
         let message_text_element = message_text_element.text_hover(_window.use_keyed_state(
             ElementId::Name(format!("user-text-hover-{}", self.selection_row).into()),
             cx,
@@ -346,6 +355,75 @@ impl RenderOnce for UserMessageBubble {
             self.on_toggle_expand.clone()
         } else {
             None
+        };
+
+        // Right-click on a URL in the prompt: Copy URL / Open in browser.
+        // Same pattern as FileLinkMenu: the hit closure maps the pointer to a
+        // byte index in the laid-out text and records the URL it landed on;
+        // the menu (built next frame) reads it back. The ranges here are
+        // InlineFileMentionText's display-text offsets (mention spacers
+        // included), matching its linkified runs.
+        let message_text_element: gpui::AnyElement = {
+            let menu_id: ElementId = ElementId::Name(format!("user-url-menu-{}", self.selection_row).into());
+            let handle: ContextMenuHandle = _window
+                .use_keyed_state(menu_id.clone(), cx, |_, cx| ContextMenuHandle::new(cx))
+                .read(cx)
+                .clone();
+            let hit_target: Rc<RefCell<Option<String>>> = _window
+                .use_keyed_state(
+                    ElementId::Name(format!("user-url-menu-{}-target", self.selection_row).into()),
+                    cx,
+                    |_, _| Rc::<RefCell<Option<String>>>::default(),
+                )
+                .read(cx)
+                .clone();
+            let menu_links: Vec<(std::ops::Range<usize>, String)> =
+                crate::common::file_mention_chip::bare_web_url_links(&message_text, &mentions);
+            let layout = message_text_element.text_layout();
+            let open_browser = self.link_handler.clone();
+            let target_for_hit = hit_target.clone();
+            let wrapper = div().child(message_text_element);
+            if menu_links.is_empty() {
+                wrapper.into_any_element()
+            } else {
+                        context_menu_where(
+                            wrapper,
+                            menu_id,
+                            &handle,
+                            move |position| {
+                                let index = layout.index_for_position(position).unwrap_or_else(|i| i);
+                                let found = menu_links
+                                    .iter()
+                                    .find(|(range, _)| range.contains(&index))
+                                    .map(|(_, url)| url.clone());
+                                let hit = found.is_some();
+                                *target_for_hit.borrow_mut() = found;
+                                hit
+                            },
+                            move |_| {
+                                let target_for_items = hit_target.clone();
+                                let Some(url) = target_for_items.borrow().clone() else {
+                                    return Vec::new();
+                                };
+                                let mut items = vec![MenuItem::new("Copy URL", {
+                                    let url = url.clone();
+                                    move |_, cx| {
+                                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(url.clone()));
+                                    }
+                                })
+                                .icon(IconName::Copy.path())];
+                                if let Some(open) = open_browser.clone() {
+                                    items.push(
+                                        MenuItem::new("Open in browser", move |window, cx| {
+                                            open(&url, window, cx)
+                                        })
+                                        .icon(IconName::Globe.path()),
+                                    );
+                                }
+                                items
+                            },
+                        )
+            }
         };
 
         div()
