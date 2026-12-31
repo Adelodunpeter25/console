@@ -4,21 +4,8 @@
 	import PasswordField from "./components/PasswordField.svelte";
 	import TextField from "./components/TextField.svelte";
 
-	let {
-		creating,
-		busy,
-		error,
-		onSubmit,
-		onToggleMode,
-	}: {
-		creating: boolean;
-		busy: boolean;
-		error?: string;
-		onSubmit: (fields: { name: string; email: string; password: string }) => void;
-		onToggleMode: () => void;
-	} = $props();
+	let { busy, error, onSubmit }: { busy: boolean; error?: string; onSubmit: (fields: { email: string; password: string }) => void } = $props();
 
-	let name = $state("");
 	let email = $state("");
 	let password = $state("");
 </script>
@@ -29,15 +16,12 @@
 			class="card"
 			onsubmit={(event) => {
 				event.preventDefault();
-				onSubmit({ name, email, password });
+				onSubmit({ email, password });
 			}}
 		>
 			<h1>Console</h1>
-			<p class="subtitle">{creating ? "Create your account" : "Sign in to see your servers"}</p>
+			<p class="subtitle">Sign in to see your servers</p>
 
-			{#if creating}
-				<TextField label="Name" bind:value={name} placeholder="Ada Lovelace" autocomplete="name" />
-			{/if}
 			<TextField
 				label="Email"
 				bind:value={email}
@@ -49,21 +33,16 @@
 				label="Password"
 				bind:value={password}
 				placeholder="Password"
-				autocomplete={creating ? "new-password" : "current-password"}
+				autocomplete="current-password"
 			/>
 
 			{#if error}<InlineError>{error}</InlineError>{/if}
 
 			<Button type="submit" {busy}>
-				{busy ? "Please wait…" : creating ? "Create account" : "Sign in"}
+				{busy ? "Please wait…" : "Sign in"}
 			</Button>
 		</form>
 	</div>
-
-	<button type="button" class="toggle" onclick={onToggleMode}>
-		<span class="prompt">{creating ? "Already have an account?" : "Don't have an account?"}</span>
-		<strong>{creating ? "Sign in" : "Sign up"}</strong>
-	</button>
 </main>
 
 <style>
@@ -101,24 +80,5 @@
 		margin: 0 0 10px;
 		font-size: 14px;
 		color: var(--text-secondary);
-	}
-
-	.toggle {
-		display: flex;
-		justify-content: center;
-		gap: 5px;
-		padding: 18px 0 22px;
-		border: 0;
-		background: transparent;
-		font-size: 13px;
-		cursor: pointer;
-	}
-
-	.prompt {
-		color: var(--text-secondary);
-	}
-
-	strong {
-		font-weight: 600;
 	}
 </style>
