@@ -153,7 +153,7 @@ var Capabilities = []Capability{
 	},
 	{
 		Name:           "github",
-		Description:    "Operate GitHub pull requests, Actions CI, issues, branches and reviews through the github API. Use this instead of gh or the GitHub API",
+		Description:    "Operate GitHub pull requests, Actions CI, issues, branches and reviews through the github API; attach this session to pull requests you work on. Use this instead of gh or the GitHub API",
 		Text:           github.SkillText,
 		AgentMayEnable: true,
 		AlwaysLoaded:   true,

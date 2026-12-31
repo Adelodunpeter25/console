@@ -2,8 +2,7 @@
 
 You have access to the `github` API through the `github` tool: a persistent
 JavaScript kernel for pull requests, Actions CI, issues, branches and diffs.
-Variables persist between calls until
-`githubReset` clears them.
+Variables persist between calls until `githubReset` clears them.
 
 ## Calling
 
@@ -26,39 +25,47 @@ Do not guess names or arguments:
 - `github.describe({name: "pr.read"})` — full argument docs and an example call
 
 Read methods: `pr.list`, `pr.read`, `pr.comments`, `pr.threads`,
-`pr.files`, `pr.diff`, `ci.runs`, `ci.jobs`, `ci.logs`, `ci.watches`, `issues.list`, `issues.read`,
-`releases.list`, `releases.read`, `branch`. Write methods (full-access only): `pr.create`, `pr.update`,
-`pr.comment`, `pr.reply_thread`, `pr.resolve_thread`, `pr.merge`,
-`pr.close`, `pr.reopen`, `pr.ready`, `pr.link`, `pr.unlink`, `ci.watch`, `ci.unwatch`, `ci.rerun`, `ci.cancel`, `ci.dispatch`, `issues.create`, `issues.comment`,
-`issues.update`, `pr.update_branch`, `pr.review`, `pr.request_reviewers`.
+`pr.files`, `pr.diff`, `ci.runs`, `ci.jobs`, `ci.logs`, `ci.watches`,
+`issues.list`, `issues.read`, `releases.list`, `releases.read`, `branch`.
 
-## Rules
+Session methods (no full access needed — they attach or watch this session in
+Console and change nothing on GitHub): `pr.link`, `pr.unlink`, `ci.watch`,
+`ci.unwatch`.
 
-- For pull-request work, prefer this tool over shelling out to `gh` or
-  calling the GitHub API.
-- `owner` and `repo` resolve from the current project's origin when omitted.
-- `pr.list` takes `scope` (mine, review, repo), `state` (open, closed, all),
-  a boolean `draft`, `project_id`, `head`/`base`/`author` filters, and
-  `cursor` for paging. Filter here rather than paging every PR to find a
-  branch.
+Write methods (full-access only): `pr.create`, `pr.update`, `pr.comment`,
+`pr.reply_thread`, `pr.resolve_thread`, `pr.merge`, `pr.close`, `pr.reopen`,
+`pr.ready`, `pr.update_branch`, `pr.review`, `pr.request_reviewers`,
+`ci.rerun`, `ci.cancel`, `ci.dispatch`, `issues.create`, `issues.comment`,
+`issues.update`.
+
+## Working on a pull request
+
+- **Attach this session to the PR when you start working on it.** Whenever you
+  begin work on an existing pull request — the user hands you one, you check
+  out its branch, or you push to it, fix its CI, or address its review — call
+  `pr.link({number})` before doing the work. If you only know the branch,
+  find the PR first with `pr.list({head: "<branch>"})`. The session then
+  wakes on merge or close, requested changes, failing checks and new comments
+  (tagged `[GitHub PR activity]`). PRs you create with `pr.create` are linked
+  already. Do not link a PR you are only reading about, or one the user has
+  unlinked. Read the result's `events`: anything but `active` means the
+  webhook is not working and no events will arrive, so tell the user.
+  `pr.unlink({number})` stops it. Linking works in plan mode too.
 - `pr.create` makes a draft by default and returns the same detail as
   `pr.read`, so draft state is visible immediately. Never merge immediately
   after creating; get review first and mark it ready with `pr.ready`.
 - In a linked worktree (the workstation block says so), use that
   worktree's branch as `head`: push it, then create the PR from it.
   Never make a new branch for the PR unless the user asks.
-- `pr.link({number})` attaches a PR you did not create to this session; do
-  it whenever you are handed a PR to follow or babysit. The session then
-  wakes on merge or close, requested changes, failing checks and new
-  comments (tagged `[GitHub PR activity]`). PRs you create with `pr.create`
-  are linked already. Read the result's `events`: anything but `active`
-  means the webhook is not working and no events will arrive, so tell the
-  user. `pr.unlink({number})` stops it.
-- `pr.threads` lists inline review conversations with their `id` and
-  resolved state. Use `pr.reply_thread({number, thread_id, body, resolve})`
-  to reply to one thread and optionally resolve it, or
-  `pr.resolve_thread({number, thread_id, resolved})` to resolve or reopen it.
-  Both are full-access writes and return the updated thread.
+- `pr.update_branch({number})` merges the base into the PR branch. Use it when
+  `merge_state` is behind.
+
+## Reading a pull request
+
+- `pr.list` takes `scope` (mine, review, repo), `state` (open, closed, all),
+  a boolean `draft`, `project_id`, `head`/`base`/`author` filters, and
+  `cursor` for paging. Filter here rather than paging every PR to find a
+  branch.
 - `pr.read` shows only the newest discussion comments. Page older ones with
   `pr.comments`, passing its cursor as `before`. `pr.threads` lists inline
   review comments on changed files, which `pr.read` does not include. Its
@@ -68,6 +75,21 @@ Read methods: `pr.list`, `pr.read`, `pr.comments`, `pr.threads`,
   the head SHA. `pr.merge` is refused for a draft, a moved head, or a merge
   method the repository disallows. Re-read instead of retrying blindly; an
   omitted `expected_head` is filled from a fresh read.
+- `pr.files` lists changed file paths; `pr.diff({path})` returns that file's
+  diff as parsed lines with kind, text and line numbers.
+
+## Reviews and comments
+
+- `pr.threads` lists inline review conversations with their `id` and
+  resolved state. Use `pr.reply_thread({number, thread_id, body, resolve})`
+  to reply to one thread and optionally resolve it, or
+  `pr.resolve_thread({number, thread_id, resolved})` to resolve or reopen it.
+  Both are full-access writes and return the updated thread.
+- `pr.review({number, event, body})` approves, requests changes or comments.
+  Only approve when the user asked you to.
+
+## CI
+
 - **Waiting for CI after a push: `ci.watch` once, then stop here.** Call
   `ci.watch({branch})` (or `{sha}`; the commit must already be pushed). If
   the result says `watching`, end your turn immediately — do **not** poll
@@ -96,17 +118,20 @@ Read methods: `pr.list`, `pr.read`, `pr.comments`, `pr.threads`,
   failed jobs, `{job_id}` one job. Then `ci.watch({sha: head_sha})` and stop
   here as above. Re-run for timeouts and flakes, not for real failures.
   `ci.cancel({run_id})` stops a run. Never shell out to `gh run` for any of this.
+- `ci.dispatch({workflow, ref, inputs})` starts a `workflow_dispatch` run.
+
+## Issues and releases
+
 - `issues.list`/`issues.read` exclude pull requests; use `pr.*` for those.
   Issue creation and comments need full access.
 - `issues.update` closes, reopens and edits issues. `labels` and `assignees`
   replace the whole list.
-- `pr.update_branch({number})` merges the base into the PR branch. Use it when
-  `merge_state` is behind.
-- `pr.review({number, event, body})` approves, requests changes or comments.
-  Only approve when the user asked you to.
-- `ci.dispatch({workflow, ref, inputs})` starts a `workflow_dispatch` run.
+
+## General
+
+- For pull-request work, prefer this tool over shelling out to `gh` or
+  calling the GitHub API.
+- `owner` and `repo` resolve from the current project's origin when omitted.
 - A result with a `warning` means the main write succeeded; do not repeat it.
 - `branch({branch})` answers "does this branch exist and what SHA is it at"
   before `pr.create`, without dropping to `git ls-remote`.
-- `pr.files` lists changed file paths; `pr.diff({path})` returns that file's
-  diff as parsed lines with kind, text and line numbers.

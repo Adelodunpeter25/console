@@ -37,7 +37,7 @@ func NewGuestGitHubTool(manager *Manager, chat, repo string, mode func() string)
 // at the time of a call.
 func NewGitHubTool(manager *Manager, sessionID, projectID string, mode func() string) tools.Tool {
 	inner := tools.NewTool("github",
-		"Run JavaScript against the github API (github.pr.list(), github.ci.runs(), github.issues.list(), ...). One call can inspect pull requests, CI runs, issues, branches and diffs, or open and update them. Methods return their data directly. Use github.help() and github.describe({name}) to discover methods and arguments. Variables persist until githubReset.",
+		"Run JavaScript against the github API (github.pr.list(), github.ci.runs(), github.issues.list(), ...). One call can inspect pull requests, CI runs, issues, branches and diffs, or open and update them, and attach this session to pull requests you work on. Methods return their data directly. Use github.help() and github.describe({name}) to discover methods and arguments. Variables persist until githubReset.",
 		tools.TierRead,
 		func(ctx context.Context, in githubInput) (any, error) {
 			return nil, tools.NewToolError("github requires call context")
