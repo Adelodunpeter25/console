@@ -26,6 +26,22 @@ internal data class PilotSection(
 
 internal const val ALL_PROJECTS_KEY = "all-projects"
 
+/** The chats list without pilots and the sessions below them: those are shown on the Pilot page. */
+fun withoutPilotFamilies(sessions: List<SessionListItem>): List<SessionListItem> {
+    if (sessions.none { it.pilot }) return sessions
+    val hidden = HashSet<String>()
+    sessions.filter { it.pilot }.forEach { hidden += it.id }
+    var grew = true
+    while (grew) {
+        grew = false
+        for (s in sessions) {
+            val parent = s.parent_session_id
+            if (parent != null && parent in hidden && hidden.add(s.id)) grew = true
+        }
+    }
+    return sessions.filter { it.id !in hidden }
+}
+
 /**
  * Pilots grouped for the Pilot page. A pilot with several projects belongs to no
  * one project, so it goes in "All projects". The server sends whole families, so

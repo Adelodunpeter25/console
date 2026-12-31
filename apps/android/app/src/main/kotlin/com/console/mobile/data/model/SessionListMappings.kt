@@ -25,4 +25,7 @@ fun SessionHeader.toList(): SessionListItem =
         title_pending = title_pending,
         row_status = row_status,
         read_action = read_action,
+        parent_session_id = parent_session_id,
+        pilot = pilot,
+        pilot_project_ids = pilot_project_ids,
     )
