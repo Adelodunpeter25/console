@@ -43,11 +43,22 @@
 	} = $props();
 
 	const NO_PROJECT = "none";
+	/** The desktop keeps the sidebar's project filter across launches. */
+	const FILTER_KEY = "console.sidebar.projectFilter";
 
 	let searching = $state(false);
 	let query = $state("");
 	/** Project ids the list is narrowed to; "none" stands for chats without a project. */
-	let only = $state<string[]>([]);
+	function loadFilter(): string[] {
+		try {
+			const saved = JSON.parse(localStorage.getItem(FILTER_KEY) ?? "[]");
+			return Array.isArray(saved) ? saved.filter((id): id is string => typeof id === "string") : [];
+		} catch {
+			return [];
+		}
+	}
+
+	let only = $state<string[]>(loadFilter());
 	let field = $state<HTMLInputElement>();
 
 	const server = $derived(servers.find(({ id }) => id === serverId));
@@ -65,6 +76,11 @@
 	function filterBy(value?: string) {
 		if (!value) only = [];
 		else only = only.includes(value) ? only.filter((id) => id !== value) : [...only, value];
+		try {
+			localStorage.setItem(FILTER_KEY, JSON.stringify(only));
+		} catch {
+			// A full or blocked storage keeps the filter for this session only.
+		}
 	}
 
 	function startSearch() {
