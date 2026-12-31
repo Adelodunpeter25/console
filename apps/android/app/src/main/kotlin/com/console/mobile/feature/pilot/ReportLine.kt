@@ -47,25 +47,27 @@ internal fun ReportLine(
                 Icon(TablerIcons.Outline.Check, "Finished", tint = NewTheme.TextMuted, modifier = Modifier.size(15.dp))
             }
         }
-        Text(
-            report.title.ifBlank { "Untitled session" },
-            color = NewTheme.TextPrimary,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false),
-        )
-        Text(
-            " " + stateWord(report.state),
-            color = if (failed) NewTheme.Danger else NewTheme.TextMuted,
-            fontSize = 13.sp,
-            maxLines = 1,
-            softWrap = false,
-            modifier = Modifier.padding(end = 6.dp),
-        )
-        Box(modifier = Modifier.weight(1f))
-        Icon(TablerIcons.Outline.ChevronRight, null, tint = NewTheme.TextMuted, modifier = Modifier.size(14.dp))
+        Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                report.title.ifBlank { "Untitled session" },
+                color = NewTheme.TextPrimary,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            Text(
+                " " + stateWord(report.state),
+                color = if (failed) NewTheme.Danger else NewTheme.TextMuted,
+                fontSize = 13.sp,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+        Box(modifier = Modifier.padding(start = 6.dp)) {
+            Icon(TablerIcons.Outline.ChevronRight, null, tint = NewTheme.TextMuted, modifier = Modifier.size(14.dp))
+        }
     }
 }
 
