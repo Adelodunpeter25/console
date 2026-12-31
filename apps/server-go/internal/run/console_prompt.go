@@ -159,5 +159,14 @@ func (s *Service) abortAndClear(sessionID string) bool {
 	return true
 }
 
+// stopFromSession is console.session.abort. With the Pilot experiment on it is
+// the user's own Stop, which leaves the queue alone.
+func (s *Service) stopFromSession(sessionID string) bool {
+	if session.PilotEnabled() {
+		return s.Abort(sessionID)
+	}
+	return s.abortAndClear(sessionID)
+}
+
 // AbortAndClear is abortAndClear for callers outside the package.
 func (s *Service) AbortAndClear(sessionID string) bool { return s.abortAndClear(sessionID) }

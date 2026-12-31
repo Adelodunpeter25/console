@@ -373,6 +373,19 @@ check "other servers off: no session is created" "$(gdb 'select count(*) from se
 check "children route" "$(get "/api/sessions/$PILOT/children" | jq -r --arg s "$WORKER" '.data[] | select(.session.id==$s) | "\(.state) \(.session.parentSessionId)"')" "finished $PILOT"
 start_child "$WORKER"; BELOW="$(newest_child "$WORKER")"
 check "children route: second level" "$(get "/api/sessions/$PILOT/children" | jq -r --arg s "$BELOW" '.data[] | select(.session.id==$s) | .session.parentSessionId')" "$WORKER"
+run_prompt "$PILOT" "settle down"
+status_of() { gdb "select status from sessions where id='$1'"; }
+curl -sS "$FAKE/__ctl" -X POST --data '{"delay":20}' >/dev/null
+( run_prompt "$BELOW" "long work" ) & RP=$!
+sleep 1; curl -sS "$FAKE/__ctl" -X POST --data '{"delay":0}' >/dev/null
+check "stop on the pilot" "$(post "/api/sessions/$PILOT/abort")" 200
+check "stop on the session in between" "$(post "/api/sessions/$WORKER/abort")" 200
+check "neither ends the session below" "$(status_of "$BELOW")" working
+post "/api/sessions/$BELOW/queue" '{"prompt":"queued before the stop","provider":"opencode","modelId":"fake-model"}' >/dev/null
+run_code "$PILOT" "await console.session.abort({session_id: '$BELOW'})"
+wait $RP; sleep 3
+check "a pilot stops one session" "$(gdb "select count(*) from session_child_runs where child_session_id='$BELOW' and state='stopped'")" 1
+check "a message queued there runs next, as after the user's stop" "$(sdb "$BELOW" "select count(*) from messages where role='user' and text like '%queued before the stop%'")" 1
 feature false >/dev/null
 check "off: children route is not there" "$(curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $TOKEN" "$API/api/sessions/$PILOT/children")" 404
 

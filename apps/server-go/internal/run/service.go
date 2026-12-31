@@ -352,7 +352,7 @@ func (s *Service) SetConsoleServices(projects *projectssvc.ProjectService) {
 	manager, sessions := s.consoleManager, s.sessions
 	s.mu.Unlock()
 	if manager != nil {
-		manager.SetSessions(sessions, projects, s.IsActive, s.abortAndClear, s.startConsoleSession, s.promptFromSession, console.QueueControl{Get: s.consoleQueued, Clear: s.ClearQueuedPrompt})
+		manager.SetSessions(sessions, projects, s.IsActive, s.stopFromSession, s.startConsoleSession, s.promptFromSession, console.QueueControl{Get: s.consoleQueued, Clear: s.ClearQueuedPrompt})
 		manager.SetBoxProvision(s.StartBoxProvision)
 		manager.SetWorktreeLaunch(s.StartWorktreeLaunch)
 		manager.SetSettled(s.NotifySessionSettled)

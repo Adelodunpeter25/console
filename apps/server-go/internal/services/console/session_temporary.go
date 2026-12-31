@@ -20,6 +20,9 @@ func withFamilyOptions(defs []methodDef) {
 		if defs[i].name == "session.prompt" {
 			defs[i].args["report"] = boolean(false, "between pilots: false when no answer is needed; otherwise its reply comes back by itself")
 		}
+		if defs[i].name == "session.abort" {
+			defs[i].description = "Stop a session's active run, as the user's Stop does. Sessions it started keep running, and prompts queued there run next: call session.clear_queue first to discard them."
+		}
 		if defs[i].name != "session.create" {
 			continue
 		}
