@@ -124,6 +124,10 @@ fun AppNavGraph() {
                 navController.open(RouteHome)
             }
 
+            is LaunchRoute.Pilot -> {
+                navController.openTab(RoutePilot)
+            }
+
             is LaunchRoute.PullRequests -> {
                 navController.openTab(RoutePullRequests)
             }
@@ -472,7 +476,12 @@ fun AppNavGraph() {
                             )
                         }
                         composable<RoutePilot> {
-                            PilotScreen()
+                            PilotScreen(
+                                onOpenChat = { id ->
+                                    AppContainer.appStateHolder.openChatSession(id)
+                                    navController.open(RouteChat)
+                                },
+                            )
                         }
                         composable<RouteUsage> {
                             UsageSettings(onBack = null)
