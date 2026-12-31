@@ -7,14 +7,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.console.mobile.AppContainer
-import androidx.compose.ui.unit.dp
 import com.console.mobile.data.api.SessionChild
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
-
-/** How tall the sessions strip is, so the transcript starts below it. */
-val PILOT_STRIP_HEIGHT = 48.dp
 
 /** The sessions below a pilot, read from its server and kept fresh while the chat is open. */
 @Composable
@@ -37,6 +33,19 @@ internal fun rememberPilotChildren(
         }
     }
     return children
+}
+
+/** The composer pill: a count, and what needs a look when something does. */
+internal fun pilotPillLabel(children: List<SessionChild>): String {
+    val needs = children.count { it.state == "waiting" }
+    val working = children.count { it.state == "running" }
+    val n = children.size
+    val head = if (n == 1) "1 session" else "$n sessions"
+    return when {
+        needs > 0 -> "$head · $needs needs you"
+        working > 0 -> "$head · $working working"
+        else -> head
+    }
 }
 
 internal fun childSummary(children: List<SessionChild>): String {

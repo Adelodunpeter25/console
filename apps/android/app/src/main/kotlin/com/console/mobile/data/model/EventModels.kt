@@ -148,6 +148,8 @@ data class AgentSessionEvent(
     val results: List<JsonElement>? = null,
     // backgroundWorkContinue label ("Bash tool completed, continuing agent").
     val message: String? = null,
+    // backgroundWorkContinue only: the sessions a report wake is about.
+    val reports: List<com.console.mobile.core.chat.WakeReportRow>? = null,
     val summary: String? = null,
     val originalMessageCount: Int? = null,
     val compactedMessageCount: Int? = null,

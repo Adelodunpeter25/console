@@ -194,6 +194,9 @@ fun ComposerPills(
     onOpenPullRequest: (LinkedPullRequest) -> Unit = {},
     hasAgentBrowser: Boolean = false,
     onWatchLive: () -> Unit = {},
+    /** A pilot's sessions: null when this chat is not a pilot. */
+    pilotSessions: List<com.console.mobile.data.api.SessionChild>? = null,
+    onPilotSessions: () -> Unit = {},
     onSubagents: () -> Unit,
     onShells: () -> Unit,
     onAutomations: () -> Unit = {},
@@ -204,6 +207,7 @@ fun ComposerPills(
     trailing: (@Composable () -> Unit)? = null,
 ) {
     if (subagents.isEmpty() &&
+        pilotSessions == null &&
         !hasAgentBrowser &&
         shellCount == 0 &&
         automationCount == 0 &&
@@ -239,6 +243,14 @@ fun ComposerPills(
             }
             pullRequests.forEach { pr ->
                 PullRequestPill(pr = pr, onClick = { onOpenPullRequest(pr) })
+            }
+            if (pilotSessions != null) {
+                ContextPill(
+                    icon = com.console.mobile.ui.components.common.new.PilotIconVector,
+                    text = com.console.mobile.feature.pilot.pilotPillLabel(pilotSessions),
+                    running = pilotSessions.any { it.state == "running" },
+                    onClick = onPilotSessions,
+                )
             }
             if (subagents.isNotEmpty()) {
                 ContextPill(

@@ -33,45 +33,6 @@ import io.github.lyxnx.compose.ui.tablericons.outline.Check
 import io.github.lyxnx.compose.ui.tablericons.outline.ChevronRight
 import io.github.lyxnx.compose.ui.tablericons.outline.X
 
-/** The strip under a pilot's header: how many sessions it has and how they stand. Tap for the list. */
-@Composable
-internal fun PilotSessionsStrip(
-    children: List<SessionChild>,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val needs = children.any { it.state == "waiting" }
-    Row(
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .clip(RoundedCornerShape(NewTheme.ChipRadius))
-                .background(NewTheme.Card)
-                .clickable(onClick = onClick)
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(modifier = Modifier.padding(end = 10.dp).size(16.dp), contentAlignment = Alignment.Center) {
-            when {
-                needs -> Icon(TablerIcons.Outline.AlertTriangle, null, tint = NewTheme.Warning, modifier = Modifier.size(16.dp))
-                children.any { it.state == "running" } -> RollingDotSpinner(color = NewTheme.Accent, modifier = Modifier.size(15.dp))
-                else -> Icon(TablerIcons.Outline.Check, null, tint = NewTheme.TextMuted, modifier = Modifier.size(16.dp))
-            }
-        }
-        Text(
-            childSummary(children),
-            color = if (needs) NewTheme.Warning else NewTheme.TextSecondary,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        Icon(TablerIcons.Outline.ChevronRight, contentDescription = "Show sessions", tint = NewTheme.TextMuted, modifier = Modifier.size(16.dp))
-    }
-}
-
 /** Every session below the pilot with its state, last report line and tokens. Tapping one opens it. */
 @Composable
 internal fun PilotSessionsSheet(

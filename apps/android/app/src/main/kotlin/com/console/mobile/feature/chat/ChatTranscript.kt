@@ -1,5 +1,6 @@
 package com.console.mobile.feature.chat
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -57,14 +58,13 @@ internal fun ChatTranscript(
     streamingThinking: String,
     cwd: String?,
     onOpenChange: (SessionFileChange) -> Unit,
+    onOpenSession: (String) -> Unit = {},
     onFork: (String) -> Unit,
     onReply: ((String) -> Unit)? = null,
     onOpenHtmlPreview: (com.console.mobile.data.model.HtmlArtifact) -> Unit = {},
     onExpandToolCall: (messageId: String, callId: String) -> Unit = { _, _ -> },
     // Space the composer and its pills occupy over the bottom of the list.
     bottomClearance: Dp = 120.dp,
-    /** Extra space under the header, for a strip that sits there. */
-    topExtra: Dp = 0.dp,
     // LazyColumn row index of each user prompt, in turn order; a turn spans several rows.
     onUserRows: (List<Int>) -> Unit = {},
 ) {
@@ -118,7 +118,7 @@ internal fun ChatTranscript(
             SelectionContainer {
                 LazyColumn(
                     state = listState,
-                    contentPadding = PaddingValues(top = PageHeaderHeight + 8.dp + topExtra, bottom = bottomClearance),
+                    contentPadding = PaddingValues(top = PageHeaderHeight + 8.dp, bottom = bottomClearance),
                     modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
                 ) {
                     turns.forEachIndexed { index, turn ->
@@ -137,12 +137,17 @@ internal fun ChatTranscript(
                             }
                         } else if (turn.wakeLabel != null) {
                             item(key = TranscriptKeys.wake(turn.id, sessionId), contentType = "wake") {
-                                Text(
-                                    text = turn.wakeLabel,
-                                    color = NewTheme.TextSecondary,
-                                    fontSize = 12.sp,
-                                    modifier = Modifier.padding(start = 4.dp, top = 8.dp, bottom = 2.dp),
-                                )
+                                Column {
+                                    Text(
+                                        text = turn.wakeLabel,
+                                        color = NewTheme.TextSecondary,
+                                        fontSize = 12.sp,
+                                        modifier = Modifier.padding(start = 4.dp, top = 8.dp, bottom = 2.dp),
+                                    )
+                                    turn.wakeReports.forEach { report ->
+                                        com.console.mobile.feature.pilot.ReportLine(report, onClick = { onOpenSession(report.sessionId) })
+                                    }
+                                }
                             }
                         }
 

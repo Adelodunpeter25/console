@@ -610,12 +610,12 @@ fun ChatScreen(
                                     // The measured chrome already includes the keyboard inset it
                                     // lifts itself by, and the transcript is padded by that same
                                     // inset, so only the chrome's own height is added back.
+                                    onOpenSession = { id -> AppContainer.appStateHolder.openChatSession(id) },
                                     onUserRows = { rows ->
                                         userRows.clear()
                                         userRows.addAll(rows)
                                     },
                                     bottomClearance = (bottomChromeHeight - imeInset).coerceAtLeast(1.dp) + 16.dp,
-                                    topExtra = if (isPilotChat) com.console.mobile.feature.pilot.PILOT_STRIP_HEIGHT else 0.dp,
                                     onExpandToolCall = { messageId, callId ->
                                         AppContainer.chatRepository.fetchToolResult(sessionId, messageId, callId)
                                     },
@@ -644,14 +644,6 @@ fun ChatScreen(
                     onOpenTerminal = { jumpToProjectTab(MobileTab.Terminal) },
                     modifier = Modifier.align(Alignment.TopCenter),
                 )
-
-                if (isPilotChat) {
-                    com.console.mobile.feature.pilot.PilotSessionsStrip(
-                        children = pilotChildren,
-                        onClick = { pilotSheet = true },
-                        modifier = Modifier.align(Alignment.TopCenter).padding(top = PageHeaderHeight),
-                    )
-                }
 
                 val cardTab = shownBrowserTab(agentBrowserTabs)
                 val cardMode = BrowserCards.modes[sessionId]
@@ -717,6 +709,8 @@ fun ChatScreen(
                             onOpenPullRequest = { pr ->
                                 onOpenPullRequest(AppContainer.chatServerRouter.serverOrDefault(sessionId).orEmpty(), pr.repo_owner, pr.repo_name, pr.number)
                             },
+                            pilotSessions = if (isPilotChat && pilotChildren.isNotEmpty()) pilotChildren else null,
+                            onPilotSessions = { pilotSheet = true },
                             onSubagents = { subagentPanelOpen = !subagentPanelOpen },
                             onShells = { shellSheet = true },
                             onAutomations = { automationsSheet = true },

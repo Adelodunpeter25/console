@@ -548,6 +548,7 @@ fun applyChatEvent(
                     id = newMessageId(),
                     createdAt = now,
                     wakeLabel = label,
+                    wakeReports = event.reports.orEmpty(),
                     run =
                         RunActivityState(
                             runId = newMessageId(),

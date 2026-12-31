@@ -58,12 +58,22 @@ data class RunActivityState(
     val dividerLabel: String? = null,
 )
 
+/** A session that ended, listed under the wake it caused. */
+@Serializable
+data class WakeReportRow(
+    val sessionId: String,
+    val title: String,
+    /** finished, failed, stopped or interrupted. */
+    val state: String,
+)
+
 @Serializable
 data class TranscriptTurn(
     val id: String,
     val createdAt: Long? = null,
     val userMessage: UserMessage? = null,
     val wakeLabel: String? = null,
+    val wakeReports: List<WakeReportRow> = emptyList(),
     val run: RunActivityState? = null,
     val responses: List<AssistantMessage> = emptyList(),
 )

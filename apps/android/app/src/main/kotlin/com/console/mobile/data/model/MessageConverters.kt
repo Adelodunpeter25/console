@@ -242,6 +242,7 @@ fun console.v1.TranscriptTurn.toUi(): com.console.mobile.core.chat.TranscriptTur
         createdAt = created_at,
         userMessage = user,
         wakeLabel = wake_label,
+        wakeReports = wake_reports.map { com.console.mobile.core.chat.WakeReportRow(it.session_id, it.title, it.state) },
         run = run?.toUi(wake_label),
         responses = resps,
     )
