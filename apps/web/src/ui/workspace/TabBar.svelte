@@ -105,7 +105,7 @@
 		>
 			{#snippet trigger()}
 				<button type="button" class="plus" aria-label="New tab" title="New tab">
-					<Icon name="add-circle" size={14} />
+					<Icon name="plus" size={12} />
 				</button>
 			{/snippet}
 		</DropdownMenu>
