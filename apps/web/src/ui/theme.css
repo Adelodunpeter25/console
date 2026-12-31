@@ -1,3 +1,13 @@
+/* Only the Latin subset: the extra 104 KB subset existed for a few ⌘/↵ glyphs,
+   which system symbol fonts cover in .kbd and .hint. */
+@font-face {
+	font-family: "Inter Variable";
+	font-style: normal;
+	font-display: swap;
+	font-weight: 100 900;
+	src: url("@fontsource-variable/inter/files/inter-latin-wght-normal.woff2") format("woff2-variations");
+}
+
 :root {
 	--canvas: #1a1a1a;
 	--chat-canvas: #000;

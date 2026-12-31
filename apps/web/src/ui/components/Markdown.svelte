@@ -2,27 +2,28 @@
 	import { useChat } from "../utils/chat-context.ts";
 	import { enhanceMarkdown } from "../utils/enhance-markdown.ts";
 	import { highlighter, loadHighlighter } from "../utils/highlighter.ts";
-	import { renderMarkdown } from "../utils/markdown.ts";
+	import type { renderMarkdown } from "../utils/markdown.ts";
 
 	let { text, streaming = false }: { text: string; streaming?: boolean } = $props();
 
 	const chat = useChat();
 
+	// The marked + DOMPurify renderer loads on the first message, not on sign-in.
+	let render = $state<typeof renderMarkdown>();
 	// Code shows plain until the highlighter has arrived, then the text is drawn again with colour.
 	let colored = $state(!!highlighter());
-	const html = $derived(render(text, streaming, colored));
+	const html = $derived(render ? render(text, streaming) : "");
 
-	/** `colored` is only there to draw again once the highlighter has loaded. */
-	function render(source: string, live: boolean, _colored: boolean) {
-		return renderMarkdown(source, live);
-	}
+	$effect(() => {
+		if (!render) void import("../utils/markdown.ts").then((mod) => (render = mod.renderMarkdown));
+	});
 
 	$effect(() => {
 		if (!colored && html.includes("<pre")) void loadHighlighter().then(() => (colored = true));
 	});
 </script>
 
-{#key streaming ? "" : html}
+{#key streaming ? "" : `${colored}:${html}`}
 	<div class="markdown" {@attach enhanceMarkdown(chat, !streaming)}>{@html html}</div>
 {/key}
 

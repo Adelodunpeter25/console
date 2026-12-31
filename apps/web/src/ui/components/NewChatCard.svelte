@@ -518,6 +518,7 @@
 	}
 
 	.hint {
+		font-family: "Segoe UI Symbol", system-ui, sans-serif;
 		font-size: 11px;
 		opacity: 0.6;
 	}

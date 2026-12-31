@@ -18,5 +18,21 @@ export default defineConfig({
 	},
 	// Vitest reads this file too. tsconfig.json names the same alias for the type check.
 	resolve: { alias: { $lib: fileURLToPath(new URL("./src/lib", import.meta.url)) } },
-	build: { target: "es2022" },
+	build: {
+		target: "es2022",
+		// 318 small SVGs in src/assets/icons become URLs fetched on demand instead
+		// of data URIs baked into the entry JS (~44 KB gzip).
+		assetsInlineLimit: 0,
+		rollupOptions: {
+			output: {
+				manualChunks(id) {
+					if (!id.includes("node_modules")) return;
+					if (id.includes("bits-ui") || id.includes("@melt-ui")) return "vendor-menu";
+					if (id.includes("@bufbuild/protobuf")) return "vendor-proto";
+					if (id.includes("/marked/") || id.includes("dompurify")) return "vendor-markdown";
+					if (id.includes("svelte/") || id.includes("/svelte/")) return "svelte-runtime";
+				},
+			},
+		},
+	},
 });
