@@ -85,10 +85,10 @@
 	:global(.menu) {
 		z-index: 50;
 		min-width: 200px;
-		padding: 5px;
+		padding: 4px;
 		border: 1px solid var(--border-strong);
-		border-radius: 10px;
-		background: var(--raised);
+		border-radius: 6px;
+		background: var(--menu);
 		box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
 		outline: 0;
 	}
@@ -97,9 +97,9 @@
 		display: flex;
 		align-items: center;
 		gap: 8px;
-		height: 30px;
+		height: 26px;
 		padding: 0 8px;
-		border-radius: 6px;
+		border-radius: 4px;
 		font-size: 12.5px;
 		color: var(--text);
 		cursor: default;
