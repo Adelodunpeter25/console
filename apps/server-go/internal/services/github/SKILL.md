@@ -35,8 +35,10 @@ Console and change nothing on GitHub): `pr.link`, `pr.unlink`, `ci.watch`,
 Write methods (full-access only): `pr.create`, `pr.update`, `pr.comment`,
 `pr.reply_thread`, `pr.resolve_thread`, `pr.merge`, `pr.close`, `pr.reopen`,
 `pr.ready`, `pr.update_branch`, `pr.review`, `pr.request_reviewers`,
-`ci.rerun`, `ci.cancel`, `ci.dispatch`, `issues.create`, `issues.comment`,
-`issues.update`.
+`ci.rerun`, `ci.cancel`, `ci.dispatch`, `issues.comment`, `issues.update`.
+
+`issues.create` needs no full access: filing an issue is planning output,
+allowed in plan mode. See Issues below.
 
 ## Working on a pull request
 
@@ -123,7 +125,14 @@ Write methods (full-access only): `pr.create`, `pr.update`, `pr.comment`,
 ## Issues and releases
 
 - `issues.list`/`issues.read` exclude pull requests; use `pr.*` for those.
-  Issue creation and comments need full access.
+  Comments need full access.
+- `issues.create` works in plan mode too — filing an issue is planning
+  output, not implementation. Create one for a concrete, evidenced finding
+  (a bug you actually saw while reading code) or when the user asks; not for
+  suspicions, open questions, or work already in the plan. Check open issues
+  first with `issues.list` so you do not duplicate one — if a match exists,
+  point to it instead of creating. Put the evidence in the body: where it is,
+  what happens, what is expected. Tell the user the issue URL right after.
 - `issues.update` closes, reopens and edits issues. `labels` and `assignees`
   replace the whole list.
 

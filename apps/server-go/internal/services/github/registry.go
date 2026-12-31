@@ -146,7 +146,7 @@ func githubCatalog() []methodDef {
 			"cursor": str(false, "page number from a previous result's cursor"),
 		}), handler: (*Runtime).IssuesList},
 		{name: "issues.read", description: "One issue's body, author, labels and URL; PR numbers are refused with a pointer to pr.read.", args: prTarget(true, nil), handler: (*Runtime).IssuesRead},
-		{name: "issues.create", description: "Open an issue.", requiresFullAccess: true, args: prTarget(false, map[string]ArgSpec{
+		{name: "issues.create", description: "Open an issue.", args: prTarget(false, map[string]ArgSpec{
 			"title":  str(true, "issue title"),
 			"body":   str(false, "issue body"),
 			"labels": arrayArg(false, "label names to apply"),
