@@ -28,15 +28,11 @@ internal data class PilotSection(
 
 internal const val ALL_PROJECTS_KEY = "all-projects"
 
-/** The chats list without pilots and the sessions below them: those are shown on the Pilot page. */
-fun withoutPilotFamilies(
-    sessions: List<SessionListItem>,
-    /** Only a server with Pilot on lists them on the Pilot page, so only its families leave Chats. */
-    pilotOn: (SessionListItem) -> Boolean = { true },
-): List<SessionListItem> {
+/** The Chats list without pilots and the sessions below them, whatever a server's Pilot switch says: those belong to the Pilot page. */
+fun withoutPilotFamilies(sessions: List<SessionListItem>): List<SessionListItem> {
     if (sessions.none { it.pilot }) return sessions
     val hidden = HashSet<String>()
-    sessions.filter { it.pilot && pilotOn(it) }.forEach { hidden += it.id }
+    sessions.filter { it.pilot }.forEach { hidden += it.id }
     var grew = true
     while (grew) {
         grew = false

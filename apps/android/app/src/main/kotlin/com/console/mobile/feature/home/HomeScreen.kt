@@ -201,11 +201,7 @@ fun HomeScreen(
                 projectState.projectFilter,
             )
         }
-    val pilotServers by com.console.mobile.data.store.PilotAvailability.servers.collectAsStateWithLifecycle()
-    val mergedSessions =
-        remember(merged, pilotServers) {
-            com.console.mobile.feature.pilot.withoutPilotFamilies(merged.sessions) { pilotServers[merged.serverOf[it.id]?.id] == true }
-        }
+    val mergedSessions = remember(merged) { com.console.mobile.feature.pilot.withoutPilotFamilies(merged.sessions) }
     val mergedProjects = merged.projects
     val sessionEnvMap = merged.serverOf
     // The project picker lists every project of the servers in view, ignoring the project filter.
