@@ -174,6 +174,7 @@
 					{handle}
 					{cwd}
 					{onopen}
+					active={isActive}
 				/>
 			{:else}
 				<div class="empty">

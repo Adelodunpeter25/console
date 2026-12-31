@@ -9,6 +9,7 @@
 	import Sidebar from "./sidebar/Sidebar.svelte";
 	import PaneTree from "./workspace/PaneTree.svelte";
 	import { findLeaf, leaves, tabId } from "$lib/state/workspace.ts";
+	import { pathFocus } from "./workspace/focus-path.svelte.ts";
 
 	let { name, email }: { name: string; email: string } = $props();
 
@@ -142,6 +143,10 @@
 				event.preventDefault();
 				const pane = activePaneId ? (root ? findLeaf(root, activePaneId) : undefined) : root ? leaves(root)[0] : undefined;
 				if (pane?.activeTabId) layout.closeTab(pane.id, pane.activeTabId);
+			},
+			"$mod+l": (event) => {
+				event.preventDefault();
+				pathFocus.requested++;
 			},
 		}),
 	);

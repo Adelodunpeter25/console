@@ -13,12 +13,14 @@
 		handle,
 		cwd,
 		onopen,
+		active = false,
 	}: {
 		tab: WorkspaceTab;
 		layout: Layout;
 		handle?: ServerHandle;
 		cwd?: string;
 		onopen?: (sessionId: string, cwd?: string) => void;
+		active?: boolean;
 	} = $props();
 
 	const chat = $derived(tab.type === "chat" && handle ? handle.openChat(tab.sessionId) : undefined);
@@ -33,9 +35,9 @@
 		<EmptyState title="No chat open" hint="Pick a chat from the sidebar or start a new one." />
 	{/if}
 {:else if handle && cwd}
-	{#if tab.type === "fileTree"}
-		<FilesPane {handle} {cwd} />
-	{:else if tab.type === "file"}
+{#if tab.type === "fileTree"}
+	<FilesPane {handle} {cwd} {active} />
+{:else if tab.type === "file"}
 		<FilesPane {handle} {cwd} initialPath={tab.path} />
 	{:else}
 		<ChangesPane {handle} {cwd} />

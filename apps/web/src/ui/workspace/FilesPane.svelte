@@ -3,6 +3,7 @@
 	import FileIcon from "../components/FileIcon.svelte";
 	import IconButton from "../components/IconButton.svelte";
 	import InlineError from "../components/InlineError.svelte";
+	import { pathFocus } from "./focus-path.svelte.ts";
 
 	/** A size to read: bytes under a kilobyte, then the usual units. */
 	const bytes = (size: number) =>
@@ -14,7 +15,7 @@
 					? `${(size / 1024 ** 2).toFixed(1)} MB`
 					: `${(size / 1024 ** 3).toFixed(1)} GB`;
 
-	let { handle, cwd, initialPath }: { handle: ServerHandle; cwd: string; initialPath?: string } = $props();
+	let { handle, cwd, initialPath, active = false }: { handle: ServerHandle; cwd: string; initialPath?: string; active?: boolean } = $props();
 
 	type Listing = { path: string; parent?: string; entries: DirEntry[] };
 
@@ -26,6 +27,15 @@
 	let open = $state<{ path: string; content: string; etag?: string; dirty: boolean }>();
 	let saving = $state(false);
 	let notice = $state<string>();
+	/** The path bar's draft, edited before Enter browses to it. */
+	let draft = $state("");
+	let pathInput = $state<HTMLInputElement>();
+
+		// mod+L focuses the path bar, as the desktop binds for its browser omnibox.
+	$effect(() => {
+		const requested = pathFocus.requested;
+		if (requested > 0 && active && !open) pathInput?.focus();
+	});
 
 	const shown = $derived(
 		(listing?.entries ?? [])
@@ -38,6 +48,7 @@
 		error = undefined;
 		try {
 			listing = await handle.client.fs.browse(path, { hidden: showHidden });
+			draft = listing.path;
 		} catch (caught) {
 			error = caught instanceof Error ? caught.message : "Could not list the directory.";
 		} finally {
@@ -134,7 +145,21 @@
 				label="Up one directory"
 				onclick={() => listing?.parent && browse(listing.parent, hidden)}
 			/>
-			<span class="path" title={listing?.path}>{listing?.path ?? cwd}</span>
+			<input
+				bind:this={pathInput}
+				bind:value={draft}
+				class="path"
+				spellcheck="false"
+				onkeydown={(event) => {
+					if (event.key === "Enter") {
+						event.preventDefault();
+						if (draft.trim()) void browse(draft.trim(), hidden);
+					} else if (event.key === "Escape") {
+						draft = listing?.path ?? cwd;
+						event.currentTarget.blur();
+					}
+				}}
+			/>
 			<IconButton icon="eye" label={hidden ? "Hide dotfiles" : "Show dotfiles"} onclick={toggleHidden} />
 			<IconButton icon="refresh" label="Refresh" onclick={() => browse(listing?.path ?? cwd, hidden)} />
 		{/if}
@@ -196,6 +221,10 @@
 
 	.path {
 		flex: 1;
+		min-width: 0;
+		padding: 0;
+		border: 0;
+		background: none;
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
