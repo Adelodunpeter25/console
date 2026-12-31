@@ -1,5 +1,4 @@
 <script lang="ts">
-	import BrandMark from "./components/BrandMark.svelte";
 	import Button from "./components/Button.svelte";
 	import InlineError from "./components/InlineError.svelte";
 	import PasswordField from "./components/PasswordField.svelte";
@@ -33,7 +32,6 @@
 				onSubmit({ name, email, password });
 			}}
 		>
-			<BrandMark />
 			<h1>Console</h1>
 			<p class="subtitle">{creating ? "Create your account" : "Sign in to see your servers"}</p>
 
@@ -93,7 +91,7 @@
 	}
 
 	h1 {
-		margin: 10px 0 0;
+		margin: 0;
 		font-size: 30px;
 		font-weight: 700;
 		letter-spacing: -0.02em;

@@ -46,7 +46,7 @@ marked.use({
 			const cls = tag ? `hljs language-${escape(tag)}` : "hljs";
 			const source = `<pre><code class="${cls}">${body}\n</code></pre>`;
 			const label = `<span class="code-lang">${glyph}${escape(tag.toLowerCase())}</span>`;
-			if (!markdown || streamingNow) return `<div class="code-block"><div class="code-head">${label}${button}</div>${source}</div>`;
+			if (!markdown || streamingNow) return `<div class="code-block"><div class="code-head">${label}${streamingNow ? "" : button}</div>${source}</div>`;
 			// Settled markdown opens as a preview; the header button flips it to the source.
 			const mode = `<button type="button" class="code-mode" data-code-mode title="Show source">Source</button>`;
 			return `<div class="code-block" data-mode="preview"><div class="code-head">${label}${mode}${button}</div><div class="code-preview">${marked.parse(text, { async: false })}</div>${source}</div>`;
