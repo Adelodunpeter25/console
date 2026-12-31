@@ -5,6 +5,8 @@ package browser
 import (
 	"context"
 	"errors"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/chromedp/cdproto/cdp"
@@ -16,8 +18,13 @@ import (
 )
 
 const (
-	inputTimeout   = 5 * time.Second
+	inputTimeout = 5 * time.Second
+	// navTimeout is longer: a navigation answers once the site does.
+	navTimeout     = 30 * time.Second
 	reconnectGrace = 10 * time.Second
+	// holdGrace is for a viewer that said it is coming back, such as a phone
+	// that went to another app for a sign-in code.
+	holdGrace = 2 * time.Minute
 )
 
 // ErrNotInControl rejects input from a viewer that has not taken control.
@@ -30,6 +37,8 @@ type control struct {
 	used bool
 	// open counts each viewer's live connections.
 	open map[string]int
+	// held is a viewer that asked to keep control while it is away.
+	held string
 	// changed is closed and replaced whenever holder changes.
 	changed chan struct{}
 }
@@ -48,6 +57,7 @@ func (m *Manager) controlLocked(sessionID string) *control {
 
 func (c *control) set(holder string) {
 	c.holder = holder
+	c.held = ""
 	close(c.changed)
 	c.changed = make(chan struct{})
 }
@@ -95,7 +105,11 @@ func (m *Manager) ReleaseControl(sessionID, viewer string) {
 func (m *Manager) ConnectViewer(sessionID, viewer string) func() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.controlLocked(sessionID).open[viewer]++
+	opened := m.controlLocked(sessionID)
+	opened.open[viewer]++
+	if opened.held == viewer {
+		opened.held = ""
+	}
 	return func() {
 		m.mu.Lock()
 		defer m.mu.Unlock()
@@ -107,14 +121,33 @@ func (m *Manager) ConnectViewer(sessionID, viewer string) func() {
 			return
 		}
 		delete(c.open, viewer)
-		time.AfterFunc(reconnectGrace, func() {
+		grace := reconnectGrace
+		if c.held == viewer {
+			grace = holdGrace
+		}
+		time.AfterFunc(grace, func() {
 			m.mu.Lock()
 			defer m.mu.Unlock()
-			if c := m.controls[sessionID]; c != nil && c.holder == viewer && c.open[viewer] == 0 {
+			if c := m.controls[sessionID]; c != nil && c.holder == viewer && c.open[viewer] == 0 && (c.held != viewer || grace == holdGrace) {
 				c.set("")
 			}
 		})
 	}
+}
+
+// HoldControl keeps control for a viewer about to disconnect for a while.
+func (m *Manager) HoldControl(sessionID, viewer string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if c := m.controls[sessionID]; c != nil && c.holder == viewer {
+		c.held = viewer
+	}
+}
+
+// userInControlLocked reports whether any viewer has the session's browser.
+func (m *Manager) userInControlLocked(sessionID string) bool {
+	c := m.controls[sessionID]
+	return c != nil && c.holder != ""
 }
 
 // ControlState is "you", "other" or "none" for viewer, with a channel closed at
@@ -177,6 +210,7 @@ type Input struct {
 	Code      string  `json:"code"`
 	KeyCode   int     `json:"keyCode"`
 	Text      string  `json:"text"`
+	Tap       bool    `json:"tap"` // the end of a touch, which may need a keyboard
 }
 
 // SendInput applies in to the tab the viewer is watching. Nothing about it is
@@ -194,7 +228,11 @@ func (m *Manager) SendInput(sessionID, tabID, viewer string, in Input) error {
 	// The idle time restarts from the last input, not from the agent's last
 	// action.
 	m.markUsed(sessionID)
-	ctx, cancel := context.WithTimeout(entry.ctx, inputTimeout)
+	timeout := inputTimeout
+	if in.Type == "nav" {
+		timeout = navTimeout
+	}
+	ctx, cancel := context.WithTimeout(entry.ctx, timeout)
 	defer cancel()
 	err = chromedp.Do(ctx, chromedp.Func(func(c context.Context, t *chromedp.Target) error {
 		switch in.Type {
@@ -215,6 +253,10 @@ func (m *Manager) SendInput(sessionID, tabID, viewer string, in Input) error {
 		}
 		return errors.New("unknown input type")
 	}))
+	// A page too busy to answer in time still has the event and gets to it.
+	if errors.Is(err, context.DeadlineExceeded) {
+		err = nil
+	}
 	// Moving the pointer changes nothing the agent needs to hear about.
 	if err == nil && !(in.Type == "mouse" && in.Kind == "move") {
 		m.mu.Lock()
@@ -233,6 +275,68 @@ func (m *Manager) SendInput(sessionID, tabID, viewer string, in Input) error {
 		}()
 	}
 	return err
+}
+
+// FollowTabs notices what the pages did by themselves while the user drives: a
+// slow link that has now loaded, or a sign-in window that opened or closed.
+func (m *Manager) FollowTabs(sessionID string) {
+	ctx, cancel := context.WithTimeout(context.Background(), inputTimeout)
+	defer cancel()
+	before := m.TabsSnapshot(sessionID)
+	m.syncTabs(ctx, sessionID)
+	if !slices.Equal(before, m.TabsSnapshot(sessionID)) {
+		m.notifyTabsChanged(sessionID)
+	}
+}
+
+const (
+	// Frames of another site hide their focus, so one counts as a field.
+	editableJS = `(() => {
+  let e = document.activeElement;
+  while (e) {
+    const inner = e.shadowRoot || e.contentDocument;
+    if (!inner || !inner.activeElement) break;
+    e = inner.activeElement;
+  }
+  if (!e) return false;
+  if (e.isContentEditable || e.tagName === "TEXTAREA") return true;
+  if (e.tagName === "IFRAME") return !e.contentDocument;
+  return e.tagName === "INPUT" && !/^(button|checkbox|color|file|image|radio|range|reset|submit)$/.test(e.type);
+})()`
+	// A password stays in its field, as it does in any browser.
+	selectionJS = `(() => {
+  const e = document.activeElement;
+  if (e && (e.tagName === "TEXTAREA" || e.tagName === "INPUT")) {
+    if (e.type === "password") return "";
+    try { return e.value.substring(e.selectionStart, e.selectionEnd); } catch (_) { return ""; }
+  }
+  return String(getSelection());
+})()`
+)
+
+// EditableFocused reports whether the page has a text field in focus, so a
+// phone knows whether a tap needs its keyboard.
+func (m *Manager) EditableFocused(sessionID, tabID, viewer string) (bool, error) {
+	return askPage[bool](m, sessionID, tabID, viewer, editableJS)
+}
+
+// SelectedText is what the user has selected, for their own clipboard.
+func (m *Manager) SelectedText(sessionID, tabID, viewer string) (string, error) {
+	return askPage[string](m, sessionID, tabID, viewer, selectionJS)
+}
+
+func askPage[T any](m *Manager, sessionID, tabID, viewer, script string) (T, error) {
+	var zero T
+	if state, _ := m.ControlState(sessionID, viewer); state != "you" {
+		return zero, ErrNotInControl
+	}
+	entry, err := m.watchedTab(sessionID, tabID)
+	if err != nil {
+		return zero, err
+	}
+	ctx, cancel := context.WithTimeout(entry.ctx, inputTimeout)
+	defer cancel()
+	return chromedp.Run(ctx, chromedp.Evaluate[T](script))
 }
 
 // navigate is the viewer's back, forward, reload and address bar. Kind says
@@ -262,7 +366,8 @@ func navigate(c context.Context, t *chromedp.Target, in Input) error {
 			return err
 		}
 		res, err := cdp.Call(c, t, page.Navigate, page.NavigateParams{URL: address})
-		if err == nil && res.ErrorText != "" {
+		// Aborted means another navigation or a download took over.
+		if err == nil && res.ErrorText != "" && res.ErrorText != "net::ERR_ABORTED" {
 			err = errors.New(res.ErrorText)
 		}
 		return err
@@ -324,6 +429,30 @@ func keyInput(c context.Context, t *chromedp.Target, in Input) error {
 	default:
 		params.Type, params.Text = input.DispatchKeyEventTypeKeyDown, text
 	}
+	// Only a browser on a Mac knows the Command shortcuts, and only from its
+	// own menus, so the editing command goes along with the key.
+	if in.Kind == "down" && in.Modifiers&4 != 0 {
+		if command := editCommand(in); command != "" {
+			params.Commands = []string{command}
+		}
+	}
 	_, err := cdp.Call(c, t, input.DispatchKeyEvent, params)
 	return err
+}
+
+func editCommand(in Input) string {
+	switch strings.ToLower(in.Key) {
+	case "a":
+		return "selectAll"
+	case "c":
+		return "copy"
+	case "x":
+		return "cut"
+	case "z":
+		if in.Modifiers&8 != 0 {
+			return "redo"
+		}
+		return "undo"
+	}
+	return ""
 }

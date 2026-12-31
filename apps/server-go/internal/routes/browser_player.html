@@ -39,6 +39,11 @@
   const typer = document.getElementById('typer');
   // Who is driving the page: 'agent', 'you' or 'other'.
   let control = 'agent';
+  // A take is sent and not answered. Input works meanwhile: the server handles
+  // messages in order, so what follows the take counts.
+  let taking = false, takeTimer = null;
+  // What the server understands; 0 for one that does not say.
+  let protocol = 0;
 
   function post(msg) {
     const text = JSON.stringify(msg);
@@ -92,20 +97,71 @@
     resizeImg();
   });
 
+  // One frame at a time: replacing a picture that is still loading would throw
+  // it away, and with frames coming fast none would ever show.
+  let painting = false, nextFrame = null;
+
   function showFrame(data) {
-    const blob = new Blob([data], { type: 'image/jpeg' });
-    const url = URL.createObjectURL(blob);
-    const prev = objectUrl;
-    objectUrl = url;
-    img.src = url;
-    if (prev) URL.revokeObjectURL(prev);
     if (waitingForFrame) {
       waitingForFrame = false;
       setStatus(null, 'streaming');
     }
+    if (painting) {
+      if (nextFrame) ack();
+      nextFrame = data;
+      return;
+    }
+    painting = true;
+    const url = URL.createObjectURL(new Blob([data], { type: 'image/jpeg' }));
+    const prev = objectUrl;
+    objectUrl = url;
+    img.src = url;
+    if (prev) URL.revokeObjectURL(prev);
+  }
+
+  function painted() {
+    if (!painting) return;
+    painting = false;
+    ack();
+    const next = nextFrame;
+    nextFrame = null;
+    if (next) showFrame(next);
+  }
+  img.addEventListener('load', painted);
+  img.addEventListener('error', painted);
+
+  // Lets the server send no more frames than this link and phone can take.
+  function ack() {
+    if (protocol >= 2) send({ type: 'ack' });
+  }
+
+  function setControl(state) {
+    control = state;
+    if (state !== 'you') { typer.blur(); stopGlide(); }
+    post({ type: 'control', state: state });
+  }
+
+  function endTake() {
+    taking = false;
+    if (takeTimer) { clearTimeout(takeTimer); takeTimer = null; }
+  }
+
+  function take() {
+    if (!ws || ws.readyState !== 1) return;
+    send({ type: 'take' });
+    endTake();
+    taking = true;
+    takeTimer = setTimeout(function () {
+      endTake();
+      setControl('agent');
+    }, 5000);
+    setControl('you');
   }
 
   function dropSocket() {
+    painting = false;
+    nextFrame = null;
+    protocol = 0;
     if (!ws) return;
     const old = ws;
     ws = null;
@@ -125,11 +181,15 @@
   }
 
   // Drops the connection but leaves the last picture up, for a hidden viewer.
-  function pause() {
-    // A viewer that goes away gives the browser back at once, not after the
-    // server's wait for a reconnect.
-    if (control === 'you') send({ type: 'release' });
+  // One that goes away gives the browser back at once, not after the server's
+  // wait for a reconnect. `keep` says it is coming back: 'switch' right away, for
+  // another tab, or 'hold' in a while, from another app.
+  function pause(keep) {
+    if (control === 'you' && keep === 'hold' && protocol >= 2) send({ type: 'hold' });
+    else if (control === 'you' && keep !== 'switch') send({ type: 'release' });
     control = 'agent';
+    endTake();
+    stopGlide();
     if (retry) { clearTimeout(retry); retry = null; }
     if (stallTimer) { clearInterval(stallTimer); stallTimer = null; }
     currentUrl = null;
@@ -138,8 +198,8 @@
     dropSocket();
   }
 
-  function stop() {
-    pause();
+  function stop(keep) {
+    pause(keep);
     if (objectUrl) {
       try { URL.revokeObjectURL(objectUrl); } catch(e) {}
       objectUrl = null;
@@ -171,12 +231,16 @@
             sawPing = true;
           } else if (msg.type === 'size' && msg.width > 0 && msg.height > 0) {
             streamW = msg.width; streamH = msg.height;
+            protocol = msg.protocol || 0;
             resizeImg();
           } else if (msg.type === 'control') {
-            control = msg.state === 'you' || msg.state === 'other' ? msg.state : 'agent';
-            if (control !== 'you') typer.blur();
-            post({ type: 'control', state: control });
+            endTake();
+            setControl(msg.state === 'you' || msg.state === 'other' ? msg.state : 'agent');
+          } else if (msg.type === 'focus') {
+            if (msg.editable && control === 'you') typer.focus({ preventScroll: true });
+            else typer.blur();
           } else if (msg.type === 'error') {
+            if (taking) { endTake(); setControl('agent'); }
             post({ type: 'error', message: msg.message });
           }
         } catch(e) {}
@@ -217,10 +281,41 @@
   // phone page is what a thumb expects, so a press that moves is not a click.
   let touch = null;
   const SLOP = 8;
+  let lastTap = null;
+
+  // Scrolls by a distance on the screen, in the page's own pixels, so the page
+  // keeps up with the finger.
+  function scroll(p, dx, dy, modifiers) {
+    const k = streamW / (img.getBoundingClientRect().width || streamW);
+    send({ type: 'wheel', x: p.x, y: p.y, dx: dx * k, dy: dy * k, modifiers: modifiers || 0 });
+  }
+
+  // After a flick the page glides on and slows down, as a phone page does.
+  let glide = null;
+  function stopGlide() {
+    if (glide) cancelAnimationFrame(glide);
+    glide = null;
+  }
+  function startGlide(p, vx, vy) {
+    let last = performance.now();
+    function step(now) {
+      const dt = Math.min(Math.max(now - last, 0), 50);
+      last = now;
+      scroll(p, vx * dt, vy * dt);
+      const slow = Math.exp(-dt / 325);
+      vx *= slow; vy *= slow;
+      glide = Math.hypot(vx, vy) > 0.03 ? requestAnimationFrame(step) : null;
+    }
+    glide = requestAnimationFrame(step);
+  }
   img.addEventListener('pointerdown', function (ev) {
     if (control !== 'you') return;
+    // The first finger decides; a touch that stops a glide is not a tap.
+    if (touch) return;
+    const gliding = glide !== null;
+    stopGlide();
     img.setPointerCapture(ev.pointerId);
-    touch = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, lastY: ev.clientY, lastX: ev.clientX, moved: false, mouse: ev.pointerType === 'mouse', pos: at(ev), time: Date.now() };
+    touch = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, lastY: ev.clientY, lastX: ev.clientX, moved: false, gliding: gliding, vx: 0, vy: 0, movedAt: ev.timeStamp, mouse: ev.pointerType === 'mouse', pos: at(ev) };
     if (touch.mouse && touch.pos) send({ type: 'mouse', kind: 'down', x: touch.pos.x, y: touch.pos.y, clicks: 1, button: ev.button === 2 ? 'right' : 'left', modifiers: mods(ev) });
   });
   img.addEventListener('pointermove', function (ev) {
@@ -233,7 +328,15 @@
     if (!touch.moved && Math.hypot(ev.clientX - touch.x, ev.clientY - touch.y) < SLOP) return;
     touch.moved = true;
     const p = at(ev) || touch.pos;
-    if (p) send({ type: 'wheel', x: p.x, y: p.y, dx: touch.lastX - ev.clientX, dy: touch.lastY - ev.clientY });
+    const dx = touch.lastX - ev.clientX, dy = touch.lastY - ev.clientY;
+    if (p) { scroll(p, dx, dy); touch.pos = p; }
+    const dt = ev.timeStamp - touch.movedAt;
+    if (dt > 0) {
+      // Smoothed, since single moves come unevenly.
+      touch.vx = 0.4 * touch.vx + 0.6 * dx / dt;
+      touch.vy = 0.4 * touch.vy + 0.6 * dy / dt;
+      touch.movedAt = ev.timeStamp;
+    }
     touch.lastX = ev.clientX; touch.lastY = ev.clientY;
   });
   function endPointer(ev) {
@@ -246,12 +349,22 @@
       if (p) send({ type: 'mouse', kind: 'up', x: p.x, y: p.y, clicks: 1, button: ev.button === 2 ? 'right' : 'left', modifiers: mods(ev) });
       return;
     }
-    if (t.moved || ev.type === 'pointercancel' || !t.pos) return;
+    if (ev.type === 'pointercancel' || !t.pos) return;
+    if (t.moved) {
+      // A finger that rested before lifting meant to stop there.
+      if (ev.timeStamp - t.movedAt < 60 && Math.hypot(t.vx, t.vy) > 0.2) startGlide(t.pos, t.vx, t.vy);
+      return;
+    }
+    if (t.gliding) return;
+    const again = lastTap && lastTap.clicks === 1 && ev.timeStamp - lastTap.time < 300 && Math.hypot(t.x - lastTap.x, t.y - lastTap.y) < 24;
+    const clicks = again ? 2 : 1;
+    lastTap = { x: t.x, y: t.y, time: ev.timeStamp, clicks: clicks };
     send({ type: 'mouse', kind: 'move', x: t.pos.x, y: t.pos.y });
-    send({ type: 'mouse', kind: 'down', x: t.pos.x, y: t.pos.y, clicks: 1, button: 'left' });
-    send({ type: 'mouse', kind: 'up', x: t.pos.x, y: t.pos.y, clicks: 1, button: 'left' });
-    // A tap may have landed on a field; the keyboard follows it.
-    typer.focus({ preventScroll: true });
+    send({ type: 'mouse', kind: 'down', x: t.pos.x, y: t.pos.y, clicks: clicks, button: 'left' });
+    send({ type: 'mouse', kind: 'up', x: t.pos.x, y: t.pos.y, clicks: clicks, button: 'left', tap: true });
+    // The keyboard follows a tap on a field. A newer server says whether it was
+    // one; for an older one, any tap may be.
+    if (protocol < 2) typer.focus({ preventScroll: true });
   }
   img.addEventListener('pointerup', endPointer);
   img.addEventListener('pointercancel', endPointer);
@@ -260,7 +373,7 @@
     const p = at(ev);
     if (!p) return;
     ev.preventDefault();
-    send({ type: 'wheel', x: p.x, y: p.y, dx: ev.deltaX, dy: ev.deltaY, modifiers: mods(ev) });
+    scroll(p, ev.deltaX, ev.deltaY, mods(ev));
   }, { passive: false });
 
   // Keys. A phone keyboard reports 'Unidentified' for letters, so typed text is
@@ -316,7 +429,7 @@
       if (!url) return;
       // The same stream again (same tab) keeps its picture; another tab's
       // must not show under the new one.
-      if (url === lastUrl) pause(); else stop();
+      if (url === lastUrl) pause('switch'); else stop('switch');
       lastUrl = url;
       currentUrl = url;
       resizeImg();
@@ -326,9 +439,9 @@
     stop: stop,
     pause: pause,
     // The app's buttons.
-    take: function () { send({ type: 'take' }); },
+    take: take,
     release: function () { send({ type: 'release' }); typer.blur(); },
-    handBack: function () { send({ type: 'handback' }); typer.blur(); },
+    handBack: function () { stopGlide(); send({ type: 'handback' }); typer.blur(); },
     back: function () { send({ type: 'nav', kind: 'back' }); },
     forward: function () { send({ type: 'nav', kind: 'forward' }); },
     reload: function () { send({ type: 'nav', kind: 'reload' }); },

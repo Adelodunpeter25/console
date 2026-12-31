@@ -122,6 +122,19 @@ func (m *Manager) adoptTab(chrome *chromium, sessionID string, st *sessionTabs, 
 		time.Sleep(100 * time.Millisecond)
 		u, _ = m.refreshTabMeta(entry)
 	}
+	// The user just opened it, and has no other way to reach it: viewers show
+	// the active tab.
+	m.mu.Lock()
+	follow := m.userInControlLocked(sessionID) && st.tabs[entry.id] == entry
+	if follow {
+		st.activeID = entry.id
+	}
+	m.mu.Unlock()
+	if follow {
+		m.addNote(st, fmt.Sprintf("While the user was in control, tab %s opened a new tab: %s (%s). It is the active tab now.", opener.id, entry.id, u))
+		m.notifyTabsChanged(sessionID)
+		return
+	}
 	m.addNote(st, fmt.Sprintf("Tab %s opened a new tab: %s (%s). You are still on %s; pass {tabId: %q} to act on the new one.", opener.id, entry.id, u, opener.id, entry.id))
 	m.notifyTabsChanged(sessionID)
 }

@@ -25,7 +25,7 @@ pub const TERMINAL_INPUT_FRAME_TAG: u8 = 0x01;
 const RECONNECT_WINDOW: Duration = Duration::from_secs(60);
 const RECONNECT_DELAYS_MS: [u64; 5] = [500, 1000, 2000, 4000, 8000];
 /// One dial must not use up the whole window on a network that drops packets.
-const DIAL_TIMEOUT: Duration = Duration::from_secs(15);
+const DIAL_TIMEOUT: Duration = Duration::from_secs(5);
 /// Pings find a link that died without closing; without them an idle terminal
 /// looks connected until the next key press goes nowhere.
 const PING_INTERVAL: Duration = Duration::from_secs(20);
@@ -487,6 +487,7 @@ impl TerminalService {
                     }
                 };
 
+                let dial_started = Instant::now();
                 let dialed =
                     tokio::time::timeout(DIAL_TIMEOUT, tokio_tungstenite::connect_async(request))
                         .await
@@ -500,6 +501,12 @@ impl TerminalService {
                     Ok((stream, _)) => stream,
                     Err(e) => {
                         dials += 1;
+                        if dials <= 5 || dials % 10 == 0 {
+                            crate::utils::sync_log::note(format!(
+                                "terminal: dial {dials} failed after {}ms: {e}",
+                                dial_started.elapsed().as_millis()
+                            ));
+                        }
                         let expired =
                             lost_at.get_or_insert_with(Instant::now).elapsed() >= RECONNECT_WINDOW;
                         if is_fatal_connect_error(&e) || expired || client_killed {

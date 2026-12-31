@@ -3,7 +3,7 @@
 //! input back while it has taken control.
 
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use futures_util::{SinkExt, StreamExt};
 use tokio::sync::{mpsc, watch};
@@ -42,6 +42,10 @@ pub struct BrowserStreamState {
     pub control: BrowserControl,
     /// The last thing the server refused, such as another device holding control.
     pub error: Option<String>,
+    /// Why the connection last failed, until a picture arrives again.
+    pub connect_error: Option<String>,
+    /// What the user copied or cut on the page, for their own clipboard.
+    pub copied: Option<Arc<str>>,
 }
 
 /// A running stream: its state, and a way to send the server a message.
@@ -54,8 +58,13 @@ pub struct BrowserWatch {
 }
 
 const RETRY_DELAY: Duration = Duration::from_secs(1);
+/// A connection that has not finished its handshake in this long is usually
+/// dead, and a fresh try goes out on a new stream.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 /// The server pings every 2s, so this much silence means a dead connection.
 const STALL: Duration = Duration::from_secs(10);
+/// Tells the server a frame arrived, so it sends no more than the link carries.
+const ACK: &str = r#"{"type":"ack"}"#;
 
 impl SessionService {
     /// Stream a tab until the returned receiver is dropped, reconnecting as
@@ -82,12 +91,26 @@ impl SessionService {
             path.push_str(&format!("&width={width}"));
         }
         tokio::spawn(async move {
+            let mut failures: u32 = 0;
             loop {
+                let began = Instant::now();
                 tokio::select! {
                     _ = tx.closed() => return,
                     result = stream_once(&transport, &path, &tx, &mut queued) => {
                         if let Err(error) = result {
                             log::debug!("agent browser stream ended: {error:#}");
+                            failures += 1;
+                            // A long outage would otherwise write a line a second.
+                            if failures <= 5 || failures % 10 == 0 {
+                                crate::utils::sync_log::note(format!(
+                                    "browser preview: attempt {failures} failed after {}ms: {error:#}",
+                                    began.elapsed().as_millis()
+                                ));
+                            }
+                            let shown = error.root_cause().to_string();
+                            tx.send_modify(|state| state.connect_error = Some(shown));
+                        } else {
+                            failures = 0;
                         }
                     }
                 }
@@ -115,11 +138,26 @@ async fn stream_once(
         None => url,
     };
     let request = transport.ws_request(&url).await?;
-    let (mut socket, _) =
-        tokio::time::timeout(STALL, tokio_tungstenite::connect_async(request)).await??;
+    let dialled = Instant::now();
+    // Input is many small messages, which must not wait to be sent together.
+    let connect = tokio_tungstenite::connect_async_with_config(request, None, true);
+    let (mut socket, _) = tokio::time::timeout(CONNECT_TIMEOUT, connect)
+        .await
+        .map_err(|_| {
+            anyhow::anyhow!(
+                "the server did not answer the connection within {}s",
+                CONNECT_TIMEOUT.as_secs()
+            )
+        })??;
+    crate::utils::sync_log::note(format!(
+        "browser preview: connected in {}ms",
+        dialled.elapsed().as_millis()
+    ));
     // Servers without heartbeats go silent on a still page, so silence only
     // means a dead connection once a ping has been seen.
     let mut saw_ping = false;
+    // Older servers take an acknowledgement for input and refuse it.
+    let mut acks = false;
     // Messages from before this socket opened are stale.
     while queued.try_recv().is_ok() {}
     loop {
@@ -149,12 +187,16 @@ async fn stream_once(
             Some(Ok(Message::Binary(data))) => {
                 tx.send_modify(|state| {
                     state.status = BrowserStreamStatus::Streaming;
+                    state.connect_error = None;
                     state.frame = Some(Arc::new(data.to_vec()));
                 });
+                if acks {
+                    socket.send(Message::Text(ACK.into())).await?;
+                }
             }
             Some(Ok(Message::Text(text))) => {
                 saw_ping |= text.contains("\"ping\"");
-                apply_text(tx, &text);
+                acks |= apply_text(tx, &text);
             }
             Some(Ok(Message::Close(_))) | None => return Ok(()),
             Some(Ok(_)) => {}
@@ -163,12 +205,23 @@ async fn stream_once(
     }
 }
 
-/// Applies a control or error message from the server.
-fn apply_text(tx: &watch::Sender<BrowserStreamState>, text: &str) {
+/// Applies a message from the server. Returns true when it is the one that says
+/// the server takes acknowledgements.
+fn apply_text(tx: &watch::Sender<BrowserStreamState>, text: &str) -> bool {
     let Ok(value) = serde_json::from_str::<serde_json::Value>(text) else {
-        return;
+        return false;
     };
     match value["type"].as_str() {
+        Some("size") => {
+            return value["protocol"]
+                .as_u64()
+                .is_some_and(|version| version >= 2);
+        }
+        Some("clipboard") => {
+            if let Some(text) = value["text"].as_str() {
+                tx.send_modify(|state| state.copied = Some(text.into()));
+            }
+        }
         Some("control") => {
             let control = match value["state"].as_str() {
                 Some("you") => BrowserControl::You,
@@ -188,4 +241,5 @@ fn apply_text(tx: &watch::Sender<BrowserStreamState>, text: &str) {
         }
         _ => {}
     }
+    false
 }

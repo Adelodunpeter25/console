@@ -368,6 +368,9 @@ func (m *Manager) closeTab(sessionID, tabID string) (*tabEntry, string, error) {
 		if len(st.order) > 0 {
 			st.activeID = st.order[len(st.order)-1]
 		}
+		if _, ok := st.tabs[entry.openerID]; ok {
+			st.activeID = entry.openerID
+		}
 	}
 	nextID := st.activeID
 	m.mu.Unlock()
