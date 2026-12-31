@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { Project, ServerHandle } from "$lib/index.ts";
+	import type { ServerHandle } from "$lib/index.ts";
 	import { tabId, tabTitle, type WorkspaceTab } from "$lib/state/workspace.ts";
 	import DropdownMenu from "../components/DropdownMenu.svelte";
 	import Icon from "../components/Icon.svelte";
@@ -10,24 +10,18 @@
 		tabs,
 		activeTabId,
 		focused,
-		projects,
-		cwd,
 		onselect,
 		onclose,
 		onnew,
-		oncwd,
 		onzoom,
 		onclosepane,
 	}: {
 		tabs: readonly WorkspaceTab[];
 		activeTabId: string | null;
 		focused: boolean;
-		projects: readonly Project[];
-		cwd?: string;
 		onselect: (tabId: string) => void;
 		onclose: (tabId: string) => void;
 		onnew: (kind: "chat" | "files" | "changes") => void;
-		oncwd: (path: string) => void;
 		onzoom?: () => void;
 		onclosepane?: () => void;
 	} = $props();
@@ -112,21 +106,6 @@
 	</div>
 
 	<div class="side">
-		{#if projects.length > 0}
-			<DropdownMenu
-				choices={projects.map((project) => ({ value: project.path, label: project.name }))}
-				selected={cwd}
-				onchoose={oncwd}
-				heading="Project"
-				side="bottom"
-			>
-				{#snippet trigger()}
-					<button type="button" class="project">
-						<Icon name="box" size={13} /> {projects.find((project) => project.path === cwd)?.name ?? "Project"}
-					</button>
-				{/snippet}
-			</DropdownMenu>
-		{/if}
 		{#if onclosepane}
 			<button type="button" class="plus" aria-label="Close pane" title="Close pane" onclick={onclosepane}>
 				<Icon name="close" size={13} />
@@ -245,22 +224,4 @@
 		flex: none;
 	}
 
-	.project {
-		display: flex;
-		align-items: center;
-		gap: 6px;
-		padding: 4px 8px;
-		border: none;
-		border-radius: 6px;
-		background: none;
-		color: var(--text-tertiary);
-		font: inherit;
-		font-size: 12px;
-		cursor: pointer;
-	}
-
-	.project:hover {
-		background: var(--overlay);
-		color: var(--text);
-	}
 </style>

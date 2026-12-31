@@ -155,12 +155,9 @@
 				tabs={leaf.tabs}
 				activeTabId={leaf.activeTabId}
 				focused={isActive}
-				{projects}
-				{cwd}
 				onselect={(id) => layout.selectTab(leaf.id, id)}
 				onclose={(id) => layout.closeTab(leaf.id, id)}
 				onnew={(kind) => (kind === "chat" ? layout.startCreating() : layout.openWorking(kind))}
-				oncwd={layout.setCwd}
 				onzoom={() => layout.toggleZoom(leaf.id)}
 				onclosepane={canClosePane ? () => layout.closePane(leaf.id) : undefined}
 			/>
