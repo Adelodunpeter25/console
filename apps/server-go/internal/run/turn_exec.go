@@ -315,7 +315,7 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 	var modelRef string
 	if !dto.Synthetic {
 		chatRefs = s.chatRefSetup(sessionID, dto.Text)
-		modelRef = modelRefHint(ctx, dto.Text)
+		modelRef = modelRefHint(ctx, dto.Text, dto.ContextFiles)
 	}
 	toolList = replaceTool(toolList, "subagent", loop.NewSubagentTool(&loop.SubagentContext{
 		Provider: provider,

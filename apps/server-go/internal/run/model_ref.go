@@ -88,13 +88,64 @@ func resolveModelRef(ctx context.Context, ref string) (provider string, model ty
 	}
 }
 
+// pinnedModelProvider returns the provider a model chip pinned for ref, from
+// a contextFiles entry like "model:codex:gpt-6-luna". The picker knows the
+// provider and stores it there; the prompt text is only the bare "#id".
+func pinnedModelProvider(contextFiles []string, ref string) (string, bool) {
+	for _, cf := range contextFiles {
+		rest, ok := strings.CutPrefix(cf, "model:")
+		if !ok {
+			continue
+		}
+		provider, id, pinned := strings.Cut(rest, ":")
+		if !pinned || provider == "" {
+			continue
+		}
+		if strings.EqualFold(id, ref) {
+			return provider, true
+		}
+	}
+	return "", false
+}
+
+// resolveModelRefInProvider finds ref only within provider: the catalog
+// snapshot first, then that provider's live discovery. A pinned chip is
+// authoritative, so a miss here does not fall back to another provider.
+func resolveModelRefInProvider(ctx context.Context, provider, ref string) (types.Model, bool) {
+	for _, entry := range providers.ListProvidersWithContext(ctx) {
+		if !strings.EqualFold(entry.Name, provider) {
+			continue
+		}
+		for _, m := range entry.Models {
+			if strings.EqualFold(m.ID, ref) {
+				m.Provider = entry.Name
+				return m, true
+			}
+		}
+		if m, ok := providers.ResolveLiveModel(ctx, entry.Name, ref); ok {
+			m.Provider = entry.Name
+			return m, true
+		}
+		return types.Model{}, false
+	}
+	return types.Model{}, false
+}
+
 // modelRefHint is the per-turn note that gives the agent exact values to pass
 // to console.session.create. It rides in TurnContext, so it is never persisted
-// and never invalidates the cached prefix.
-func modelRefHint(ctx context.Context, text string) string {
+// and never invalidates the cached prefix. A model chip's pinned provider in
+// contextFiles wins; only a bare "#id" typed as text resolves across every
+// provider.
+func modelRefHint(ctx context.Context, text string, contextFiles []string) string {
 	ref := parseModelRef(text)
 	if ref == "" {
 		return ""
+	}
+	if pinned, ok := pinnedModelProvider(contextFiles, ref); ok {
+		if model, found := resolveModelRefInProvider(ctx, pinned, ref); found {
+			return fmt.Sprintf("[Model reference: #%s -> provider=%q, model=%q]", ref, model.Provider, model.ID)
+		}
+		return fmt.Sprintf("[Model reference: #%s could not be resolved for provider %q; call console.models() for valid model ids]", ref, pinned)
 	}
 	provider, model, found, ambiguous := resolveModelRef(ctx, ref)
 	if ambiguous {
