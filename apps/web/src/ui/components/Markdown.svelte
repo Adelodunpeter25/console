@@ -268,41 +268,4 @@
 		max-width: 100%;
 		border-radius: 8px;
 	}
-
-	.markdown :global(.hljs-comment),
-	.markdown :global(.hljs-quote) {
-		color: #6f7680;
-		font-style: italic;
-	}
-
-	.markdown :global(.hljs-keyword),
-	.markdown :global(.hljs-selector-tag),
-	.markdown :global(.hljs-literal),
-	.markdown :global(.hljs-built_in) {
-		color: #e2795b;
-	}
-
-	.markdown :global(.hljs-string),
-	.markdown :global(.hljs-regexp),
-	.markdown :global(.hljs-addition) {
-		color: #9ad0a0;
-	}
-
-	.markdown :global(.hljs-number),
-	.markdown :global(.hljs-symbol),
-	.markdown :global(.hljs-attr),
-	.markdown :global(.hljs-attribute) {
-		color: #e0b36a;
-	}
-
-	.markdown :global(.hljs-title),
-	.markdown :global(.hljs-function),
-	.markdown :global(.hljs-type),
-	.markdown :global(.hljs-class) {
-		color: #8fb4e8;
-	}
-
-	.markdown :global(.hljs-deletion) {
-		color: #e2726a;
-	}
 </style>

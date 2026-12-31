@@ -4,7 +4,6 @@ import { iconUrl } from "./icon-urls.ts";
 import { highlighter } from "./highlighter.ts";
 import { languageIconKey } from "./language-icons.ts";
 import { Marked } from "marked";
-import { markedHighlight } from "marked-highlight";
 import { closeHanging } from "$lib/shared/markdown/mend.ts";
 import { isWebUrl } from "$lib/shared/markdown/file-links.ts";
 
@@ -15,30 +14,17 @@ let streamingNow = false;
 
 const escape = (text: string) => text.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 
-const marked = new Marked(
-	markedHighlight({
-		emptyLangClass: "hljs",
-		langPrefix: "hljs language-",
-		highlight: (code, lang) => {
-			// A markdown fence keeps its raw text, so the preview can be rendered from it.
-			if (isMarkdownTag(lang)) return code;
-			const hljs = highlighter();
-			return hljs ? hljs.highlight(code, { language: hljs.getLanguage(lang) ? lang : "plaintext" }).value : escape(code);
-		},
-	}),
-	{ gfm: true },
-);
+const marked = new Marked({ gfm: true });
 
 marked.use({
 	renderer: {
 		// A fenced block gets the desktop's header: the language with its icon, and a button that copies the code.
 		// The page answers the button's clicks (see enhance-markdown), so this survives a re-render while streaming.
-		code({ text, lang, escaped }) {
+		code({ text, lang }) {
 			const tag = (lang ?? "").match(/\S*/)?.[0] ?? "";
 			const markdown = isMarkdownTag(tag);
-			const plain = (escaped ? text : escape(text)).replace(/\n$/, "");
-			const hljs = highlighter();
-			const body = markdown && hljs ? hljs.highlight(text.replace(/\n$/, ""), { language: "markdown" }).value : plain;
+			const code = text.replace(/\n$/, "");
+			const body = highlighter()?.highlight(code, tag) ?? escape(code);
 			const icon = tag ? languageIconKey(tag) : undefined;
 			const glyph = icon ? `<img class="code-lang-icon" src="${escape(fileIconUrl(icon, true))}" alt="" width="13" height="13">` : "";
 			const copy = iconUrl("copy");

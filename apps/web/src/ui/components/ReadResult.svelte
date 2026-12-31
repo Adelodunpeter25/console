@@ -1,24 +1,23 @@
 <script lang="ts">
-	import type { HLJSApi } from "highlight.js";
 	import DOMPurify from "dompurify";
 	import { parseReadFileOutput } from "$lib/shared/tool.ts";
-	import { highlighter, loadHighlighter } from "../utils/highlighter.ts";
+	import { highlighter, loadHighlighter, type Highlighter } from "../utils/highlighter.ts";
 
 	/** What a read call returned: line numbers down the side and the code highlighted, as the desktop shows it. */
 	let { raw, path }: { raw: string; path?: string } = $props();
 
 	const ext = $derived(path?.split(".").at(-1)?.toLowerCase() ?? "");
-	let hljs = $state.raw<HLJSApi | undefined>(highlighter());
+	let loaded = $state.raw<Highlighter | undefined>(highlighter());
 
 	$effect(() => {
-		if (!hljs) void loadHighlighter().then((loaded) => (hljs = loaded));
+		if (!loaded) void loadHighlighter().then((api) => (loaded = api));
 	});
 
-	const language = $derived(hljs?.getLanguage(ext) ? ext : undefined);
 	const parts = $derived(parseReadFileOutput(raw));
-	const html = $derived(
-		hljs && language ? DOMPurify.sanitize(hljs.highlight(parts.code, { language }).value) : undefined,
-	);
+	const html = $derived.by(() => {
+		const colored = loaded?.highlight(parts.code, ext);
+		return colored === undefined ? undefined : DOMPurify.sanitize(colored);
+	});
 </script>
 
 <div class="read">
