@@ -4,12 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/MoeForge/moego/json"
@@ -18,7 +16,6 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/loop"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/permissions"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/tools"
-	"github.com/Adelodunpeter25/console/apps/server-go/internal/box"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/browseruse"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/cua"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/github"
@@ -42,18 +39,7 @@ type remoteRunner struct {
 // RemoteRunner is what the account's other servers reach once this server lets
 // them in.
 func (s *Service) RemoteRunner() remote.Runner {
-	r := &remoteRunner{s: s, jobs: terminalsvc.NewBashJobManager(nil), hidden: consoleFolders()}
-	warn := sync.OnceFunc(func() {
-		slog.Warn("remote: commands from your other servers can read Console's own folders on this one, sign-ins included; 'console servers' says why")
-	})
-	r.jobs.Wrap = func(argv []string) []string {
-		argv, hid := box.Hide(argv, r.hidden)
-		if !hid {
-			warn()
-		}
-		return argv
-	}
-	return r
+	return &remoteRunner{s: s, jobs: terminalsvc.NewBashJobManager(nil), hidden: consoleFolders()}
 }
 
 // consoleFolders are the places Console and its desktop app keep sign-ins,
@@ -84,11 +70,11 @@ func consoleFolders() []string {
 }
 
 // RemoteFacts reports whether Plan mode commands and screen control work on
-// this server, and whether commands are kept out of Console's folders.
-func (s *Service) RemoteFacts() (sandbox, screen, protected bool) {
+// this server. Sign-ins are not hidden from remote commands; what reaches
+// the calling chat is scrubbed of their values instead (see Exec).
+func (s *Service) RemoteFacts() (sandbox, screen bool) {
 	_, err := s.cuaManager.Driver()
-	// Root can undo what hides the folders.
-	return tools.SandboxAvailable(), err == nil, box.CanHide() && os.Geteuid() != 0
+	return tools.SandboxAvailable(), err == nil
 }
 
 // tools returns the tool a call asks for. What Plan mode may use is decided by

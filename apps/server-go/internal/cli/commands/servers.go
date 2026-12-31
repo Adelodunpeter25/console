@@ -3,11 +3,8 @@ package commands
 
 import (
 	"fmt"
-	"os"
-	"runtime"
 	"slices"
 
-	"github.com/Adelodunpeter25/console/apps/server-go/internal/box"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/cli/daemon"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/egress"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/remote"
@@ -115,20 +112,11 @@ func serversSave(change func(*remote.Settings), done string) error {
 	return nil
 }
 
-// warnUnprotected says when commands from other servers can reach the sign-ins
-// Console keeps here.
+// warnUnprotected says plainly what allowing other servers means here:
+// their commands can read this server's folders, and the sign-in values
+// are scrubbed from what reaches them rather than the folders being hidden.
 func warnUnprotected() {
-	if box.CanHide() && os.Geteuid() != 0 {
-		return
-	}
-	why := "this system has no way to hide them"
-	switch {
-	case os.Geteuid() == 0:
-		why = "Console runs as root here"
-	case runtime.GOOS == "linux":
-		why = "that needs bubblewrap (bwrap), and a system that lets it create user namespaces"
-	}
-	fmt.Printf("Warning: commands from your other servers can read Console's own folders here, sign-ins included: %s.\n", why)
+	fmt.Println("Commands from your other servers can read Console's own folders here. Stored sign-in values are scrubbed from what they receive, but the folders themselves are not hidden.")
 }
 
 func serversStatus() error {

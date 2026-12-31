@@ -423,7 +423,7 @@ class OkHttpConsoleApi(
 
         fun flag(name: String) =
             (root[name] as? JsonPrimitive)?.booleanOrNull ?: throw ApiException("Unexpected reply from the server.")
-        return RemoteAccessStatus(allow = flag("allow"), protected = flag("protected"))
+        return RemoteAccessStatus(allow = flag("allow"))
     }
 
     private fun movePath(sessionId: String) = "/api/sessions/${enc(sessionId)}/move"

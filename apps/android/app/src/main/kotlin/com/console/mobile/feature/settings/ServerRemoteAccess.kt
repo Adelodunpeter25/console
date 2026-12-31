@@ -150,12 +150,7 @@ fun ServerRemoteAccess(
             ServerSettingRow(
                 "Let my other servers work here",
                 "They can run commands and use the logins saved on this server.",
-                warning =
-                    if (current.protected) {
-                        null
-                    } else {
-                        "This server can't hide its login files, so those commands can read and copy them."
-                    },
+                warning = "Commands from your other servers can read this server's folders. Stored sign-in values are scrubbed from what they receive, but the folders are not hidden.",
             ) {
                 ToggleSwitch(
                     checked = current.allow,

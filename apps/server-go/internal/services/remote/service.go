@@ -40,9 +40,8 @@ type Service struct {
 	Announce func()
 	// Runner runs tools here for other servers.
 	Runner Runner
-	// Facts reports whether Plan mode commands and screen control work here,
-	// and whether commands are kept out of Console's folders.
-	Facts func() (sandbox, screen, protected bool)
+	// Facts reports whether Plan mode commands and screen control work here.
+	Facts func() (sandbox, screen bool)
 	// ProjectKey names the project in dir, whose origin remote is remote.
 	ProjectKey func(remote, dir string) string
 	// ListProjects and AddProject reach this Console's projects.
@@ -189,10 +188,9 @@ type PeerStatus struct {
 
 // Status is what GET /api/remote-servers reports.
 type Status struct {
-	Allow     bool         `json:"allow"`
-	Protected bool         `json:"protected"`
-	Peers     []PeerStatus `json:"peers"`
-	Working   []Activity   `json:"working"`
+	Allow   bool         `json:"allow"`
+	Peers   []PeerStatus `json:"peers"`
+	Working []Activity   `json:"working"`
 }
 
 func (s *Service) Status(ctx context.Context) (Status, error) {
@@ -204,9 +202,6 @@ func (s *Service) Status(ctx context.Context) (Status, error) {
 		return Status{}, err
 	}
 	out := Status{Allow: settings.Allow, Peers: []PeerStatus{}, Working: s.Working()}
-	if s.Facts != nil {
-		_, _, out.Protected = s.Facts()
-	}
 	for _, p := range s.Peers() {
 		out.Peers = append(out.Peers, PeerStatus{ID: p.ID, Name: p.Name, Allows: p.RemoteWork, Excluded: slices.Contains(settings.Exclude, p.ID)})
 	}

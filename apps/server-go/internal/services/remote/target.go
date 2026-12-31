@@ -135,8 +135,6 @@ type hello struct {
 	// Sandbox reports that Plan mode chats can run commands here.
 	Sandbox bool `json:"sandbox"`
 	Screen  bool `json:"screen"`
-	// Protected reports that commands cannot reach Console's own folders.
-	Protected  bool   `json:"protected"`
 	HasProject bool   `json:"hasProject"`
 	ProjectDir string `json:"projectDir,omitempty"`
 }
@@ -324,7 +322,7 @@ func (s *Service) handle(ctx context.Context, peer cloudauth.Peer, req request, 
 func (s *Service) hello(peer cloudauth.Peer, ref projectRef) hello {
 	out := hello{OS: runtime.GOOS, Arch: runtime.GOARCH, Version: version.Commit()}
 	if s.Facts != nil {
-		out.Sandbox, out.Screen, out.Protected = s.Facts()
+		out.Sandbox, out.Screen = s.Facts()
 	}
 	if ref.Name != "" {
 		if dir, ok := s.findProject(peer.ID, ref); ok {

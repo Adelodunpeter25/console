@@ -87,8 +87,6 @@ data class EgressStatus(
 /** Whether the account's other servers may work on a server. */
 data class RemoteAccessStatus(
     val allow: Boolean,
-    /** Whether commands from other servers are kept out of its login files. */
-    val protected: Boolean,
 )
 
 /** A feature still being tried out, as its server describes it. */
