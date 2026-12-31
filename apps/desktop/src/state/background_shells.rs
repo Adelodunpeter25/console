@@ -9,7 +9,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use console_core::BackgroundWork;
+use console_core::{BackgroundWork, SubagentInfo};
 use gpui::Context;
 
 use super::ConsoleDesktopApp;
@@ -54,6 +54,34 @@ fn finish_shell_poll(session_id: &str, token: u64) {
     }
 }
 
+/// Finished work never starts again, so a "running" record that arrives after
+/// the finished one is only late.
+fn newest_record(known: &[BackgroundWork], work: BackgroundWork) -> BackgroundWork {
+    if work.status != "running" {
+        return work;
+    }
+    known
+        .iter()
+        .find(|k| k.id == work.id && k.status != "running")
+        .cloned()
+        .unwrap_or(work)
+}
+
+/// The row for a subagent this window did not see start.
+fn subagent_from_work(subagent_id: &str, work: &BackgroundWork) -> SubagentInfo {
+    let text = |key: &str| work.metadata.get(key).cloned().unwrap_or_default();
+    SubagentInfo {
+        subagent_id: subagent_id.to_string(),
+        parent_tool_call_id: work.parent_call_id.clone().unwrap_or_default(),
+        name: text("name"),
+        role: text("role"),
+        prompt: text("prompt"),
+        current_turn: 1,
+        status: "running".to_string(),
+        ..Default::default()
+    }
+}
+
 impl ConsoleDesktopApp {
     /// Fold one work record into the session's list (by id).
     pub(crate) fn upsert_background_work(
@@ -66,13 +94,14 @@ impl ConsoleDesktopApp {
             .session_background_work
             .entry(session_id.to_string())
             .or_insert_with(|| Rc::from([]));
+        let work = newest_record(entry, work);
         super::types::rc_slice_edit(entry, |list| {
             match list.iter_mut().find(|w| w.id == work.id) {
                 Some(existing) => *existing = work.clone(),
                 None => list.push(work.clone()),
             }
         });
-        self.settle_finished_subagents(session_id, std::slice::from_ref(&work));
+        self.sync_subagents(session_id, std::slice::from_ref(&work));
         let has_running = self
             .session_background_work
             .get(session_id)
@@ -85,46 +114,82 @@ impl ConsoleDesktopApp {
         cx.notify();
     }
 
-    /// A subagent that outlives its parent run emits its end event into a
-    /// stream that has already closed, so the work list is the reliable
-    /// signal that it finished.
-    fn settle_finished_subagents(&mut self, session_id: &str, work: &[BackgroundWork]) {
-        let Some(subagents) = self.session_subagents.get_mut(session_id) else {
-            return;
-        };
-        let finished: Vec<(&str, &BackgroundWork)> = work
+    /// Bring the subagent rows in line with the server's work records. The rows
+    /// are otherwise fed by the run stream, which closes with the parent's turn
+    /// and never carries what an earlier run started.
+    fn sync_subagents(&mut self, session_id: &str, work: &[BackgroundWork]) {
+        let records: Vec<(&str, &BackgroundWork)> = work
             .iter()
-            .filter(|w| w.kind == "subagent" && w.status != "running")
+            .filter(|w| w.kind == "subagent")
             .filter_map(|w| w.metadata.get("subagent_id").map(|id| (id.as_str(), w)))
             .collect();
-        let stale = |id: &str| {
-            subagents
-                .iter()
-                .any(|s| s.subagent_id == id && s.status == "running")
-        };
-        if !finished.iter().any(|(id, _)| stale(id)) {
+        let known: &[SubagentInfo] = self
+            .session_subagents
+            .get(session_id)
+            .map(|list| &list[..])
+            .unwrap_or_default();
+        let outdated = records.iter().any(|(id, w)| {
+            let row = known.iter().find(|s| s.subagent_id == *id);
+            if w.status == "running" {
+                row.is_none()
+            } else {
+                row.is_some_and(|s| s.status == "running")
+            }
+        });
+        if !outdated {
             return;
         }
-        super::types::rc_slice_edit(subagents, |list| {
-            for (id, w) in &finished {
-                if w.status == "completed" {
-                    list.retain(|s| s.subagent_id != *id);
-                } else if let Some(s) = list.iter_mut().find(|s| s.subagent_id == *id) {
-                    s.status = if w.status == "cancelled" {
-                        "aborted"
-                    } else {
-                        "error"
+        let rows = self
+            .session_subagents
+            .entry(session_id.to_string())
+            .or_insert_with(|| Rc::from([]));
+        super::types::rc_slice_edit(rows, |list| {
+            for (id, w) in &records {
+                let row = list.iter().position(|s| s.subagent_id == *id);
+                match (w.status.as_str(), row) {
+                    ("running", None) => list.push(subagent_from_work(id, w)),
+                    ("running", Some(_)) | (_, None) => {}
+                    ("completed", Some(at)) => {
+                        list.remove(at);
                     }
-                    .to_string();
-                    if w.summary.is_some() {
-                        s.summary = w.summary.clone();
-                    }
-                    if w.error.is_some() {
-                        s.error = w.error.clone();
+                    (status, Some(at)) => {
+                        let s = &mut list[at];
+                        s.status = if status == "cancelled" {
+                            "aborted"
+                        } else {
+                            "error"
+                        }
+                        .to_string();
+                        if w.summary.is_some() {
+                            s.summary = w.summary.clone();
+                        }
+                        if w.error.is_some() {
+                            s.error = w.error.clone();
+                        }
                     }
                 }
             }
         });
+    }
+
+    /// Drop the running rows the server no longer knows. Only a subagent the
+    /// parent waits for runs without a record, and it cannot outlive the turn.
+    fn drop_lost_subagents(&mut self, session_id: &str, work: &[BackgroundWork]) {
+        if self.is_session_running(session_id) {
+            return;
+        }
+        let Some(rows) = self.session_subagents.get_mut(session_id) else {
+            return;
+        };
+        let lost = |s: &SubagentInfo| {
+            s.status == "running"
+                && !work
+                    .iter()
+                    .any(|w| w.metadata.get("subagent_id") == Some(&s.subagent_id))
+        };
+        if rows.iter().any(lost) {
+            super::types::rc_slice_edit(rows, |list| list.retain(|s| !lost(s)));
+        }
     }
 
     /// The session's detached shells that are still running.
@@ -148,8 +213,18 @@ impl ConsoleDesktopApp {
         list: Vec<BackgroundWork>,
         cx: &mut Context<Self>,
     ) {
+        let known = self
+            .session_background_work
+            .get(&session_id)
+            .cloned()
+            .unwrap_or_else(|| Rc::from([]));
+        let list: Vec<BackgroundWork> = list
+            .into_iter()
+            .map(|work| newest_record(&known, work))
+            .collect();
         let has_running = list.iter().any(|w| w.is_running_shell());
-        self.settle_finished_subagents(&session_id, &list);
+        self.sync_subagents(&session_id, &list);
+        self.drop_lost_subagents(&session_id, &list);
         self.session_background_work
             .insert(session_id.clone(), Rc::from(list));
         if has_running {
@@ -160,8 +235,8 @@ impl ConsoleDesktopApp {
         cx.notify();
     }
 
-    /// Load the session's work list so a reopened chat shows shells that were
-    /// started before this window attached.
+    /// Load the session's work list so a reopened chat shows shells and
+    /// subagents that were started before this window attached.
     pub(crate) fn load_background_work(&mut self, session_id: String, cx: &mut Context<Self>) {
         let client = self.client_for_session(&session_id);
         cx.spawn(async move |entity, cx| {

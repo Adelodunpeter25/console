@@ -117,8 +117,15 @@ private fun upsertBackgroundWork(
     work: BackgroundWork,
 ): List<BackgroundWork> {
     val index = current.indexOfFirst { it.id == work.id }
-    return if (index >= 0) current.toMutableList().also { it[index] = work } else current + work
+    return if (index >= 0) current.toMutableList().also { it[index] = newestRecord(current, work) } else current + work
 }
+
+/** Finished work never starts again, so a "running" record that arrives after the finished one is only late. */
+internal fun newestRecord(
+    known: List<BackgroundWork>,
+    work: BackgroundWork,
+): BackgroundWork =
+    if (work.status != "running") work else known.firstOrNull { it.id == work.id && it.status != "running" } ?: work
 
 fun commitStreamingBuffer(session: ChatSessionState): ChatSessionState {
     if (session.streamingText.isEmpty() && session.streamingThinking.isEmpty()) {
@@ -473,6 +480,7 @@ fun applyChatEvent(
                         s.copy(
                             status = status,
                             summary = summary ?: s.summary,
+                            error = event.error?.message ?: s.error,
                             current_turn = total ?: s.current_turn,
                             updated_at = System.currentTimeMillis(),
                         )
