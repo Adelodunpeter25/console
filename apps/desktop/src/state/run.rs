@@ -701,7 +701,11 @@ impl ConsoleDesktopApp {
             .session_background_work
             .get(&run.session_id)
             .is_some_and(|list| list.iter().any(|work| work.status == "running"));
-        if work_running {
+        let subagent_running = self
+            .session_subagents
+            .get(&run.session_id)
+            .is_some_and(|list| list.iter().any(|s| s.status == "running"));
+        if work_running || subagent_running {
             self.load_background_work(run.session_id.clone(), cx);
         }
     }

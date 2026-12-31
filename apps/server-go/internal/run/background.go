@@ -83,11 +83,7 @@ func (s *Service) renderBackgroundWork(sessionID string, completed []background.
 			lines = append(lines, "Summary: "+item.Summary)
 		}
 		if item.Metadata["summary_truncated"] == "true" {
-			if item.Kind == background.KindSubagent {
-				lines = append(lines, "Summary truncated; open the subagent details panel for the full report.")
-			} else {
-				lines = append(lines, "Summary truncated; use the work's backend to read the full output.")
-			}
+			lines = append(lines, "Summary truncated; use the work's backend to read the full output.")
 		}
 		if item.Error != "" {
 			lines = append(lines, "Error: "+item.Error)

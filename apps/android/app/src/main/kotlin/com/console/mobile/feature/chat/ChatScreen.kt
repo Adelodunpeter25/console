@@ -284,8 +284,8 @@ fun ChatScreen(
         if (AppContainer.preferencesStore.showSavedCopies && AppContainer.sessionRepository.showSavedChat(sessionId)) sessionDetailLoaded = true
         val header =
             coroutineScope {
-                // Subagents only show live: a run still going replays its own.
-                AppContainer.chatRepository.clearSubagents(sessionId)
+                // The ones still running stay; the server's list settles them.
+                AppContainer.chatRepository.clearEndedSubagents(sessionId)
                 AppContainer.sessionRepository.loadBootstrap(sessionId) ?: run {
                     // Older server without the endpoint, or a failed fetch: the per-panel calls.
                     val detail = async { AppContainer.sessionRepository.loadDetail(sessionId) }
