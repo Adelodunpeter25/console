@@ -134,7 +134,7 @@ func sessionListItemToProto(h types.SessionHeader, active bool) *consolev1.Sessi
 		}
 	}
 	out.Box = sessionBoxToProto(h.Box)
-	out.Temporary, out.Pilot, out.PilotProjectIds = h.Temporary, h.Pilot, h.PilotProjectIDs
+	out.Pilot, out.PilotProjectIds = h.Pilot, h.PilotProjectIDs
 	// Clients group a session below the parent they are told of.
 	if !h.OtherProject {
 		out.ParentSessionId = h.ParentSessionID
@@ -203,7 +203,7 @@ func sessionHeaderToProto(h types.SessionHeader, active bool) *consolev1.Session
 		}
 	}
 	out.Box = sessionBoxToProto(h.Box)
-	out.Temporary, out.Pilot, out.PilotProjectIds = h.Temporary, h.Pilot, h.PilotProjectIDs
+	out.Pilot, out.PilotProjectIds = h.Pilot, h.PilotProjectIDs
 	// Clients group a session below the parent they are told of.
 	if !h.OtherProject {
 		out.ParentSessionId = h.ParentSessionID

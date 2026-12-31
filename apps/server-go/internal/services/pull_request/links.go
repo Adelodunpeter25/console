@@ -126,7 +126,7 @@ func (s *Service) linkedSessions(owner, repo string, number uint32) ([]*consolev
 		SELECT s.id, s.title, s.settled_at
 		FROM session_pull_requests p JOIN sessions s ON s.id = p.session_id
 		WHERE p.repo_owner = ? AND p.repo_name = ? AND p.number = ?
-		  AND p.source <> 'dismissed' AND s.deleted_at IS NULL AND s.temporary = 0
+		  AND p.source <> 'dismissed' AND s.deleted_at IS NULL
 		ORDER BY p.created_at DESC`, strings.ToLower(owner), strings.ToLower(repo), number)
 	if err != nil {
 		return nil, err

@@ -114,14 +114,6 @@ func (s *SessionService) Below(sessionID string) ([]string, error) {
 	return s.inner.Below(sessionID)
 }
 
-func (s *SessionService) SpentSessions() ([]session.SpentSession, error) {
-	return s.inner.SpentSessions()
-}
-
-func (s *SessionService) TemporaryChildren(parentID string) ([]string, error) {
-	return s.inner.TemporaryChildren(parentID)
-}
-
 func (s *SessionService) ReportQuietly(childID string) error {
 	return s.inner.ReportQuietly(childID)
 }

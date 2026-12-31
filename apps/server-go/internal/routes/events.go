@@ -21,7 +21,7 @@ import (
 
 // sessionHeaderJSON returns a chat's current header as GET
 // /api/sessions/:id/header encodes it, or "" when there is none.
-type sessionHeaderJSON func(sessionID string) (header string, hidden bool)
+type sessionHeaderJSON func(sessionID string) string
 
 func RegisterEventRoutes(app *fiber.App, authenticator authManager, crash *crashNotice, header sessionHeaderJSON) {
 	app.Get("/api/events", func(c fiber.Ctx) error {
@@ -158,11 +158,7 @@ func sendBusEvent(sse *sseStream, e events.Event, header sessionHeaderJSON) erro
 	// The header rides along so clients need no request per change. Read now
 	// rather than at publish time: a replayed event then carries current state.
 	if e.Entity == events.EntitySession && e.Op != events.OpDeleted && e.Data == "" {
-		data, hidden := header(e.ID)
-		if hidden {
-			return nil
-		}
-		e.Data = data
+		e.Data = header(e.ID)
 	}
 	msg := &consolev1.BusEvent{
 		Seq:     e.Seq,

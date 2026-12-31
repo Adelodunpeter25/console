@@ -42,7 +42,6 @@ type SessionHeader struct {
 	// OtherProject is set when the session is in none of its parent's projects. It
 	// is shown in its own project then, not below its parent.
 	OtherProject bool `json:"otherProject,omitempty"`
-	Temporary    bool `json:"temporary,omitempty"`
 	Pilot        bool `json:"pilot,omitempty"`
 	// PilotProjectIDs are the projects of a pilot, its own first.
 	PilotProjectIDs []string `json:"pilotProjectIds,omitempty"`
@@ -90,9 +89,6 @@ type CreateSessionOptions struct {
 	ParentSessionID *string `json:"-"`
 	// Pilot marks a project's pilot chat — never set by clients.
 	Pilot bool `json:"-"`
-	// Temporary marks a hidden session that is deleted once the one that started
-	// it has read its report — never set by clients.
-	Temporary bool `json:"-"`
 	// AutoSettleDays settles the session after that many days without activity; 0
 	// never does — never set by clients.
 	AutoSettleDays int `json:"-"`

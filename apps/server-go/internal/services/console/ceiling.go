@@ -47,7 +47,7 @@ func (r *Runtime) childCeiling(caller, child *types.SessionHeader) string {
 	if caller == nil || !caller.Pilot || !session.PilotEnabled() {
 		return r.ceiling
 	}
-	if child != nil && (child.Temporary || child.ParentSessionID == nil || *child.ParentSessionID != caller.ID) {
+	if child != nil && (child.ParentSessionID == nil || *child.ParentSessionID != caller.ID) {
 		return r.ceiling
 	}
 	return string(permissions.FullAccess)

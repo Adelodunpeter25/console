@@ -71,7 +71,6 @@ const retentionSweepInterval = time.Hour
 // a stop func for shutdown.
 func startDeletedChatSweep(runs *run.Service) func() {
 	sweep := func() {
-		runs.ClearTemporary()
 		if settled := runs.SettleOverdueSessions(); len(settled) > 0 {
 			slog.Info("settled chats after the time they were given", "count", len(settled))
 		}

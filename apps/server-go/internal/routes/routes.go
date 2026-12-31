@@ -241,19 +241,16 @@ func New(cfg Config) (*fiber.App, *run.Service, func()) {
 		}
 		return res.GetMcpApp()
 	})
-	RegisterEventRoutes(app, authManager, newCrashNotice(cfg.CrashedAt, cfg.Identity.Name), func(sessionID string) (string, bool) {
+	RegisterEventRoutes(app, authManager, newCrashNotice(cfg.CrashedAt, cfg.Identity.Name), func(sessionID string) string {
 		header, err := sessionService.Header(sessionID)
 		if err != nil || header == nil {
-			return "", false
-		}
-		if header.Temporary {
-			return "", true
+			return ""
 		}
 		raw, err := protoMarshal.Marshal(sessionHeaderToProto(*header, runSvc.IsActive(sessionID)))
 		if err != nil {
-			return "", false
+			return ""
 		}
-		return string(raw), false
+		return string(raw)
 	})
 	RegisterJobRoutes(app)
 	RegisterSessionRoutes(app, sessionService, runSvc)

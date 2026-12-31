@@ -67,7 +67,7 @@ func (s *Service) SetPilotProjects(sessionID string, projectIDs []string) error 
 // sessionID started are shown.
 func (s *Service) publishChildren(sessionID string) error {
 	rows, err := s.manager.Global().Query(
-		`SELECT id FROM sessions WHERE parent_session_id = ? AND temporary = 0 AND deleted_at IS NULL`, sessionID)
+		`SELECT id FROM sessions WHERE parent_session_id = ? AND deleted_at IS NULL`, sessionID)
 	if err != nil {
 		return err
 	}

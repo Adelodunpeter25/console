@@ -421,35 +421,9 @@ gdb "delete from sessions where id like 'filler%'"
 check "opening the project's pilot does not open it" "$(new_pilot '{}' | jq -r --arg m "$MULTI" '.data.id != $m')" true
 feature false >/dev/null
 
-echo "== pilot: temporary sessions and auto settle"
+echo "== pilot: auto settle"
 feature true >/dev/null
-temporaries() { gdb "select count(*) from sessions where temporary=1"; }
-BEFORE="$(sessions)"; REPORTS="$(sdb "$PILOT" "select count(*) from messages where role='user' and skeleton like '%Temporary session%'")"
-TEMP_BEFORE="$( { wc -l < "$FAKE_LOG" 2>/dev/null || echo 0; } | tr -d ' ' )"
-run_code "$PILOT" 'await console.session.create({prompt: "look around", temporary: true})'
-TEMP_INFO="$(tail -n +$((TEMP_BEFORE + 1)) "$FAKE_LOG" 2>/dev/null | python3 -c 'import json,re,sys
-for line in sys.stdin:
-    try: b=json.loads(line)["body"]
-    except Exception: continue
-    for m in b.get("messages") or []:
-        if m.get("role")!="tool": continue
-        c=m.get("content") or ""
-        if chr(34)+"temporary"+chr(34)+":true" in c:
-            pat=chr(34)+"id"+chr(34)+":"+chr(34)+"([^"+chr(34)+"]+)"+chr(34)+".*?"+chr(34)+"temporary"+chr(34)+":true,"+chr(34)+"title"+chr(34)+":"+chr(34)+"([^"+chr(34)+"]*)"+chr(34)
-            mm=re.search(pat, c, re.S)
-            if mm: print(mm.group(1).strip(chr(34))+" "+mm.group(2).strip(chr(34))); sys.exit()
-' 2>/dev/null)"
-TEMP="${TEMP_INFO%% *}"; TEMP_TITLE="${TEMP_INFO#* }"
-[[ -n "$TEMP" ]] && ok "a temporary session starts" || bad "no temporary session was started"
-check "named after its prompt" "${TEMP_TITLE:-$(gdb "select title from sessions where id='$TEMP'")}" "Look around"
-check "it is in no list" "$(sessions)" "$BEFORE"
-check "but among its starter's sessions" "$(get "/api/sessions/$PILOT/children" | jq -r --arg s "$TEMP" '.data[] | select(.session.id==$s) | .session.temporary')" ""
-for _ in $(seq 60); do [[ "$(temporaries)" == 0 ]] && break; sleep 0.5; done
-check "deleted once its report is read" "$(temporaries)" 0
-check "its report is in the starter's history" "$(sdb "$PILOT" "select count(*) from messages where role='user' and skeleton like '%Temporary session%'")" "$((REPORTS + 1))"
-check "its files are gone" "$([[ -n "$TEMP" ]] && find "$WORK/server" -name "$TEMP*" 2>/dev/null | wc -l | tr -d ' ' || echo 0)" 0
 BEFORE="$(gdb 'select count(*) from sessions')"
-run_code "$PILOT" 'await console.session.create({prompt: "hello", temporary: true, cwd: "/tmp"})'
 run_code "$PILOT" 'await console.session.create({prompt: "hello", auto_settle_days: 0})'
 check "options that make no sense create nothing" "$(gdb 'select count(*) from sessions')" "$BEFORE"
 

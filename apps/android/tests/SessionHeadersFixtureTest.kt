@@ -104,11 +104,9 @@ class SessionHeadersFixtureTest {
     fun decodesChildHeaderFixture() {
         val msg = headerAdapter.fromJson(fixture("header_child.json"))!!
         assertEquals("s0", msg.parent_session_id)
-        assertTrue(msg.temporary)
         assertTrue(msg.pilot)
         val row = moshi.adapter(SessionListItem::class.java).fromJson(fixture("header_child.json"))!!
         assertEquals("s0", row.parent_session_id)
-        assertTrue(row.temporary)
         assertTrue(row.pilot)
     }
 }

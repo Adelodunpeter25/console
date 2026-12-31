@@ -68,7 +68,7 @@ func (s *Service) OverdueSessions() ([]string, error) {
 	rows, err := s.manager.Global().Query(`
 		SELECT id FROM sessions
 		WHERE auto_settle_days IS NOT NULL AND settled_at IS NULL AND deleted_at IS NULL
-			AND pinned_at IS NULL AND moved_to IS NULL AND temporary = 0
+			AND pinned_at IS NULL AND moved_to IS NULL
 			AND MAX(updated_at, COALESCE(auto_settle_from, 0), COALESCE(snoozed_until, 0)) <= ? - auto_settle_days * 86400000
 			AND NOT EXISTS (
 				SELECT 1 FROM session_child_runs r

@@ -73,10 +73,10 @@ fn decodes_child_header_fixture() {
     let raw = fixture("header_child.json");
     let msg: SessionHeader = serde_json::from_str(raw.trim()).expect("decode child header");
     assert_eq!(msg.parent_session_id.as_deref(), Some("s0"));
-    assert!(msg.temporary && msg.pilot);
+    assert!(msg.pilot);
     let row: SessionListItem = serde_json::from_str(raw.trim()).expect("decode child row");
     assert_eq!(row.parent_session_id.as_deref(), Some("s0"));
-    assert!(row.temporary && row.pilot);
+    assert!(row.pilot);
 }
 
 #[test]

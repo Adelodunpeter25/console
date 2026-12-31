@@ -19,7 +19,6 @@ import (
 // (not auto-runs, not drops) any staged prompt. One hub spans the whole
 // chain so subscribers keep gap-free sequence numbers.
 func (s *Service) execute(ctx context.Context, sessionID, runID string, first Prompt, firstProvider loop.Provider, firstProviderID string, hub *Hub, done chan struct{}, pins *accountPins) {
-	defer s.clearTemporary()
 	defer close(done)
 	defer func() {
 		// Pre-write snapshots are only meaningful for the run that captured
@@ -61,12 +60,6 @@ func (s *Service) execute(ctx context.Context, sessionID, runID string, first Pr
 			}
 			s.mu.Unlock()
 			currentCtx = nextCtx
-			// Its starter ended it since nextTurn looked, which cancelled the turn
-			// before this one.
-			if s.endedForGood(sessionID) {
-				nextCancel(errRunAborted)
-				hasNext = false
-			}
 		}
 		if !hasNext {
 			s.endAsks(currentCtx, sessionID, hub, runErr, true)

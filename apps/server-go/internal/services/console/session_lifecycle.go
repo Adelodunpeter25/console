@@ -138,28 +138,18 @@ func (r *Runtime) sessionsCreate(ctx context.Context, args map[string]any) (*jsk
 			return nil, err
 		}
 	}
-	if callingHeader != nil && callingHeader.Temporary {
-		return nil, errors.New("no session was started: a temporary session cannot start one; say in your final reply what still needs a session")
-	}
 	if callingHeader != nil && session.PilotEnabled() {
 		if level >= maxLevel {
 			return nil, fmt.Errorf("no session was started: sessions can be three levels deep, and this one is already on the third; use spawnContext for a helper, or say what still needs a session")
 		}
 		parentID = &callingHeader.ID
 	}
-	temporary, err := optionalBool(args, "temporary", false)
-	if err != nil {
-		return nil, err
-	}
 	autoSettle, err := autoSettleDays(args)
 	if err != nil {
 		return nil, err
 	}
-	if (temporary || autoSettle > 0) && parentID == nil {
-		return nil, errors.New("temporary and auto_settle_days only work while the Pilot experiment is on")
-	}
-	if temporary {
-		return r.createTemporary(ctx, callingHeader, args)
+	if autoSettle > 0 && parentID == nil {
+		return nil, errors.New("auto_settle_days only works while the Pilot experiment is on")
 	}
 	if server, err := optionalString(args, "server"); err != nil {
 		return nil, err
@@ -355,12 +345,6 @@ func (r *Runtime) sessionsDelete(_ context.Context, args map[string]any) (*jsker
 	}
 	if r.deleted != nil {
 		r.deleted(id)
-	}
-	// Its temporary sessions go with it, once they have stopped.
-	if ids, err := r.sessions.TemporaryChildren(id); err == nil && r.abort != nil {
-		for _, child := range ids {
-			r.abort(child)
-		}
 	}
 	return &jskernel.Result{StructuredContent: json.RawMessage(`{"deleted":true}`)}, nil
 }

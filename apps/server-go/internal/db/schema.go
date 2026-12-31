@@ -49,7 +49,6 @@ func InitGlobalDB(db *sql.DB) error {
 			moved_from TEXT,
 			-- The session that started this one; NULL for a top-level chat.
 			parent_session_id TEXT,
-			temporary INTEGER NOT NULL DEFAULT 0,
 			pilot INTEGER NOT NULL DEFAULT 0,
 			-- Turns that reports started since the user's last message.
 			auto_wakes INTEGER NOT NULL DEFAULT 0,
@@ -349,7 +348,6 @@ func InitGlobalDB(db *sql.DB) error {
 		"last_activity_at INTEGER",
 		"last_read_at INTEGER",
 		"parent_session_id TEXT",
-		"temporary INTEGER NOT NULL DEFAULT 0",
 		"pilot INTEGER NOT NULL DEFAULT 0",
 		"auto_wakes INTEGER NOT NULL DEFAULT 0",
 		"auto_settle_days INTEGER",

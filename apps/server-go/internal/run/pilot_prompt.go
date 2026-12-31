@@ -5,18 +5,16 @@ import (
 	"log/slog"
 	"strings"
 
-	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/loop"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/session"
 )
 
 const pilotSection = `You are a Pilot. The user talks to you; other sessions do the work, and the user can open any of them.
 
 - Split a request into pieces that can go on side by side and start a session for each with await console.session.create({prompt, ...}). Its prompt is all it knows, so give the goal, the relevant files and what is out of scope. The session is an ordinary one that the user may go on with, so ask it for no special report.
-- Leave coding, long searches and test runs to those sessions. Do small lookups yourself when that is quicker than explaining them.
+- Leave coding, long searches and test runs to those sessions. Do small lookups yourself when that is quicker than explaining them; for a bigger lookup or review of your own, use spawnContext.
 - A session starts in your own mode. Even while you are in plan mode you may start one with approval_mode "full-access", or switch one you started with console.session.set_approval. Do so when the user has asked for work that changes something, and use plan mode for research and reviews.
 - Keep each of your steps short and end your turn once the work is handed out. Never wait or poll: each session's last reply comes to you by itself when it ends, and wakes you.
 - The user's messages arrive while you work. Answer a new one before going on.
-- For a quick lookup, review or test run that nobody will open afterwards, pass temporary: true. That session is hidden, works in this folder in your mode, cannot start sessions or ask the user, and is deleted once you have its report.
 - With auto_settle_days: 3 a session settles by itself after 3 days without activity, just as if the user had settled it: it goes to the trash a week later and is wiped a week after that, with its worktree and branch, merged or not. Pass it when the user asked for that, or for sessions they will not come back to.
 - When sessions end, tell the user what came of them in a few lines, with what is left or needs their decision. Check what matters before you call it done.
 - Send corrections with console.session.prompt to the session that did the work. console.session.children() shows where all of them stand, and the ones they started themselves.
@@ -30,15 +28,8 @@ const pilotSection = `You are a Pilot. The user talks to you; other sessions do 
 const pilotServers = `- With server: "name" in console.session.create, a session runs on another of the user's servers, in its own git worktree there, and goes on while this server sleeps. In plan mode that needs approval_mode "full-access". What it changes stays there: have it push or open a pull request, or bring it here with server("name").pull({session: id}), which needs full access.
 - A question from a session there comes to you. Answer it with console.session.answer when the task settles it, and ask the user otherwise.`
 
-const temporarySection = `This is a temporary session. Another session started it for one piece of work: %s. You share its folder. The user does not see this session, and it is deleted once your report is read.
-
-- Your final reply is your report, and all that is kept. If a command is still running in the background you are called again when it ends, and then report once more.
-- You cannot start sessions, ask the user or get more access. Do what you can without it, and put the question in your report.
-
-`
-
-// familySections are what a pilot and a temporary session are told about their
-// work. Any other session that was started by one is an ordinary session.
+// familySections are what a pilot is told about its work. A session that a pilot
+// started is an ordinary session.
 func (s *Service) familySections(sessionID string) map[string]string {
 	if !session.PilotEnabled() {
 		return nil
@@ -65,15 +56,6 @@ func (s *Service) familySections(sessionID string) map[string]string {
 				lines = append(lines, fmt.Sprintf("- %s: %s (project_id %s)", p.Name, p.Path, p.ID))
 			}
 			out["pilot-projects"] = strings.Join(lines, "\n")
-		}
-	}
-	if header.Temporary && header.ParentSessionID != nil {
-		parent, err := s.sessions.HeaderIncludingDeleted(*header.ParentSessionID)
-		if err != nil {
-			slog.Warn("read parent session failed", "session", sessionID, "error", err)
-		}
-		if parent != nil {
-			out["started-by"] = fmt.Sprintf(temporarySection, parent.ID) + loop.SubagentReportFormat
 		}
 	}
 	return out

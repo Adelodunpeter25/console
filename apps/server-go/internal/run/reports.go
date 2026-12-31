@@ -12,7 +12,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/loop"
-	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/background"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/session"
@@ -70,8 +69,6 @@ func (s *Service) endChildRun(ctx context.Context, sessionID, runID string, runE
 	switch {
 	case errors.Is(context.Cause(ctx), errRunWaiting):
 		state = session.ChildWaiting
-	case errors.Is(context.Cause(ctx), errRunCapped):
-		summary = fmt.Sprintf("PARTIAL (stopped after %d tool results):\n%s", loop.SubagentMaxTurns, lastAssistantExcerpt(s.sessions, sessionID))
 	case ctx.Err() != nil:
 		state = session.ChildStopped
 	case runErr != nil:
@@ -91,9 +88,6 @@ func (s *Service) endChildRun(ctx context.Context, sessionID, runID string, runE
 	}
 	if err := s.sessions.ClearQuestions(sessionID); err != nil {
 		slog.Warn("clear questions failed", "session", sessionID, "error", err)
-	}
-	if errors.Is(context.Cause(ctx), errStarterStopped) {
-		return ""
 	}
 	return parent
 }
@@ -179,12 +173,10 @@ func (s *Service) owedReports(sessionID string) reports {
 		}
 		return report.ChildID
 	}
-	readable := false
 	answers := 0
 	for i, report := range owed {
 		out.runIDs = append(out.runIDs, report.RunID)
 		last[key(report)] = i
-		readable = readable || !report.Temporary
 		if report.Pilot {
 			answers++
 		}
@@ -206,8 +198,6 @@ func (s *Service) owedReports(sessionID string) reports {
 		}
 		kind := "Session"
 		switch {
-		case report.Temporary:
-			kind = "Temporary session"
 		case report.Pilot:
 			kind = "Pilot"
 		}
@@ -228,9 +218,7 @@ func (s *Service) owedReports(sessionID string) reports {
 		}
 		b.WriteString("\n")
 	}
-	if readable {
-		b.WriteString("console.session.read({session_id}) has the full transcript of each that is not temporary.")
-	}
+	b.WriteString("console.session.read({session_id}) has the full transcript of each.")
 	out.text = strings.TrimSpace(b.String())
 	return out
 }
@@ -283,12 +271,6 @@ func (s *Service) reportsRead(sessionID string, runIDs []string) {
 	if err := s.sessions.ReportsDelivered(runIDs); err != nil {
 		slog.Warn("mark reports read failed", "session", sessionID, "error", err)
 		return
-	}
-	if len(runIDs) > 0 {
-		go func() {
-			defer crashreport.Recover()
-			s.clearTemporary()
-		}()
 	}
 }
 

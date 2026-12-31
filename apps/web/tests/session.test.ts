@@ -34,7 +34,6 @@ test("decodes a session that another one started", () => {
 	for (const schema of [SessionHeaderSchema, SessionListItemSchema]) {
 		expect(decode(schema, fixture("session/header_child.json"))).toMatchObject({
 			parentSessionId: "s0",
-			temporary: true,
 			pilot: true,
 		});
 	}

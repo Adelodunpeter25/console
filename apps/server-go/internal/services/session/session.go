@@ -146,9 +146,9 @@ func (s *Service) Create(opts types.CreateSessionOptions) (types.SessionHeader, 
 	if _, err := s.manager.Global().Exec(`
 		INSERT INTO sessions
 			(id, title, cwd, project_id, model_id, provider, message_count, status, approval_mode, thinking_level, created_at, updated_at,
-				worktree_path, worktree_branch, worktree_repo, box_path, box_source, box_name, parent_session_id, pilot, temporary, auto_settle_days)
+				worktree_path, worktree_branch, worktree_repo, box_path, box_source, box_name, parent_session_id, pilot, auto_settle_days)
 		VALUES (?, ?, ?, ?, ?, ?, 0, 'idle', ?, ?, ?, ?,
-			?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, 0))`,
+			?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, 0))`,
 		id, title, cwd, projectID, modelID, provider, approvalMode, opts.ThinkingLevel, now, now,
 		worktreeCol(opts.ResolvedWorktree, func(w *types.SessionWorktree) string { return w.Path }),
 		worktreeCol(opts.ResolvedWorktree, func(w *types.SessionWorktree) string { return w.Branch }),
@@ -156,7 +156,7 @@ func (s *Service) Create(opts types.CreateSessionOptions) (types.SessionHeader, 
 		boxCol(opts.ResolvedBox, func(b *types.SessionBox) string { return b.Path }),
 		boxCol(opts.ResolvedBox, func(b *types.SessionBox) string { return b.Source }),
 		boxCol(opts.ResolvedBox, func(b *types.SessionBox) string { return b.Name }),
-		opts.ParentSessionID, opts.Pilot, opts.Temporary, opts.AutoSettleDays,
+		opts.ParentSessionID, opts.Pilot, opts.AutoSettleDays,
 	); err != nil {
 		return types.SessionHeader{}, err
 	}
@@ -186,7 +186,6 @@ func (s *Service) Create(opts types.CreateSessionOptions) (types.SessionHeader, 
 		Worktree:        opts.ResolvedWorktree,
 		Box:             opts.ResolvedBox,
 		ParentSessionID: opts.ParentSessionID,
-		Temporary:       opts.Temporary,
 		Pilot:           opts.Pilot,
 	}, nil
 }
@@ -234,14 +233,14 @@ const pilotProjects = `CASE WHEN pilot = 1 THEN (
 const sessionColumns = `id, title, cwd, project_id, model_id, provider, approval_mode,
 	thinking_level, pinned_at, settled_at, snoozed_until, created_at, updated_at, message_count, status, deleted_at,
 	worktree_path, worktree_branch, worktree_repo, box_path, box_source, box_name, last_activity_at, last_read_at,
-	parent_session_id, ` + otherProject + `, temporary, pilot, ` + pilotProjects
+	parent_session_id, ` + otherProject + `, pilot, ` + pilotProjects
 
 // sessionListColumns is the subset the sidebar list and its unread derivation
 // need. Header reads use sessionColumns, which also carries model settings.
 const sessionListColumns = `id, title, cwd, project_id, pinned_at, settled_at, snoozed_until,
 	last_activity_at, last_read_at, created_at, updated_at, message_count, status, deleted_at,
 	worktree_path, worktree_branch, worktree_repo, box_path, box_source, box_name, provider,
-	parent_session_id, ` + otherProject + `, temporary, pilot, ` + pilotProjects
+	parent_session_id, ` + otherProject + `, pilot, ` + pilotProjects
 
 const sessionListOrder = `ORDER BY pinned_at IS NULL, pinned_at DESC, updated_at DESC`
 
@@ -286,12 +285,12 @@ func (s *Service) familyPage(f ListFilter, limit int) (ids []string, more bool, 
 	rows, err := s.manager.Global().Query(`
 		WITH RECURSIVE family(id, root, updated_at, pinned_at, pilot, matches) AS (
 			SELECT id, id, updated_at, pinned_at, pilot, `+matches+` FROM sessions
-			WHERE temporary = 0 AND deleted_at IS NULL AND NOT EXISTS (
-				SELECT 1 FROM sessions p WHERE p.id = sessions.parent_session_id AND p.temporary = 0 AND p.deleted_at IS NULL)
+			WHERE deleted_at IS NULL AND NOT EXISTS (
+				SELECT 1 FROM sessions p WHERE p.id = sessions.parent_session_id AND p.deleted_at IS NULL)
 			UNION ALL
 			SELECT c.id, f.root, c.updated_at, c.pinned_at, c.pilot, `+matches+`
 			FROM family f JOIN sessions c ON c.parent_session_id = f.id
-			WHERE c.temporary = 0 AND c.deleted_at IS NULL
+			WHERE c.deleted_at IS NULL
 		), ranked AS (
 			SELECT json_group_array(id) AS ids, MAX(pilot) AS pilot, ROW_NUMBER() OVER (
 				PARTITION BY MAX(pilot)
@@ -324,9 +323,9 @@ func (s *Service) familyPage(f ListFilter, limit int) (ids []string, more bool, 
 }
 
 // listSessions lists the matching sessions in the given order; a negative limit
-// means all of them. Temporary ones are never among them.
+// means all of them.
 func (s *Service) listSessions(f ListFilter, order string, limit int) ([]types.SessionHeader, error) {
-	whereClauses := []string{"temporary = 0"}
+	whereClauses := []string{"1=1"}
 	var args []any
 
 	switch {
@@ -409,7 +408,7 @@ func scanSessionRows(rows *sql.Rows) ([]types.SessionHeader, error) {
 		if err := rows.Scan(&h.ID, &h.Title, &h.Cwd, &projectID, &h.ModelID, &h.Provider,
 			&h.ApprovalMode, &thinkingLevel, &pinnedAt, &settledAt, &snoozedUntil, &h.CreatedAt, &h.UpdatedAt, &h.MessageCount, &h.Status, &deletedAt,
 			&wtPath, &wtBranch, &wtRepo, &bxPath, &bxSource, &bxName, &lastActivityAt, &lastReadAt,
-			&parentID, &h.OtherProject, &h.Temporary, &h.Pilot, &projectList); err != nil {
+			&parentID, &h.OtherProject, &h.Pilot, &projectList); err != nil {
 			return nil, err
 		}
 		if thinkingLevel.Valid && thinkingLevel.String != "" {
@@ -435,7 +434,7 @@ func scanSessionListRows(rows *sql.Rows) ([]types.SessionHeader, error) {
 		if err := rows.Scan(&h.ID, &h.Title, &h.Cwd, &projectID, &pinnedAt, &settledAt, &snoozedUntil,
 			&lastActivityAt, &lastReadAt, &h.CreatedAt, &h.UpdatedAt, &h.MessageCount, &h.Status, &deletedAt,
 			&wtPath, &wtBranch, &wtRepo, &bxPath, &bxSource, &bxName, &h.Provider,
-			&parentID, &h.OtherProject, &h.Temporary, &h.Pilot, &projectList); err != nil {
+			&parentID, &h.OtherProject, &h.Pilot, &projectList); err != nil {
 			return nil, err
 		}
 		fillSessionHeader(&h, projectID, parentID, pinnedAt, settledAt, snoozedUntil, deletedAt, lastActivityAt, lastReadAt, wtPath, wtBranch, wtRepo, bxPath, bxSource, bxName)

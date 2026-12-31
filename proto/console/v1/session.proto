@@ -76,13 +76,11 @@ message SessionHeader {
   // The session that started this one, to show it below. Unset = top level, which
   // includes one that a session in another project started.
   optional string parent_session_id = 28;
-  // Deleted as soon as its report has reached its parent.
-  bool temporary = 29;
   // A project's pilot chat.
-  bool pilot = 30;
+  bool pilot = 29;
   // A pilot's projects, its own folder's first. A pilot with several is shown in
   // no single project, with the sessions it started in any of them below it.
-  repeated string pilot_project_ids = 31;
+  repeated string pilot_project_ids = 30;
 }
 
 // Lightweight row returned by GET /api/sessions. The detail/bootstrap
@@ -115,9 +113,8 @@ message SessionListItem {
   optional int64 snoozed_until = 21;
   // See the same fields of SessionHeader.
   optional string parent_session_id = 23;
-  bool temporary = 24;
-  bool pilot = 25;
-  repeated string pilot_project_ids = 26;
+  bool pilot = 24;
+  repeated string pilot_project_ids = 25;
 }
 
 message SessionDeleteResponse {

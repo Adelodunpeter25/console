@@ -37,7 +37,7 @@ const MaxAutoWakes = 50
 // ChildReport is an ended child run its parent has not read.
 type ChildReport struct {
 	RunID, ChildID, Title, State, Summary string
-	Temporary, Pilot                      bool
+	Pilot                                 bool
 	// Project is the name of the child's project when that is not the parent's.
 	Project string
 }
@@ -95,6 +95,15 @@ func (s *Service) ChildRunParent(runID string) (string, error) {
 		return "", nil
 	}
 	return parent, err
+}
+
+// ReportQuietly leaves what the child still has to report for the parent's next
+// turn instead of waking it.
+func (s *Service) ReportQuietly(childID string) error {
+	_, err := s.manager.Global().Exec(
+		`UPDATE session_child_runs SET started_by = ? WHERE child_session_id = ? AND delivered_at IS NULL`,
+		StartedByUser, childID)
+	return err
 }
 
 // ReportChildRun makes a run the user started wake the parent after all, because
@@ -170,7 +179,7 @@ func (s *Service) childRuns(where string, args ...any) ([]ChildRun, error) {
 // OwedReports lists what a parent has not read yet, oldest first.
 func (s *Service) OwedReports(parentID string) ([]ChildReport, error) {
 	rows, err := s.manager.Global().Query(`
-		SELECT r.run_id, r.child_session_id, COALESCE(c.title, ''), r.state, COALESCE(r.summary, ''), COALESCE(c.temporary, 0), COALESCE(c.pilot, 0),
+		SELECT r.run_id, r.child_session_id, COALESCE(c.title, ''), r.state, COALESCE(r.summary, ''), COALESCE(c.pilot, 0),
 			CASE WHEN c.project_id IS NOT p.project_id THEN COALESCE(o.name, '') ELSE '' END
 		FROM session_child_runs r LEFT JOIN sessions c ON c.id = r.child_session_id
 			LEFT JOIN sessions p ON p.id = r.parent_session_id LEFT JOIN projects o ON o.id = c.project_id
@@ -183,7 +192,7 @@ func (s *Service) OwedReports(parentID string) ([]ChildReport, error) {
 	var out []ChildReport
 	for rows.Next() {
 		var report ChildReport
-		if err := rows.Scan(&report.RunID, &report.ChildID, &report.Title, &report.State, &report.Summary, &report.Temporary, &report.Pilot, &report.Project); err != nil {
+		if err := rows.Scan(&report.RunID, &report.ChildID, &report.Title, &report.State, &report.Summary, &report.Pilot, &report.Project); err != nil {
 			return nil, err
 		}
 		out = append(out, report)

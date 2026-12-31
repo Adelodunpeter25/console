@@ -185,11 +185,6 @@ type Service struct {
 	// lastStopped marks the chats whose last run was stopped: the reports they
 	// have not read wait for the next turn.
 	lastStopped sync.Map
-	// temporaryRuns holds, by temporary session, what its last run closes at its
-	// very end.
-	temporaryRuns sync.Map
-	// endedTemporary holds the temporary sessions that nothing may wake again.
-	endedTemporary sync.Map
 	// away tracks the reports from sessions on other servers.
 	away awayReports
 	// Lookup resolves a provider id to a backend (overridable in tests).
@@ -545,11 +540,6 @@ func (s *Service) StartRun(sessionID string, dto Prompt) (*Hub, error) {
 	if (dto.Source != "" || dto.Synthetic) && s.needsAnswer(sessionID) {
 		return nil, ErrActive
 	}
-	if !dto.Synthetic {
-		s.endedTemporary.Delete(sessionID)
-	} else if s.endedForGood(sessionID) {
-		return nil, ErrActive
-	}
 	// The send itself is the un-settle: it happens before the run starts, so
 	// the event stream that follows already reflects the chat as active.
 	s.unsettleOnSend(sessionID)
@@ -577,24 +567,12 @@ func (s *Service) StartRun(sessionID string, dto Prompt) (*Hub, error) {
 		cancel(errRunAborted)
 		return nil, ErrActive
 	}
-	// Listed before these are looked at again: a move, or the end of a temporary
-	// session, that begins meanwhile either finds this run or is found here.
+	// Listed before the lock is looked at again: a move that begins meanwhile
+	// either finds this run or is found here.
 	pins := &accountPins{}
-	if header.Temporary && header.ParentSessionID != nil {
-		// It works for the run that started it, so on that run's accounts.
-		if starter := s.active[*header.ParentSessionID]; starter != nil && starter.pins != nil {
-			pins = starter.pins
-		}
-	}
-	if header.Temporary {
-		s.temporaryRuns.Store(sessionID, done)
-	}
 	s.active[sessionID] = &activeRun{runID: runID, hub: hub, cancel: cancel, done: done, pins: pins}
 	s.mu.Unlock()
 	err = s.moveLock(sessionID)
-	if err == nil && s.endedForGood(sessionID) {
-		err = ErrActive
-	}
 	if err != nil {
 		s.mu.Lock()
 		delete(s.active, sessionID)
@@ -652,8 +630,7 @@ func (s *Service) abortRun(sessionID string, cause error) bool {
 	return true
 }
 
-// stopDetached ends the shells, background/promoted subagents and temporary
-// sessions of a session.
+// stopDetached ends the shells and background/promoted subagents of a session.
 // They outlive the run that started them, so this is needed even when no run is
 // active.
 func (s *Service) stopDetached(sessionID string) {
@@ -671,7 +648,6 @@ func (s *Service) stopDetached(sessionID string) {
 	if s.remote != nil {
 		s.remote.StopChat(sessionID)
 	}
-	s.stopTemporary(sessionID)
 }
 
 // AbortAll cancels every active run (server shutdown). It signals cancellation
