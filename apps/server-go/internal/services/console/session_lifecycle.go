@@ -269,7 +269,8 @@ func (r *Runtime) sessionsCreate(ctx context.Context, args map[string]any) (*jsk
 		return nil, err
 	}
 	if boxRequested || launchWorktree {
-		launch := services.LaunchPrompt{Text: prompt, ModelID: model, Provider: provider, ApprovalMode: approval, Thinking: thinking}
+		launch := services.LaunchPrompt{Text: prompt, ModelID: model, Provider: provider, ApprovalMode: approval, Thinking: thinking, SenderSessionID: r.sessionID}
+		launch.Source, launch.SourceProvider = r.callerIdentity()
 		started := prompt != ""
 		if started && parentID != nil {
 			launch.Source, launch.SourceProvider = r.callerIdentity()

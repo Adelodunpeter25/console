@@ -428,9 +428,11 @@ func WireFrame(e loop.Event) (string, any, bool) {
 		}, false
 	case loop.EventBackgroundContinue:
 		work, _ := e.Message.([]backgroundsvc.Work)
-		return "backgroundWorkContinue", map[string]any{
-			"type": "backgroundWorkContinue", "message": e.Text, "work": work,
-		}, false
+		frame := map[string]any{"type": "backgroundWorkContinue", "message": e.Text, "work": work}
+		if len(e.Reports) > 0 {
+			frame["reports"] = e.Reports
+		}
+		return "backgroundWorkContinue", frame, false
 	case loop.EventCompaction:
 		return "compaction", map[string]any{
 			"type":                 "compaction",

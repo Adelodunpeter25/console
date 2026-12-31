@@ -126,8 +126,10 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 		}
 	}
 	var wakeLabel string
+	var wakeReports []loop.WakeReport
 	if dto.Synthetic {
 		wakeLabel = woken.label
+		wakeReports = woken.reports
 	}
 	attachments, err := normalizePromptAttachments(dto.Attachments)
 	if err != nil {
@@ -148,6 +150,7 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 		SourceServerID:  s.senderServer(sessionID, dto),
 		ApprovalMode:    string(mode),
 		WakeLabel:       wakeLabel,
+		Reports:         wakeReports,
 	}
 	for _, a := range attachments {
 		user.Attachments = append(user.Attachments, loop.ImageAttachment{Data: a.Data, MimeType: a.MimeType})
@@ -577,7 +580,7 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 				hub.Broadcast(*end)
 			}
 		}
-		hub.Broadcast(loop.Event{Kind: loop.EventBackgroundContinue, Text: woken.label, Message: woken.work})
+		hub.Broadcast(loop.Event{Kind: loop.EventBackgroundContinue, Text: woken.label, Message: woken.work, Reports: woken.reports})
 		hub.Broadcast(loop.Event{Kind: loop.EventTurnStart})
 		s.notifyResumed(sessionID, woken.label)
 	} else {

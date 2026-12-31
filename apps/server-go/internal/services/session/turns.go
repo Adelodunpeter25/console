@@ -312,6 +312,7 @@ func AssembleTurns(rows []RowMessage, active bool) []*consolev1.TranscriptTurn {
 					label = defaultWakeLabel
 				}
 				cur.WakeLabel = &label
+				cur.WakeReports = u.GetReports()
 			} else {
 				resolveUserDisplay(m)
 				cur.UserMessage = m

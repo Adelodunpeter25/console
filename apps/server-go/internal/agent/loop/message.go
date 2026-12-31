@@ -82,6 +82,13 @@ type ToolCallPart struct {
 	Call tools.ToolCall `json:"call"`
 }
 
+// WakeReport is a session that ended, as a report wake lists it.
+type WakeReport struct {
+	SessionID string `json:"sessionId"`
+	Title     string `json:"title"`
+	State     string `json:"state"`
+}
+
 type UserMessage struct {
 	Role         MessageRole               `json:"role"`
 	Content      string                    `json:"content"`
@@ -102,6 +109,8 @@ type UserMessage struct {
 	// that one is on when it is not this one. Display only.
 	SourceSessionID string `json:"sourceSessionId,omitempty"`
 	SourceServerID  string `json:"sourceServerId,omitempty"`
+	// Reports are the sessions a report wake is about. Display only.
+	Reports []WakeReport `json:"reports,omitempty"`
 	// ApprovalMode is the mode the turn ran under, kept for display only.
 	ApprovalMode string `json:"approvalMode,omitempty"`
 	// WakeLabel is the human label for a synthetic wake turn.

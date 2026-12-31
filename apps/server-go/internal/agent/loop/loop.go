@@ -156,6 +156,8 @@ type Event struct {
 	// Drained marks an EventQueueUpdated with no Queued as "the staged prompt
 	// just started running", as opposed to it being cleared.
 	Drained bool `json:"drained,omitempty"`
+	// Reports are the sessions a report wake is about, on EventBackgroundContinue.
+	Reports []WakeReport `json:"-"`
 	// QueuedAll is the whole queue (next-to-run first) on EventQueueUpdated.
 	QueuedAll []types.QueuedPrompt `json:"queuedPrompts,omitempty"`
 	Title     string               `json:"title,omitempty"`

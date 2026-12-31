@@ -173,6 +173,7 @@ func (s *Service) wakesSpent(sessionID string) bool {
 // wake is what a synthetic turn delivers.
 type wake struct {
 	text, label string
+	reports     []loop.WakeReport
 	work        []background.Work
 	// saved runs once the turn's message is stored.
 	saved func()
@@ -213,6 +214,7 @@ func (s *Service) wakeContext(sessionID string) *wake {
 		parts = append(parts, intro+"\n\n"+s.renderBackgroundWork(sessionID, items))
 		out.label = wakeMessage(items)
 	}
+	out.reports = owed.listed
 	if len(owed.runIDs) > 0 {
 		parts = append(parts, owed.intro+" Review the reports and continue the task.\n\n"+owed.text)
 		if out.label == "" {

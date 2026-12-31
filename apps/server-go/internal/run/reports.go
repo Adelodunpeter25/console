@@ -156,6 +156,7 @@ type reports struct {
 	// text is what they say, intro what they are, and label the same for the user.
 	text, intro, label string
 	runIDs             []string
+	listed             []loop.WakeReport
 }
 
 func (s *Service) owedReports(sessionID string) reports {
@@ -202,6 +203,9 @@ func (s *Service) owedReports(sessionID string) reports {
 		switch {
 		case report.Pilot:
 			kind = "Pilot"
+		}
+		if !session.IsAsk(report.RunID) {
+			out.listed = append(out.listed, loop.WakeReport{SessionID: report.ChildID, Title: report.Title, State: report.State})
 		}
 		where := report.ChildID
 		if report.Project != "" {
@@ -262,7 +266,7 @@ func (s *Service) readReports(sessionID, mode string) (*loop.UserMessage, string
 		return nil, ""
 	}
 	message := loop.UserMessage{
-		Role: loop.RoleUser, Synthetic: true, ApprovalMode: mode, WakeLabel: owed.label,
+		Role: loop.RoleUser, Synthetic: true, ApprovalMode: mode, WakeLabel: owed.label, Reports: owed.listed,
 		Content: owed.intro + " This is an automatic report, not a message from the user.\n\n" + owed.text,
 	}
 	record := userMessageRecord(message)
@@ -293,7 +297,7 @@ func (s *Service) joinReports(ctx context.Context, sessionID, mode string, turns
 	}
 	turns.wake(id)
 	s.snapshots.drop(sessionID)
-	push(loop.Event{Kind: loop.EventBackgroundContinue, Text: message.WakeLabel, Message: []background.Work{}})
+	push(loop.Event{Kind: loop.EventBackgroundContinue, Text: message.WakeLabel, Message: []background.Work{}, Reports: message.Reports})
 	push(loop.Event{Kind: loop.EventTurnStart})
 	return []loop.UserMessage{*message}
 }

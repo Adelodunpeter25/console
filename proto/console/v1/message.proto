@@ -98,6 +98,16 @@ message AgentUserMessage {
   optional string source_session_id = 13;
   // The server source_session_id is on. Absent when it is this one.
   optional string source_server_id = 14;
+  // The sessions a pilot's report wake is about, so clients can list them.
+  repeated WakeReport reports = 15;
+}
+
+// A session that ended, as a wake turn lists it.
+message WakeReport {
+  string session_id = 1;
+  string title = 2;
+  // finished | failed | stopped | interrupted
+  string state = 3;
 }
 
 message TextPart {
@@ -294,4 +304,5 @@ message TranscriptTurn {
   optional string wake_label = 4;
   optional RunActivity run = 5;
   repeated AgentMessage responses = 6;
+  repeated WakeReport wake_reports = 7;
 }
