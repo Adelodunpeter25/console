@@ -221,18 +221,4 @@ func RegisterPilotRoutes(app *fiber.App, projects *projectssvc.ProjectService, s
 		}
 		return c.JSON(fiber.Map{"success": true, "data": out})
 	}))
-
-	// POST /api/sessions/:id/stop-all — stop this session and every session below
-	// it. None of them starts again until someone writes there.
-	app.Post("/api/sessions/:id/stop-all", pilotOnly(func(c fiber.Ctx) error {
-		id := c.Params("id")
-		stopped, err := runs.StopAll(id)
-		if errors.Is(err, run.ErrNoSession) {
-			return sessionError(c, fiber.StatusNotFound, "Session not found.")
-		}
-		if err != nil {
-			return sessionError(c, fiber.StatusInternalServerError, err.Error())
-		}
-		return c.JSON(fiber.Map{"success": true, "data": fiber.Map{"sessionId": id, "stopped": stopped}})
-	}))
 }

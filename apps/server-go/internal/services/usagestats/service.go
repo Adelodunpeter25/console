@@ -174,8 +174,9 @@ func (s *Service) Summary(days, offsetMinutes int) (Summary, error) {
 
 	// Sessions are grouped apart: there can be thousands, and only the ten
 	// largest are shown.
+	// The + keeps SQLite on the index of the dates, not on that of the sessions.
 	rows, err = s.manager.Global().Query(`
-		SELECT session_id, `+sums+` FROM usage_runs WHERE created_at >= ? GROUP BY 1
+		SELECT session_id, `+sums+` FROM usage_runs WHERE created_at >= ? GROUP BY +session_id
 		ORDER BY SUM(input) + SUM(cache_read) + SUM(cache_write) DESC, 1 LIMIT 10`, from)
 	if err != nil {
 		return sum, err

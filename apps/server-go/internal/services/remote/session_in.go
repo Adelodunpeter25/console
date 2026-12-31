@@ -149,8 +149,6 @@ type sessionAsk struct {
 	// ID is a prompt, and IDs are the prompts to stop.
 	ID  string   `json:"id,omitempty"`
 	IDs []string `json:"ids,omitempty"`
-	// All stops the sessions that this one started too.
-	All bool `json:"all,omitempty"`
 	// Seen are the open questions the caller knows of.
 	Seen   []string       `json:"seen,omitempty"`
 	Prompt *SessionPrompt `json:"prompt,omitempty"`
@@ -469,7 +467,7 @@ func (s *Service) handleSession(ctx context.Context, peer cloudauth.Peer, op str
 		}
 		return nil, s.promptHosted(h, *in.Prompt)
 	case "sessionStop":
-		return nil, s.Sessions.Stop(in.Chat, in.IDs, in.All)
+		return nil, s.Sessions.Stop(in.Chat, in.IDs, false)
 	case "sessionAnswer":
 		if in.Answer == nil {
 			return nil, refusedf("the request could not be read")

@@ -63,14 +63,17 @@ func (s *Service) stopTemporary(sessionID string) {
 	}
 }
 
-// endForGood ends a temporary session and holds it, so that nothing it left in
-// the background wakes it again.
+// endForGood ends a temporary session. Nothing it left in the background wakes it
+// again.
 func (s *Service) endForGood(sessionID string, cause error) {
-	if _, err := s.sessions.HoldFamily(sessionID); err != nil {
-		slog.Warn("hold temporary session failed", "session", sessionID, "error", err)
-	}
+	s.endedTemporary.Store(sessionID, struct{}{})
 	s.abortRun(sessionID, cause)
 	s.stopDetached(sessionID)
+}
+
+func (s *Service) endedForGood(sessionID string) bool {
+	_, ended := s.endedTemporary.Load(sessionID)
+	return ended
 }
 
 // resultsLeft is how many tool results a temporary session may still get.
@@ -116,6 +119,7 @@ func (s *Service) clearTemporary() {
 			s.NotifySessionDeleted(old.ID)
 			s.ForgetRemote(old.ID)
 			s.temporaryRuns.Delete(old.ID)
+			s.endedTemporary.Delete(old.ID)
 		}
 	}
 }
@@ -141,5 +145,5 @@ func (s *Service) leftRunning(sessionID string) bool {
 		return false
 	}
 	return slices.ContainsFunc(work.List(sessionID), func(item background.Work) bool { return item.Status == background.StatusRunning }) ||
-		work.HasUndelivered(sessionID) && !s.held(sessionID)
+		work.HasUndelivered(sessionID) && !s.endedForGood(sessionID)
 }

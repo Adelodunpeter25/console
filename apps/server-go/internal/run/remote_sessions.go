@@ -195,12 +195,17 @@ func (s *Service) goesOn(chat string, asking bool) bool {
 	return false
 }
 
+// AwaySessions lists the sessions that these started on other servers.
+func (s *Service) AwaySessions(sessionIDs ...string) []remote.AwayChild {
+	if s.remote == nil {
+		return nil
+	}
+	return s.remote.AwaySessions(sessionIDs...)
+}
+
 // goesOnWithChildren reports whether a session that this one started will wake it
 // with a report.
 func (s *Service) goesOnWithChildren(chat string, asking bool) bool {
-	if s.held(chat) {
-		return false
-	}
 	below, err := s.sessions.HasOpenChildren(chat, asking)
 	if err != nil {
 		slog.Warn("read child runs failed", "session", chat, "error", err)
@@ -312,11 +317,10 @@ func (r remoteSessions) Stop(chat string, prompts []string, all bool) error {
 			}
 		}
 		if r.s.answersTo(chat, prompts) {
-			if all && session.PilotEnabled() {
-				_, err := r.s.StopAll(chat)
-				return err
-			}
 			r.s.Abort(chat)
+			if all && session.PilotEnabled() {
+				r.s.stopBelow(chat)
+			}
 			return nil
 		}
 		// A prompt that has just left the queue is seen in a moment.
@@ -324,6 +328,43 @@ func (r remoteSessions) Stop(chat string, prompts []string, all bool) error {
 			return nil
 		}
 		time.Sleep(200 * time.Millisecond)
+	}
+}
+
+// stopBelow ends every session below chat, those on other servers included. None
+// of them wakes the one above it, or that would go on.
+func (s *Service) stopBelow(chat string) {
+	ids, err := s.sessions.Below(chat)
+	if err != nil {
+		slog.Warn("read sessions below failed", "session", chat, "error", err)
+	}
+	for _, id := range ids {
+		if err := s.sessions.ReportQuietly(id); err != nil {
+			slog.Warn("quiet report failed", "session", id, "error", err)
+		}
+	}
+	for _, id := range ids {
+		queue, err := s.sessions.ListQueuedPrompts(id)
+		if err != nil {
+			slog.Warn("read queue failed", "session", id, "error", err)
+		}
+		for _, qp := range queue {
+			if qp.Source == "" {
+				continue
+			}
+			if _, err := s.RemoveQueuedPrompt(id, qp.ID); err != nil {
+				slog.Warn("remove queued prompt failed", "session", id, "error", err)
+			}
+		}
+		s.Abort(id)
+	}
+	for _, away := range s.AwaySessions(append(ids, chat)...) {
+		if away.State != "running" && away.State != "waiting" {
+			continue
+		}
+		if _, err := s.remote.StopSession(context.Background(), away.ID); err != nil {
+			slog.Warn("stop session on another server failed", "session", away.ID, "error", err)
+		}
 	}
 }
 

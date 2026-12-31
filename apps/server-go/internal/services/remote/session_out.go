@@ -56,8 +56,6 @@ type awayRecord struct {
 	Prompts    []awayPrompt `json:"prompts"`
 	// Stop lists the prompts whose stop has not reached that server yet.
 	Stop []string `json:"stop,omitempty"`
-	// StopAll says that the stop is also for the sessions it started there.
-	StopAll bool `json:"stopAll,omitempty"`
 	// Title is the start of the first prompt.
 	Title string `json:"title,omitempty"`
 }
@@ -293,9 +291,7 @@ func (s *Service) StartSession(ctx context.Context, server string, req SessionRe
 		// Whoever asked is gone, so nobody waits for this session.
 		cause := context.Cause(ctx)
 		if _, saveErr := s.change(a, func(r *awayRecord) {
-			r.stopAll()
-			// A Stop all may have ended it before that server had it.
-			r.oweStop(in.Prompt.ID)
+			r.endOpen()
 		}); saveErr != nil {
 			slog.Warn("remote: could not save a stop", "session", id, "error", saveErr)
 		}
@@ -391,8 +387,8 @@ func (s *Service) sendProject(ctx context.Context, peer cloudauth.Peer, id strin
 	return err
 }
 
-// stopAll ends every open prompt here and owes that server a stop for each.
-func (r *awayRecord) stopAll() (ids []string) {
+// endOpen ends every open prompt here and owes that server a stop for each.
+func (r *awayRecord) endOpen() (ids []string) {
 	for i := range r.Prompts {
 		if p := &r.Prompts[i]; !p.Ended {
 			p.Ended, p.Told, p.State = true, true, SessionState{State: SessionStopped}
@@ -411,57 +407,6 @@ func (r *awayRecord) oweStop(id string) {
 
 func (r *awayRecord) stopSent(ids []string) {
 	r.Stop = slices.DeleteFunc(r.Stop, func(id string) bool { return slices.Contains(ids, id) })
-	r.StopAll = r.StopAll && len(r.Stop) > 0
-}
-
-// StopAll stops every session that the chat has at work on other servers, with
-// the ones those started, and returns their ids. The chat hears that they were
-// stopped, and a server that is away is told when it is back.
-func (s *Service) StopAll(chat string) []string {
-	var out []string
-	for _, a := range s.awaysOf(chat) {
-		var stopped, questions []string
-		rec, err := s.change(a, func(r *awayRecord) {
-			for i := range r.Prompts {
-				p := &r.Prompts[i]
-				if p.Ended {
-					continue
-				}
-				for _, q := range p.Asked {
-					questions = append(questions, q.ID)
-				}
-				p.Asked, p.Ended = nil, true
-				p.State = SessionState{State: SessionStopped, Error: "The user stopped it, along with every session at work for this chat."}
-				stopped = append(stopped, p.ID)
-			}
-			for _, id := range stopped {
-				r.oweStop(id)
-			}
-			// Nobody waits for these, but something may still be at work there.
-			if n := len(r.Prompts); n > 0 && (r.Prompts[n-1].GaveUp || r.Prompts[n-1].State.State == SessionStopped) {
-				r.oweStop(r.Prompts[n-1].ID)
-			}
-			r.StopAll = len(r.Stop) > 0
-		})
-		if err != nil {
-			slog.Warn("remote: could not save a stop", "chat", chat, "error", err)
-			continue
-		}
-		if len(rec.Stop) == 0 {
-			continue
-		}
-		for _, id := range questions {
-			s.Sessions.Dropped(rec.news(id, SessionState{}))
-		}
-		for _, id := range stopped {
-			s.Sessions.Heard(rec.news(id, rec.prompt(id).State))
-		}
-		s.follow(a)
-		if len(stopped) > 0 {
-			out = append(out, rec.ID)
-		}
-	}
-	return out
 }
 
 // AwayChild is a session on another server in the list of those a chat started.
@@ -674,7 +619,7 @@ func (s *Service) StopSession(ctx context.Context, id string) (sent bool, err er
 				}
 			}
 		}
-		stopped = r.stopAll()
+		stopped = r.endOpen()
 	})
 	if err != nil {
 		return false, err
@@ -694,12 +639,12 @@ func (s *Service) StopSession(ctx context.Context, id string) (sent bool, err er
 
 func (s *Service) sendStops(ctx context.Context, a *away) error {
 	a.mu.Lock()
-	stops, all := slices.Clone(a.rec.Stop), a.rec.StopAll
+	stops := slices.Clone(a.rec.Stop)
 	a.mu.Unlock()
 	if len(stops) == 0 {
 		return nil
 	}
-	if _, err := s.ask(ctx, a, "sessionStop", sessionAsk{IDs: stops, All: all}, nil); err != nil {
+	if _, err := s.ask(ctx, a, "sessionStop", sessionAsk{IDs: stops}, nil); err != nil {
 		return err
 	}
 	_, err := s.change(a, func(r *awayRecord) {
@@ -950,7 +895,7 @@ func (s *Service) askOnce(ctx context.Context, a *away) error {
 		s.setSilent(a, false)
 	}
 	if len(rec.Stop) > 0 {
-		if err := s.exchange(ctx, peer, "sessionStop", sessionAsk{Chat: rec.ID, IDs: rec.Stop, All: rec.StopAll}, nil, nil, 0, nil); err != nil {
+		if err := s.exchange(ctx, peer, "sessionStop", sessionAsk{Chat: rec.ID, IDs: rec.Stop}, nil, nil, 0, nil); err != nil {
 			return err
 		}
 		if _, err := s.change(a, func(r *awayRecord) {
@@ -1027,7 +972,7 @@ func (s *Service) takeIn(a *away, id string, state SessionState) error {
 func (s *Service) giveUp(a *away, why error) error {
 	var lost, questions []string
 	rec, err := s.change(a, func(r *awayRecord) {
-		r.Stop, r.StopAll = nil, false
+		r.Stop = nil
 		for i := range r.Prompts {
 			if p := &r.Prompts[i]; !p.Ended {
 				for _, q := range p.Asked {

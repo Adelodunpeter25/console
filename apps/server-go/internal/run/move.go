@@ -99,7 +99,7 @@ func (s *Service) runningIn(sessionID string) string {
 			return "A background command is still running in this chat."
 		}
 		if work.HasUndelivered(sessionID) {
-			if !s.hasNews(sessionID) || s.held(sessionID) {
+			if !s.hasNews(sessionID) {
 				return "This chat has not read a report yet. It does so with your next message there."
 			}
 			return "Background work has just finished, and the chat is about to continue."

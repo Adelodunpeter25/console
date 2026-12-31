@@ -120,7 +120,7 @@ func (s *Service) renderBackgroundWork(sessionID string, completed []background.
 // delivered. While a run is active nothing is needed: the next provider request
 // claims it. A lost race (a user turn started first) is fine for the same reason.
 func (s *Service) wakeIfIdle(sessionID string) {
-	if s.sessions == nil || s.closing.Load() || s.IsActive(sessionID) || s.held(sessionID) {
+	if s.sessions == nil || s.closing.Load() || s.IsActive(sessionID) {
 		return
 	}
 	if s.waiting(sessionID) {

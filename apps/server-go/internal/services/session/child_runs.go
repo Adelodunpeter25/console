@@ -128,12 +128,6 @@ func (s *Service) EndChildLaunch(childID, failure string) (string, error) {
 	return parent, s.EndChildRun(launchRunID(childID), ChildFailed, failure)
 }
 
-// StopChildLaunch records that a child was stopped while its folder was still
-// being made.
-func (s *Service) StopChildLaunch(childID string) error {
-	return s.EndChildRun(launchRunID(childID), ChildStopped, "")
-}
-
 // DropWakeRun forgets a run that woke for nothing.
 func (s *Service) DropWakeRun(runID string) error {
 	_, err := s.manager.Global().Exec(
@@ -294,7 +288,7 @@ func (s *Service) ExpectReports(parentID string, childIDs []string) (bool, error
 func (s *Service) OpenChildTitles(parentID string) ([]string, error) {
 	rows, err := s.manager.Global().Query(`
 		SELECT DISTINCT c.id, c.title FROM session_child_runs r JOIN sessions c ON c.id = r.child_session_id
-		WHERE r.parent_session_id = ? AND r.state IN (?, ?) AND c.deleted_at IS NULL AND r.run_id NOT LIKE '`+askPrefix+`%'`, parentID, ChildRunning, ChildWaiting)
+		WHERE r.parent_session_id = ? AND r.delivered_at IS NULL AND r.state IN (?, ?) AND c.deleted_at IS NULL AND r.run_id NOT LIKE '`+askPrefix+`%'`, parentID, ChildRunning, ChildWaiting)
 	if err != nil {
 		return nil, err
 	}
@@ -321,7 +315,7 @@ func (s *Service) HasOpenChildren(parentID string, asking bool) (bool, error) {
 	err := s.manager.Global().QueryRow(`
 		SELECT EXISTS (
 			SELECT 1 FROM session_child_runs r JOIN sessions c ON c.id = r.child_session_id
-			WHERE r.parent_session_id = ? AND r.state IN (?, ?) AND c.deleted_at IS NULL)`,
+			WHERE r.parent_session_id = ? AND r.delivered_at IS NULL AND r.state IN (?, ?) AND c.deleted_at IS NULL)`,
 		parentID, ChildRunning, second).Scan(&open)
 	return open, err
 }

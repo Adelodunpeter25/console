@@ -1,11 +1,7 @@
-// A session together with the sessions below it: what each one is doing, and the
-// hold that Stop all puts on all of them.
+// A session together with the sessions below it, and what each one is doing.
 package session
 
 import (
-	"database/sql"
-	"errors"
-
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/types"
 )
 
@@ -45,7 +41,7 @@ func (s *Service) Children(sessionID string) ([]ChildStatus, error) {
 	rows, err = s.manager.Global().Query(family+`
 		SELECT f.id,
 			COALESCE((SELECT state FROM session_child_runs WHERE child_session_id = f.id ORDER BY started_at DESC, rowid DESC LIMIT 1), ''),
-			COALESCE((SELECT summary FROM session_child_runs WHERE child_session_id = f.id AND ended_at IS NOT NULL ORDER BY ended_at DESC, rowid DESC LIMIT 1), ''),
+			COALESCE((SELECT summary FROM session_child_runs WHERE child_session_id = f.id AND ended_at IS NOT NULL ORDER BY started_at DESC, rowid DESC LIMIT 1), ''),
 			COALESCE(u.input, 0), COALESCE(u.output, 0)
 		FROM family f LEFT JOIN (
 			SELECT session_id, SUM(input + cache_read + cache_write) AS input, SUM(output) AS output
@@ -67,11 +63,9 @@ func (s *Service) Children(sessionID string) ([]ChildStatus, error) {
 	return out, rows.Err()
 }
 
-// HoldFamily holds a session and every session below it, and returns their ids.
-// A session created under a held one starts out held.
-func (s *Service) HoldFamily(sessionID string) ([]string, error) {
-	rows, err := s.manager.Global().Query(family+`
-		UPDATE sessions SET held = 1 WHERE id IN (SELECT id FROM family) RETURNING id`, sessionID)
+// Below lists the ids of the sessions below sessionID at every level.
+func (s *Service) Below(sessionID string) ([]string, error) {
+	rows, err := s.manager.Global().Query(family+`SELECT id FROM family WHERE id <> ?`, sessionID, sessionID)
 	if err != nil {
 		return nil, err
 	}
@@ -85,20 +79,6 @@ func (s *Service) HoldFamily(sessionID string) ([]string, error) {
 		out = append(out, id)
 	}
 	return out, rows.Err()
-}
-
-func (s *Service) Held(sessionID string) (bool, error) {
-	var held bool
-	err := s.manager.Global().QueryRow(`SELECT held FROM sessions WHERE id = ?`, sessionID).Scan(&held)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
-	}
-	return held, err
-}
-
-func (s *Service) ReleaseHold(sessionID string) error {
-	_, err := s.manager.Global().Exec(`UPDATE sessions SET held = 0 WHERE id = ? AND held = 1`, sessionID)
-	return err
 }
 
 // RunState is State, except that a run nobody recorded still shows: active says

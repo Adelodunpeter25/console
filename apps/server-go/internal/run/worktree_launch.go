@@ -52,8 +52,6 @@ func (s *Service) startLaunched(launch services.SessionLaunch) {
 			ModelID: launch.Prompt.ModelID, Provider: launch.Prompt.Provider,
 			ApprovalMode: launch.Prompt.ApprovalMode, Thinking: launch.Prompt.Thinking,
 			Source: launch.Prompt.Source, SourceProvider: launch.Prompt.SourceProvider, SenderSessionID: launch.Prompt.SenderSessionID,
-			// It was sent before the folder was made, so it does not end a Stop all.
-			queuedIn: launch.SessionID,
 		}
 		for _, a := range launch.Prompt.Attachments {
 			prompt.Attachments = append(prompt.Attachments, Attachment{Data: a.Data, MimeType: a.MimeType})

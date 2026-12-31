@@ -188,6 +188,8 @@ type Service struct {
 	// temporaryRuns holds, by temporary session, what its last run closes at its
 	// very end.
 	temporaryRuns sync.Map
+	// endedTemporary holds the temporary sessions that nothing may wake again.
+	endedTemporary sync.Map
 	// away tracks the reports from sessions on other servers.
 	away awayReports
 	// Lookup resolves a provider id to a backend (overridable in tests).
@@ -471,10 +473,9 @@ func (s *Service) Busy() bool {
 	if busy {
 		return true
 	}
-	// A prompt behind a question to the user, or held by Stop all, is saved and
-	// may stay for days.
+	// A prompt behind a question to the user is saved and may stay for days.
 	for sessionID := range queued {
-		if !s.waiting(sessionID) && !s.held(sessionID) {
+		if !s.waiting(sessionID) {
 			return true
 		}
 	}
@@ -544,8 +545,10 @@ func (s *Service) StartRun(sessionID string, dto Prompt) (*Hub, error) {
 	if (dto.Source != "" || dto.Synthetic) && s.needsAnswer(sessionID) {
 		return nil, ErrActive
 	}
-	if err := s.passHold(sessionID, dto); err != nil {
-		return nil, err
+	if !dto.Synthetic {
+		s.endedTemporary.Delete(sessionID)
+	} else if s.endedForGood(sessionID) {
+		return nil, ErrActive
 	}
 	// The send itself is the un-settle: it happens before the run starts, so
 	// the event stream that follows already reflects the chat as active.
@@ -574,8 +577,8 @@ func (s *Service) StartRun(sessionID string, dto Prompt) (*Hub, error) {
 		cancel(errRunAborted)
 		return nil, ErrActive
 	}
-	// Listed before the lock and the hold are looked at again: a move or a Stop
-	// all that begins meanwhile either finds this run or is found here.
+	// Listed before these are looked at again: a move, or the end of a temporary
+	// session, that begins meanwhile either finds this run or is found here.
 	pins := &accountPins{}
 	if header.Temporary && header.ParentSessionID != nil {
 		// It works for the run that started it, so on that run's accounts.
@@ -589,7 +592,7 @@ func (s *Service) StartRun(sessionID string, dto Prompt) (*Hub, error) {
 	s.active[sessionID] = &activeRun{runID: runID, hub: hub, cancel: cancel, done: done, pins: pins}
 	s.mu.Unlock()
 	err = s.moveLock(sessionID)
-	if err == nil && s.held(sessionID) {
+	if err == nil && s.endedForGood(sessionID) {
 		err = ErrActive
 	}
 	if err != nil {
@@ -744,7 +747,6 @@ func (s *Service) AnswerQuestion(sessionID, requestID string, answer tools.AskAn
 	if !s.decisions.AnswerQuestion(sessionID, requestID, answer) {
 		return s.answerSaved(sessionID, requestID, answer)
 	}
-	s.release(sessionID)
 	s.resolveDecision(sessionID)
 	s.Broadcast(sessionID, loop.Event{Kind: loop.EventQuestionResolved, Text: requestID})
 	return true

@@ -146,9 +146,9 @@ func (s *Service) Create(opts types.CreateSessionOptions) (types.SessionHeader, 
 	if _, err := s.manager.Global().Exec(`
 		INSERT INTO sessions
 			(id, title, cwd, project_id, model_id, provider, message_count, status, approval_mode, thinking_level, created_at, updated_at,
-				worktree_path, worktree_branch, worktree_repo, box_path, box_source, box_name, parent_session_id, pilot, temporary, auto_settle_days, held)
+				worktree_path, worktree_branch, worktree_repo, box_path, box_source, box_name, parent_session_id, pilot, temporary, auto_settle_days)
 		VALUES (?, ?, ?, ?, ?, ?, 0, 'idle', ?, ?, ?, ?,
-			?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, 0), COALESCE((SELECT held FROM sessions WHERE id = ?), 0))`,
+			?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, 0))`,
 		id, title, cwd, projectID, modelID, provider, approvalMode, opts.ThinkingLevel, now, now,
 		worktreeCol(opts.ResolvedWorktree, func(w *types.SessionWorktree) string { return w.Path }),
 		worktreeCol(opts.ResolvedWorktree, func(w *types.SessionWorktree) string { return w.Branch }),
@@ -156,7 +156,7 @@ func (s *Service) Create(opts types.CreateSessionOptions) (types.SessionHeader, 
 		boxCol(opts.ResolvedBox, func(b *types.SessionBox) string { return b.Path }),
 		boxCol(opts.ResolvedBox, func(b *types.SessionBox) string { return b.Source }),
 		boxCol(opts.ResolvedBox, func(b *types.SessionBox) string { return b.Name }),
-		opts.ParentSessionID, opts.Pilot, opts.Temporary, opts.AutoSettleDays, opts.ParentSessionID,
+		opts.ParentSessionID, opts.Pilot, opts.Temporary, opts.AutoSettleDays,
 	); err != nil {
 		return types.SessionHeader{}, err
 	}
@@ -279,42 +279,46 @@ func (s *Service) ListPage(f ListFilter) (list []types.SessionHeader, hasMore bo
 func (s *Service) familyPage(f ListFilter, limit int) (ids []string, more bool, err error) {
 	matches, args := "1", []any{}
 	if f.Cwd != "" {
-		matches, args = "cwd = ?", append(args, f.Cwd)
+		matches, args = "cwd = ?", append(args, f.Cwd, f.Cwd)
 	} else if f.ProjectID != "" {
-		matches, args = "project_id IS ?", append(args, f.ProjectID)
+		matches, args = "project_id IS ?", append(args, f.ProjectID, f.ProjectID)
 	}
 	rows, err := s.manager.Global().Query(`
-		WITH RECURSIVE live AS MATERIALIZED (
-			SELECT id, parent_session_id AS parent, updated_at, pinned_at, pilot, `+matches+` AS matches
-			FROM sessions WHERE temporary = 0 AND deleted_at IS NULL
-		), family(id, root) AS (
-			SELECT id, id FROM live WHERE parent IS NULL OR parent NOT IN (SELECT id FROM live)
-			UNION
-			SELECT c.id, f.root FROM family f JOIN live c ON c.parent = f.id
+		WITH RECURSIVE family(id, root, updated_at, pinned_at, pilot, matches) AS (
+			SELECT id, id, updated_at, pinned_at, pilot, `+matches+` FROM sessions
+			WHERE temporary = 0 AND deleted_at IS NULL AND NOT EXISTS (
+				SELECT 1 FROM sessions p WHERE p.id = sessions.parent_session_id AND p.temporary = 0 AND p.deleted_at IS NULL)
+			UNION ALL
+			SELECT c.id, f.root, c.updated_at, c.pinned_at, c.pilot, `+matches+`
+			FROM family f JOIN sessions c ON c.parent_session_id = f.id
+			WHERE c.temporary = 0 AND c.deleted_at IS NULL
 		), ranked AS (
-			SELECT f.root, MAX(l.pilot) AS pilot, ROW_NUMBER() OVER (
-				PARTITION BY MAX(l.pilot)
-				ORDER BY MAX(l.pinned_at) IS NULL, MAX(l.pinned_at) DESC, MAX(l.updated_at) DESC) AS place
-			FROM family f JOIN live l ON l.id = f.id
-			GROUP BY f.root HAVING MAX(l.matches) = 1
+			SELECT json_group_array(id) AS ids, MAX(pilot) AS pilot, ROW_NUMBER() OVER (
+				PARTITION BY MAX(pilot)
+				ORDER BY MAX(pinned_at) IS NULL, MAX(pinned_at) DESC, MAX(updated_at) DESC) AS place
+			FROM family GROUP BY root HAVING MAX(matches) = 1
 		)
-		SELECT f.id, r.pilot = 1 OR r.place <= ? FROM family f JOIN ranked r ON r.root = f.root`, append(args, limit)...)
+		SELECT ids, pilot = 1 OR place <= ? FROM ranked WHERE pilot = 1 OR place <= ?`, append(args, limit, limit+1)...)
 	if err != nil {
 		return nil, false, err
 	}
 	defer rows.Close()
 	ids = []string{}
 	for rows.Next() {
-		var id string
+		var list string
 		var listed bool
-		if err := rows.Scan(&id, &listed); err != nil {
+		if err := rows.Scan(&list, &listed); err != nil {
 			return nil, false, err
 		}
-		if listed {
-			ids = append(ids, id)
-		} else {
+		if !listed {
 			more = true
+			continue
 		}
+		var members []string
+		if err := json.Unmarshal([]byte(list), &members); err != nil {
+			return nil, false, err
+		}
+		ids = append(ids, members...)
 	}
 	return ids, more, rows.Err()
 }

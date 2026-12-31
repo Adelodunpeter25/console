@@ -93,7 +93,6 @@ func (s *Service) answerSaved(sessionID, requestID string, answer tools.AskAnswe
 		if !s.saveAnswer(sessionID, requestID, answer) {
 			return false
 		}
-		s.release(sessionID)
 		s.wakeIfIdle(sessionID)
 		return true
 	}
@@ -135,9 +134,6 @@ func (s *Service) needsAnswer(sessionID string) bool {
 // answerFromQueue starts the user's oldest queued message in a waiting session.
 // Any message from them counts as their answer; the rest of the queue waits.
 func (s *Service) answerFromQueue(sessionID string) (bool, error) {
-	if s.held(sessionID) {
-		return false, nil
-	}
 	queue, err := s.sessions.ListQueuedPrompts(sessionID)
 	if err != nil {
 		return false, err

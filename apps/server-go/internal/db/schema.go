@@ -53,8 +53,6 @@ func InitGlobalDB(db *sql.DB) error {
 			pilot INTEGER NOT NULL DEFAULT 0,
 			-- Turns that reports started since the user's last message.
 			auto_wakes INTEGER NOT NULL DEFAULT 0,
-			-- Set by Stop all: nothing starts here until someone writes in the chat.
-			held INTEGER NOT NULL DEFAULT 0,
 			-- Days without activity after which the chat settles by itself; NULL never.
 			auto_settle_days INTEGER,
 			-- When the user last took the chat back, which starts those days again.
@@ -199,6 +197,7 @@ func InitGlobalDB(db *sql.DB) error {
 			miss_turns INTEGER NOT NULL
 		);
 		CREATE INDEX IF NOT EXISTS idx_usage_runs_created ON usage_runs(created_at);
+		CREATE INDEX IF NOT EXISTS idx_usage_runs_session ON usage_runs(session_id);
 
 		CREATE TABLE IF NOT EXISTS model_favorites (
 			provider TEXT NOT NULL,
@@ -353,7 +352,6 @@ func InitGlobalDB(db *sql.DB) error {
 		"temporary INTEGER NOT NULL DEFAULT 0",
 		"pilot INTEGER NOT NULL DEFAULT 0",
 		"auto_wakes INTEGER NOT NULL DEFAULT 0",
-		"held INTEGER NOT NULL DEFAULT 0",
 		"auto_settle_days INTEGER",
 		"auto_settle_from INTEGER",
 		"session_provider TEXT",
@@ -387,6 +385,8 @@ func InitGlobalDB(db *sql.DB) error {
 		CREATE INDEX IF NOT EXISTS idx_sessions_snoozed_sweep
 			ON sessions(snoozed_until)
 			WHERE deleted_at IS NULL AND snoozed_until IS NOT NULL;
+		CREATE INDEX IF NOT EXISTS idx_sessions_parent
+			ON sessions(parent_session_id) WHERE parent_session_id IS NOT NULL;
 	`); err != nil {
 		return err
 	}

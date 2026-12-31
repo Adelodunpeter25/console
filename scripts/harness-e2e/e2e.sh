@@ -347,7 +347,7 @@ curl -sS "$FAKE/__ctl" -X POST --data '{"delay":0}' >/dev/null
 start_server; sleep 1
 check "cut off by a restart" "$(gdb "select state from session_child_runs where child_session_id='$KID' order by started_at desc limit 1")" interrupted
 
-echo "== pilot: its powers and stop all"
+echo "== pilot: its powers"
 mode_of() { gdb "select approval_mode from sessions where id='$1'"; }
 newest_child() { gdb "select id from sessions where parent_session_id='$1' order by created_at desc limit 1"; }
 CREATE_FULL='await console.session.create({prompt: "hello", approval_mode: "full-access"})'
@@ -373,25 +373,8 @@ check "other servers off: no session is created" "$(gdb 'select count(*) from se
 check "children route" "$(get "/api/sessions/$PILOT/children" | jq -r --arg s "$WORKER" '.data[] | select(.session.id==$s) | "\(.state) \(.session.parentSessionId)"')" "finished $PILOT"
 start_child "$WORKER"; BELOW="$(newest_child "$WORKER")"
 check "children route: second level" "$(get "/api/sessions/$PILOT/children" | jq -r --arg s "$BELOW" '.data[] | select(.session.id==$s) | .session.parentSessionId')" "$WORKER"
-run_prompt "$PILOT" "settle down"
-curl -sS "$FAKE/__ctl" -X POST --data '{"delay":20}' >/dev/null
-( run_prompt "$BELOW" "long work" ) & RP=$!
-sleep 1
-post "/api/sessions/$BELOW/queue" '{"prompt":"held one","provider":"opencode","modelId":"fake-model"}' >/dev/null
-check "stop all" "$(post "/api/sessions/$PILOT/stop-all")" 200
-wait $RP
-curl -sS "$FAKE/__ctl" -X POST --data '{"delay":0}' >/dev/null
-sleep 3
-check "stopped at the second level below" "$(gdb "select state from session_child_runs where child_session_id='$BELOW' order by started_at desc limit 1")" stopped
-check "its queued message is held" "$(sdb "$BELOW" 'select count(*) from session_queue')" 1
-check "nothing was woken" "$(gdb "select count(*) from sessions where status='working'")" 0
-stop_server; start_server; sleep 1
-check "still held after a restart" "$(sdb "$BELOW" 'select count(*) from session_queue')" 1
-run_prompt "$BELOW" "go on"; sleep 2
-check "writing there lets it go on" "$(sdb "$BELOW" 'select count(*) from session_queue')" 0
 feature false >/dev/null
 check "off: children route is not there" "$(curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $TOKEN" "$API/api/sessions/$PILOT/children")" 404
-check "off: stop all is not there" "$(post "/api/sessions/$PILOT/stop-all")" 404
 
 echo "== pilot: across projects"
 feature true >/dev/null

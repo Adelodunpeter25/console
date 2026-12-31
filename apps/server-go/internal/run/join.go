@@ -80,7 +80,7 @@ func (s *Service) joinQueued(ctx context.Context, sessionID string, rules *joinR
 	s.joinMu.Lock()
 	defer s.joinMu.Unlock()
 	// A run being stopped or steered leaves the queue alone.
-	if ctx.Err() != nil || s.held(sessionID) {
+	if ctx.Err() != nil {
 		return nil
 	}
 	queue, err := s.sessions.ListQueuedPrompts(sessionID)

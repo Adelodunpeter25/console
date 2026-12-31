@@ -61,16 +61,11 @@ func (s *Service) execute(ctx context.Context, sessionID, runID string, first Pr
 			}
 			s.mu.Unlock()
 			currentCtx = nextCtx
-			// A Stop all since nextTurn looked has cancelled the turn before this one.
-			if s.held(sessionID) {
+			// Its starter ended it since nextTurn looked, which cancelled the turn
+			// before this one.
+			if s.endedForGood(sessionID) {
 				nextCancel(errRunAborted)
 				hasNext = false
-				if !next.Synthetic {
-					if _, err := s.stage(sessionID, next, true); err != nil {
-						slog.Warn("hold queued prompt failed", "session", sessionID, "error", err)
-						s.dropAsks(sessionID, session.ChildFailed, err.Error(), next.ClientMessageID)
-					}
-				}
 			}
 		}
 		if !hasNext {
@@ -173,10 +168,6 @@ func (s *Service) nextTurn(ctx context.Context, turnErr error, sessionID string,
 		return Prompt{}, false
 	}
 	if ctx.Err() != nil && context.Cause(ctx) != errRunSteered {
-		return Prompt{}, false
-	}
-	// Stop all is about to end this run.
-	if s.held(sessionID) {
 		return Prompt{}, false
 	}
 	staged, ok := s.takeStaged(sessionID)

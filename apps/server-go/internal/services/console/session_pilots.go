@@ -50,13 +50,6 @@ func (r *Runtime) sessionsPilots(_ context.Context, args map[string]any) (*jsker
 // toPilot prepares a message from one pilot to another: it says who sent it.
 // With wantsReport the answer is owed, under askID.
 func (r *Runtime) toPilot(from, to *types.SessionHeader, text string, wantsReport bool) (message, askID string, err error) {
-	held, err := r.sessions.Held(to.ID)
-	if err != nil {
-		return "", "", err
-	}
-	if held {
-		return "", "", errors.New("not sent: the user stopped that pilot, and only they can start it again. Tell your user if it matters")
-	}
 	allowed, err := r.sessions.CountMessage(from.ID, to.ID)
 	if err != nil {
 		return "", "", err
