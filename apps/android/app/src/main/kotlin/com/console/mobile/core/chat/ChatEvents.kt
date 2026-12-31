@@ -469,7 +469,8 @@ fun applyChatEvent(
         "subagentEnd" -> {
             val sid = event.subagentId ?: return session
             val status = event.status ?: "completed"
-            if (status == "completed") {
+            // A stopped one is done too: the user stopped it.
+            if (status == "completed" || status == "aborted") {
                 return session.copy(subagents = session.subagents.filterNot { it.subagent_id == sid })
             }
             val total = event.totalTurns

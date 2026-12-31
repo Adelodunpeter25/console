@@ -662,10 +662,14 @@ fun ChatScreen(
                 ) {
                     Column {
                         if (subagentPanelOpen && subagents.isNotEmpty()) {
-                            SubagentFloatingPanel(subagents = subagents, onOpenDetails = { id ->
-                                subagentPanelOpen = false
-                                selectedSubagentId = id
-                            })
+                            SubagentFloatingPanel(
+                                subagents = subagents,
+                                onStop = { id -> AppContainer.chatRepository.stopSubagent(sessionId, id) },
+                                onOpenDetails = { id ->
+                                    subagentPanelOpen = false
+                                    selectedSubagentId = id
+                                },
+                            )
                         }
                         val savedChips =
                             remember(savedPromptState.prompts, view?.projectId) {
@@ -822,7 +826,11 @@ fun ChatScreen(
             }
             val sheetSubagent = subagents.firstOrNull { it.subagent_id == selectedSubagentId }
             if (sheetSubagent != null) {
-                SubagentDetailsSheet(subagent = sheetSubagent, onDismiss = { selectedSubagentId = null })
+                SubagentDetailsSheet(
+                    subagent = sheetSubagent,
+                    onStop = { AppContainer.chatRepository.stopSubagent(sessionId, sheetSubagent.subagent_id) },
+                    onDismiss = { selectedSubagentId = null },
+                )
             }
             if (shellSheet) {
                 BackgroundShellSheet(

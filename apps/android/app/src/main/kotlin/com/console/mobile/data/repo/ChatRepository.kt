@@ -650,7 +650,7 @@ class ChatRepository(
      * it. The rows are otherwise fed by the run stream, which closes with the
      * parent's turn and never carries what an earlier run started. [working]
      * says whether the chat itself is: only then can a subagent run without a
-     * record here, because the chat is waiting for it.
+     * record here, on an older server, because the chat is waiting for it.
      */
     private fun withBackgroundWork(
         chat: ChatSessionState,
@@ -673,11 +673,11 @@ class ChatRepository(
 
                     w.status == "running" -> s
 
-                    w.status == "completed" -> null
+                    w.status == "completed" || w.status == "cancelled" -> null
 
                     else ->
                         s.copy(
-                            status = if (w.status == "cancelled") "aborted" else "error",
+                            status = "error",
                             summary = w.summary ?: s.summary,
                             error = w.error ?: s.error,
                         )
@@ -706,7 +706,8 @@ class ChatRepository(
             parent_tool_call_id = work.parentCallId.orEmpty(),
             name = work.metadata["name"].orEmpty(),
             role = work.metadata["role"].orEmpty(),
-            prompt = work.metadata["prompt"].orEmpty(),
+            // An older server keeps only the short line.
+            prompt = (work.metadata["full_prompt"] ?: work.metadata["prompt"]).orEmpty(),
             current_turn = 1,
             status = "running",
             created_at = startedAt,
@@ -731,7 +732,15 @@ class ChatRepository(
         }
     }
 
-    /** Stop one detached shell and fold the server's cancelled record back into state. */
+    fun stopSubagent(
+        sessionId: String,
+        subagentId: String,
+    ) {
+        val work = chats.get(sessionId).backgroundWork.firstOrNull { it.metadata["subagent_id"] == subagentId }
+        if (work != null) cancelBackgroundWork(sessionId, work.id) else loadBackgroundWork(sessionId)
+    }
+
+    /** Stop one detached shell or subagent and fold the server's cancelled record back into state. */
     fun cancelBackgroundWork(
         sessionId: String,
         workId: String,
@@ -740,10 +749,10 @@ class ChatRepository(
             try {
                 val work = withContext(Dispatchers.IO) { apiFor(sessionId).cancelBackgroundWork(sessionId, workId) }
                 chats.update(sessionId) { state ->
-                    state.copy(backgroundWork = state.backgroundWork.map { if (it.id == work.id) work else it })
+                    withBackgroundWork(state, state.backgroundWork.map { if (it.id == work.id) work else it }, working = state.running)
                 }
             } catch (_: Exception) {
-                // A completed shell's cancel can 404; refresh so the chip drops it.
+                // The cancel of finished work can 404; refresh so the chip drops it.
                 loadBackgroundWork(sessionId)
             }
         }

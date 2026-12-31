@@ -75,7 +75,12 @@ fn subagent_from_work(subagent_id: &str, work: &BackgroundWork) -> SubagentInfo 
         parent_tool_call_id: work.parent_call_id.clone().unwrap_or_default(),
         name: text("name"),
         role: text("role"),
-        prompt: text("prompt"),
+        // An older server keeps only the short line.
+        prompt: work
+            .metadata
+            .get("full_prompt")
+            .cloned()
+            .unwrap_or_else(|| text("prompt")),
         current_turn: 1,
         status: "running".to_string(),
         ..Default::default()
@@ -149,17 +154,12 @@ impl ConsoleDesktopApp {
                 match (w.status.as_str(), row) {
                     ("running", None) => list.push(subagent_from_work(id, w)),
                     ("running", Some(_)) | (_, None) => {}
-                    ("completed", Some(at)) => {
+                    ("completed" | "cancelled", Some(at)) => {
                         list.remove(at);
                     }
-                    (status, Some(at)) => {
+                    (_, Some(at)) => {
                         let s = &mut list[at];
-                        s.status = if status == "cancelled" {
-                            "aborted"
-                        } else {
-                            "error"
-                        }
-                        .to_string();
+                        s.status = "error".to_string();
                         if w.summary.is_some() {
                             s.summary = w.summary.clone();
                         }
@@ -172,8 +172,9 @@ impl ConsoleDesktopApp {
         });
     }
 
-    /// Drop the running rows the server no longer knows. Only a subagent the
-    /// parent waits for runs without a record, and it cannot outlive the turn.
+    /// Drop the running rows the server no longer knows. On an older server a
+    /// subagent the parent waits for has no record, but it cannot outlive the
+    /// turn.
     fn drop_lost_subagents(&mut self, session_id: &str, work: &[BackgroundWork]) {
         if self.is_session_running(session_id) {
             return;
@@ -299,6 +300,46 @@ impl ConsoleDesktopApp {
                     break;
                 }
             }
+        })
+        .detach();
+    }
+
+    /// Stop one subagent and fold the server's cancelled record back in.
+    pub(crate) fn stop_subagent(
+        &mut self,
+        session_id: String,
+        subagent_id: &str,
+        cx: &mut Context<Self>,
+    ) {
+        let work_id = self
+            .session_background_work
+            .get(&session_id)
+            .and_then(|list| {
+                list.iter().find(|w| {
+                    w.metadata
+                        .get("subagent_id")
+                        .is_some_and(|id| id == subagent_id)
+                })
+            })
+            .map(|w| w.id.clone());
+        let Some(work_id) = work_id else {
+            self.load_background_work(session_id, cx);
+            return;
+        };
+        let client = self.client_for_session(&session_id);
+        cx.spawn(async move |entity, cx| {
+            let result = client
+                .runs
+                .cancel_background_work(&session_id, &work_id)
+                .await;
+            let _ = cx.update(|cx| {
+                if let Some(app) = entity.upgrade() {
+                    app.update(cx, |this, cx| match result {
+                        Ok(work) => this.upsert_background_work(&session_id, work, cx),
+                        Err(_) => this.load_background_work(session_id, cx),
+                    });
+                }
+            });
         })
         .detach();
     }

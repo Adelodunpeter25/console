@@ -81,20 +81,6 @@ pub(crate) fn pill_popover_card(
         .into_any_element()
 }
 
-pub(crate) struct SubagentsPopover {
-    items: Rc<[SubagentInfo]>,
-    selected_id: Option<String>,
-}
-
-impl SubagentsPopover {
-    pub(crate) fn new(items: Rc<[SubagentInfo]>) -> Self {
-        Self {
-            items,
-            selected_id: None,
-        }
-    }
-}
-
 fn subagent_display_name(sub: &SubagentInfo) -> String {
     if sub.name.trim().is_empty() {
         "Subagent".to_string()
@@ -112,88 +98,125 @@ fn subagent_status_label(status: &str) -> &'static str {
     }
 }
 
-impl Render for SubagentsPopover {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = Theme::current(cx);
-        if let Some(selected_id) = &self.selected_id
-            && let Some(sub) = self.items.iter().find(|s| &s.subagent_id == selected_id)
-        {
-            let running = sub.status == "running";
-            let is_error = sub.status != "running" && sub.status != "completed";
-            let status_color = if running {
-                theme.accent
-            } else if is_error {
-                theme.danger
-            } else {
-                theme.success
-            };
-            let title = subagent_display_name(sub);
-            let prompt = if sub.prompt.trim().is_empty() {
-                "(No prompt)".to_string()
-            } else {
-                sub.prompt.clone()
-            };
-            let err = sub.error.clone().filter(|e| !e.trim().is_empty());
+/// The subagents popover: one row per subagent with its name, status and, while
+/// it runs, a stop button. A click swaps the list for that subagent's prompt.
+pub(crate) fn subagents_popover(
+    items: Rc<[SubagentInfo]>,
+    on_stop: StopHandler,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
+    // The popover is built again on every frame, so the choice lives in the
+    // window: held here, each step of a running chat would lose it.
+    let selected = window.use_keyed_state("composer-subagents-selected", cx, |_, _| None::<String>);
+    let theme = Theme::current(cx);
+    let selected_id = selected.read(cx).clone();
+    if let Some(sub) = items
+        .iter()
+        .find(|s| selected_id.as_ref() == Some(&s.subagent_id))
+    {
+        let running = sub.status == "running";
+        let is_error = sub.status != "running" && sub.status != "completed";
+        let status_color = if running {
+            theme.accent
+        } else if is_error {
+            theme.danger
+        } else {
+            theme.success
+        };
+        let title = subagent_display_name(sub);
+        let prompt = if sub.prompt.trim().is_empty() {
+            "(No prompt)".to_string()
+        } else {
+            sub.prompt.clone()
+        };
+        let err = sub.error.clone().filter(|e| !e.trim().is_empty());
 
-            let detail = div()
-                .w_full()
-                .flex()
-                .flex_col()
-                .gap(px(8.0))
-                .px(px(6.0))
-                .py(px(6.0))
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .gap(px(8.0))
-                        .child(
-                            div()
-                                .id("composer-subagent-back")
-                                .flex()
-                                .items_center()
-                                .gap(px(4.0))
-                                .cursor_pointer()
-                                .rounded(px(4.0))
-                                .px(px(4.0))
-                                .py(px(2.0))
-                                .hover(|s| s.bg(theme.overlay))
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.selected_id = None;
-                                    cx.notify();
-                                }))
-                                .child(app_icon(IconName::ArrowLeft, 12.0, theme.text_secondary))
-                                .child(
-                                    div()
-                                        .text_size(px(11.5))
-                                        .font_weight(FontWeight::MEDIUM)
-                                        .text_color(theme.text)
-                                        .child(title),
-                                ),
-                        )
-                        .child(
-                            div()
-                                .text_size(px(11.0))
-                                .text_color(theme.text_tertiary)
-                                .child(sub.subagent_id.clone()),
-                        ),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(6.0))
-                        .child(app_icon(IconName::Bot, 12.0, status_color))
-                        .child(
-                            div()
-                                .text_size(px(11.5))
-                                .font_weight(FontWeight::MEDIUM)
-                                .text_color(status_color)
-                                .child(subagent_status_label(&sub.status)),
-                        ),
-                )
-                .child(
+        let detail = div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap(px(8.0))
+            .px(px(6.0))
+            .py(px(6.0))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(8.0))
+                    .child(
+                        div()
+                            .id("composer-subagent-back")
+                            .flex()
+                            .items_center()
+                            .gap(px(4.0))
+                            .cursor_pointer()
+                            .rounded(px(4.0))
+                            .px(px(4.0))
+                            .py(px(2.0))
+                            .hover(|s| s.bg(theme.overlay))
+                            .on_click({
+                                let selected = selected.clone();
+                                move |_, _, cx| {
+                                    selected.update(cx, |id, cx| {
+                                        *id = None;
+                                        cx.notify();
+                                    });
+                                }
+                            })
+                            .child(app_icon(IconName::ArrowLeft, 12.0, theme.text_secondary))
+                            .child(
+                                div()
+                                    .text_size(px(11.5))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(theme.text)
+                                    .child(title),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(11.0))
+                            .text_color(theme.text_tertiary)
+                            .child(sub.subagent_id.clone()),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.0))
+                    .child(app_icon(IconName::Bot, 12.0, status_color))
+                    .child(
+                        div()
+                            .text_size(px(11.5))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(status_color)
+                            .child(subagent_status_label(&sub.status)),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(3.0))
+                    .child(
+                        div()
+                            .text_size(px(10.5))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(theme.text_tertiary)
+                            .child("PROMPT"),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(12.0))
+                            .line_height(px(17.0))
+                            .text_color(theme.text)
+                            .child(prompt),
+                    ),
+            )
+            .when_some(err, |el, err_text| {
+                el.child(
                     div()
                         .flex()
                         .flex_col()
@@ -202,116 +225,123 @@ impl Render for SubagentsPopover {
                             div()
                                 .text_size(px(10.5))
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(theme.text_tertiary)
-                                .child("PROMPT"),
+                                .text_color(theme.danger)
+                                .child("ERROR"),
                         )
                         .child(
                             div()
-                                .text_size(px(12.0))
-                                .line_height(px(17.0))
-                                .text_color(theme.text)
-                                .child(prompt),
+                                .text_size(px(11.5))
+                                .line_height(px(16.0))
+                                .text_color(theme.danger)
+                                .child(err_text),
                         ),
                 )
-                .when_some(err, |el, err_text| {
-                    el.child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap(px(3.0))
-                            .child(
-                                div()
-                                    .text_size(px(10.5))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(theme.danger)
-                                    .child("ERROR"),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(11.5))
-                                    .line_height(px(16.0))
-                                    .text_color(theme.danger)
-                                    .child(err_text),
-                            ),
-                    )
-                });
+            });
 
-            return pill_popover_card(
-                "composer-subagents-popover",
-                IconName::Bot,
-                "SUBAGENTS",
-                format!("{}", self.items.len()),
-                "composer-subagents-popover-scroll",
-                theme,
-                std::iter::once(detail),
-            );
-        }
-
-        let rows = self.items.iter().enumerate().map(|(index, sub)| {
-            let running = sub.status == "running";
-            let is_error = sub.status != "running" && sub.status != "completed";
-            let icon_color = if running {
-                theme.accent
-            } else if is_error {
-                theme.danger
-            } else {
-                theme.text_tertiary
-            };
-            let id_for_click = sub.subagent_id.clone();
-            div()
-                .id(format!("composer-subagent-row-{index}"))
-                .w_full()
-                .min_w_0()
-                .cursor_pointer()
-                .flex()
-                .items_center()
-                .gap(px(8.0))
-                .rounded(px(6.0))
-                .px(px(6.0))
-                .py(px(6.0))
-                .hover(|style| style.bg(theme.overlay))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.selected_id = Some(id_for_click.clone());
-                    cx.notify();
-                }))
-                .child(app_icon(IconName::Bot, 13.0, icon_color))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .text_size(px(12.5))
-                        .text_color(theme.text)
-                        .child(subagent_display_name(sub)),
-                )
-                .child(
-                    div()
-                        .text_size(px(11.0))
-                        .text_color(if is_error {
-                            theme.danger
-                        } else {
-                            theme.text_tertiary
-                        })
-                        .child(subagent_status_label(&sub.status)),
-                )
-        });
-        pill_popover_card(
+        return pill_popover_card(
             "composer-subagents-popover",
             IconName::Bot,
             "SUBAGENTS",
-            format!("{}", self.items.len()),
+            format!("{}", items.len()),
             "composer-subagents-popover-scroll",
             theme,
-            rows,
-        )
+            std::iter::once(detail),
+        );
     }
+
+    let rows = items.iter().enumerate().map(|(index, sub)| {
+        let running = sub.status == "running";
+        let is_error = sub.status != "running" && sub.status != "completed";
+        let icon_color = if running {
+            theme.accent
+        } else if is_error {
+            theme.danger
+        } else {
+            theme.text_tertiary
+        };
+        let id_for_click = sub.subagent_id.clone();
+        let selected = selected.clone();
+        let stop = on_stop.clone();
+        let stop_id = sub.subagent_id.clone();
+        div()
+            .id(format!("composer-subagent-row-{index}"))
+            .w_full()
+            .min_w_0()
+            .cursor_pointer()
+            .flex()
+            .items_center()
+            .gap(px(8.0))
+            .rounded(px(6.0))
+            .px(px(6.0))
+            .py(px(6.0))
+            .hover(|style| style.bg(theme.overlay))
+            .on_click(move |_, _, cx| {
+                selected.update(cx, |id, cx| {
+                    *id = Some(id_for_click.clone());
+                    cx.notify();
+                });
+            })
+            .child(app_icon(IconName::Bot, 13.0, icon_color))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_size(px(12.5))
+                    .text_color(theme.text)
+                    .child(subagent_display_name(sub)),
+            )
+            .child(
+                div()
+                    .text_size(px(11.0))
+                    .text_color(if is_error {
+                        theme.danger
+                    } else {
+                        theme.text_tertiary
+                    })
+                    .child(subagent_status_label(&sub.status)),
+            )
+            .when(running, |row| {
+                row.child(stop_button(
+                    format!("composer-subagent-stop-{index}"),
+                    theme,
+                    move |window, cx| stop(stop_id.clone(), window, cx),
+                ))
+            })
+    });
+    pill_popover_card(
+        "composer-subagents-popover",
+        IconName::Bot,
+        "SUBAGENTS",
+        format!("{}", items.len()),
+        "composer-subagents-popover-scroll",
+        theme,
+        rows,
+    )
 }
 
-/// The subagents popover: one truncated human-readable title per subagent,
-/// its icon lit while the subagent is still running, with prompt and status
-/// on tap.
-pub(crate) fn subagents_popover(items: Rc<[SubagentInfo]>, cx: &mut App) -> AnyElement {
-    cx.new(|_| SubagentsPopover::new(items)).into_any_element()
+/// The round red button that stops one row's work.
+fn stop_button(
+    id: String,
+    theme: Theme,
+    on_stop: impl Fn(&mut Window, &mut App) + 'static,
+) -> impl IntoElement {
+    div()
+        .id(id)
+        .size(px(24.0))
+        .flex_none()
+        .rounded_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .cursor_pointer()
+        .bg(theme.danger.opacity(0.16))
+        .hover(move |s| s.bg(theme.danger.opacity(0.28)))
+        .on_click(move |_, window, cx| {
+            cx.stop_propagation();
+            on_stop(window, cx);
+        })
+        .child(app_icon(IconName::Stop, 11.0, theme.danger))
 }
 
 /// The shells popover: one truncated command per running shell with a stop
@@ -345,24 +375,11 @@ pub(crate) fn shells_popover(
                     .text_color(theme.text)
                     .child(shell.command.clone()),
             )
-            .child(
-                div()
-                    .id(format!("composer-shell-stop-{index}"))
-                    .size(px(24.0))
-                    .flex_none()
-                    .rounded_full()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .cursor_pointer()
-                    .bg(theme.danger.opacity(0.16))
-                    .hover(|s| s.bg(theme.danger.opacity(0.28)))
-                    .on_click(move |_, window, cx| {
-                        cx.stop_propagation();
-                        stop(stop_id.clone(), window, cx);
-                    })
-                    .child(app_icon(IconName::Stop, 11.0, theme.danger)),
-            )
+            .child(stop_button(
+                format!("composer-shell-stop-{index}"),
+                theme,
+                move |window, cx| stop(stop_id.clone(), window, cx),
+            ))
     });
     pill_popover_card(
         "composer-shells-popover",
