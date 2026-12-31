@@ -14,7 +14,7 @@ export {
 	thinkingLevelLabel,
 } from "./core/types/model.ts";
 export type { Branch, Commit, GitFileChange, GitStatus } from "./core/services/git.ts";
-export type { DirEntry } from "./core/services/fs.ts";
+export type { DirEntry, FsEntry } from "./core/services/fs.ts";
 export type { Notification } from "./core/types/notification.ts";
 export type { UsageLimit, UsageReport } from "./core/types/usage.ts";
 export type { Project } from "./core/types/project.ts";

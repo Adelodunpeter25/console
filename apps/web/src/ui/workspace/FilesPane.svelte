@@ -1,108 +1,96 @@
 <script lang="ts">
-	import type { DirEntry, ServerHandle } from "$lib/index.ts";
+	import type { FsEntry, ServerHandle } from "$lib/index.ts";
+	import Icon from "../components/Icon.svelte";
 	import FileIcon from "../components/FileIcon.svelte";
-	import IconButton from "../components/IconButton.svelte";
 	import InlineError from "../components/InlineError.svelte";
-	import { pathFocus } from "./focus-path.svelte.ts";
+	import ContextMenu, { type MenuEntry } from "../components/ContextMenu.svelte";
+	import { aggregateGitBadges, badgeColor, badgeLabel, type GitBadge } from "../utils/git-badges.ts";
+	import { untrack } from "svelte";
 
-	/** A size to read: bytes under a kilobyte, then the usual units. */
-	const bytes = (size: number) =>
-		size < 1024
-			? `${size} B`
-			: size < 1024 ** 2
-				? `${(size / 1024).toFixed(1)} KB`
-				: size < 1024 ** 3
-					? `${(size / 1024 ** 2).toFixed(1)} MB`
-					: `${(size / 1024 ** 3).toFixed(1)} GB`;
+	let { handle, cwd, onopenfile }: { handle: ServerHandle; cwd: string; onopenfile?: (path: string) => void } = $props();
 
-	let { handle, cwd, initialPath, active = false }: { handle: ServerHandle; cwd: string; initialPath?: string; active?: boolean } = $props();
+	type TreeNode = FsEntry & { children: TreeNode[] };
 
-	type Listing = { path: string; parent?: string; entries: DirEntry[] };
-
-	let listing = $state<Listing>();
-	let error = $state<string>();
+	let entries = $state<FsEntry[]>([]);
 	let loading = $state(false);
-	let hidden = $state(false);
-	/** The text file open in the editor, if any. */
-	let open = $state<{ path: string; content: string; etag?: string; dirty: boolean }>();
-	let saving = $state(false);
+	let error = $state<string>();
 	let notice = $state<string>();
-	/** The path bar's draft, edited before Enter browses to it. */
-	let draft = $state("");
-	let pathInput = $state<HTMLInputElement>();
+	/** Folders the user opened, per tab instance like the desktop keeps per tab. */
+	let expanded = $state<Set<string>>(new Set());
+	let selected = $state<string>();
+	let badges = $state<Map<string, GitBadge>>(new Map());
 
-		// mod+L focuses the path bar, as the desktop binds for its browser omnibox.
+	// Directories first, then case-insensitive alphabetical, as the desktop sorts.
+	const compare = (a: FsEntry, b: FsEntry) =>
+		a.isDir === b.isDir ? a.name.toLowerCase().localeCompare(b.name.toLowerCase()) : a.isDir ? -1 : 1;
+
+	function build(list: FsEntry[]): TreeNode[] {
+		if (list.length === 0) return [];
+		const paths = new Set(list.map((entry) => entry.path));
+		const byParent = new Map<string, FsEntry[]>();
+		for (const entry of list) {
+			const parent = entry.path.slice(0, entry.path.length - entry.name.length).replace(/\/$/, "");
+			const siblings = byParent.get(parent) ?? [];
+			siblings.push(entry);
+			byParent.set(parent, siblings);
+		}
+		// A parent that the listing itself contains is one of its children's keys.
+		const roots: FsEntry[] = list.filter((entry) => {
+			const parent = entry.path.slice(0, entry.path.length - entry.name.length).replace(/\/$/, "");
+			return !paths.has(parent);
+		});
+		const assemble = (entry: FsEntry): TreeNode => ({
+			...entry,
+			children: (byParent.get(entry.path) ?? []).sort(compare).map(assemble),
+		});
+		return roots.sort(compare).map(assemble);
+	}
+
+	let tree = $derived(build(entries));
+
+	async function refresh() {
+		loading = entries.length === 0;
+		error = undefined;
+		try {
+			const [list, status] = await Promise.all([
+				handle.client.fs.entries(cwd),
+				handle.client.git.status(cwd).catch(() => undefined),
+			]);
+			entries = list;
+			badges = status ? aggregateGitBadges(status.files) : new Map();
+		} catch (caught) {
+			error = caught instanceof Error ? caught.message : "Could not list the files.";
+		} finally {
+			loading = false;
+		}
+	}
+
+	// The tree travels whole on every refresh, like the desktop's, but a build
+	// or a busy agent must not turn into one download after another.
 	$effect(() => {
-		const requested = pathFocus.requested;
-		if (requested > 0 && active && !open) pathInput?.focus();
+		void cwd; // the tree re-lists when the project changes
+		untrack(() => {
+			entries = [];
+			expanded = new Set();
+			selected = undefined;
+			void refresh();
+		});
+		const timer = setInterval(() => void refresh(), 3_000);
+		return () => clearInterval(timer);
 	});
 
-	const shown = $derived(
-		(listing?.entries ?? [])
-			.filter((entry) => hidden || !entry.isHidden)
-			.sort((a, b) => (a.isDir === b.isDir ? a.name.localeCompare(b.name) : a.isDir ? -1 : 1)),
-	);
-
-	async function browse(path: string, showHidden: boolean) {
-		loading = true;
-		error = undefined;
-		try {
-			listing = await handle.client.fs.browse(path, { hidden: showHidden });
-			draft = listing.path;
-		} catch (caught) {
-			error = caught instanceof Error ? caught.message : "Could not list the directory.";
-		} finally {
-			loading = false;
-		}
+	function toggle(path: string) {
+		const next = new Set(expanded);
+		if (!next.delete(path)) next.add(path);
+		expanded = next;
 	}
 
-	async function openFile(entry: DirEntry) {
-		if (entry.isDir) {
-			open = undefined;
-			await browse(entry.path, hidden);
-			return;
-		}
-		if (entry.previewKind && entry.previewKind !== "text") {
-			notice = `Only text files open here. Use download for ${entry.name}.`;
-			return;
-		}
-		loading = true;
-		error = undefined;
+	async function download(path: string) {
 		try {
-			const { content, etag } = await handle.client.fs.read(entry.path);
-			open = { path: entry.path, content, etag, dirty: false };
-		} catch (caught) {
-			error = caught instanceof Error ? caught.message : "Could not read the file.";
-		} finally {
-			loading = false;
-		}
-	}
-
-	async function save() {
-		if (!open || saving) return;
-		saving = true;
-		notice = undefined;
-		try {
-			const { etag } = await handle.client.fs.save(open.path, open.content, open.etag);
-			open = { ...open, etag, dirty: false };
-		} catch (caught) {
-			notice = caught instanceof Error ? caught.message : "Could not save the file.";
-		} finally {
-			saving = false;
-		}
-	}
-
-	async function toggleHidden() {
-		hidden = !hidden;
-	}
-
-	async function download() {
-		if (!open) return;
-		try {
-			const bytes = await handle.client.fs.download(open.path);
+			const bytes = await handle.client.fs.download(path);
 			const link = document.createElement("a");
 			link.href = URL.createObjectURL(new Blob([bytes as BlobPart]));
-			link.download = open.path.split("/").pop() ?? "file";
+			link.download = path.split("/").pop() ?? "file";
 			link.click();
 			URL.revokeObjectURL(link.href);
 		} catch {
@@ -110,183 +98,137 @@
 		}
 	}
 
-	// A new project or a hidden-files change lists again; the editor does not carry over.
-	$effect(() => {
-		const path = cwd;
-		const showHidden = hidden;
-		open = undefined;
-		void browse(path, showHidden);
-	});
+	async function remove(path: string, isDir: boolean) {
+		try {
+			await (isDir ? handle.client.fs.deleteDir(path) : handle.client.fs.deleteFile(path));
+			void refresh();
+		} catch {
+			notice = "Could not delete it.";
+		}
+	}
 
-	// A file tab opens straight onto its file, as the desktop's editor does.
-	$effect(() => {
-		if (!initialPath || open) return;
-		open = { path: initialPath, content: "", dirty: true };
-		void handle.client.fs
-			.read(initialPath)
-			.then(({ content, etag }) => {
-				if (open?.path === initialPath) open = { path: initialPath, content, etag, dirty: false };
-			})
-			.catch(() => undefined);
-	});
+	function menu(node: TreeNode): MenuEntry[] {
+		return [
+			{ label: "Open in editor", icon: "document", onselect: () => onopenfile?.(node.path) },
+			{ label: "Download", icon: "download", onselect: () => void download(node.path) },
+			"separator",
+			{
+				label: "Delete",
+				icon: "trash-bin-minimalistic",
+				danger: true,
+				onselect: () => void remove(node.path, node.isDir),
+			},
+		];
+	}
 </script>
 
-<div class="files">
-	<div class="bar">
-		{#if open}
-			<IconButton icon="arrow-left" label="Back to the directory" onclick={() => (open = undefined)} />
-			<span class="path" title={open.path}>{open.path}</span>
-			{#if open.dirty}<span class="dirty">unsaved</span>{/if}
-			<IconButton icon="download" label="Download" onclick={download} />
-			<button class="save" onclick={save} disabled={!open.dirty || saving}>{saving ? "Saving…" : "Save"}</button>
-		{:else}
-			<IconButton
-				icon="alt-arrow-left"
-				label="Up one directory"
-				onclick={() => listing?.parent && browse(listing.parent, hidden)}
-			/>
-			<input
-				bind:this={pathInput}
-				bind:value={draft}
-				class="path"
-				spellcheck="false"
-				onkeydown={(event) => {
-					if (event.key === "Enter") {
-						event.preventDefault();
-						if (draft.trim()) void browse(draft.trim(), hidden);
-					} else if (event.key === "Escape") {
-						draft = listing?.path ?? cwd;
-						event.currentTarget.blur();
-					}
-				}}
-			/>
-			<IconButton icon="eye" label={hidden ? "Hide dotfiles" : "Show dotfiles"} onclick={toggleHidden} />
-			<IconButton icon="refresh" label="Refresh" onclick={() => browse(listing?.path ?? cwd, hidden)} />
-		{/if}
-	</div>
+<div class="tree">
 	{#if error}
 		<div class="notice"><InlineError>{error}</InlineError></div>
-	{/if}
-	{#if notice}
-		<div class="notice"><InlineError>{notice}</InlineError></div>
-	{/if}
-	{#if open}
-		<textarea
-			class="editor"
-			spellcheck="false"
-			bind:value={open.content}
-			oninput={() => (open = { ...open!, dirty: true })}
-			onkeydown={(event) => {
-				if ((event.metaKey || event.ctrlKey) && event.key === "s") {
-					event.preventDefault();
-					void save();
-				}
-			}}
-		></textarea>
+	{:else if loading}
+		<div class="empty">Loading files…</div>
+	{:else if tree.length === 0}
+		<div class="empty">No files found</div>
 	{:else}
-		<div class="list">
-			{#if loading && !listing}
-				<span class="empty">Loading…</span>
-			{:else if shown.length === 0}
-				<span class="empty">Empty directory.</span>
-			{/if}
-			{#each shown as entry (entry.path)}
-				<button class="row" onclick={() => openFile(entry)}>
-					<FileIcon path={entry.path} iconKey={entry.iconKey} />
-					<span class="name">{entry.name}</span>
-					{#if entry.size !== undefined}<span class="size">{bytes(entry.size)}</span>{/if}
-				</button>
-			{/each}
-		</div>
+		{#each tree as node (node.path)}
+			{@render row(node, 0)}
+		{/each}
 	{/if}
 </div>
+{#if notice}
+	<div class="footnote">{notice}</div>
+{/if}
+
+{#snippet row(node: TreeNode, depth: number)}
+	<ContextMenu items={() => menu(node)}>
+		<button
+			type="button"
+			class={["row", selected === node.path && "selected"]}
+			style:padding-left="{8 + depth * 14}px"
+			onclick={() => {
+				if (node.isDir) toggle(node.path);
+				else {
+					selected = node.path;
+					onopenfile?.(node.path);
+				}
+			}}
+		>
+			<span class="chevron">
+				{#if node.isDir}<Icon name={expanded.has(node.path) ? "chevron-down" : "chevron-right"} size={12} />{/if}
+			</span>
+			{#if node.isDir}
+				<Icon name={expanded.has(node.path) ? "folder-open" : "folder"} size={14} />
+			{:else}
+				<FileIcon path={node.path} iconKey={node.iconKey} size={14} />
+			{/if}
+			<span class="name" style:color={badges.get(node.path) ? badgeColor[badges.get(node.path)!] : undefined}>{node.name}</span>
+			{#if badges.get(node.path)}
+				<span class="badge" style:color={badgeColor[badges.get(node.path)!]}>{badgeLabel[badges.get(node.path)!]}</span>
+			{/if}
+		</button>
+	</ContextMenu>
+	{#if node.isDir && expanded.has(node.path)}
+		{#each node.children as child (child.path)}
+			{@render row(child, depth + 1)}
+		{/each}
+	{/if}
+{/snippet}
 
 <style>
-	.files {
-		display: flex;
+	.tree {
 		flex: 1;
-		flex-direction: column;
 		min-height: 0;
-		overflow: hidden;
-	}
-
-	.bar {
-		display: flex;
-		flex: none;
-		align-items: center;
-		gap: 6px;
-		padding: 6px 12px;
-		border-bottom: 1px solid var(--border);
-	}
-
-	.path {
-		flex: 1;
-		min-width: 0;
-		padding: 0;
-		border: 0;
-		background: none;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-		direction: rtl;
-		text-align: left;
-		color: var(--text-secondary);
-		font-size: 12px;
-	}
-
-	.dirty {
-		flex: none;
-		color: var(--warning);
-		font-size: 11px;
-	}
-
-	.save {
-		flex: none;
-		padding: 4px 12px;
-		border: none;
-		border-radius: 8px;
-		background: var(--accent);
-		color: var(--on-accent);
-		font: inherit;
-		font-size: 12px;
-		cursor: pointer;
-	}
-
-	.save:disabled {
-		opacity: 0.4;
-		cursor: default;
+		overflow-y: auto;
+		padding: 6px;
 	}
 
 	.notice {
-		flex: none;
-		padding: 8px 12px 0;
+		padding: 8px 12px;
 	}
 
-	.list {
+	.empty {
+		display: flex;
 		flex: 1;
-		min-height: 0;
-		overflow: auto;
-		padding: 4px 6px 12px;
+		align-items: center;
+		justify-content: center;
+		padding: 24px;
+		color: var(--text-tertiary);
+		font-size: 12px;
 	}
 
 	.row {
 		display: flex;
 		align-items: center;
-		gap: 8px;
+		gap: 6px;
 		width: 100%;
-		padding: 6px 8px;
+		height: 26px;
+		padding-right: 8px;
 		border: none;
-		border-radius: 8px;
+		border-radius: 4px;
 		background: none;
-		color: var(--text);
+		color: var(--text-secondary);
 		font: inherit;
-		font-size: 12.5px;
+		font-size: 12px;
 		text-align: left;
 		cursor: pointer;
 	}
 
 	.row:hover {
-		background: var(--hover);
+		background: var(--overlay);
+	}
+
+	.row.selected {
+		background: var(--overlay-strong);
+		color: var(--text);
+	}
+
+	.chevron {
+		display: flex;
+		flex: none;
+		align-items: center;
+		justify-content: center;
+		width: 16px;
+		color: var(--text-tertiary);
 	}
 
 	.name {
@@ -296,31 +238,16 @@
 		white-space: nowrap;
 	}
 
-	.size {
+	.badge {
 		flex: none;
+		font-size: 11px;
+		font-weight: 500;
+	}
+
+	.footnote {
+		flex: none;
+		padding: 8px 12px;
 		color: var(--text-tertiary);
 		font-size: 11px;
-	}
-
-	.empty {
-		display: block;
-		padding: 24px;
-		color: var(--text-tertiary);
-		font-size: 12.5px;
-	}
-
-	.editor {
-		flex: 1;
-		min-height: 0;
-		padding: 12px;
-		border: none;
-		outline: none;
-		resize: none;
-		background: var(--chat-canvas);
-		color: var(--text);
-		font-family: var(--font-mono);
-		font-size: 12.5px;
-		line-height: 1.55;
-		tab-size: 4;
 	}
 </style>

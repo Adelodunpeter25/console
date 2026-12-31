@@ -24,6 +24,17 @@ export type DirEntry = {
 	isHidden: boolean;
 };
 
+/** One row of the flat /api/fs/entries list; clients rebuild the tree. */
+export type FsEntry = {
+	name: string;
+	path: string;
+	isDir: boolean;
+	size?: number;
+	previewKind?: string;
+	iconKey?: string;
+	isHidden: boolean;
+};
+
 /** Files on the server's machine: whether they exist, and the bytes of the ones a chat shows. */
 export class FsService {
 	readonly #http: Transport;
@@ -56,6 +67,31 @@ export class FsService {
 				isHidden: entry.isHidden,
 			})),
 		};
+	}
+
+	/** The flat project tree the Files tab renders, hidden files included. */
+	async entries(path: string, depth = 25, signal?: AbortSignal): Promise<FsEntry[]> {
+		const params = new URLSearchParams({ path, depth: String(depth), hidden: "true" });
+		const body = (await this.#http.data(`/api/fs/entries?${params}`, { signal })) as Record<string, unknown>[];
+		return body.map((entry) => ({
+			name: String(entry.name ?? ""),
+			path: String(entry.path ?? ""),
+			isDir: Boolean(entry.isDir),
+			size: entry.size === undefined || entry.size === null ? undefined : Number(entry.size),
+			previewKind: typeof entry.previewKind === "string" && entry.previewKind ? entry.previewKind : undefined,
+			iconKey: typeof entry.iconKey === "string" && entry.iconKey ? entry.iconKey : undefined,
+			isHidden: Boolean(entry.isHidden),
+		}));
+	}
+
+	/** Deletes one file. */
+	async deleteFile(path: string): Promise<void> {
+		await this.#http.data(`/api/fs/file?${query(path)}`, { method: "DELETE" });
+	}
+
+	/** Deletes a directory and everything under it. */
+	async deleteDir(path: string): Promise<void> {
+		await this.#http.data(`/api/fs/dir?${query(path)}`, { method: "DELETE" });
 	}
 
 	/** The text of one file, with the ETag a save is checked against. */

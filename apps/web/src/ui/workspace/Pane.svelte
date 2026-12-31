@@ -5,6 +5,7 @@
 	import EmptyState from "../components/EmptyState.svelte";
 	import Chat from "./Chat.svelte";
 	import ChangesPane from "./ChangesPane.svelte";
+	import FileEditor from "./FileEditor.svelte";
 	import FilesPane from "./FilesPane.svelte";
 
 	let {
@@ -29,16 +30,16 @@
 {#if tab.type === "chat"}
 	{#if chat && handle}
 		{#key chat.sessionId}
-			<Chat {chat} {handle} {cwd} {onopen} />
+			<Chat {chat} {handle} {cwd} {onopen} {active} />
 		{/key}
 	{:else}
 		<EmptyState title="No chat open" hint="Pick a chat from the sidebar or start a new one." />
 	{/if}
 {:else if handle && cwd}
-{#if tab.type === "fileTree"}
-	<FilesPane {handle} {cwd} {active} />
-{:else if tab.type === "file"}
-		<FilesPane {handle} {cwd} initialPath={tab.path} />
+	{#if tab.type === "fileTree"}
+		<FilesPane {handle} {cwd} onopenfile={(path) => layout.openFile(path, cwd)} />
+	{:else if tab.type === "file"}
+		<FileEditor {handle} path={tab.path} />
 	{:else}
 		<ChangesPane {handle} {cwd} />
 	{/if}
