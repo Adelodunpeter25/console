@@ -135,7 +135,7 @@ func (r *Runtime) newKernel(withServers bool) (*jskernel.Runtime, error) {
 		{
 			Name: "help",
 			Call: func(ctx context.Context, args map[string]any) (*jskernel.Result, error) {
-				return helpHandler(args, r.registeredTools(), r.builtins())
+				return helpHandler(args, r.registeredTools(), r.builtins(), r.mcpMatches(args))
 			},
 		},
 		{

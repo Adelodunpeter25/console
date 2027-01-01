@@ -570,6 +570,7 @@ const bootstrapScript = `
             const v = Reflect.get(target, prop, receiver);
             if (typeof v !== "function") return v;
             return function(...args) {
+                if (typeof args[0] === "string") args = [Object.assign({ id: args[0] }, args[1] || {})];
                 const at = address({ tool: "mcp" }).server;
                 // Anything but an object is refused by the method itself.
                 if (at !== undefined && typeof (args[0] || {}) === "object") args = [Object.assign({}, args[0], { __server: at })];
