@@ -4,9 +4,11 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/permissions"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/roles"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/providers"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/jskernel"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/session"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/types"
 )
 
@@ -123,7 +125,7 @@ func (r *Runtime) modelExists(ctx context.Context, provider, model string) bool 
 }
 
 // sessionsSetApproval moves a session's approval mode, never above the
-// calling run's own mode.
+// calling run's own mode unless a pilot does it to a session it started.
 func (r *Runtime) sessionsSetApproval(_ context.Context, args map[string]any) (*jskernel.Result, error) {
 	if err := r.requireSessions(); err != nil {
 		return nil, err
@@ -139,16 +141,20 @@ func (r *Runtime) sessionsSetApproval(_ context.Context, args map[string]any) (*
 	if id == r.sessionID {
 		return nil, fmt.Errorf("a run cannot change its own approval mode")
 	}
-	effective, clamped, note, err := clampApproval(r.ceiling, mode)
-	if err != nil {
-		return nil, err
-	}
 	header, err := r.sessions.Header(id)
 	if err != nil {
 		return nil, err
 	}
 	if header == nil {
 		return nil, fmt.Errorf("session %q not found", id)
+	}
+	caller, err := r.sessions.Header(r.sessionID)
+	if err != nil {
+		return nil, err
+	}
+	effective, clamped, note, err := clampApproval(r.childCeiling(caller, header), mode)
+	if err != nil {
+		return nil, err
 	}
 	if err := r.sessions.UpdateApprovalMode(id, effective); err != nil {
 		return nil, err
@@ -192,11 +198,11 @@ func (r *Runtime) sessionsFork(_ context.Context, args map[string]any) (*jskerne
 // run when the session is idle, or stages the prompt to run when the current
 // run settles (queued=true). It lives behind a callback because the run
 // service imports this package.
-type PromptFunc func(sessionID, text, source, sourceProvider, model, provider, approval, thinking string) (queued bool, err error)
+type PromptFunc func(sessionID, text, source, sourceProvider, sender, messageID, model, provider, approval, thinking string) (queued bool, err error)
 
 // StartFunc starts a run on a freshly created session, tagging it with the
 // caller identity below.
-type StartFunc func(sessionID, text, source, sourceProvider, model, provider, approval, thinking string) error
+type StartFunc func(sessionID, text, source, sourceProvider, sender, model, provider, approval, thinking string) error
 
 // sessionsPrompt sends a follow-up prompt to an existing session.
 //
@@ -258,13 +264,45 @@ func (r *Runtime) sessionsPrompt(ctx context.Context, args map[string]any) (*jsk
 		return nil, err
 	}
 
-	queued, err := r.prompt(id, text, source, sourceProvider, model, provider, approval, thinking)
+	wantsReport, err := optionalBool(args, "report", true)
 	if err != nil {
 		return nil, err
+	}
+	caller, err := r.sessions.Header(r.sessionID)
+	if err != nil {
+		return nil, err
+	}
+	betweenPilots := caller != nil && caller.Pilot && header.Pilot && session.PilotEnabled()
+	var askID string
+	if betweenPilots {
+		if text, askID, err = r.toPilot(caller, header, text, wantsReport); err != nil {
+			return nil, err
+		}
+	}
+	queued, err := r.prompt(id, text, source, sourceProvider, r.sessionID, askID, model, provider, approval, thinking)
+	if err != nil {
+		if askID != "" {
+			_ = r.sessions.ForgetAsk(askID)
+		}
+		return nil, err
+	}
+	// The cap does not lower a session that has full access itself, so say what
+	// the turn really gets.
+	if clamped && header.ApprovalMode == string(permissions.FullAccess) && session.PilotEnabled() {
+		approval, clamped = header.ApprovalMode, false
 	}
 	out := map[string]any{"session_id": id, "queued": queued, "approval_mode": approval}
 	if queued {
 		out["note"] = "the session is busy; the prompt will run when its current run finishes"
+		if waiting, err := r.sessions.WaitingChildRun(id); err == nil && waiting != nil {
+			out["note"] = "the session is waiting for the user to answer a question; the prompt will run after that"
+		}
+	}
+	if parent := header.ParentSessionID; parent != nil && *parent == r.sessionID && session.PilotEnabled() {
+		out["report"] = "you will be notified with the result when it finishes; do not wait for it"
+	}
+	if betweenPilots && wantsReport {
+		out["report"] = "its answer comes to you by itself; do not wait for it"
 	}
 	if clamped {
 		out["clamped"] = note

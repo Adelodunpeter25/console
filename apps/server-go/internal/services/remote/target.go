@@ -278,10 +278,18 @@ func (s *Service) handle(ctx context.Context, peer cloudauth.Peer, req request, 
 		if path, bad := s.inbox(peer.ID).path(in.Sha); bad == nil && err == nil {
 			err = removeFile(path)
 		}
+	case "sessionWait", "sessionPrompt", "sessionStop", "sessionAnswer", "sessionRead":
+		var in sessionAsk
+		if err = decode(&in); err == nil {
+			out, err = s.handleSession(ctx, peer, req.Op, in)
+		}
 	case "stop", "job", "killJob", "forget":
 		var in taskRef
 		if err = decode(&in); err != nil {
 			break
+		}
+		if _, ok := s.hostedBy(peer.ID, in.Chat); ok {
+			break // a session of this server now, whose files go when it does
 		}
 		if !idPattern.MatchString(in.Chat) {
 			return nil, nil, 0, refusedf("bad chat id")
@@ -457,6 +465,12 @@ func (s *Service) work(peer cloudauth.Peer, in taskStart) (run func(context.Cont
 		return func(context.Context) (any, error) { return s.moveActivate(peer, in.Chat) }, "continue a moved chat here", nil
 	case "moveDrop":
 		return func(context.Context) (any, error) { return s.moveDrop(peer, in.Chat) }, "give up a moved chat", nil
+	case "sessionStart":
+		var n sessionStart
+		if json.Unmarshal(in.Payload, &n) != nil {
+			return nil, "", bad
+		}
+		return func(ctx context.Context) (any, error) { return s.startSession(ctx, peer, in.Chat, n) }, "start a session: " + clip(n.Prompt.Text, 500), nil
 	case "file":
 		var f fileRequest
 		if json.Unmarshal(in.Payload, &f) != nil {
@@ -589,6 +603,9 @@ func (s *Service) Enforce() {
 	for _, x := range stops {
 		s.stopGuest(x.owner, x.why)
 	}
+	s.stopHosted(func(id string) bool {
+		return err == nil && settings.permits(id) && slices.ContainsFunc(peers, func(p cloudauth.Peer) bool { return p.ID == id })
+	})
 	was := s.was
 	s.was.known, s.was.on, s.was.shared = true, on, settings.Allow
 	if !on {
@@ -650,6 +667,7 @@ func (s *Service) Working() []Activity {
 			out = append(out, *a)
 		}
 	}
+	out = append(out, s.hostedWorking()...)
 	sort.Slice(out, func(i, j int) bool { return out[i].Since.Before(out[j].Since) })
 	return out
 }

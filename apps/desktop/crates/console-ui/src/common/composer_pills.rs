@@ -61,6 +61,8 @@ pub struct SubagentsPill {
     pub running: bool,
     pub menu: ContextMenuHandle,
     pub items: Rc<[SubagentInfo]>,
+    /// Takes the subagent's id.
+    pub on_stop: StopHandler,
 }
 
 /// One running detached shell in the shells popover.
@@ -235,11 +237,14 @@ pub fn composer_pills(
             theme,
         );
         let items = subagents.items;
+        let on_stop = subagents.on_stop;
         row = row.child(popover(
             trigger,
             &subagents.menu,
             MenuAlign::AboveLeft,
-            move |_handle, _window, cx| subagents_popover(items.clone(), cx),
+            move |_handle, window, cx| {
+                subagents_popover(items.clone(), on_stop.clone(), window, cx)
+            },
         ));
     }
     if let Some(shells) = shells {

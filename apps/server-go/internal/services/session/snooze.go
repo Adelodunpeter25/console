@@ -54,7 +54,9 @@ func (s *Service) Snooze(sessionID string, until int64) (bool, error) {
 // still reported known.
 func (s *Service) Unsnooze(sessionID string) (bool, error) {
 	res, err := s.manager.Global().Exec(
-		`UPDATE sessions SET snoozed_until = NULL WHERE id = ? AND deleted_at IS NULL`, sessionID)
+		`UPDATE sessions SET auto_settle_from = CASE WHEN snoozed_until IS NULL THEN auto_settle_from ELSE ? END, snoozed_until = NULL
+			 WHERE id = ? AND deleted_at IS NULL`,
+		utils.NowMillis(), sessionID)
 	if err != nil {
 		return false, err
 	}

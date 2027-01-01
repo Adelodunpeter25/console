@@ -156,6 +156,8 @@ type Event struct {
 	// Drained marks an EventQueueUpdated with no Queued as "the staged prompt
 	// just started running", as opposed to it being cleared.
 	Drained bool `json:"drained,omitempty"`
+	// Reports are the sessions a report wake is about, on EventBackgroundContinue.
+	Reports []WakeReport `json:"-"`
 	// QueuedAll is the whole queue (next-to-run first) on EventQueueUpdated.
 	QueuedAll []types.QueuedPrompt `json:"queuedPrompts,omitempty"`
 	Title     string               `json:"title,omitempty"`
@@ -263,6 +265,14 @@ type Agent struct {
 	// UserMessageID, when set, is the id persisted for the run's user
 	// message, so callers can link side records (file changes) to it.
 	UserMessageID string
+	// Saved, when set, runs once the run's user message is stored.
+	Saved func()
+	// Join, when set, runs before every provider request. It saves the messages
+	// that arrived meanwhile and returns them, oldest first; they become part of
+	// this turn. push puts events in the run's stream.
+	Join func(ctx context.Context, push func(Event)) []UserMessage
+	// Persisted, when set, is called after each message was stored.
+	Persisted func()
 
 	mu         sync.Mutex
 	transcript []any
@@ -321,6 +331,9 @@ func (a *Agent) run(ctx context.Context, sessionID string, history []any, user U
 		events.Fail(fmt.Errorf("persist user message: %w", err))
 		return
 	}
+	if a.Saved != nil {
+		a.Saved()
+	}
 
 	history = MaterializeHistory(history)
 	history = append(history, MaterializeUserMessage(user))
@@ -328,6 +341,15 @@ func (a *Agent) run(ctx context.Context, sessionID string, history []any, user U
 		history = stripUserImages(history)
 	}
 	for {
+		if a.Join != nil {
+			for _, joined := range a.Join(ctx, events.Push) {
+				message := []any{MaterializeUserMessage(joined)}
+				if a.StripImages {
+					message = stripUserImages(message)
+				}
+				history = append(history, message...)
+			}
+		}
 		a.setTranscript(history)
 		if a.ToolDefs != nil {
 			// Re-read each turn so lazily loaded tool groups become visible.
@@ -654,5 +676,9 @@ func (a *Agent) persist(sessionID string, msg types.AgentMessage) error {
 	if a.sessions == nil {
 		return nil
 	}
-	return a.sessions.AppendMessage(sessionID, msg)
+	err := a.sessions.AppendMessage(sessionID, msg)
+	if err == nil && a.Persisted != nil {
+		a.Persisted()
+	}
+	return err
 }

@@ -175,7 +175,7 @@ func New(cfg Config) (*fiber.App, *run.Service, func()) {
 	RegisterComputerRoutes(app, nil)
 	scriptsSvc := projectssvc.NewProjectScriptsService(projectssvc.NewProjectService(cfg.DB), cfg.Ports)
 	RegisterScriptRoutes(app, scriptsSvc)
-	RegisterProjectRoutes(app, projectssvc.NewProjectService(cfg.DB), projectssvc.NewProjectBootstrapService())
+	RegisterProjectRoutes(app, projectssvc.NewProjectService(cfg.DB), projectssvc.NewProjectBootstrapService(), func() { runSvc.WakeOwed() })
 	RegisterProjectBranchRoutes(app, projects, cfg.Watch)
 	RegisterRepoTaskRoutes(app, projects, projectssvc.NewProjectBootstrapService(), services.NewSessionService(cfg.DB))
 	// One shared usage instance: auth-driven account mutations invalidate
@@ -219,10 +219,12 @@ func New(cfg Config) (*fiber.App, *run.Service, func()) {
 	if cfg.Remote != nil {
 		cfg.Remote.Runner, cfg.Remote.Facts = runSvc.RemoteRunner(), runSvc.RemoteFacts
 		cfg.Remote.Chats = runSvc.MovableChats(projects)
+		cfg.Remote.Sessions = runSvc.RemoteSessions(projects)
 		runSvc.SetRemote(cfg.Remote)
 	}
 	RegisterAutomationRoutes(app, autoStore)
 	RegisterWebhookManagementRoutes(app, webhookStore, defaultWebhookBaseURL)
+	wakeSessions := runSvc.ResumeChildren()
 	stopAutomationScanner := runSvc.StartAutomationScanner()
 	stopPRWatcher := prSvc.StartWatcher()
 	mcpManager := mcp.NewManager(mcp.NewConfigStore(""), mcp.NewCredentialStore(""), nil)
@@ -252,6 +254,7 @@ func New(cfg Config) (*fiber.App, *run.Service, func()) {
 	})
 	RegisterJobRoutes(app)
 	RegisterSessionRoutes(app, sessionService, runSvc)
+	RegisterPilotRoutes(app, projectssvc.NewProjectService(cfg.DB), sessionService, runSvc)
 	RegisterBootstrapRoutes(app, sessionService, runSvc, draftService)
 	RegisterWorktreeLaunchRoutes(app, services.NewSessionService(cfg.DB), runSvc)
 	RegisterPromptLaunchRoutes(app, services.NewSessionService(cfg.DB), runSvc)
@@ -310,5 +313,6 @@ func New(cfg Config) (*fiber.App, *run.Service, func()) {
 	}
 	// Serve owns all listener lifecycle; routes hands back the shutdown that
 	// stops everything the server owns.
+	go wakeSessions()
 	return app, runSvc, shutdown
 }

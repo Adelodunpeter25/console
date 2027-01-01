@@ -30,6 +30,15 @@ test("decodes the golden session headers", () => {
 	expect(header("header.json").snoozedUntil).toBeUndefined();
 });
 
+test("decodes a session that another one started", () => {
+	for (const schema of [SessionHeaderSchema, SessionListItemSchema]) {
+		expect(decode(schema, fixture("session/header_child.json"))).toMatchObject({
+			parentSessionId: "s0",
+			pilot: true,
+		});
+	}
+});
+
 test("decodes the golden changes and bootstrap", () => {
 	const [change] = decodeList(SessionFileChangeSchema, fixture("session/changes.json")).map(
 		fileChangeFrom,

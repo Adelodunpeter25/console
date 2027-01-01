@@ -37,6 +37,12 @@ type SessionHeader struct {
 	Worktree *SessionWorktree `json:"worktree,omitempty"`
 	// Box is non-nil when the session runs in its own copy of a project folder.
 	Box *SessionBox `json:"box,omitempty"`
+	// ParentSessionID is the session that started this one, or nil.
+	ParentSessionID *string `json:"parentSessionId,omitempty"`
+	// OtherProject is set when the session is in none of its parent's projects. It
+	// is shown in its own project then, not below its parent.
+	OtherProject bool `json:"otherProject,omitempty"`
+	Pilot        bool `json:"pilot,omitempty"`
 }
 
 // SessionWorktree records the worktree a session owns.
@@ -76,6 +82,14 @@ type CreateSessionOptions struct {
 	Box bool `json:"box,omitempty"`
 	// ResolvedBox carries a provisioning result into Create — never by clients.
 	ResolvedBox *SessionBox `json:"-"`
+	// ParentSessionID is the session whose agent asked for this one — never set
+	// by clients.
+	ParentSessionID *string `json:"-"`
+	// Pilot marks a project's pilot chat — never set by clients.
+	Pilot bool `json:"-"`
+	// AutoSettleDays settles the session after that many days without activity; 0
+	// never does — never set by clients.
+	AutoSettleDays int `json:"-"`
 }
 
 // CreateWorktreeSpec is the client-facing worktree request.

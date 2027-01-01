@@ -7,7 +7,7 @@ import android.content.Intent
  * spirit of the reference client's demo harness. All are optional; with none
  * set the app opens normally.
  *
- *   --es route <home|chat[:<id>]|pullrequests|usage|settings[:<section>]|files|terminal|changes>
+ *   --es route <home|chat[:<id>]|pilot|pullrequests|usage|settings[:<section>]|files|terminal|changes>
  *   --ez demo true          show seeded demo content instead of the live list
  *   --ez big true           use a wide window size on tablets (visual check)
  *   --es wallpaper <path>   not used yet; accepted for parity with the harness
@@ -50,6 +50,8 @@ data class LaunchOptions(
 sealed class LaunchRoute {
     data object Home : LaunchRoute()
 
+    data object Pilot : LaunchRoute()
+
     data object PullRequests : LaunchRoute()
 
     data object Usage : LaunchRoute()
@@ -74,6 +76,7 @@ sealed class LaunchRoute {
             return when (name) {
                 "home" -> Home
                 "chat" -> Chat(arg)
+                "pilot" -> Pilot
                 "pullrequests", "prs" -> PullRequests
                 "usage" -> Usage
                 "settings" -> Settings

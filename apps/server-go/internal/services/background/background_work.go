@@ -23,8 +23,17 @@ const (
 	KindBrowser  Kind = "browser"
 )
 
+// Durable marks work, in its metadata, that is kept elsewhere and goes on after
+// a restart of this server.
+const Durable = "durable"
+
+// FullPrompt is the metadata key of a subagent's whole prompt, which clients
+// show while it runs. The "prompt" key holds the short line for everything else.
+const FullPrompt = "full_prompt"
+
 // SummaryLimit caps the compact completion summary carried to a parent
-// session, in characters. Longer work output belongs in the work's backend.
+// session, in characters. Longer work output belongs in the work's backend. The
+// report of a subagent, or of a session on another server, is kept whole.
 const SummaryLimit = 10_000
 
 // Status is the durable lifecycle state exposed to callbacks and
@@ -81,6 +90,8 @@ type backgroundWorkRecord struct {
 	work      Work
 	cancel    func()
 	delivered bool
+	// quiet work reaches the next turn but does not start one.
+	quiet bool
 }
 
 // Manager owns detached work records and provides a small,
@@ -125,7 +136,7 @@ func (m *Manager) Register(opts Options) (Work, error) {
 	}
 	m.mu.Lock()
 	m.retainLocked()
-	m.works[work.ID] = &backgroundWorkRecord{work: work}
+	m.works[work.ID] = &backgroundWorkRecord{work: cloneWork(work), delivered: opts.Waited}
 	listener := m.listener
 	m.mu.Unlock()
 	m.emit(listener, Event{Type: EventStarted, Work: work})
@@ -138,6 +149,22 @@ type Options struct {
 	ParentCallID string
 	Kind         Kind
 	Metadata     map[string]string
+	// Waited is set when whoever starts the work waits for its result, so the
+	// session does not hear of it a second time. See Detach.
+	Waited bool
+}
+
+// Detach makes work that was waited for report to the session when it ends. It
+// returns false when the work has ended already.
+func (m *Manager) Detach(workID, sessionID string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	rec, err := m.ownedLocked(workID, sessionID)
+	if err != nil || rec.work.Status != StatusRunning {
+		return false
+	}
+	rec.delivered = false
+	return true
 }
 
 // SetCancel attaches the backend cancellation operation. It is deliberately
@@ -177,6 +204,19 @@ func (m *Manager) cancel(workID, sessionID string, suppressDelivery bool) (Work,
 	return m.finish(workID, sessionID, StatusCancelled, "", "cancelled", nil)
 }
 
+// Dismiss ends work without telling the session about it.
+func (m *Manager) Dismiss(workID, sessionID string) { _, _ = m.cancel(workID, sessionID, true) }
+
+// Return makes finished work undelivered again, for a turn that took it and then
+// did not get to use it.
+func (m *Manager) Return(workID, sessionID string, quiet bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if rec, err := m.ownedLocked(workID, sessionID); err == nil && rec.work.Status != StatusRunning {
+		rec.delivered, rec.quiet = false, quiet
+	}
+}
+
 func (m *Manager) Complete(workID, sessionID string, status Status, summary, failure string, metadata map[string]string) (Work, error) {
 	return m.finish(workID, sessionID, status, summary, failure, metadata)
 }
@@ -194,8 +234,12 @@ func (m *Manager) finish(workID, sessionID string, status Status, summary, failu
 		return work, nil
 	}
 	rec.work.Status = status
-	truncated := utf8.RuneCountInString(summary) > SummaryLimit
-	rec.work.Summary = boundedText(summary, SummaryLimit)
+	report := rec.work.Kind == KindSubagent || rec.work.Metadata[Durable] != ""
+	truncated := !report && utf8.RuneCountInString(summary) > SummaryLimit
+	if truncated {
+		summary = boundedText(summary, SummaryLimit)
+	}
+	rec.work.Summary = summary
 	rec.work.Error = boundedText(failure, 2000)
 	rec.work.FinishedAt = time.Now().UTC().Format(time.RFC3339Nano)
 	if truncated {
@@ -210,6 +254,7 @@ func (m *Manager) finish(workID, sessionID string, status Status, summary, failu
 		}
 		rec.work.Metadata[k] = boundedText(v, 500)
 	}
+	delete(rec.work.Metadata, FullPrompt)
 	work := cloneWork(rec.work)
 	listener := m.listener
 	m.mu.Unlock()
@@ -228,11 +273,16 @@ func (m *Manager) finish(workID, sessionID string, status Status, summary, failu
 // CancelOwnedBy cancels every running work item owned by sessionID. It is
 // used when a session run is aborted so detached shells and subagents do not
 // survive the authorization boundary that created them.
-func (m *Manager) CancelOwnedBy(sessionID string) {
+func (m *Manager) CancelOwnedBy(sessionID string) { m.cancelOwnedBy(sessionID, true) }
+
+// CancelLocalOwnedBy leaves the durable work of the session alone.
+func (m *Manager) CancelLocalOwnedBy(sessionID string) { m.cancelOwnedBy(sessionID, false) }
+
+func (m *Manager) cancelOwnedBy(sessionID string, durable bool) {
 	m.mu.Lock()
 	ids := make([]string, 0)
 	for id, rec := range m.works {
-		if rec.work.SessionID == sessionID && rec.work.Status == StatusRunning {
+		if rec.work.SessionID == sessionID && rec.work.Status == StatusRunning && (durable || rec.work.Metadata[Durable] == "") {
 			ids = append(ids, id)
 		}
 	}
@@ -292,10 +342,15 @@ func (m *Manager) TakeCompletions(sessionID string) []Work {
 // so aborting a run never wakes an idle session, while user-cancelled work
 // remains undelivered so the agent is notified.
 func (m *Manager) HasUndelivered(sessionID string) bool {
+	return m.HasUndeliveredWhere(sessionID, func(Work) bool { return true })
+}
+
+// HasUndeliveredWhere is HasUndelivered for the work that match picks.
+func (m *Manager) HasUndeliveredWhere(sessionID string, match func(Work) bool) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, rec := range m.works {
-		if rec.work.SessionID != sessionID || rec.delivered {
+		if rec.work.SessionID != sessionID || rec.delivered || rec.quiet || !match(rec.work) {
 			continue
 		}
 		switch rec.work.Status {
@@ -306,12 +361,13 @@ func (m *Manager) HasUndelivered(sessionID string) bool {
 	return false
 }
 
-// AnyRunning reports whether any detached work is still running.
+// AnyRunning reports whether any detached work is running that a restart would
+// lose.
 func (m *Manager) AnyRunning() bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, rec := range m.works {
-		if rec.work.Status == StatusRunning {
+		if rec.work.Status == StatusRunning && rec.work.Metadata[Durable] == "" {
 			return true
 		}
 	}
@@ -333,7 +389,8 @@ func (m *Manager) retainLocked() {
 	var oldestID string
 	var oldest string
 	for id, rec := range m.works {
-		if rec.work.Status == StatusRunning {
+		// A durable report may wait a long time for the user's next message.
+		if rec.work.Status == StatusRunning || !rec.delivered && rec.work.Metadata[Durable] != "" {
 			continue
 		}
 		if oldestID == "" || rec.work.CreatedAt < oldest {

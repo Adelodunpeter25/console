@@ -284,8 +284,8 @@ fun ChatScreen(
         if (AppContainer.preferencesStore.showSavedCopies && AppContainer.sessionRepository.showSavedChat(sessionId)) sessionDetailLoaded = true
         val header =
             coroutineScope {
-                // Subagents only show live: a run still going replays its own.
-                AppContainer.chatRepository.clearSubagents(sessionId)
+                // The ones still running stay; the server's list settles them.
+                AppContainer.chatRepository.clearEndedSubagents(sessionId)
                 AppContainer.sessionRepository.loadBootstrap(sessionId) ?: run {
                     // Older server without the endpoint, or a failed fetch: the per-panel calls.
                     val detail = async { AppContainer.sessionRepository.loadDetail(sessionId) }
@@ -451,6 +451,15 @@ fun ChatScreen(
             .joinToString(" · ")
             .ifEmpty { null }
 
+    val isPilotChat = com.console.mobile.data.repo.findSessionHeader(sessionId, projectState.sessionsByServer)?.pilot == true
+    var pilotSheet by remember(sessionId) { mutableStateOf(false) }
+    val pilotChildren =
+        com.console.mobile.feature.pilot.rememberPilotChildren(
+            sessionId = sessionId,
+            isPilot = isPilotChat,
+            refreshKey = chat.running,
+        )
+
     // Prompt list for the pill's sheet: the server's full list, cached per chat
     // and refetched only when a new prompt changes the newest user message.
     var promptsSheet by remember { mutableStateOf(false) }
@@ -601,6 +610,7 @@ fun ChatScreen(
                                     // The measured chrome already includes the keyboard inset it
                                     // lifts itself by, and the transcript is padded by that same
                                     // inset, so only the chrome's own height is added back.
+                                    onOpenSession = { id -> AppContainer.appStateHolder.openChatSession(id) },
                                     onUserRows = { rows ->
                                         userRows.clear()
                                         userRows.addAll(rows)
@@ -662,10 +672,14 @@ fun ChatScreen(
                 ) {
                     Column {
                         if (subagentPanelOpen && subagents.isNotEmpty()) {
-                            SubagentFloatingPanel(subagents = subagents, onOpenDetails = { id ->
-                                subagentPanelOpen = false
-                                selectedSubagentId = id
-                            })
+                            SubagentFloatingPanel(
+                                subagents = subagents,
+                                onStop = { id -> AppContainer.chatRepository.stopSubagent(sessionId, id) },
+                                onOpenDetails = { id ->
+                                    subagentPanelOpen = false
+                                    selectedSubagentId = id
+                                },
+                            )
                         }
                         val savedChips =
                             remember(savedPromptState.prompts, view?.projectId) {
@@ -695,6 +709,8 @@ fun ChatScreen(
                             onOpenPullRequest = { pr ->
                                 onOpenPullRequest(AppContainer.chatServerRouter.serverOrDefault(sessionId).orEmpty(), pr.repo_owner, pr.repo_name, pr.number)
                             },
+                            pilotSessions = if (isPilotChat && pilotChildren.isNotEmpty()) pilotChildren else null,
+                            onPilotSessions = { pilotSheet = true },
                             onSubagents = { subagentPanelOpen = !subagentPanelOpen },
                             onShells = { shellSheet = true },
                             onAutomations = { automationsSheet = true },
@@ -808,6 +824,18 @@ fun ChatScreen(
                 }
             }
 
+            if (pilotSheet) {
+                com.console.mobile.feature.pilot.PilotSessionsSheet(
+                    children = pilotChildren,
+                    pilotId = sessionId,
+                    onDismiss = { pilotSheet = false },
+                    onOpen = { id ->
+                        pilotSheet = false
+                        AppContainer.appStateHolder.openChatSession(id)
+                    },
+                )
+            }
+
             if (promptsSheet) {
                 PromptsSheet(
                     prompts = promptList?.prompts,
@@ -822,7 +850,11 @@ fun ChatScreen(
             }
             val sheetSubagent = subagents.firstOrNull { it.subagent_id == selectedSubagentId }
             if (sheetSubagent != null) {
-                SubagentDetailsSheet(subagent = sheetSubagent, onDismiss = { selectedSubagentId = null })
+                SubagentDetailsSheet(
+                    subagent = sheetSubagent,
+                    onStop = { AppContainer.chatRepository.stopSubagent(sessionId, sheetSubagent.subagent_id) },
+                    onDismiss = { selectedSubagentId = null },
+                )
             }
             if (shellSheet) {
                 BackgroundShellSheet(

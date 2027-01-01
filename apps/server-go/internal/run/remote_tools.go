@@ -26,13 +26,15 @@ import (
 // on this one.
 func (s *Service) SetRemote(r *remote.Service) {
 	s.remote = r
-	s.consoleManager.SetServers(r.Servers)
+	s.consoleManager.SetServers(r)
 }
 
 // ForgetRemote removes what a deleted chat left on other servers.
 func (s *Service) ForgetRemote(sessionID string) {
 	if s.remote != nil {
 		s.leftServers.Delete(sessionID)
+		s.latestPrompts.Delete(sessionID)
+		s.lastStopped.Delete(sessionID)
 		s.remote.Forget(sessionID)
 	}
 }
@@ -60,6 +62,9 @@ func (s *Service) remoteContext(sessionID string, stale bool) []string {
 	}
 	s.leftServers.Delete(sessionID)
 	parts := []string{s.remote.Reminder(on), s.remote.Pending(sessionID)}
+	if away := s.remote.SessionsElsewhere(sessionID); away != "" {
+		parts = append(parts, "Sessions you started on other servers that are still working: "+away+". You are notified when one ends or asks something, so do not wait for them.")
+	}
 	if stale && s.remote.Available() {
 		parts = append(parts, "Working on other servers was turned on after this REPL started, so server(...) and console.server do not exist in it yet. If you need another server, call codeReset first. That clears every variable and store() value, so keep what you still need.")
 	}
@@ -70,8 +75,14 @@ func (s *Service) remoteContext(sessionID string, stale bool) []string {
 func (s *Service) extraSections(ctx context.Context, sessionID string) map[string]string {
 	out := map[string]string{}
 	maps.Copy(out, s.serversSection(ctx))
+	maps.Copy(out, s.familySections(sessionID))
 	if note := s.sessions.MoveNote(sessionID); note != "" {
 		out["moved"] = note
+	}
+	if s.remote != nil {
+		if note := s.remote.SessionNote(sessionID); note != "" {
+			out["started-from"] = note
+		}
 	}
 	return out
 }
@@ -92,7 +103,7 @@ func (s *Service) serversSection(ctx context.Context) map[string]string {
 type chatServers struct {
 	s     *Service
 	lc    *loadContext
-	turn  turnRef
+	turns *turnTracker
 	runID string
 	// here runs calls on this server.
 	here *loop.Executor
@@ -114,11 +125,11 @@ func (s *Service) startingOn(server string) *ownSwitch {
 	return own
 }
 
-func (s *Service) chatServers(lc *loadContext, turn turnRef, runID string, here *loop.Executor, own *ownSwitch) tools.ServerCalls {
+func (s *Service) chatServers(lc *loadContext, turns *turnTracker, runID string, here *loop.Executor, own *ownSwitch) tools.ServerCalls {
 	if s.remote == nil {
 		return nil
 	}
-	return &chatServers{s: s, lc: lc, turn: turn, runID: runID, here: here, own: own}
+	return &chatServers{s: s, lc: lc, turns: turns, runID: runID, here: here, own: own}
 }
 
 func (c *chatServers) Run(ctx context.Context, server string, call tools.ToolCall) tools.ToolResult {
@@ -137,7 +148,7 @@ func (c *chatServers) Run(ctx context.Context, server string, call tools.ToolCal
 	case "subagent":
 		res, err = c.startSubagent(ctx, server, call)
 	default:
-		res, err = c.s.callServer(ctx, c.lc, c.turn, c.runID, server, call)
+		res, err = c.s.callServer(ctx, c.lc, c.turns.current(), c.runID, server, call)
 	}
 	switch {
 	case ctx.Err() != nil && (err != nil || res.IsError):
@@ -177,12 +188,12 @@ func (c *chatServers) show(ctx context.Context, server string, call tools.ToolCa
 		resume := jskernel.PauseTimeout(ctx)
 		// The file may be one that this chat just wrote here.
 		if permissions.Normalize(c.lc.mode()) != permissions.PlanMode {
-			if _, err := c.s.remote.Sync(ctx, server, c.lc.sessionID, c.lc.cwd, remote.SyncOptions{}); err != nil {
+			if _, err := c.s.remote.Sync(ctx, server, c.lc.files, c.lc.cwd, remote.SyncOptions{}); err != nil {
 				resume()
 				return tools.ToolResult{}, err
 			}
 		}
-		file, err := c.s.remote.FetchFile(ctx, server, c.lc.sessionID, path)
+		file, err := c.s.remote.FetchFile(ctx, server, c.lc.files, path)
 		resume()
 		if err != nil {
 			return tools.ToolResult{}, err
@@ -271,10 +282,10 @@ func (c *chatServers) List(ctx context.Context) (any, error) {
 }
 
 func (c *chatServers) JobServer(jobID string) string {
-	return c.s.remote.JobServer(c.lc.sessionID, jobID)
+	return c.s.remote.JobServer(c.lc.files, jobID)
 }
 
-func (c *chatServers) JobsElsewhere() string { return c.s.remote.JobsElsewhere(c.lc.sessionID) }
+func (c *chatServers) JobsElsewhere() string { return c.s.remote.JobsElsewhere(c.lc.files) }
 
 func (c *chatServers) Name(server string) string { return c.s.remote.NameOf(server) }
 
@@ -305,6 +316,9 @@ func (s *Service) callServer(ctx context.Context, lc *loadContext, turn turnRef,
 	var opts struct {
 		ConfirmLarge bool `json:"confirmLarge"`
 		FullHistory  bool `json:"fullHistory"`
+		// Session is one that this chat started there, whose files are meant
+		// instead of the ones this chat's own calls work on.
+		Session string `json:"session"`
 	}
 	switch call.Name {
 	case "serverSync", "serverPull":
@@ -320,16 +334,25 @@ func (s *Service) callServer(ctx context.Context, lc *loadContext, turn turnRef,
 		// Moving code can take longer than a script may run.
 		defer jskernel.PauseTimeout(ctx)()
 	}
+	there := lc.files
+	if opts.Session != "" {
+		if owner, on, ok := s.remote.Elsewhere(opts.Session); !ok || owner != lc.sessionID || call.Name == "serverSync" {
+			return res, fmt.Errorf("session must be the id of a session that this chat started on another server, and only changes() and pull() take one")
+		} else if on != s.remote.NameOf(server) {
+			return res, fmt.Errorf("session %s is on %q: call server(%q)", opts.Session, on, on)
+		}
+		there = opts.Session
+	}
 	switch call.Name {
 	case "serverSync":
-		note, err := s.remote.Sync(ctx, server, lc.sessionID, lc.cwd, remote.SyncOptions{Large: opts.ConfirmLarge, History: opts.FullHistory})
+		note, err := s.remote.Sync(ctx, server, lc.files, lc.cwd, remote.SyncOptions{Large: opts.ConfirmLarge, History: opts.FullHistory})
 		if note == "" {
 			note = "The code there is up to date."
 		}
 		res.Content = note
 		return res, err
 	case "serverChanges":
-		in, err := s.remote.Changes(ctx, server, lc.sessionID, lc.cwd, opts.ConfirmLarge)
+		in, err := s.remote.Changes(ctx, server, there, lc.cwd, opts.ConfirmLarge)
 		if err != nil {
 			return res, err
 		}
@@ -337,7 +360,7 @@ func (s *Service) callServer(ctx context.Context, lc *loadContext, turn turnRef,
 		return res, nil
 	case "serverPull":
 		var paths []string
-		in, err := s.remote.Pull(ctx, server, lc.sessionID, lc.cwd, opts.ConfirmLarge, func(changing []string) {
+		in, err := s.remote.Pull(ctx, server, there, lc.cwd, opts.ConfirmLarge, func(changing []string) {
 			paths = changing
 			s.snapshots.SnapshotWritePaths(lc.sessionID, changing)
 		})
@@ -370,7 +393,7 @@ func (s *Service) callServer(ctx context.Context, lc *loadContext, turn turnRef,
 			break
 		}
 		resume := jskernel.PauseTimeout(ctx)
-		_, err := s.remote.Sync(ctx, server, lc.sessionID, lc.cwd, remote.SyncOptions{})
+		_, err := s.remote.Sync(ctx, server, lc.files, lc.cwd, remote.SyncOptions{})
 		resume()
 		if err != nil {
 			return res, err
@@ -381,7 +404,7 @@ func (s *Service) callServer(ctx context.Context, lc *loadContext, turn turnRef,
 		repo = s.remote.RepoOf(ctx, lc.cwd)
 	}
 	out, peer, err := s.remote.Call(ctx, server, remote.Exec{
-		Chat: lc.sessionID, Mode: string(mode), Tool: call.Name, Args: []byte(call.Arguments), Value: jskernel.WantsRawValue(ctx), Repo: repo,
+		Chat: lc.files, Mode: string(mode), Tool: call.Name, Args: []byte(call.Arguments), Value: jskernel.WantsRawValue(ctx), Repo: repo,
 	})
 	if err != nil {
 		return res, err
@@ -390,13 +413,13 @@ func (s *Service) callServer(ctx context.Context, lc *loadContext, turn turnRef,
 	content := decodeContent(out.Content)
 	hint := ""
 	if call.Name == "bash" && out.IsError {
-		if hint = s.remote.HistoryHint(lc.sessionID, peer, contentText(content)); hint != "" {
+		if hint = s.remote.HistoryHint(lc.files, peer, contentText(content)); hint != "" {
 			content = appendText(content, hint)
 		}
 	}
 	if out.JobID != "" {
-		s.remote.AddJob(lc.sessionID, out.JobID, peer)
-		s.watchRemoteJob(peer, lc.sessionID, runID, call, out.JobID)
+		s.remote.AddJob(lc.files, out.JobID, peer)
+		s.watchRemoteJob(peer, lc.sessionID, lc.files, runID, call, out.JobID)
 		content = appendText(content, fmt.Sprintf("It runs on %s: bashJob with its id looks at it or stops it. If it serves a page, server(%q).console.port.forward({port}) opens that page for the user.", peer.Name, peer.Name))
 	}
 	res.Content = content
@@ -434,7 +457,7 @@ func (s *Service) readSkillFirst(lc *loadContext, tool string) error {
 
 // watchRemoteJob makes a command that goes on in the background on another
 // server a piece of background work here, so the chat is told when it ends.
-func (s *Service) watchRemoteJob(peer cloudauth.Peer, sessionID, runID string, call tools.ToolCall, jobID string) {
+func (s *Service) watchRemoteJob(peer cloudauth.Peer, sessionID, files, runID string, call tools.ToolCall, jobID string) {
 	work := s.BackgroundWorkManager()
 	if work == nil {
 		return
@@ -454,12 +477,12 @@ func (s *Service) watchRemoteJob(peer cloudauth.Peer, sessionID, runID string, c
 	ctx, cancel := context.WithCancel(context.Background())
 	_ = work.SetCancel(item.ID, func() {
 		cancel()
-		s.remote.KillJob(peer, sessionID, jobID)
+		s.remote.KillJob(peer, files, jobID)
 	})
 	go func() {
 		defer crashreport.Recover()
 		defer cancel()
-		state, err := s.remote.WaitJob(ctx, peer, sessionID, jobID)
+		state, err := s.remote.WaitJob(ctx, peer, files, jobID)
 		status, failure := background.StatusCompleted, ""
 		switch {
 		case err != nil:

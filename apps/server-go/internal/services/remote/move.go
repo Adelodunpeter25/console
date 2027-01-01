@@ -46,6 +46,8 @@ type Chats interface {
 	Retire(chat string, to Moved) error
 	// Changed tells the apps to look at the chat again.
 	Changed(chat string)
+	// ChildrenChanged tells them that a session the chat started changed.
+	ChildrenChanged(chat string)
 
 	// Providers lists the models this server can use, and has reports one.
 	Providers(ctx context.Context, provider, model string) (list []Provider, has bool)
@@ -520,6 +522,8 @@ type arriving struct {
 	// UpstreamAt the commit it was last seen at.
 	Upstream   string `json:"upstream,omitempty"`
 	UpstreamAt string `json:"upstreamAt,omitempty"`
+	// New asks for a new branch that starts where the chat's is.
+	New bool `json:"new,omitempty"`
 }
 
 // movingCode is the project of a chat that is on its way.

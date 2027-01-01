@@ -5,7 +5,8 @@ Serves /models and /chat/completions, records every chat request body to
 FAKE_LOG (one JSON object per line) and answers with a fixed reply. Token usage
 is derived from the request size, so prompt growth and cache behaviour are
 deterministic and cost nothing. POST /__ctl {"delay": seconds} slows replies so a
-run can be kept active.
+run can be kept active, and {"code": "..."} makes the next reply to a request that
+offers the code tool run that script.
 """
 import gzip
 import json
@@ -15,7 +16,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 LOG = os.environ.get("FAKE_LOG", "fake_requests.jsonl")
-state = {"delay": 0.0, "seen": 0}
+state = {"delay": 0.0, "seen": 0, "code": None}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -32,7 +33,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path.endswith("/models"):
-            return self._json(200, {"data": [{"id": "fake-model"}]})
+            return self._json(200, {"data": [{"id": "fake-model"}, {"id": "minimax-m4"}]})
         self._json(404, {})
 
     def do_POST(self):
@@ -54,8 +55,13 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.end_headers()
+        delta = {"content": "ok"}
+        if state["code"] and any(t.get("function", {}).get("name") == "code" for t in req.get("tools") or []):
+            script, state["code"] = state["code"], None
+            delta = {"tool_calls": [{"index": 0, "id": f"call_{time.time_ns()}", "type": "function", "function": {
+                "name": "code", "arguments": json.dumps({"code": script})}}]}
         chunks = [
-            {"choices": [{"delta": {"content": "ok"}}]},
+            {"choices": [{"delta": delta}]},
             {"choices": [], "usage": {
                 "prompt_tokens": prompt, "completion_tokens": 2, "total_tokens": prompt + 2,
                 "prompt_tokens_details": {"cached_tokens": cached}}},

@@ -22,7 +22,8 @@ type slot struct {
 	err  error
 }
 
-// maxCodeRuntimes caps live codemode session kernels.
+// maxCodeRuntimes caps live codemode session kernels. Those of working sessions
+// are kept beyond it.
 const maxCodeRuntimes = 16
 
 // NewManager returns a manager for session codemode runtimes. The mcp
@@ -34,6 +35,11 @@ func NewManager(mcpManager func() *mcp.Manager, mode func() permissions.Mode) *M
 		cache: jskernel.NewCache[*slot](maxCodeRuntimes),
 		opts:  Options{MCP: mcpManager, Mode: mode},
 	}
+}
+
+// SetBusy names the sessions whose runtime must not be dropped to make room.
+func (m *Manager) SetBusy(busy func(sessionID string) bool) {
+	m.cache.SetBusy(busy)
 }
 
 // Get returns the persistent runtime for a session, updating its caller.

@@ -1456,10 +1456,21 @@ impl ConsoleDesktopApp {
                 handler
             });
 
-        let subagents_pill = (!snapshot.subagents.is_empty()).then(|| SubagentsPill {
-            running: snapshot.subagents_running,
-            menu: self.pane_subagents_menu(pane_id),
-            items: snapshot.subagents.clone(),
+        let subagents_pill = (!snapshot.subagents.is_empty()).then(|| {
+            let pane_session_id = pane_session_id.clone();
+            let entity = entity.clone();
+            let on_stop: Rc<dyn Fn(String, &mut Window, &mut App) + 'static> =
+                Rc::new(move |subagent_id, _window, cx| {
+                    if let (Some(app), Some(sid)) = (entity.upgrade(), pane_session_id.clone()) {
+                        app.update(cx, |this, cx| this.stop_subagent(sid, &subagent_id, cx));
+                    }
+                });
+            SubagentsPill {
+                running: snapshot.subagents_running,
+                menu: self.pane_subagents_menu(pane_id),
+                items: snapshot.subagents.clone(),
+                on_stop,
+            }
         });
         let shells_pill = (!snapshot.shells.is_empty()).then(|| {
             let pane_session_id = pane_session_id.clone();

@@ -146,9 +146,9 @@ func (s *Service) Create(opts types.CreateSessionOptions) (types.SessionHeader, 
 	if _, err := s.manager.Global().Exec(`
 		INSERT INTO sessions
 			(id, title, cwd, project_id, model_id, provider, message_count, status, approval_mode, thinking_level, created_at, updated_at,
-				worktree_path, worktree_branch, worktree_repo, box_path, box_source, box_name)
+				worktree_path, worktree_branch, worktree_repo, box_path, box_source, box_name, parent_session_id, pilot, auto_settle_days)
 		VALUES (?, ?, ?, ?, ?, ?, 0, 'idle', ?, ?, ?, ?,
-			?, ?, ?, ?, ?, ?)`,
+			?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, 0))`,
 		id, title, cwd, projectID, modelID, provider, approvalMode, opts.ThinkingLevel, now, now,
 		worktreeCol(opts.ResolvedWorktree, func(w *types.SessionWorktree) string { return w.Path }),
 		worktreeCol(opts.ResolvedWorktree, func(w *types.SessionWorktree) string { return w.Branch }),
@@ -156,6 +156,7 @@ func (s *Service) Create(opts types.CreateSessionOptions) (types.SessionHeader, 
 		boxCol(opts.ResolvedBox, func(b *types.SessionBox) string { return b.Path }),
 		boxCol(opts.ResolvedBox, func(b *types.SessionBox) string { return b.Source }),
 		boxCol(opts.ResolvedBox, func(b *types.SessionBox) string { return b.Name }),
+		opts.ParentSessionID, opts.Pilot, opts.AutoSettleDays,
 	); err != nil {
 		return types.SessionHeader{}, err
 	}
@@ -173,14 +174,19 @@ func (s *Service) Create(opts types.CreateSessionOptions) (types.SessionHeader, 
 		return types.SessionHeader{}, err
 	}
 	s.publishCreated(id)
+	if opts.ParentSessionID != nil {
+		s.PublishChildren(*opts.ParentSessionID)
+	}
 
 	return types.SessionHeader{
 		ID: id, Title: title, Cwd: cwd, ProjectID: projectID,
 		ModelID: modelID, Provider: provider, ApprovalMode: approvalMode,
 		ThinkingLevel: opts.ThinkingLevel,
 		CreatedAt:     now, UpdatedAt: now, MessageCount: 0, Status: "idle",
-		Worktree: opts.ResolvedWorktree,
-		Box:      opts.ResolvedBox,
+		Worktree:        opts.ResolvedWorktree,
+		Box:             opts.ResolvedBox,
+		ParentSessionID: opts.ParentSessionID,
+		Pilot:           opts.Pilot,
 	}, nil
 }
 
@@ -209,17 +215,25 @@ type ListFilter struct {
 	// IncludeDeleted drops the deleted filter entirely, listing live and
 	// trashed sessions together. Ignored when OnlyDeleted is set.
 	IncludeDeleted bool
+	// ids, when set, are the only sessions to list.
+	ids []string
 }
+
+// otherProject is whether the session is in a project that its parent is not in.
+const otherProject = `parent_session_id IS NOT NULL
+	AND (SELECT p.project_id FROM sessions p WHERE p.id = sessions.parent_session_id) IS NOT project_id`
 
 const sessionColumns = `id, title, cwd, project_id, model_id, provider, approval_mode,
 	thinking_level, pinned_at, settled_at, snoozed_until, created_at, updated_at, message_count, status, deleted_at,
-	worktree_path, worktree_branch, worktree_repo, box_path, box_source, box_name, last_activity_at, last_read_at`
+	worktree_path, worktree_branch, worktree_repo, box_path, box_source, box_name, last_activity_at, last_read_at,
+	parent_session_id, ` + otherProject + `, pilot`
 
 // sessionListColumns is the subset the sidebar list and its unread derivation
 // need. Header reads use sessionColumns, which also carries model settings.
 const sessionListColumns = `id, title, cwd, project_id, pinned_at, settled_at, snoozed_until,
 	last_activity_at, last_read_at, created_at, updated_at, message_count, status, deleted_at,
-	worktree_path, worktree_branch, worktree_repo, box_path, box_source, box_name, provider`
+	worktree_path, worktree_branch, worktree_repo, box_path, box_source, box_name, provider,
+	parent_session_id, ` + otherProject + `, pilot`
 
 const sessionListOrder = `ORDER BY pinned_at IS NULL, pinned_at DESC, updated_at DESC`
 
@@ -227,19 +241,78 @@ const sessionListOrder = `ORDER BY pinned_at IS NULL, pinned_at DESC, updated_at
 // pinned), then newest first. Cwd takes precedence over projectId, deleted
 // filter flips the condition, and Query filters title with case-insensitive LIKE.
 func (s *Service) ListFiltered(f ListFilter) ([]types.SessionHeader, error) {
-	list, _, err := s.ListPage(f)
-	return list, err
+	return s.listSessions(f, sessionListOrder, sessionListLimit)
 }
 
+const sessionListLimit = 100
+
 // ListPage is ListFiltered that also says whether more sessions match than it
-// returned.
+// returned. With the Pilot experiment on, a list that is neither a search nor the
+// trash is limited by family instead.
 func (s *Service) ListPage(f ListFilter) (list []types.SessionHeader, hasMore bool, err error) {
-	const limit = 100
-	list, err = s.listSessions(f, sessionListOrder, limit+1)
-	if len(list) > limit {
-		return list[:limit], true, err
+	if PilotEnabled() && !f.OnlyDeleted && !f.IncludeDeleted && strings.TrimSpace(f.Query) == "" {
+		if f.ids, hasMore, err = s.familyPage(f, sessionListLimit); err != nil {
+			return nil, false, err
+		}
+		list, err = s.listSessions(f, sessionListOrder, -1)
+		return list, hasMore, err
+	}
+	list, err = s.listSessions(f, sessionListOrder, sessionListLimit+1)
+	if len(list) > sessionListLimit {
+		return list[:sessionListLimit], true, err
 	}
 	return list, false, err
+}
+
+// familyPage picks the sessions of a list by family, a top-level session with all
+// it started: the limit families that were pinned or active last, and every
+// pilot's. So the sessions that a pilot starts never push other chats off the
+// list. With a cwd or project, a family counts when any of it matches.
+func (s *Service) familyPage(f ListFilter, limit int) (ids []string, more bool, err error) {
+	matches, args := "1", []any{}
+	if f.Cwd != "" {
+		matches, args = "cwd = ?", append(args, f.Cwd, f.Cwd)
+	} else if f.ProjectID != "" {
+		matches, args = "project_id IS ?", append(args, f.ProjectID, f.ProjectID)
+	}
+	rows, err := s.manager.Global().Query(`
+		WITH RECURSIVE family(id, root, updated_at, pinned_at, pilot, matches) AS (
+			SELECT id, id, updated_at, pinned_at, pilot, `+matches+` FROM sessions
+			WHERE deleted_at IS NULL AND NOT EXISTS (
+				SELECT 1 FROM sessions p WHERE p.id = sessions.parent_session_id AND p.deleted_at IS NULL)
+			UNION ALL
+			SELECT c.id, f.root, c.updated_at, c.pinned_at, c.pilot, `+matches+`
+			FROM family f JOIN sessions c ON c.parent_session_id = f.id
+			WHERE c.deleted_at IS NULL
+		), ranked AS (
+			SELECT json_group_array(id) AS ids, MAX(pilot) AS pilot, ROW_NUMBER() OVER (
+				PARTITION BY MAX(pilot)
+				ORDER BY MAX(pinned_at) IS NULL, MAX(pinned_at) DESC, MAX(updated_at) DESC) AS place
+			FROM family GROUP BY root HAVING MAX(matches) = 1
+		)
+		SELECT ids, pilot = 1 OR place <= ? FROM ranked WHERE pilot = 1 OR place <= ?`, append(args, limit, limit+1)...)
+	if err != nil {
+		return nil, false, err
+	}
+	defer rows.Close()
+	ids = []string{}
+	for rows.Next() {
+		var list string
+		var listed bool
+		if err := rows.Scan(&list, &listed); err != nil {
+			return nil, false, err
+		}
+		if !listed {
+			more = true
+			continue
+		}
+		var members []string
+		if err := json.Unmarshal([]byte(list), &members); err != nil {
+			return nil, false, err
+		}
+		ids = append(ids, members...)
+	}
+	return ids, more, rows.Err()
 }
 
 // listSessions lists the matching sessions in the given order; a negative limit
@@ -257,6 +330,14 @@ func (s *Service) listSessions(f ListFilter, order string, limit int) ([]types.S
 		whereClauses = append(whereClauses, "deleted_at IS NULL")
 	}
 
+	if f.ids != nil {
+		ids, err := json.Marshal(f.ids)
+		if err != nil {
+			return nil, err
+		}
+		whereClauses = append(whereClauses, "id IN (SELECT value FROM json_each(?))")
+		args = append(args, string(ids))
+	}
 	if f.Cwd != "" {
 		whereClauses = append(whereClauses, "cwd = ?")
 		args = append(args, f.Cwd)
@@ -313,20 +394,21 @@ func scanSessionRows(rows *sql.Rows) ([]types.SessionHeader, error) {
 	out := make([]types.SessionHeader, 0)
 	for rows.Next() {
 		var h types.SessionHeader
-		var projectID, thinkingLevel sql.NullString
+		var projectID, thinkingLevel, parentID sql.NullString
 		var pinnedAt, settledAt, snoozedUntil, deletedAt, lastActivityAt, lastReadAt sql.NullInt64
 		var wtPath, wtBranch, wtRepo sql.NullString
 		var bxPath, bxSource, bxName sql.NullString
 		if err := rows.Scan(&h.ID, &h.Title, &h.Cwd, &projectID, &h.ModelID, &h.Provider,
 			&h.ApprovalMode, &thinkingLevel, &pinnedAt, &settledAt, &snoozedUntil, &h.CreatedAt, &h.UpdatedAt, &h.MessageCount, &h.Status, &deletedAt,
-			&wtPath, &wtBranch, &wtRepo, &bxPath, &bxSource, &bxName, &lastActivityAt, &lastReadAt); err != nil {
+			&wtPath, &wtBranch, &wtRepo, &bxPath, &bxSource, &bxName, &lastActivityAt, &lastReadAt,
+			&parentID, &h.OtherProject, &h.Pilot); err != nil {
 			return nil, err
 		}
 		if thinkingLevel.Valid && thinkingLevel.String != "" {
 			v := thinkingLevel.String
 			h.ThinkingLevel = &v
 		}
-		fillSessionHeader(&h, projectID, pinnedAt, settledAt, snoozedUntil, deletedAt, lastActivityAt, lastReadAt, wtPath, wtBranch, wtRepo, bxPath, bxSource, bxName)
+		fillSessionHeader(&h, projectID, parentID, pinnedAt, settledAt, snoozedUntil, deletedAt, lastActivityAt, lastReadAt, wtPath, wtBranch, wtRepo, bxPath, bxSource, bxName)
 		h.Unread = IsUnread(h)
 		out = append(out, h)
 	}
@@ -337,26 +419,31 @@ func scanSessionListRows(rows *sql.Rows) ([]types.SessionHeader, error) {
 	out := make([]types.SessionHeader, 0)
 	for rows.Next() {
 		var h types.SessionHeader
-		var projectID sql.NullString
+		var projectID, parentID sql.NullString
 		var pinnedAt, settledAt, snoozedUntil, lastActivityAt, lastReadAt, deletedAt sql.NullInt64
 		var wtPath, wtBranch, wtRepo sql.NullString
 		var bxPath, bxSource, bxName sql.NullString
 		if err := rows.Scan(&h.ID, &h.Title, &h.Cwd, &projectID, &pinnedAt, &settledAt, &snoozedUntil,
 			&lastActivityAt, &lastReadAt, &h.CreatedAt, &h.UpdatedAt, &h.MessageCount, &h.Status, &deletedAt,
-			&wtPath, &wtBranch, &wtRepo, &bxPath, &bxSource, &bxName, &h.Provider); err != nil {
+			&wtPath, &wtBranch, &wtRepo, &bxPath, &bxSource, &bxName, &h.Provider,
+			&parentID, &h.OtherProject, &h.Pilot); err != nil {
 			return nil, err
 		}
-		fillSessionHeader(&h, projectID, pinnedAt, settledAt, snoozedUntil, deletedAt, lastActivityAt, lastReadAt, wtPath, wtBranch, wtRepo, bxPath, bxSource, bxName)
+		fillSessionHeader(&h, projectID, parentID, pinnedAt, settledAt, snoozedUntil, deletedAt, lastActivityAt, lastReadAt, wtPath, wtBranch, wtRepo, bxPath, bxSource, bxName)
 		h.Unread = IsUnread(h)
 		out = append(out, h)
 	}
 	return out, rows.Err()
 }
 
-func fillSessionHeader(h *types.SessionHeader, projectID sql.NullString, pinnedAt, settledAt, snoozedUntil, deletedAt, lastActivityAt, lastReadAt sql.NullInt64, wtPath, wtBranch, wtRepo, bxPath, bxSource, bxName sql.NullString) {
+func fillSessionHeader(h *types.SessionHeader, projectID, parentID sql.NullString, pinnedAt, settledAt, snoozedUntil, deletedAt, lastActivityAt, lastReadAt sql.NullInt64, wtPath, wtBranch, wtRepo, bxPath, bxSource, bxName sql.NullString) {
 	if projectID.Valid && projectID.String != "" && projectID.String != "scratch" {
 		id := projectID.String
 		h.ProjectID = &id
+	}
+	if parentID.Valid && parentID.String != "" {
+		v := parentID.String
+		h.ParentSessionID = &v
 	}
 	if pinnedAt.Valid {
 		v := pinnedAt.Int64
@@ -538,6 +625,7 @@ func (s *Service) SoftDelete(sessionID string) (bool, error) {
 		_, _ = s.manager.Global().Exec(`DELETE FROM automations WHERE session_id = ?`, sessionID)
 		_, _ = s.manager.Global().Exec(`DELETE FROM webhook_subscriptions WHERE session_id = ?`, sessionID)
 		s.publishDeleted(sessionID)
+		s.PublishToStarters(sessionID)
 	}
 	return n > 0, nil
 }
@@ -574,7 +662,8 @@ func (s *Service) Settle(sessionID string) (bool, error) {
 // definition.
 func (s *Service) Unsettle(sessionID string) (bool, error) {
 	res, err := s.manager.Global().Exec(
-		`UPDATE sessions SET settled_at = NULL WHERE id = ?`, sessionID)
+		`UPDATE sessions SET auto_settle_from = CASE WHEN settled_at IS NULL THEN auto_settle_from ELSE ? END, settled_at = NULL WHERE id = ?`,
+		utils.NowMillis(), sessionID)
 	if err != nil {
 		return false, err
 	}

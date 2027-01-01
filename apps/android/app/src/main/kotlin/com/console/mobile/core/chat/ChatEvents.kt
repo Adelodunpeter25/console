@@ -117,8 +117,15 @@ private fun upsertBackgroundWork(
     work: BackgroundWork,
 ): List<BackgroundWork> {
     val index = current.indexOfFirst { it.id == work.id }
-    return if (index >= 0) current.toMutableList().also { it[index] = work } else current + work
+    return if (index >= 0) current.toMutableList().also { it[index] = newestRecord(current, work) } else current + work
 }
+
+/** Finished work never starts again, so a "running" record that arrives after the finished one is only late. */
+internal fun newestRecord(
+    known: List<BackgroundWork>,
+    work: BackgroundWork,
+): BackgroundWork =
+    if (work.status != "running") work else known.firstOrNull { it.id == work.id && it.status != "running" } ?: work
 
 fun commitStreamingBuffer(session: ChatSessionState): ChatSessionState {
     if (session.streamingText.isEmpty() && session.streamingThinking.isEmpty()) {
@@ -462,7 +469,8 @@ fun applyChatEvent(
         "subagentEnd" -> {
             val sid = event.subagentId ?: return session
             val status = event.status ?: "completed"
-            if (status == "completed") {
+            // A stopped one is done too: the user stopped it.
+            if (status == "completed" || status == "aborted") {
                 return session.copy(subagents = session.subagents.filterNot { it.subagent_id == sid })
             }
             val total = event.totalTurns
@@ -473,6 +481,7 @@ fun applyChatEvent(
                         s.copy(
                             status = status,
                             summary = summary ?: s.summary,
+                            error = event.error?.message ?: s.error,
                             current_turn = total ?: s.current_turn,
                             updated_at = System.currentTimeMillis(),
                         )
@@ -539,6 +548,7 @@ fun applyChatEvent(
                     id = newMessageId(),
                     createdAt = now,
                     wakeLabel = label,
+                    wakeReports = event.reports.orEmpty(),
                     run =
                         RunActivityState(
                             runId = newMessageId(),

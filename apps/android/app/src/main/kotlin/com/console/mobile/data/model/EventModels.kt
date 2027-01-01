@@ -7,6 +7,8 @@ import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.JsonTransformingSerializer
 
 @Serializable
 data class AskQuestionRequest(
@@ -146,6 +148,8 @@ data class AgentSessionEvent(
     val results: List<JsonElement>? = null,
     // backgroundWorkContinue label ("Bash tool completed, continuing agent").
     val message: String? = null,
+    // backgroundWorkContinue only: the sessions a report wake is about.
+    val reports: List<com.console.mobile.core.chat.WakeReportRow>? = null,
     val summary: String? = null,
     val originalMessageCount: Int? = null,
     val compactedMessageCount: Int? = null,
@@ -154,6 +158,7 @@ data class AgentSessionEvent(
     val compactedMessages: List<AgentMessage>? = null,
     val title: String? = null,
     val approvalMode: String? = null,
+    @Serializable(with = EventErrorSerializer::class)
     val error: EventError? = null,
     // Staged next-turn prompt: raw until the event stream migrates (Phase 4
     // schemas the frames); the payload is console.v1.QueuedPrompt, decoded
@@ -227,3 +232,9 @@ data class EventError(
     val message: String,
     val data: JsonElement? = null,
 )
+
+/** The error frame nests its message; subagent frames carry it as plain text. */
+object EventErrorSerializer : JsonTransformingSerializer<EventError>(EventError.serializer()) {
+    override fun transformDeserialize(element: JsonElement): JsonElement =
+        if (element is JsonPrimitive) JsonObject(mapOf("message" to element)) else element
+}

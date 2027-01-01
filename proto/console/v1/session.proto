@@ -73,6 +73,11 @@ message SessionHeader {
   // Snooze deadline (epoch millis). Set = the chat sits in the Snoozed
   // section and stays quiet until this time or a prompt is sent to it.
   optional int64 snoozed_until = 26;
+  // The session that started this one, to show it below. Unset = top level, which
+  // includes one that a session in another project started.
+  optional string parent_session_id = 28;
+  // A project's pilot chat.
+  bool pilot = 29;
 }
 
 // Lightweight row returned by GET /api/sessions. The detail/bootstrap
@@ -103,6 +108,9 @@ message SessionListItem {
   optional string launch_kind = 20;
   // Snooze deadline (epoch millis); see SessionHeader.snoozed_until.
   optional int64 snoozed_until = 21;
+  // See the same fields of SessionHeader.
+  optional string parent_session_id = 23;
+  bool pilot = 24;
 }
 
 message SessionDeleteResponse {

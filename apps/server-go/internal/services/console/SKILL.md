@@ -45,5 +45,17 @@ Choose where calls run in one of three ways, in this order of preference:
 - `github` and `mcp` use that server's own sign-ins and its own MCP servers. Changing MCP settings or signing in is not possible from here. `github.pr.link` and `github.ci.watch` wake a chat, so call them as `server("local").github...`.
 - `sim`, `browser` and `cua` drive that machine's simulators, browser and screen. `sim.install` needs a full path there: run `pwd` in the same block to get the project folder.
 - A subagent started in a block or with a switch begins on that server. Its own switch is separate from yours.
-- `ask`, plans, skills, sessions and the rest of `console.*` always belong to this chat.
+- `ask`, plans, skills, sessions and the rest of `console.*` always belong to this chat. A session goes to another server only when you name it, see below.
 - Plan mode allows the same there as here: read and search files, `browser`, `sim`, `fetch`, `webSearch`, and the reading methods of `github` and `mcp`. Writing files and screen control (`cua`) are refused. Commands are read-only, and refused on a server that cannot sandbox them. No code is sent in plan mode, so read that server's own copy by the `project_dir` from `console.server.list()`.
+
+### Sessions on other servers
+
+`console.session.create({server: "macbook", prompt})` starts a real session on that server. It works there by itself, also while this server sleeps or is offline, and the user can open it there and talk to it.
+
+- It gets its own git worktree on a new branch that starts from this chat's branch, with uncommitted work and `.env` files. It does not see this conversation, so write a prompt that stands on its own and say what to report. Later prompts do not send the code again.
+- It uses this chat's model unless you pass `model` and `provider`. When that server is not signed in to it, the error lists what it has.
+- You are notified with its last reply when it ends, whatever drops in between. Do not wait or poll, and do not start it again when a call says that the connection dropped.
+- `session.prompt`, `session.read`, `session.wait` and `session.abort` take its id. An abort while that server is offline is saved and sent when it is back.
+- When it asks something you are notified with the question. Answer with `session.answer({session_id, question_id, answer})` if the answer follows from the task or from what the user said. Otherwise ask the user. A request for Full Access can only be answered by the user, in that session.
+- `await server("macbook").changes({session: id})` shows what it changed and `await server("macbook").pull({session: id})` brings that into this chat's folder. Do that only when the changes are wanted here: it can also commit, push and open a pull request itself.
+- In plan mode no session is started on another server.

@@ -72,7 +72,7 @@ func cloneProgress(report jobs.Report) func(string, int) {
 	return func(phase string, percent int) { report(percent, phase) }
 }
 
-func RegisterProjectRoutes(app *fiber.App, projects *projectssvc.ProjectService, bootstrap *projectssvc.ProjectBootstrapService) {
+func RegisterProjectRoutes(app *fiber.App, projects *projectssvc.ProjectService, bootstrap *projectssvc.ProjectBootstrapService, onDeleted func()) {
 	// writer scopes the service to the authenticated device so published
 	// events carry that device as origin.
 	writer := func(c fiber.Ctx) *projectssvc.ProjectService {
@@ -193,6 +193,7 @@ func RegisterProjectRoutes(app *fiber.App, projects *projectssvc.ProjectService,
 				"success": false, "error": fmt.Sprintf("Project '%s' not found.", c.Params("id")),
 			})
 		}
+		onDeleted()
 		raw, err := protoMarshal.Marshal(&consolev1.DeleteProjectResponse{Id: c.Params("id"), Deleted: true})
 		if err != nil {
 			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"success": false, "error": "encode failed"})

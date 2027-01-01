@@ -134,6 +134,11 @@ func sessionListItemToProto(h types.SessionHeader, active bool) *consolev1.Sessi
 		}
 	}
 	out.Box = sessionBoxToProto(h.Box)
+	out.Pilot = h.Pilot
+	// Clients group a session below the parent they are told of.
+	if !h.OtherProject {
+		out.ParentSessionId = h.ParentSessionID
+	}
 	if launch := services.WorktreeLaunches.Get(h.ID); launch != nil &&
 		((h.Worktree == nil && h.Box == nil) || launch.State != services.LaunchProvisioning) {
 		state := launch.State
@@ -198,6 +203,11 @@ func sessionHeaderToProto(h types.SessionHeader, active bool) *consolev1.Session
 		}
 	}
 	out.Box = sessionBoxToProto(h.Box)
+	out.Pilot = h.Pilot
+	// Clients group a session below the parent they are told of.
+	if !h.OtherProject {
+		out.ParentSessionId = h.ParentSessionID
+	}
 	return out
 }
 

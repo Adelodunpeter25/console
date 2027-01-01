@@ -18,7 +18,6 @@ import (
 
 	"github.com/gofiber/fiber/v3"
 
-	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/run"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services"
 	gitsvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/git"
@@ -49,39 +48,6 @@ type worktreeLaunchBody struct {
 		ApprovalMode string `json:"approvalMode"`
 		Thinking     string `json:"thinkingLevel"`
 	} `json:"prompt"`
-}
-
-// runWorktreeLaunch provisions the worktree for a registered launch and
-// starts its run, moving the registry entry through provisioning → cleared
-// (ready) or failed. Retry skips the attach when the session already owns
-// the worktree: a failed run-start after a successful attach must not die
-// on ErrWorktreeAlreadyOwned.
-func runWorktreeLaunch(sessions *services.SessionService, runs *run.Service, launch services.SessionLaunch) {
-	header, err := sessions.Header(launch.SessionID)
-	if err != nil || header == nil {
-		services.WorktreeLaunches.MarkFailed(launch.SessionID, "session not found")
-		return
-	}
-	if header.Worktree == nil {
-		spec := launch.Worktree
-		if _, err := sessions.AttachWorktree(launch.SessionID, &spec); err != nil {
-			services.WorktreeLaunches.MarkFailed(launch.SessionID, err.Error())
-			return
-		}
-	}
-	prompt := run.Prompt{
-		Text: strings.TrimSpace(launch.Prompt.Text), ContextFiles: launch.Prompt.ContextFiles,
-		ModelID: launch.Prompt.ModelID, Provider: launch.Prompt.Provider,
-		ApprovalMode: launch.Prompt.ApprovalMode, Thinking: launch.Prompt.Thinking,
-	}
-	for _, a := range launch.Prompt.Attachments {
-		prompt.Attachments = append(prompt.Attachments, run.Attachment{Data: a.Data, MimeType: a.MimeType})
-	}
-	if _, err := runs.StartRun(launch.SessionID, prompt); err != nil {
-		services.WorktreeLaunches.MarkFailed(launch.SessionID, err.Error())
-		return
-	}
-	services.WorktreeLaunches.Clear(launch.SessionID)
 }
 
 func RegisterWorktreeLaunchRoutes(app *fiber.App, sessions *services.SessionService, runs *run.Service) {
@@ -130,14 +96,7 @@ func RegisterWorktreeLaunchRoutes(app *fiber.App, sessions *services.SessionServ
 			prompt.Attachments = append(prompt.Attachments, services.LaunchAttachment{Data: a.Data, MimeType: a.MimeType})
 		}
 		spec := types.CreateWorktreeSpec{Branch: body.Worktree.Branch, BaseBranch: body.Worktree.BaseBranch}
-		services.WorktreeLaunches.Start(header.ID, services.LaunchWorktree, "", spec, prompt)
-		go func() {
-			defer crashreport.Recover()
-			runWorktreeLaunch(sessions, runs, services.SessionLaunch{
-				SessionID: header.ID, Kind: services.LaunchWorktree, Worktree: spec, Prompt: prompt,
-				State: services.LaunchProvisioning,
-			})
-		}()
+		runs.StartWorktreeLaunch(header.ID, spec, prompt)
 
 		raw, err := protoMarshal.Marshal(sessionHeaderToProto(header, runs.IsActive(header.ID)))
 		if err != nil {
@@ -158,10 +117,7 @@ func RegisterWorktreeLaunchRoutes(app *fiber.App, sessions *services.SessionServ
 			}
 			return sessionError(c, fiber.StatusNotFound, "No failed worktree launch for session '"+id+"'.")
 		}
-		go func() {
-			defer crashreport.Recover()
-			runWorktreeLaunch(sessions, runs, *launch)
-		}()
+		runs.RunWorktreeLaunch(*launch)
 		return c.JSON(fiber.Map{"success": true})
 	})
 }

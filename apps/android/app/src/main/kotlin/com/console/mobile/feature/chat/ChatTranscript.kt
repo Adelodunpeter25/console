@@ -1,5 +1,6 @@
 package com.console.mobile.feature.chat
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -57,6 +58,7 @@ internal fun ChatTranscript(
     streamingThinking: String,
     cwd: String?,
     onOpenChange: (SessionFileChange) -> Unit,
+    onOpenSession: (String) -> Unit = {},
     onFork: (String) -> Unit,
     onReply: ((String) -> Unit)? = null,
     onOpenHtmlPreview: (com.console.mobile.data.model.HtmlArtifact) -> Unit = {},
@@ -135,12 +137,17 @@ internal fun ChatTranscript(
                             }
                         } else if (turn.wakeLabel != null) {
                             item(key = TranscriptKeys.wake(turn.id, sessionId), contentType = "wake") {
-                                Text(
-                                    text = turn.wakeLabel,
-                                    color = NewTheme.TextSecondary,
-                                    fontSize = 12.sp,
-                                    modifier = Modifier.padding(start = 4.dp, top = 8.dp, bottom = 2.dp),
-                                )
+                                Column {
+                                    Text(
+                                        text = turn.wakeLabel,
+                                        color = NewTheme.TextSecondary,
+                                        fontSize = 12.sp,
+                                        modifier = Modifier.padding(start = 4.dp, top = 8.dp, bottom = 2.dp),
+                                    )
+                                    turn.wakeReports.forEach { report ->
+                                        com.console.mobile.feature.pilot.ReportLine(report, onClick = { onOpenSession(report.sessionId) })
+                                    }
+                                }
                             }
                         }
 

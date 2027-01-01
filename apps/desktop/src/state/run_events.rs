@@ -231,7 +231,8 @@ impl ConsoleDesktopApp {
                     total_turns,
                 } = event;
                 if let Some(list) = self.session_subagents.get_mut(run_session_id) {
-                    if status == "completed" {
+                    // A stopped one is done too: the user stopped it.
+                    if matches!(status.as_str(), "completed" | "aborted") {
                         super::types::rc_slice_edit(list, |list_mut| {
                             list_mut.retain(|s| s.subagent_id != subagent_id);
                         });

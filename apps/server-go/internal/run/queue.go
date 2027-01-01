@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/loop"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/session"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/types"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/utils"
 )
@@ -17,7 +18,13 @@ import (
 // prompts run oldest first as each turn settles. Returns ErrNoSession when
 // the session does not exist.
 func (s *Service) QueuePrompt(sessionID string, dto Prompt) (*types.QueuedPrompt, error) {
-	return s.stage(sessionID, dto, false)
+	queued, err := s.stage(sessionID, dto, false)
+	if err == nil && dto.Source == "" && s.waiting(sessionID) {
+		if _, err := s.answerFromQueue(sessionID); err != nil {
+			slog.Warn("start queued answer failed", "session", sessionID, "error", err)
+		}
+	}
+	return queued, err
 }
 
 // stage queues dto at the back, or at the front when it must run next.
@@ -41,11 +48,17 @@ func (s *Service) stage(sessionID string, dto Prompt, front bool) (*types.Queued
 		Annotations: dto.Annotations,
 		ModelID:     dto.ModelID, Provider: dto.Provider, ApprovalMode: dto.ApprovalMode,
 		Source: dto.Source, SourceProvider: dto.SourceProvider, CreatedAt: time.Now().UTC().Format(time.RFC3339),
-		ClientMessageID: dto.ClientMessageID,
+		ClientMessageID: dto.ClientMessageID, SenderSessionID: dto.SenderSessionID,
 	}
 	for _, a := range dto.Attachments {
 		qp.Attachments = append(qp.Attachments, types.QueuedAttachment{Data: a.Data, MimeType: a.MimeType})
 	}
+	// Before the row, or a run that takes the prompt at once would miss it and
+	// leave it here for good.
+	dto.queuedIn = sessionID
+	s.mu.Lock()
+	s.pending[qp.ID] = dto
+	s.mu.Unlock()
 	if front {
 		err = s.sessions.SaveQueuedPromptFirst(sessionID, *qp)
 	} else {
@@ -58,12 +71,13 @@ func (s *Service) stage(sessionID string, dto Prompt, front bool) (*types.Queued
 		}
 	}
 	if err != nil {
+		s.takePending(qp.ID)
 		return nil, err
 	}
-	s.mu.Lock()
-	s.pending[qp.ID] = dto
-	s.mu.Unlock()
 	s.broadcastQueue(sessionID, false)
+	if header.Pilot && !front && dto.Source == "" && session.PilotEnabled() {
+		s.answerWithMessage(sessionID, dto.Text)
+	}
 	return qp, nil
 }
 
@@ -91,9 +105,10 @@ func (s *Service) broadcastQueue(sessionID string, drained bool) {
 
 // startStagedIfIdle runs the next queued prompt now when no run is active and
 // reports whether it did. If the run that would drain it started meanwhile,
-// the prompt goes back in the queue.
+// the prompt goes back in the queue. A session with a question to the user keeps
+// its queue until they answer.
 func (s *Service) startStagedIfIdle(sessionID string) (bool, error) {
-	if s.IsActive(sessionID) {
+	if s.IsActive(sessionID) || s.needsAnswer(sessionID) {
 		return false, nil
 	}
 	staged, ok := s.takeStaged(sessionID)
@@ -104,6 +119,9 @@ func (s *Service) startStagedIfIdle(sessionID string) (bool, error) {
 		if errors.Is(err, ErrActive) {
 			_, err = s.QueuePrompt(sessionID, staged)
 		}
+		if err != nil {
+			s.dropAsks(sessionID, session.ChildFailed, err.Error(), staged.ClientMessageID)
+		}
 		return false, err
 	}
 	return true, nil
@@ -112,6 +130,8 @@ func (s *Service) startStagedIfIdle(sessionID string) (bool, error) {
 // EditQueuedPrompt edits the prompt that runs next in place (keeps its id).
 // Returns (nil, nil) when nothing is queued.
 func (s *Service) EditQueuedPrompt(sessionID string, dto Prompt) (*types.QueuedPrompt, error) {
+	s.joinMu.Lock()
+	defer s.joinMu.Unlock()
 	existing, err := s.sessions.GetQueuedPrompt(sessionID)
 	if err != nil || existing == nil {
 		return nil, err
@@ -133,7 +153,7 @@ func (s *Service) EditQueuedPrompt(sessionID string, dto Prompt) (*types.QueuedP
 		return nil, err
 	}
 	s.mu.Lock()
-	dto.ClientMessageID = existing.ClientMessageID
+	dto.ClientMessageID, dto.queuedIn = existing.ClientMessageID, sessionID
 	s.pending[existing.ID] = dto
 	s.mu.Unlock()
 	s.broadcastQueue(sessionID, false)
@@ -153,14 +173,32 @@ func (s *Service) QueuedPrompts(sessionID string) ([]types.QueuedPrompt, error) 
 // RemoveQueuedPrompt discards one queued prompt and reports whether it was
 // queued.
 func (s *Service) RemoveQueuedPrompt(sessionID, queueID string) (bool, error) {
-	deleted, err := s.sessions.DeleteQueuedPrompt(sessionID, queueID)
+	queue, err := s.sessions.ListQueuedPrompts(sessionID)
+	if err != nil {
+		return false, err
+	}
+	for _, qp := range queue {
+		if qp.ID == queueID {
+			return s.removeQueued(sessionID, qp, session.ChildStopped, messageRemoved)
+		}
+	}
+	return false, nil
+}
+
+const messageRemoved = "Your message was removed before it was read."
+
+// removeQueued discards one queued prompt. A pilot that waits for the answer to
+// it is told state and why.
+func (s *Service) removeQueued(sessionID string, qp types.QueuedPrompt, state, why string) (bool, error) {
+	deleted, err := s.sessions.DeleteQueuedPrompt(sessionID, qp.ID)
 	if err != nil {
 		return false, err
 	}
 	s.mu.Lock()
-	delete(s.pending, queueID)
+	delete(s.pending, qp.ID)
 	s.mu.Unlock()
 	if deleted {
+		s.dropAsks(sessionID, state, why, qp.ClientMessageID)
 		s.broadcastQueue(sessionID, false)
 	}
 	return deleted, nil
@@ -173,7 +211,8 @@ func (s *Service) ClearQueuedPrompt(sessionID string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if err := s.sessions.ClearQueuedPrompt(sessionID); err != nil {
+	cleared, err := s.sessions.ClearQueuedPrompt(sessionID)
+	if err != nil {
 		return false, err
 	}
 	s.mu.Lock()
@@ -184,6 +223,7 @@ func (s *Service) ClearQueuedPrompt(sessionID string) (bool, error) {
 	if len(queue) > 0 {
 		s.broadcastQueue(sessionID, false)
 	}
+	s.dropAsks(sessionID, session.ChildStopped, messageRemoved, cleared...)
 	return len(queue) > 0, nil
 }
 
@@ -200,6 +240,8 @@ func (s *Service) Steer(sessionID string, dto Prompt) (bool, error) {
 // A missing id returns ErrQueuedNotFound. When idle the prompt starts as a
 // fresh run (send-now); while running it pivots the active turn.
 func (s *Service) SteerQueued(sessionID, queueID string) (bool, error) {
+	s.joinMu.Lock()
+	defer s.joinMu.Unlock()
 	queued, err := s.sessions.GetQueuedPrompt(sessionID)
 	if err != nil {
 		return false, err
@@ -230,6 +272,7 @@ func (s *Service) SteerQueued(sessionID, queueID string) (bool, error) {
 				}
 				return s.pivotStaged(sessionID)
 			}
+			s.dropAsks(sessionID, session.ChildFailed, err.Error(), dto.ClientMessageID)
 			return false, err
 		}
 		return true, nil
@@ -273,6 +316,8 @@ func (s *Service) steerPrompt(sessionID string, dto Prompt) (bool, error) {
 			return true, nil
 		}
 	}
+	s.joinMu.Lock()
+	defer s.joinMu.Unlock()
 	if _, err := s.stage(sessionID, dto, true); err != nil {
 		return false, err
 	}
@@ -296,7 +341,7 @@ func storedToPrompt(qp *types.QueuedPrompt) Prompt {
 		Text: qp.Prompt, ContextFiles: qp.ContextFiles, Annotations: qp.Annotations,
 		ModelID: qp.ModelID, Provider: qp.Provider,
 		ApprovalMode: qp.ApprovalMode, Source: qp.Source, SourceProvider: qp.SourceProvider,
-		ClientMessageID: qp.ClientMessageID,
+		ClientMessageID: qp.ClientMessageID, SenderSessionID: qp.SenderSessionID, queuedIn: qp.SessionID,
 	}
 	for _, a := range qp.Attachments {
 		out.Attachments = append(out.Attachments, Attachment{Data: a.Data, MimeType: a.MimeType})

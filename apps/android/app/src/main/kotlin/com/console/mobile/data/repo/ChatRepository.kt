@@ -1,5 +1,6 @@
 package com.console.mobile.data.repo
 
+import com.console.mobile.core.chat.ChatSessionState
 import com.console.mobile.core.chat.PendingQuestion
 import com.console.mobile.core.chat.RunActivityState
 import com.console.mobile.core.chat.RunStatus
@@ -9,6 +10,7 @@ import com.console.mobile.core.chat.applyChatEvent
 import com.console.mobile.core.chat.finalizeSessionRun
 import com.console.mobile.core.chat.isNewChatId
 import com.console.mobile.core.chat.newMessageId
+import com.console.mobile.core.chat.newestRecord
 import com.console.mobile.core.chat.toChatSnapshot
 import com.console.mobile.core.net.NetworkMonitor
 import com.console.mobile.core.util.mentionPaths
@@ -45,6 +47,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonElement
 import java.io.IOException
+import java.time.Instant
 
 /** The server's stand-in session id for files whose chat does not exist yet. */
 private const val UNSENT_UPLOADS = "unsent"
@@ -267,8 +270,8 @@ class ChatRepository(
                 .filter { it.request_id !in answeredQuestionIds }
                 .map { PendingQuestion(it.toUi()) }
         chats.update(sessionId) {
-            it.copy(
-                backgroundWork = if (it.backgroundWork == b.backgroundWork) it.backgroundWork else b.backgroundWork,
+            val working = it.running || b.detail.header.status == "working"
+            withBackgroundWork(it, b.backgroundWork, working).copy(
                 queuedPrompts = b.queuedPrompts,
                 // The server's list is authoritative: a missed questionResolved must not leave a stale prompt.
                 pendingQuestions = bootstrapQuestions,
@@ -579,8 +582,8 @@ class ChatRepository(
         }
     }
 
-    fun clearSubagents(sessionId: String) {
-        chats.update(sessionId) { it.copy(subagents = emptyList()) }
+    fun clearEndedSubagents(sessionId: String) {
+        chats.update(sessionId) { chat -> chat.copy(subagents = chat.subagents.filter { it.status == "running" }) }
     }
 
     fun setSuggestions(
@@ -643,36 +646,73 @@ class ChatRepository(
     }
 
     /**
-     * A subagent that outlives its parent run emits its end event into a
-     * stream that has already closed, so the work list is the reliable
-     * signal that it finished.
+     * Take in the server's work list and bring the subagent rows in line with
+     * it. The rows are otherwise fed by the run stream, which closes with the
+     * parent's turn and never carries what an earlier run started. [working]
+     * says whether the chat itself is: only then can a subagent run without a
+     * record here, on an older server, because the chat is waiting for it.
      */
-    private fun settleFinishedSubagents(
-        subagents: List<SubagentInfo>,
-        work: List<BackgroundWork>,
-    ): List<SubagentInfo> {
-        val finished =
+    private fun withBackgroundWork(
+        chat: ChatSessionState,
+        incoming: List<BackgroundWork>,
+        working: Boolean,
+    ): ChatSessionState {
+        val work = incoming.map { newestRecord(chat.backgroundWork, it) }
+        val records =
             work
-                .filter { it.kind == "subagent" && it.status != "running" }
+                .filter { it.kind == "subagent" }
                 .mapNotNull { w -> w.metadata["subagent_id"]?.let { it to w } }
                 .toMap()
-        if (subagents.none { it.status == "running" && it.subagent_id in finished }) return subagents
-        return subagents.mapNotNull { s ->
-            val w = finished[s.subagent_id] ?: return@mapNotNull s
-            when (w.status) {
-                "completed" -> {
-                    null
-                }
+        val kept =
+            chat.subagents.mapNotNull { s ->
+                val w = records[s.subagent_id]
+                when {
+                    s.status != "running" -> s
 
-                else -> {
-                    s.copy(
-                        status = if (w.status == "cancelled") "aborted" else "error",
-                        summary = w.summary ?: s.summary,
-                        error = w.error ?: s.error,
-                    )
+                    w == null -> s.takeIf { working }
+
+                    w.status == "running" -> s
+
+                    w.status == "completed" || w.status == "cancelled" -> null
+
+                    else ->
+                        s.copy(
+                            status = "error",
+                            summary = w.summary ?: s.summary,
+                            error = w.error ?: s.error,
+                        )
                 }
             }
-        }
+        val unseen =
+            records
+                .filter { (id, w) -> w.status == "running" && kept.none { it.subagent_id == id } }
+                .map { (id, w) -> subagentOf(id, w) }
+        return chat.copy(
+            backgroundWork = if (chat.backgroundWork == work) chat.backgroundWork else work,
+            subagents = kept + unseen,
+        )
+    }
+
+    /** The row for a subagent this device did not see start. */
+    private fun subagentOf(
+        id: String,
+        work: BackgroundWork,
+    ): SubagentInfo {
+        val startedAt =
+            runCatching { Instant.parse(work.startedAt ?: work.createdAt).toEpochMilli() }
+                .getOrDefault(System.currentTimeMillis())
+        return SubagentInfo(
+            subagent_id = id,
+            parent_tool_call_id = work.parentCallId.orEmpty(),
+            name = work.metadata["name"].orEmpty(),
+            role = work.metadata["role"].orEmpty(),
+            // An older server keeps only the short line.
+            prompt = (work.metadata["full_prompt"] ?: work.metadata["prompt"]).orEmpty(),
+            current_turn = 1,
+            status = "running",
+            created_at = startedAt,
+            updated_at = startedAt,
+        )
     }
 
     /** Hydrate the chat's detached shell list; the chip filters it to running shells. */
@@ -684,14 +724,7 @@ class ChatRepository(
         scope.launch {
             try {
                 val work = withContext(Dispatchers.IO) { apiFor(sessionId).getBackgroundWork(sessionId) }
-                chats.update(sessionId) {
-                    val settled = settleFinishedSubagents(it.subagents, work)
-                    if (it.backgroundWork == work && settled === it.subagents) {
-                        it
-                    } else {
-                        it.copy(backgroundWork = work, subagents = settled)
-                    }
-                }
+                chats.update(sessionId) { withBackgroundWork(it, work, working = it.running) }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 android.util.Log.w("ChatRepository", "Background work load failed", e)
@@ -699,7 +732,15 @@ class ChatRepository(
         }
     }
 
-    /** Stop one detached shell and fold the server's cancelled record back into state. */
+    fun stopSubagent(
+        sessionId: String,
+        subagentId: String,
+    ) {
+        val work = chats.get(sessionId).backgroundWork.firstOrNull { it.metadata["subagent_id"] == subagentId }
+        if (work != null) cancelBackgroundWork(sessionId, work.id) else loadBackgroundWork(sessionId)
+    }
+
+    /** Stop one detached shell or subagent and fold the server's cancelled record back into state. */
     fun cancelBackgroundWork(
         sessionId: String,
         workId: String,
@@ -708,10 +749,10 @@ class ChatRepository(
             try {
                 val work = withContext(Dispatchers.IO) { apiFor(sessionId).cancelBackgroundWork(sessionId, workId) }
                 chats.update(sessionId) { state ->
-                    state.copy(backgroundWork = state.backgroundWork.map { if (it.id == work.id) work else it })
+                    withBackgroundWork(state, state.backgroundWork.map { if (it.id == work.id) work else it }, working = state.running)
                 }
             } catch (_: Exception) {
-                // A completed shell's cancel can 404; refresh so the chip drops it.
+                // The cancel of finished work can 404; refresh so the chip drops it.
                 loadBackgroundWork(sessionId)
             }
         }

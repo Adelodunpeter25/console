@@ -5,9 +5,11 @@ package services
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	boxsvc "github.com/Adelodunpeter25/console/apps/server-go/internal/box"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/db"
@@ -118,6 +120,93 @@ func (s *SessionService) Create(opts types.CreateSessionOptions) (types.SessionH
 		fssvc.PrewarmFff(header.Cwd)
 	}
 	return header, err
+}
+
+// pilotMu keeps two devices that open a project's pilot chat for the
+// first time from creating two.
+var pilotMu sync.Mutex
+
+// PilotOptions is what a new pilot is set up with. Anything left out follows the
+// project's latest chat.
+type PilotOptions struct {
+	Name                        string
+	Provider, ModelID, Thinking string
+	// ApprovalMode is plan-mode or full-access; left out it is plan-mode.
+	ApprovalMode string
+	// SessionProvider and SessionModelID are what the sessions it starts run on.
+	SessionProvider, SessionModelID string
+}
+
+// OpenPilot returns the project's first pilot chat, or creates one when there is
+// none.
+func (s *SessionService) OpenPilot(project types.ProjectInfo) (types.SessionHeader, error) {
+	pilotMu.Lock()
+	defer pilotMu.Unlock()
+	existing, made, err := s.inner.PilotOf(project.ID)
+	if err != nil {
+		return types.SessionHeader{}, err
+	}
+	if existing != nil {
+		return *existing, nil
+	}
+	return s.createPilot(project, made, PilotOptions{})
+}
+
+// CreatePilot creates a pilot chat whose own folder is project.
+func (s *SessionService) CreatePilot(project types.ProjectInfo, opts PilotOptions) (types.SessionHeader, error) {
+	pilotMu.Lock()
+	defer pilotMu.Unlock()
+	_, made, err := s.inner.PilotOf(project.ID)
+	if err != nil {
+		return types.SessionHeader{}, err
+	}
+	return s.createPilot(project, made, opts)
+}
+
+func (s *SessionService) createPilot(project types.ProjectInfo, made int, opts PilotOptions) (types.SessionHeader, error) {
+	title := strings.TrimSpace(opts.Name)
+	switch {
+	case title != "":
+	case made > 0:
+		title = fmt.Sprintf("Pilot %d", made+1)
+	default:
+		title = "Pilot"
+	}
+	create := types.CreateSessionOptions{
+		Title: title, Cwd: project.Path, ProjectID: &project.ID,
+		ModelID: opts.ModelID, Provider: opts.Provider, ApprovalMode: opts.ApprovalMode, Pilot: true,
+	}
+	if opts.Thinking != "" {
+		create.ThinkingLevel = &opts.Thinking
+	}
+	if create.ModelID == "" {
+		modelID, provider, thinking, err := s.inner.LatestModel(project.ID)
+		if err != nil {
+			return types.SessionHeader{}, err
+		}
+		create.ModelID, create.Provider = modelID, provider
+		if create.ThinkingLevel == nil {
+			create.ThinkingLevel = thinking
+		}
+	}
+	header, err := s.Create(create)
+	if err != nil {
+		return types.SessionHeader{}, err
+	}
+	if opts.SessionModelID != "" {
+		err = s.inner.SetSessionModel(header.ID, opts.SessionProvider, opts.SessionModelID)
+	}
+	if err != nil {
+		if _, dropErr := s.inner.SoftDelete(header.ID); dropErr == nil {
+			_, _ = s.inner.PermanentDelete(header.ID)
+		}
+		return types.SessionHeader{}, err
+	}
+	saved, err := s.inner.Header(header.ID)
+	if err != nil || saved == nil {
+		return header, err
+	}
+	return *saved, nil
 }
 
 // AttachWorktree converts an existing, message-less session in place into a
@@ -687,6 +776,10 @@ func (s *SessionService) PopQueuedPrompt(sessionID string) (*types.QueuedPrompt,
 	return s.inner.PopQueuedPrompt(sessionID)
 }
 
+func (s *SessionService) JoinQueuedPrompt(sessionID, queueID string, msg types.AgentMessage) (bool, error) {
+	return s.inner.JoinQueuedPrompt(sessionID, queueID, msg)
+}
+
 func (s *SessionService) DeleteQueuedPrompt(sessionID, queueID string) (bool, error) {
 	return s.inner.DeleteQueuedPrompt(sessionID, queueID)
 }
@@ -695,7 +788,7 @@ func (s *SessionService) GetQueuedPrompt(sessionID string) (*types.QueuedPrompt,
 	return s.inner.GetQueuedPrompt(sessionID)
 }
 
-func (s *SessionService) ClearQueuedPrompt(sessionID string) error {
+func (s *SessionService) ClearQueuedPrompt(sessionID string) (messageIDs []string, err error) {
 	return s.inner.ClearQueuedPrompt(sessionID)
 }
 

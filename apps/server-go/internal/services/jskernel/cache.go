@@ -3,7 +3,7 @@ package jskernel
 import "sync"
 
 // Cache keeps one runtime per key, evicting the least recently used when the
-// capacity is exceeded. Eviction only drops the map entry: a caller still
+// capacity is exceeded, except those in use (see SetBusy). Eviction only drops the map entry: a caller still
 // holding a runtime keeps working, and the next Get for that key builds a
 // fresh one. That matches a kernel whose variables are a convenience, never
 // durable state.
@@ -13,8 +13,10 @@ import "sync"
 type Cache[T any] struct {
 	mu       sync.Mutex
 	capacity int
-	entries  map[string]T
-	order    []string
+	// busy, when set, names the keys that are kept even over capacity.
+	busy    func(key string) bool
+	entries map[string]T
+	order   []string
 }
 
 // NewCache returns a cache holding at most capacity entries. A non-positive
@@ -42,12 +44,23 @@ func (c *Cache[T]) Get(key string, build func() (T, error)) (T, error) {
 	}
 	c.entries[key] = entry
 	c.order = append(c.order, key)
-	for len(c.order) > c.capacity {
-		oldest := c.order[0]
-		c.order = c.order[1:]
+	for i := 0; i < len(c.order)-1 && len(c.order) > c.capacity; {
+		oldest := c.order[i]
+		if c.busy != nil && c.busy(oldest) {
+			i++
+			continue
+		}
+		c.order = append(c.order[:i:i], c.order[i+1:]...)
 		delete(c.entries, oldest)
 	}
 	return entry, nil
+}
+
+// SetBusy keeps the entries that busy names, even over capacity.
+func (c *Cache[T]) SetBusy(busy func(key string) bool) {
+	c.mu.Lock()
+	c.busy = busy
+	c.mu.Unlock()
 }
 
 // Drop forgets one key. Unknown keys are ignored.

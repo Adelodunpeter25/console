@@ -2,9 +2,11 @@ package console
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"github.com/MoeForge/moego/json"
 
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/tools"
 	boxsvc "github.com/Adelodunpeter25/console/apps/server-go/internal/box"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/jskernel"
@@ -83,6 +85,33 @@ func (r *Runtime) sessionsRead(_ context.Context, args map[string]any) (*jskerne
 	return marshalResult(loaded)
 }
 
+// maxLevel is how deep sessions can go: one, the ones it starts, and the ones
+// those start.
+const maxLevel = 3
+
+// levelOf counts from the top-level session down, across servers. A parent in the
+// trash still counts; one deleted for good does not.
+func (r *Runtime) levelOf(header *types.SessionHeader) (int, error) {
+	level := 1
+	for header.ParentSessionID != nil && level < maxLevel {
+		parent, err := r.sessions.HeaderIncludingDeleted(*header.ParentSessionID)
+		if err != nil {
+			return 0, err
+		}
+		if parent == nil {
+			break
+		}
+		header = parent
+		level++
+	}
+	if r.servers != nil {
+		if _, there := r.servers.StartedFrom(header.ID); there > 1 {
+			level += there - 1
+		}
+	}
+	return level, nil
+}
+
 func (r *Runtime) sessionsCreate(ctx context.Context, args map[string]any) (*jskernel.Result, error) {
 	if r.sessions == nil {
 		return nil, fmt.Errorf("session service is unavailable")
@@ -101,16 +130,47 @@ func (r *Runtime) sessionsCreate(ctx context.Context, args map[string]any) (*jsk
 			callingHeader = h
 		}
 	}
+	var parentID *string
+	level := 0
+	if callingHeader != nil {
+		var err error
+		if level, err = r.levelOf(callingHeader); err != nil {
+			return nil, err
+		}
+	}
+	if callingHeader != nil && session.PilotEnabled() {
+		if level >= maxLevel {
+			return nil, fmt.Errorf("no session was started: sessions can be three levels deep, and this one is already on the third; use spawnContext for a helper, or say what still needs a session")
+		}
+		parentID = &callingHeader.ID
+	}
+	autoSettle, err := autoSettleDays(args)
+	if err != nil {
+		return nil, err
+	}
+	if autoSettle > 0 && parentID == nil {
+		return nil, errors.New("auto_settle_days only works while the Pilot experiment is on")
+	}
+	if server, err := optionalString(args, "server"); err != nil {
+		return nil, err
+	} else if server != "" && server != tools.LocalServer {
+		return r.createElsewhere(ctx, server, level+1, autoSettle, args)
+	}
 
 	// When model is omitted, inherit the calling session's model, provider,
 	// and thinking level.
 	if model == "" && callingHeader != nil && callingHeader.ModelID != "" {
-		model = callingHeader.ModelID
-		if provider == "" {
-			provider = callingHeader.Provider
+		ownProvider, ownModel, ownThinking := r.newSessionModel(callingHeader)
+		// The model picked for a pilot's sessions belongs to its own provider.
+		if provider != "" && provider != ownProvider && (ownProvider != callingHeader.Provider || ownModel != callingHeader.ModelID) {
+			return nil, errors.New("pass a model with that provider")
 		}
-		if thinking == "" && callingHeader.ThinkingLevel != nil {
-			thinking = *callingHeader.ThinkingLevel
+		model = ownModel
+		if provider == "" {
+			provider = ownProvider
+		}
+		if thinking == "" {
+			thinking = ownThinking
 		}
 	}
 	if model != "" && provider == "" && callingHeader != nil {
@@ -118,6 +178,9 @@ func (r *Runtime) sessionsCreate(ctx context.Context, args map[string]any) (*jsk
 		if !r.modelExists(ctx, provider, model) {
 			return nil, fmt.Errorf("unknown model %q for provider %q; pass provider, or call console.models() for valid ids", model, provider)
 		}
+	}
+	if asked, _ := args["model"].(string); asked != "" && session.PilotEnabled() && !r.modelExists(ctx, provider, model) {
+		return nil, fmt.Errorf("unknown model %q for provider %q; call console.models() for valid ids", model, provider)
 	}
 	// With no folder named, the new session works where this one does.
 	var sharedWorktree *types.SessionWorktree
@@ -146,13 +209,14 @@ func (r *Runtime) sessionsCreate(ctx context.Context, args map[string]any) (*jsk
 		}
 		cwd = project.Path
 	}
-	// A new session may never hold more authority than the run creating it.
+	// A new session may never hold more authority than the run creating it,
+	// except that a pilot in plan mode may start one with full access.
 	// An omitted mode inherits the ceiling itself.
 	var clampNote string
 	if approval == "" {
 		approval = r.ceilingOrDefault()
 	} else {
-		effective, _, note, err := clampApproval(r.ceiling, approval)
+		effective, _, note, err := clampApproval(r.childCeiling(callingHeader, nil), approval)
 		if err != nil {
 			return nil, err
 		}
@@ -193,19 +257,38 @@ func (r *Runtime) sessionsCreate(ctx context.Context, args map[string]any) (*jsk
 			return nil, fmt.Errorf("box provisioning is unavailable")
 		}
 	}
-	header, err := r.sessions.Create(types.CreateSessionOptions{Title: "", Cwd: cwd, ProjectID: projectPtr, ModelID: model, Provider: provider, ApprovalMode: approval, ThinkingLevel: thinkingPtr, Worktree: worktree, ResolvedWorktree: sharedWorktree})
+	// Making a worktree can take a while, so with a parent to report to it is made
+	// in the background, as the apps do.
+	launchWorktree := worktree != nil && parentID != nil && r.worktreeLaunch != nil
+	createSpec := worktree
+	if launchWorktree {
+		createSpec = nil
+	}
+	header, err := r.sessions.Create(types.CreateSessionOptions{Title: "", Cwd: cwd, ProjectID: projectPtr, ModelID: model, Provider: provider, ApprovalMode: approval, ThinkingLevel: thinkingPtr, Worktree: createSpec, ResolvedWorktree: sharedWorktree, ParentSessionID: parentID, AutoSettleDays: autoSettle})
 	if err != nil {
 		return nil, err
 	}
-	if boxRequested {
-		// The run service owns the shared box flow: copy in the background,
-		// then run the prompt when the copy lands. Its launch state shows up
-		// on the session header like any UI-launched box.
-		r.boxProvision(header.ID, cwd, services.LaunchPrompt{
-			Text: prompt, ModelID: model, Provider: provider, ApprovalMode: approval, Thinking: thinking,
-		})
+	if boxRequested || launchWorktree {
+		launch := services.LaunchPrompt{Text: prompt, ModelID: model, Provider: provider, ApprovalMode: approval, Thinking: thinking, SenderSessionID: r.sessionID}
+		launch.Source, launch.SourceProvider = r.callerIdentity()
 		started := prompt != ""
-		if started && r.sessionID != "" {
+		if started && parentID != nil {
+			launch.Source, launch.SourceProvider = r.callerIdentity()
+			launch.SenderSessionID = r.sessionID
+			if err := r.sessions.StartChildLaunch(header.ID, *parentID); err != nil {
+				return nil, err
+			}
+			r.sessions.PublishChildren(*parentID)
+		}
+		// The run service owns the shared launch flows: make the folder in the
+		// background, then run the prompt when it is there. The launch state
+		// shows up on the session header like any UI-launched one.
+		if launchWorktree {
+			r.worktreeLaunch(header.ID, *worktree, launch)
+		} else {
+			r.boxProvision(header.ID, cwd, launch)
+		}
+		if started && r.sessionID != "" && parentID == nil {
 			_, _ = r.startBackgroundWait(sessionWait{r: r, ids: []string{header.ID}, mode: "all"}, waitBackgroundMax)
 		}
 		return marshalResult(map[string]any{
@@ -215,7 +298,7 @@ func (r *Runtime) sessionsCreate(ctx context.Context, args map[string]any) (*jsk
 	}
 	if prompt != "" && r.start != nil {
 		src, srcProvider := r.callerIdentity()
-		if err := r.start(header.ID, prompt, src, srcProvider, model, provider, approval, thinking); err != nil {
+		if err := r.start(header.ID, prompt, src, srcProvider, r.sessionID, model, provider, approval, thinking); err != nil {
 			return nil, err
 		}
 	}
@@ -226,8 +309,9 @@ func (r *Runtime) sessionsCreate(ctx context.Context, args map[string]any) (*jsk
 	if started {
 		header.Status = "working"
 		// Watch the new run for its creator: the creator's own turn may end
-		// long before this run does, and it should still get the result.
-		if r.sessionID != "" {
+		// long before this run does, and it should still get the result. A run
+		// with a parent reports by itself.
+		if r.sessionID != "" && parentID == nil {
 			_, _ = r.startBackgroundWait(sessionWait{r: r, ids: []string{header.ID}, mode: "all"}, waitBackgroundMax)
 		}
 	}
@@ -255,6 +339,13 @@ func (r *Runtime) sessionsDelete(_ context.Context, args map[string]any) (*jsker
 	}
 	if !deleted {
 		return nil, fmt.Errorf("session %q not found", id)
+	}
+	// Nobody can answer its question any more.
+	if run, err := r.sessions.WaitingChildRun(id); err == nil && run != nil {
+		_ = r.sessions.EndChildRun(run.RunID, session.ChildStopped, "It was deleted while it waited for the user's answer.")
+	}
+	if r.deleted != nil {
+		r.deleted(id)
 	}
 	return &jskernel.Result{StructuredContent: json.RawMessage(`{"deleted":true}`)}, nil
 }

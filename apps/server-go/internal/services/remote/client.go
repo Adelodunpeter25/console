@@ -328,6 +328,7 @@ server("local") is this server, also while a switch is on.
 
 - Results and errors say which server a call ran on. A call for a server that is offline fails; it never runs here instead. The online/offline state above is only as of the last check; console.server.list() checks again now, and a server listed offline may be awake by the time you call it.
 - Commands, files, viewMedia, bashJob, browser, cua, sim, fetch, webSearch, github, mcp, showMedia, renderPreview, console.port and spawnContext follow the chosen server. Artifacts, ask, plans, skills, sessions and the rest of console.* stay with this chat.
+- To hand over a whole piece of work, start a session there: console.session.create({server: "name", prompt}). It gets its own git worktree of this project as it is now, runs by itself even while this server sleeps, and the user can open it there. You are notified with its last reply when it ends, or when it asks something. Do this when the user asks for a session or the work can go on alone; run commands there yourself when you need each result.
 - Commands and files there use this chat's own copy of the project. Before each call Console sends what changed here since last time, uncommitted work and .env files included; never push or clone for this. Use relative paths: absolute paths from this machine do not exist there.
 - Files you change there stay there until you bring them back: await server("name").changes() shows the diff, await server("name").pull() applies it to this chat's folder. node_modules and build output are not sent, so the first build there starts cold.
 - Git there may have the recent commits only. Committing, pushing and opening pull requests work as usual. For older git log or blame, or a merge or rebase onto something older, first call await server("name").sync({fullHistory: true}).
@@ -630,6 +631,22 @@ func (s *Service) StopChat(chat string) {
 			return l.calls == calls
 		})
 	}
+}
+
+// NotBrought says which servers hold changes that are not in the chat's folder,
+// for whoever reads its report.
+func (s *Service) NotBrought(chat string) string {
+	var lines []string
+	for _, l := range s.linksOf(chat) {
+		s.mu.Lock()
+		n, name := l.changed, cleanName(l.peer.Name)
+		s.mu.Unlock()
+		if n > 0 {
+			lines = append(lines, fmt.Sprintf("Still only on %q: %d file(s) it changed there are not in its folder here yet.", name, n))
+		}
+	}
+	slices.Sort(lines)
+	return strings.Join(lines, "\n")
 }
 
 // Pending says what the agent should know before its next step: what was just

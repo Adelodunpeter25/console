@@ -122,8 +122,17 @@ func userToProto(m UserMessage) *consolev1.AgentUserMessage {
 	if m.SourceProvider != "" {
 		out.SourceProvider = &m.SourceProvider
 	}
+	if m.SourceSessionID != "" {
+		out.SourceSessionId = &m.SourceSessionID
+	}
+	if m.SourceServerID != "" {
+		out.SourceServerId = &m.SourceServerID
+	}
 	if m.WakeLabel != "" {
 		out.WakeLabel = &m.WakeLabel
+	}
+	for _, r := range m.Reports {
+		out.Reports = append(out.Reports, &consolev1.WakeReport{SessionId: r.SessionID, Title: r.Title, State: r.State})
 	}
 	if m.PromptUpdate != "" {
 		out.PromptUpdate = &m.PromptUpdate
@@ -335,7 +344,10 @@ func protoToInnerCalls(calls []*consolev1.InnerCall) []tools.InnerCall {
 }
 
 func protoToUser(m *consolev1.AgentUserMessage) UserMessage {
-	out := UserMessage{Role: RoleUser, Content: m.GetContent(), Synthetic: m.GetSynthetic(), Source: m.GetSource(), SourceProvider: m.GetSourceProvider(), ApprovalMode: m.GetApprovalMode(), WakeLabel: m.GetWakeLabel(), PromptUpdate: m.GetPromptUpdate()}
+	out := UserMessage{Role: RoleUser, Content: m.GetContent(), Synthetic: m.GetSynthetic(), Source: m.GetSource(), SourceProvider: m.GetSourceProvider(), SourceSessionID: m.GetSourceSessionId(), SourceServerID: m.GetSourceServerId(), ApprovalMode: m.GetApprovalMode(), WakeLabel: m.GetWakeLabel(), PromptUpdate: m.GetPromptUpdate()}
+	for _, r := range m.GetReports() {
+		out.Reports = append(out.Reports, WakeReport{SessionID: r.GetSessionId(), Title: r.GetTitle(), State: r.GetState()})
+	}
 	out.ContextFiles = append(out.ContextFiles, m.GetContextFiles()...)
 	for _, a := range m.GetAttachments() {
 		out.Attachments = append(out.Attachments, ImageAttachment{

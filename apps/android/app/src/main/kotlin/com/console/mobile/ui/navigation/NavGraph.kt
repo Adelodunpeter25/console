@@ -42,6 +42,7 @@ import com.console.mobile.feature.browser.AgentBrowserScreen
 import com.console.mobile.feature.changes.ChangesScreen
 import com.console.mobile.feature.chat.ChatScreen
 import com.console.mobile.feature.chat.html.HtmlPreviewScreen
+import com.console.mobile.feature.pilot.PilotScreen
 import com.console.mobile.feature.computer.ComputerScreen
 import com.console.mobile.feature.devices.DevicesScreen
 import com.console.mobile.feature.files.FilesScreen
@@ -84,6 +85,11 @@ fun AppNavGraph() {
     val appState by AppContainer.appStateHolder.state.collectAsStateWithLifecycle()
 
     val savedServers by AppContainer.environmentsStateHolder.state.collectAsStateWithLifecycle()
+    val pilotServers by com.console.mobile.data.store.PilotAvailability.servers.collectAsStateWithLifecycle()
+    val pilotOn = pilotServers.values.any { it }
+    var newPilotOpen by remember { androidx.compose.runtime.mutableStateOf(false) }
+    // Back from a chat returns to the page it was opened from.
+    var chatFromPilot by remember { androidx.compose.runtime.mutableStateOf(false) }
     val account by AppContainer.accountRepository.session.collectAsStateWithLifecycle()
     if (account == null) {
         LoginScreen()
@@ -119,6 +125,10 @@ fun AppNavGraph() {
         when (route) {
             is LaunchRoute.Home -> {
                 navController.open(RouteHome)
+            }
+
+            is LaunchRoute.Pilot -> {
+                navController.openTab(RoutePilot)
             }
 
             is LaunchRoute.PullRequests -> {
@@ -204,6 +214,8 @@ fun AppNavGraph() {
         val currentRoute = backStackEntry?.destination?.route.orEmpty()
         val activeNavTab =
             when {
+                currentRoute.contains("RoutePilot", ignoreCase = true) -> FloatingNavTab.Pilot
+
                 currentRoute.contains("RoutePullRequests", ignoreCase = true) -> FloatingNavTab.PullRequests
 
                 currentRoute.contains("RouteUsage", ignoreCase = true) -> FloatingNavTab.Usage
@@ -254,8 +266,13 @@ fun AppNavGraph() {
                             run {
                                 ChatScreen(
                                     onBackToHome = {
-                                        AppContainer.appStateHolder.setActiveTab(com.console.mobile.data.store.MobileTab.Home)
-                                        navController.open(RouteHome)
+                                        if (chatFromPilot) {
+                                            chatFromPilot = false
+                                            navController.openTab(RoutePilot)
+                                        } else {
+                                            AppContainer.appStateHolder.setActiveTab(com.console.mobile.data.store.MobileTab.Home)
+                                            navController.open(RouteHome)
+                                        }
                                     },
                                     onOpenTab = { tab ->
                                         when (tab) {
@@ -466,6 +483,15 @@ fun AppNavGraph() {
                                 onBack = { navController.popBackStack() },
                             )
                         }
+                        composable<RoutePilot> {
+                            PilotScreen(
+                                onOpenChat = { id ->
+                                    chatFromPilot = true
+                                    AppContainer.appStateHolder.openChatSession(id)
+                                    navController.open(RouteChat)
+                                },
+                            )
+                        }
                         composable<RouteUsage> {
                             UsageSettings(onBack = null)
                         }
@@ -505,12 +531,17 @@ fun AppNavGraph() {
                         FloatingNavBar(
                             activeTab = activeNavTab ?: lastNavTab,
                             hazeState = navHazeState,
+                            showPilot = pilotOn,
                             onSelectTab = { tab ->
                                 if (tab == activeNavTab) return@FloatingNavBar
                                 when (tab) {
                                     FloatingNavTab.Chats -> {
                                         AppContainer.appStateHolder.setActiveTab(com.console.mobile.data.store.MobileTab.Home)
                                         navController.open(RouteHome)
+                                    }
+
+                                    FloatingNavTab.Pilot -> {
+                                        navController.openTab(RoutePilot)
                                     }
 
                                     FloatingNavTab.PullRequests -> {
@@ -527,12 +558,33 @@ fun AppNavGraph() {
                                 }
                             },
                             onNewChat = {
+                                if ((activeNavTab ?: lastNavTab) == FloatingNavTab.Pilot) {
+                                    newPilotOpen = true
+                                    return@FloatingNavBar
+                                }
                                 val id = AppContainer.startNewChat()
                                 AppContainer.appStateHolder.openChatSession(id)
                                 navController.open(RouteChat)
                             },
                         )
                     }
+                }
+            }
+            if (newPilotOpen) {
+                val pilotServerIds = pilotServers.entries.filter { it.value }.map { it.key }
+                if (pilotServerIds.isNotEmpty()) {
+                    com.console.mobile.feature.pilot.NewPilotSheet(
+                        serverIds = pilotServerIds,
+                        onDismiss = { newPilotOpen = false },
+                        onCreated = { id ->
+                            newPilotOpen = false
+                            chatFromPilot = true
+                            AppContainer.appStateHolder.openChatSession(id)
+                            navController.open(RouteChat)
+                        },
+                    )
+                } else {
+                    newPilotOpen = false
                 }
             }
             MoveChatSheet()

@@ -1,4 +1,4 @@
-use console_proto::{SessionDeleteResponse, SessionHeader};
+use console_proto::{SessionDeleteResponse, SessionHeader, SessionListItem};
 use std::path::PathBuf;
 
 fn fixture(name: &str) -> String {
@@ -66,6 +66,17 @@ fn decodes_box_header_fixture() {
     assert_eq!(b.path, "/home/me/console/boxes/quiet-austin");
     assert_eq!(b.source, "/projects/demo");
     assert_eq!(b.name, "quiet-austin");
+}
+
+#[test]
+fn decodes_child_header_fixture() {
+    let raw = fixture("header_child.json");
+    let msg: SessionHeader = serde_json::from_str(raw.trim()).expect("decode child header");
+    assert_eq!(msg.parent_session_id.as_deref(), Some("s0"));
+    assert!(msg.pilot);
+    let row: SessionListItem = serde_json::from_str(raw.trim()).expect("decode child row");
+    assert_eq!(row.parent_session_id.as_deref(), Some("s0"));
+    assert!(row.pilot);
 }
 
 #[test]

@@ -111,6 +111,10 @@ func (t *turnTranslator) translate(event loop.Event) {
 		// keeping execution-end strictly before the next stream start.
 		t.flushTools()
 		t.hub.Broadcast(event)
+	case loop.EventQueueUpdated, loop.EventTurnStart, loop.EventBackgroundContinue:
+		// A message that joined the turn starts a new block in the transcript.
+		t.flushTools()
+		t.hub.Broadcast(event)
 	case loop.EventUsage, loop.EventTurnDone:
 		// Token accounting and the terminal marker stay internal; they are
 		// not streamed and the desktop cannot parse them.

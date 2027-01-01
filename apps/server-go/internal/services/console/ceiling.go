@@ -4,6 +4,8 @@ import (
 	"fmt"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/permissions"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/session"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/types"
 )
 
 // approvalRank orders the approval modes from most restrictive to least. It
@@ -36,6 +38,19 @@ func clampApproval(ceiling, requested string) (effective string, clamped bool, n
 		return requested, false, "", nil
 	}
 	return string(ceil), true, fmt.Sprintf("requested %s, clamped to %s (this run's approval ceiling)", requested, ceil), nil
+}
+
+// childCeiling is the highest mode this run may give a session: child, or a new
+// one when child is nil. It is the run's own mode, except that a pilot may
+// give full access to the sessions it started.
+func (r *Runtime) childCeiling(caller, child *types.SessionHeader) string {
+	if caller == nil || !caller.Pilot || !session.PilotEnabled() {
+		return r.ceiling
+	}
+	if child != nil && (child.ParentSessionID == nil || *child.ParentSessionID != caller.ID) {
+		return r.ceiling
+	}
+	return string(permissions.FullAccess)
 }
 
 func permissionsMode(s string) permissions.Mode { return permissions.Mode(s) }

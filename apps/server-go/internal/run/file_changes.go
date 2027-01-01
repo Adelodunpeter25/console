@@ -77,6 +77,35 @@ type turnRef struct {
 	UserMessageID string
 }
 
+// turnTracker is the turn that changes are recorded under right now. It moves on
+// when a message joins the running turn.
+type turnTracker struct {
+	mu   sync.Mutex
+	ref  turnRef
+	next int
+}
+
+func (t *turnTracker) current() turnRef {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.ref
+}
+
+// wake moves on to a message the server added, which belongs to the user turn
+// before it.
+func (t *turnTracker) wake(messageID string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.ref.UserMessageID = messageID
+}
+
+func (t *turnTracker) advance(userMessageID string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.ref = turnRef{Index: t.next, UserMessageID: userMessageID}
+	t.next++
+}
+
 // SnapshotWritePaths captures the turn baseline of each path: the content
 // it had before this turn first touched it. Later writes to the same path
 // in the turn keep the original baseline, so the recorded diff is the net

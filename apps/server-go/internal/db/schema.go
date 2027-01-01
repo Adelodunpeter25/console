@@ -46,8 +46,22 @@ func InitGlobalDB(db *sql.DB) error {
 			box_name TEXT,
 			-- Where a chat went to another server, and where it came from, as JSON.
 			moved_to TEXT,
-			moved_from TEXT
+			moved_from TEXT,
+			-- The session that started this one; NULL for a top-level chat.
+			parent_session_id TEXT,
+			pilot INTEGER NOT NULL DEFAULT 0,
+			-- Turns that reports started since the user's last message.
+			auto_wakes INTEGER NOT NULL DEFAULT 0,
+			-- Days without activity after which the chat settles by itself; NULL never.
+			auto_settle_days INTEGER,
+			-- When the user last took the chat back, which starts those days again.
+			auto_settle_from INTEGER,
+			-- What the sessions a pilot starts run on; NULL is the pilot's own model.
+			session_provider TEXT,
+			session_model_id TEXT
 		);
+
+		DROP TABLE IF EXISTS pilot_projects;
 
 		CREATE INDEX IF NOT EXISTS idx_sessions_cwd ON sessions(cwd);
 		CREATE INDEX IF NOT EXISTS idx_sessions_project_id ON sessions(project_id);
@@ -142,6 +156,25 @@ func InitGlobalDB(db *sql.DB) error {
 			created_at INTEGER NOT NULL
 		);
 
+		-- One row per run of a session that another one started, so its result
+		-- reaches the parent even after a restart. A message from one pilot to
+		-- another has a row too, queued until it is read. state is running, waiting
+		-- (for the user), finished, failed, stopped or interrupted; started_by is
+		-- parent or user. delivered_at is set once the parent has the summary.
+		CREATE TABLE IF NOT EXISTS session_child_runs (
+			run_id            TEXT PRIMARY KEY,
+			child_session_id  TEXT NOT NULL,
+			parent_session_id TEXT NOT NULL,
+			started_by        TEXT NOT NULL,
+			state             TEXT NOT NULL,
+			summary           TEXT,
+			started_at        INTEGER NOT NULL,
+			ended_at          INTEGER,
+			delivered_at      INTEGER
+		);
+		CREATE INDEX IF NOT EXISTS idx_child_runs_parent ON session_child_runs(parent_session_id, delivered_at);
+		CREATE INDEX IF NOT EXISTS idx_child_runs_child ON session_child_runs(child_session_id, started_at);
+
 		CREATE TABLE IF NOT EXISTS usage_runs (
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
 			created_at INTEGER NOT NULL,
@@ -157,6 +190,7 @@ func InitGlobalDB(db *sql.DB) error {
 			miss_turns INTEGER NOT NULL
 		);
 		CREATE INDEX IF NOT EXISTS idx_usage_runs_created ON usage_runs(created_at);
+		CREATE INDEX IF NOT EXISTS idx_usage_runs_session ON usage_runs(session_id);
 
 		CREATE TABLE IF NOT EXISTS model_favorites (
 			provider TEXT NOT NULL,
@@ -307,11 +341,15 @@ func InitGlobalDB(db *sql.DB) error {
 		"snoozed_until INTEGER",
 		"last_activity_at INTEGER",
 		"last_read_at INTEGER",
+		"parent_session_id TEXT",
+		"pilot INTEGER NOT NULL DEFAULT 0",
+		"auto_wakes INTEGER NOT NULL DEFAULT 0",
+		"auto_settle_days INTEGER",
+		"auto_settle_from INTEGER",
+		"session_provider TEXT",
+		"session_model_id TEXT",
 	} {
-		name := col[:len(col)-len(" TEXT")]
-		if strings.HasSuffix(col, " INTEGER") {
-			name = col[:len(col)-len(" INTEGER")]
-		}
+		name, _, _ := strings.Cut(col, " ")
 		var count int
 		if err := db.QueryRow(
 			`SELECT COUNT(*) FROM pragma_table_info('sessions') WHERE name = ?`, name,
@@ -339,6 +377,8 @@ func InitGlobalDB(db *sql.DB) error {
 		CREATE INDEX IF NOT EXISTS idx_sessions_snoozed_sweep
 			ON sessions(snoozed_until)
 			WHERE deleted_at IS NULL AND snoozed_until IS NOT NULL;
+		CREATE INDEX IF NOT EXISTS idx_sessions_parent
+			ON sessions(parent_session_id) WHERE parent_session_id IS NOT NULL;
 	`); err != nil {
 		return err
 	}
@@ -457,7 +497,19 @@ const sessionTables = `
 			source TEXT,
 			source_provider TEXT,
 			client_message_id TEXT,
+			sender_session_id TEXT,
 			created_at INTEGER NOT NULL
+		);
+
+		-- Questions and Full Access requests that outlive the run that asked.
+		-- kind is question or full_access; request and answer are JSON.
+		CREATE TABLE IF NOT EXISTS session_questions (
+			request_id TEXT PRIMARY KEY,
+			kind TEXT NOT NULL,
+			request TEXT NOT NULL,
+			answer TEXT,
+			created_at INTEGER NOT NULL,
+			answered_at INTEGER
 		);
 `
 
@@ -471,6 +523,7 @@ var sessionColumns = []struct{ table, name, decl string }{
 	{"session_queue", "source", "TEXT"},
 	{"session_queue", "source_provider", "TEXT"},
 	{"session_queue", "client_message_id", "TEXT"},
+	{"session_queue", "sender_session_id", "TEXT"},
 	{"session_meta", "thinking_level", "TEXT"},
 	{"session_compaction", "resume", "TEXT"},
 }

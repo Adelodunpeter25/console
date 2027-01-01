@@ -56,7 +56,7 @@ Options (start):
   --desktop-args "..."  Extra arguments passed to the desktop binary
   --desktop-env K=V     Extra env var for the desktop (repeatable)
   --mobile          Install/launch the Android debug app pre-paired to the server
-  --mobile-route R  Android launch route (home, chat:<id>, pullrequests, usage, settings, files, terminal, changes)
+  --mobile-route R  Android launch route (home, chat:<id>, pilot, pullrequests, usage, settings, files, terminal, changes)
   --mobile-demo     Launch the Android app with demo extras
   --interactive     Stay in foreground; Ctrl+C stops the harness
 

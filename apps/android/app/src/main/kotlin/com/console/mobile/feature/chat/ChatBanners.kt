@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -193,6 +194,9 @@ fun ComposerPills(
     onOpenPullRequest: (LinkedPullRequest) -> Unit = {},
     hasAgentBrowser: Boolean = false,
     onWatchLive: () -> Unit = {},
+    /** A pilot's sessions: null when this chat is not a pilot. */
+    pilotSessions: List<com.console.mobile.data.api.SessionChild>? = null,
+    onPilotSessions: () -> Unit = {},
     onSubagents: () -> Unit,
     onShells: () -> Unit,
     onAutomations: () -> Unit = {},
@@ -203,6 +207,7 @@ fun ComposerPills(
     trailing: (@Composable () -> Unit)? = null,
 ) {
     if (subagents.isEmpty() &&
+        pilotSessions == null &&
         !hasAgentBrowser &&
         shellCount == 0 &&
         automationCount == 0 &&
@@ -238,6 +243,14 @@ fun ComposerPills(
             }
             pullRequests.forEach { pr ->
                 PullRequestPill(pr = pr, onClick = { onOpenPullRequest(pr) })
+            }
+            if (pilotSessions != null) {
+                ContextPill(
+                    icon = com.console.mobile.ui.components.common.new.PilotIconVector,
+                    text = com.console.mobile.feature.pilot.pilotPillLabel(pilotSessions),
+                    running = pilotSessions.any { it.state == "running" },
+                    onClick = onPilotSessions,
+                )
             }
             if (subagents.isNotEmpty()) {
                 ContextPill(
@@ -516,13 +529,14 @@ private fun ContextPill(
 
 /**
  * The floating list that opens above the subagent pill: one row per subagent,
- * with its name and how long it has taken. The panel hugs its rows rather than
- * stretching across the screen, and sits above the composer instead of
- * covering the transcript in a sheet.
+ * with its name, how long it has taken and, while it runs, a stop button. The
+ * panel hugs its rows rather than stretching across the screen, and sits above
+ * the composer instead of covering the transcript in a sheet.
  */
 @Composable
 fun SubagentFloatingPanel(
     subagents: List<SubagentInfo>,
+    onStop: (String) -> Unit,
     onOpenDetails: (String) -> Unit,
 ) {
     // Running rows count up while the panel is open; a completed row keeps the
@@ -546,7 +560,12 @@ fun SubagentFloatingPanel(
     ) {
         Column(modifier = Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
             subagents.forEachIndexed { index, subagent ->
-                SubagentPanelRow(subagent = subagent, now = now, onClick = { onOpenDetails(subagent.subagent_id) })
+                SubagentPanelRow(
+                    subagent = subagent,
+                    now = now,
+                    onStop = { onStop(subagent.subagent_id) },
+                    onClick = { onOpenDetails(subagent.subagent_id) },
+                )
                 if (index < subagents.lastIndex) SectionDivider(startInset = 40.dp)
             }
         }
@@ -557,8 +576,10 @@ fun SubagentFloatingPanel(
 private fun SubagentPanelRow(
     subagent: SubagentInfo,
     now: Long,
+    onStop: () -> Unit,
     onClick: () -> Unit,
 ) {
+    val running = subagent.status == "running"
     val tint =
         when (subagent.status) {
             "running" -> NewTheme.Accent
@@ -566,7 +587,8 @@ private fun SubagentPanelRow(
             else -> NewTheme.Danger
         }
     Row(
-        modifier = Modifier.clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 12.dp),
+        // The stop button brings its own height.
+        modifier = Modifier.clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = if (running) 6.dp else 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
@@ -582,7 +604,7 @@ private fun SubagentPanelRow(
             fontWeight = FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(start = 10.dp).widthIn(max = 170.dp),
+            modifier = Modifier.weight(1f, fill = false).padding(start = 10.dp).widthIn(max = 170.dp),
         )
         val duration = subagentDuration(subagent, now)
         if (duration.isNotEmpty()) {
@@ -593,6 +615,10 @@ private fun SubagentPanelRow(
                 fontFamily = ConsoleMonoFamily,
                 modifier = Modifier.padding(start = 12.dp),
             )
+        }
+        if (running) {
+            Spacer(modifier = Modifier.width(12.dp))
+            StopWorkButton("Stop subagent", onClick = onStop)
         }
     }
 }
@@ -650,7 +676,7 @@ fun BackgroundShellSheet(
                             subtitle = "running · tap to view output",
                             monoSubtitle = true,
                             leading = { Box(modifier = Modifier.size(9.dp).clip(CircleShape).background(NewTheme.Accent)) },
-                            trailing = { StopShellButton(onClick = { onCancel(work.id) }) },
+                            trailing = { StopWorkButton("Stop shell", onClick = { onCancel(work.id) }) },
                         ) {
                             selected = work
                         }
@@ -743,7 +769,7 @@ private fun ShellOutputSheet(
             }
             Spacer(modifier = Modifier.weight(1f))
             if (running) {
-                StopShellButton(onClick = {
+                StopWorkButton("Stop shell", onClick = {
                     if (!stopping) {
                         stopping = true
                         onStop()
@@ -799,7 +825,8 @@ private fun ShellOutputSheet(
 }
 
 @Composable
-private fun StopShellButton(
+internal fun StopWorkButton(
+    contentDescription: String,
     onClick: () -> Unit,
     enabled: Boolean = true,
 ) {
@@ -814,7 +841,7 @@ private fun StopShellButton(
     ) {
         Icon(
             TablerIcons.Outline.PlayerStop,
-            contentDescription = "Stop shell",
+            contentDescription = contentDescription,
             tint = NewTheme.Danger.copy(alpha = if (enabled) 1f else 0.5f),
             modifier = Modifier.size(16.dp),
         )

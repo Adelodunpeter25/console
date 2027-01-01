@@ -155,7 +155,15 @@ func dropSeenViewMedia(history []any) {
 	if len(history) < 2 {
 		return
 	}
-	msg, ok := history[len(history)-2].(ToolResultMessage)
+	// Messages that joined the turn stand between the results and the answer.
+	at := len(history) - 2
+	for at > 0 {
+		if _, joined := history[at].(UserMessage); !joined {
+			break
+		}
+		at--
+	}
+	msg, ok := history[at].(ToolResultMessage)
 	if !ok {
 		return
 	}
@@ -171,7 +179,7 @@ func dropSeenViewMedia(history []any) {
 	}
 	if results != nil {
 		msg.Results = results
-		history[len(history)-2] = msg
+		history[at] = msg
 	}
 }
 

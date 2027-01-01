@@ -6,12 +6,14 @@ package run
 import (
 	"errors"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/automations"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/remote"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/types"
 )
 
 // AutomationScanInterval is how often due schedules are swept. A fire is at
@@ -91,7 +93,9 @@ func (s *Service) fireDueAutomations(now time.Time, failures map[string]int) {
 			continue
 		}
 		var fireErr error
-		if _, err := s.promptSessionWithSource(current.SessionID, current.Prompt, "automation", "", "", "", "", ""); err != nil {
+		if s.waitsInQueue(current.SessionID, current.Prompt) {
+			// Once is enough while the chat waits for the user.
+		} else if _, err := s.promptSessionWithSource(current.SessionID, current.Prompt, "automation", "", "", "", "", ""); err != nil {
 			if errors.As(err, new(*remote.MoveError)) {
 				// It is due again wherever the chat ends up.
 				continue
@@ -114,4 +118,14 @@ func (s *Service) fireDueAutomations(now time.Time, failures map[string]int) {
 			slog.Info("automation fired", "automation", current.ID, "session", current.SessionID, "kind", current.Kind)
 		}
 	}
+}
+
+// waitsInQueue reports whether text is queued already in a session that waits for
+// the user.
+func (s *Service) waitsInQueue(sessionID, text string) bool {
+	if !s.needsAnswer(sessionID) {
+		return false
+	}
+	queue, err := s.sessions.ListQueuedPrompts(sessionID)
+	return err == nil && slices.ContainsFunc(queue, func(qp types.QueuedPrompt) bool { return qp.Source != "" && qp.Prompt == text })
 }

@@ -5,6 +5,7 @@ import com.squareup.moshi.Types
 import com.squareup.wire.WireJsonAdapterFactory
 import console.v1.SessionDeleteResponse
 import console.v1.SessionHeader
+import console.v1.SessionListItem
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -97,5 +98,15 @@ class SessionHeadersFixtureTest {
         assertEquals("/home/me/console/boxes/quiet-austin", msg.box?.path)
         assertEquals("/projects/demo", msg.box?.source)
         assertEquals("quiet-austin", msg.box?.name)
+    }
+
+    @Test
+    fun decodesChildHeaderFixture() {
+        val msg = headerAdapter.fromJson(fixture("header_child.json"))!!
+        assertEquals("s0", msg.parent_session_id)
+        assertTrue(msg.pilot)
+        val row = moshi.adapter(SessionListItem::class.java).fromJson(fixture("header_child.json"))!!
+        assertEquals("s0", row.parent_session_id)
+        assertTrue(row.pilot)
     }
 }

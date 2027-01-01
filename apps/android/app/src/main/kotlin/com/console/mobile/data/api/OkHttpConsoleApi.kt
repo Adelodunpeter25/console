@@ -623,6 +623,59 @@ class OkHttpConsoleApi(
             ?: throw ApiException("Failed to create session")
     }
 
+    override suspend fun getSessionChildren(sessionId: String): List<SessionChild>? {
+        val root = replyIfKnown { http.get("/api/sessions/$sessionId/children") } ?: return null
+        val rows = (root["data"] as? JsonArray) ?: return emptyList()
+        return rows.filterIsInstance<JsonObject>().mapNotNull { row ->
+            fun text(o: JsonObject?, name: String) = (o?.get(name) as? JsonPrimitive)?.contentOrNull
+            val session = row["session"] as? JsonObject ?: return@mapNotNull null
+            val tokens = row["tokens"] as? JsonObject
+            val worktree = session["worktree"] as? JsonObject
+            SessionChild(
+                id = text(session, "id") ?: return@mapNotNull null,
+                title = text(session, "title").orEmpty(),
+                parentId = text(session, "parentSessionId"),
+                state = text(row, "state").orEmpty(),
+                lastReport = text(row, "lastReport").orEmpty(),
+                inputTokens = (tokens?.get("input") as? JsonPrimitive)?.longOrNull ?: 0L,
+                outputTokens = (tokens?.get("output") as? JsonPrimitive)?.longOrNull ?: 0L,
+                branch = text(worktree, "branch"),
+                otherProject = (row["otherProject"] as? JsonPrimitive)?.booleanOrNull ?: false,
+                server = text(row, "server"),
+            )
+        }
+    }
+
+    override suspend fun createPilot(
+        projectId: String,
+        payload: NewPilot,
+    ): String {
+        val body =
+            buildJsonObject {
+                put("new", true)
+                if (payload.name.isNotBlank()) put("name", payload.name.trim())
+                if (payload.modelId.isNotBlank()) {
+                    put("provider", payload.provider)
+                    put("modelId", payload.modelId)
+                }
+                if (payload.thinkingLevel.isNotBlank()) put("thinkingLevel", payload.thinkingLevel)
+                if (payload.approvalMode.isNotBlank()) put("approvalMode", payload.approvalMode)
+                if (payload.sessionModelId.isNotBlank()) {
+                    put(
+                        "sessionModel",
+                        buildJsonObject {
+                            put("provider", payload.sessionProvider)
+                            put("modelId", payload.sessionModelId)
+                        },
+                    )
+                }
+            }
+        val raw = http.post("/api/projects/$projectId/pilot", body.toString())
+        val element = http.unwrap(raw, JsonElement.serializer(), "create pilot")
+        return (element as? JsonObject)?.get("id")?.let { (it as? JsonPrimitive)?.contentOrNull }
+            ?: throw ApiException("Failed to create the pilot")
+    }
+
     private fun createBody(payload: CreateSessionDto): kotlinx.serialization.json.JsonObject {
         val body = ConsoleJson.encodeToJsonElement(CreateSessionDto.serializer(), payload) as kotlinx.serialization.json.JsonObject
         if (!payload.clearProject) return body

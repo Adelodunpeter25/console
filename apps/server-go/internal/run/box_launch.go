@@ -4,8 +4,6 @@
 package run
 
 import (
-	"strings"
-
 	boxsvc "github.com/Adelodunpeter25/console/apps/server-go/internal/box"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/types"
@@ -30,36 +28,20 @@ func (s *Service) RunBoxLaunch(launch services.SessionLaunch) {
 func (s *Service) runBoxLaunch(launch services.SessionLaunch) {
 	header, err := s.sessions.Header(launch.SessionID)
 	if err != nil || header == nil {
-		services.WorktreeLaunches.MarkFailed(launch.SessionID, "session not found")
+		s.launchFailed(launch.SessionID, "session not found")
 		return
 	}
 	if header.Box == nil {
 		info, err := boxsvc.Create(launch.Source)
 		if err != nil {
-			services.WorktreeLaunches.MarkFailed(launch.SessionID, err.Error())
+			s.launchFailed(launch.SessionID, err.Error())
 			return
 		}
 		if _, err := s.sessions.AttachBox(launch.SessionID, info); err != nil {
 			_ = boxsvc.Remove(info.Path)
-			services.WorktreeLaunches.MarkFailed(launch.SessionID, err.Error())
+			s.launchFailed(launch.SessionID, err.Error())
 			return
 		}
 	}
-	if strings.TrimSpace(launch.Prompt.Text) == "" {
-		services.WorktreeLaunches.Clear(launch.SessionID)
-		return
-	}
-	prompt := Prompt{
-		Text: strings.TrimSpace(launch.Prompt.Text), ContextFiles: launch.Prompt.ContextFiles,
-		ModelID: launch.Prompt.ModelID, Provider: launch.Prompt.Provider,
-		ApprovalMode: launch.Prompt.ApprovalMode, Thinking: launch.Prompt.Thinking,
-	}
-	for _, a := range launch.Prompt.Attachments {
-		prompt.Attachments = append(prompt.Attachments, Attachment{Data: a.Data, MimeType: a.MimeType})
-	}
-	if _, err := s.StartRun(launch.SessionID, prompt); err != nil {
-		services.WorktreeLaunches.MarkFailed(launch.SessionID, err.Error())
-		return
-	}
-	services.WorktreeLaunches.Clear(launch.SessionID)
+	s.startLaunched(launch)
 }

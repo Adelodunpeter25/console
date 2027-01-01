@@ -126,11 +126,14 @@ fun ProjectPickerSheet(
     locked: Boolean,
     onDismiss: () -> Unit,
     onSelect: (ProjectInfo) -> Unit,
-    onSelectNone: () -> Unit,
-    onAddProject: () -> Unit,
-    onConnectGithub: () -> Unit,
+    onSelectNone: () -> Unit = {},
+    onAddProject: () -> Unit = {},
+    onConnectGithub: () -> Unit = {},
+    title: String = "Select Folder",
+    /** Offers "No project" and adding or cloning one; off when the choice must be an existing project. */
+    allowNone: Boolean = true,
 ) {
-    BaseSheet(onDismiss = onDismiss, title = "Select Folder") {
+    BaseSheet(onDismiss = onDismiss, title = title) {
         if (locked) {
             Text(
                 "Folder cannot be changed once a chat has started.",
@@ -140,19 +143,28 @@ fun ProjectPickerSheet(
             )
         } else {
             SectionCard {
-                projects.forEach { p ->
-                    OptionRow(title = p.name, subtitle = p.path, selected = p.id == selectedId, monoSubtitle = true) { onSelect(p) }
-                    SectionDivider()
+                projects.forEachIndexed { index, p ->
+                    OptionRow(
+                        title = p.name,
+                        subtitle = p.path,
+                        selected = p.id == selectedId,
+                        monoSubtitle = true,
+                    ) { onSelect(p) }
+                    if (index < projects.lastIndex || allowNone) SectionDivider()
                 }
-                OptionRow(title = "No project", subtitle = "Work in a scratch folder", selected = selectedId == null) { onSelectNone() }
+                if (allowNone) {
+                    OptionRow(title = "No project", subtitle = "Work in a scratch folder", selected = selectedId == null) { onSelectNone() }
+                }
             }
-            ActionButton(
-                text = "Add new project",
-                onClick = onAddProject,
-                kind = if (projects.isEmpty()) ActionButtonKind.Primary else ActionButtonKind.Secondary,
-                modifier = Modifier.fillMaxWidth().padding(top = 20.dp),
-            )
-            GithubPickerSection(serverId = serverId, onSelect = onSelect, onConnectGithub = onConnectGithub)
+            if (allowNone) {
+                ActionButton(
+                    text = "Add new project",
+                    onClick = onAddProject,
+                    kind = if (projects.isEmpty()) ActionButtonKind.Primary else ActionButtonKind.Secondary,
+                    modifier = Modifier.fillMaxWidth().padding(top = 20.dp),
+                )
+                GithubPickerSection(serverId = serverId, onSelect = onSelect, onConnectGithub = onConnectGithub)
+            }
         }
     }
 }

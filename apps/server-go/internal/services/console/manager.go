@@ -14,7 +14,9 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/background"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/jskernel"
 	promptsvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/prompt"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/remote"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/webhooks"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/types"
 )
 
 // Manager hands out per-session console kernels.
@@ -26,15 +28,17 @@ type Manager struct {
 	scripts        *projectssvc.ProjectScriptsService
 	sessions       *services.SessionService
 	projects       *projectssvc.ProjectService
-	servers        ServersFunc
+	servers        *remote.Service
 	automations    *automations.Service
 	savedPrompts   *promptsvc.Service
 	webhooks       *webhooks.Service
 	webhookBaseURL func() string
 	active         func(string) bool
 	settled        func(string)
+	deleted        func(string)
 	start          StartFunc
 	boxProvision   func(sessionID, source string, prompt services.LaunchPrompt)
+	worktreeLaunch func(sessionID string, spec types.CreateWorktreeSpec, prompt services.LaunchPrompt)
 	abort          func(string) bool
 	prompt         PromptFunc
 	queue          QueueControl
@@ -157,17 +161,44 @@ func (m *Manager) boxProvisionFn() func(sessionID, source string, prompt service
 	return m.boxProvision
 }
 
-// SetServers attaches the account's other servers.
-func (m *Manager) SetServers(fn ServersFunc) {
+// SetWorktreeLaunch attaches the run service's flow that makes a worktree in the
+// background.
+func (m *Manager) SetWorktreeLaunch(fn func(sessionID string, spec types.CreateWorktreeSpec, prompt services.LaunchPrompt)) {
 	m.mu.Lock()
-	m.servers = fn
+	m.worktreeLaunch = fn
 	m.mu.Unlock()
 }
 
-func (m *Manager) serversFn() ServersFunc {
+func (m *Manager) worktreeLaunchFn() func(sessionID string, spec types.CreateWorktreeSpec, prompt services.LaunchPrompt) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.worktreeLaunch
+}
+
+// SetServers attaches the account's other servers.
+func (m *Manager) SetServers(servers *remote.Service) {
+	m.mu.Lock()
+	m.servers = servers
+	m.mu.Unlock()
+}
+
+func (m *Manager) remoteServers() *remote.Service {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.servers
+}
+
+// SetDeleted attaches what follows console.session.delete.
+func (m *Manager) SetDeleted(fn func(string)) {
+	m.mu.Lock()
+	m.deleted = fn
+	m.mu.Unlock()
+}
+
+func (m *Manager) deletedFn() func(string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.deleted
 }
 
 // SetSettled attaches the cleanup that follows console.session.settle.
@@ -210,9 +241,11 @@ func (m *Manager) sessionRuntime(sessionID, projectID, cwd string) (*Runtime, er
 		}
 		runtime.sessionID = sessionID
 		runtime.boxProvision = m.boxProvisionFn()
+		runtime.worktreeLaunch = m.worktreeLaunchFn()
 		runtime.work = m.backgroundWork()
 		runtime.settled = m.settledFn()
-		runtime.servers = m.serversFn()
+		runtime.deleted = m.deletedFn()
+		runtime.servers = m.remoteServers()
 		runtime.automations = m.automationStore()
 		runtime.savedPrompts = m.savedPromptStore()
 		runtime.webhooks = m.webhookStore()

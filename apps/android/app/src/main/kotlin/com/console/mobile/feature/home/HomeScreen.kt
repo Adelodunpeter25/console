@@ -201,7 +201,7 @@ fun HomeScreen(
                 projectState.projectFilter,
             )
         }
-    val mergedSessions = merged.sessions
+    val mergedSessions = remember(merged) { com.console.mobile.feature.pilot.withoutPilotFamilies(merged.sessions) }
     val mergedProjects = merged.projects
     val sessionEnvMap = merged.serverOf
     // The project picker lists every project of the servers in view, ignoring the project filter.
@@ -710,7 +710,7 @@ private fun projectFilterLabel(
 }
 
 @Composable
-private fun HomeFilterChipsRow(
+internal fun HomeFilterChipsRow(
     multiEnv: Boolean,
     envLabel: String,
     envActive: Boolean,
@@ -763,7 +763,7 @@ private fun FilterDropdownChip(
 }
 
 @Composable
-private fun FilterPickerRow(
+internal fun FilterPickerRow(
     label: String,
     selected: Boolean,
     onClick: () -> Unit,

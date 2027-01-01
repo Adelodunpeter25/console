@@ -8,6 +8,7 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/loop"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/providers/claude"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/remote"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/session"
 )
 
 // feature is one row of the apps' Experimental page. The apps show whatever is
@@ -34,6 +35,13 @@ func experimentalFeatures(remotes *remote.Service) []feature {
 			description: "Keeps the prompt cache of a long Codex or OpenCode chat ready while you are away.",
 			on:          loop.CacheWarmingEnabled,
 			set:         loop.SetCacheWarming,
+		},
+		{
+			id:          session.PilotFeature,
+			name:        "Pilot",
+			description: "A Pilot chat splits work over sessions it starts and tells you what came of it. Shows as a tab on the phone.",
+			on:          session.PilotEnabled,
+			set:         session.SetPilot,
 		},
 	}
 	if remotes == nil {

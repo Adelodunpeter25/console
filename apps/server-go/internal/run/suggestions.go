@@ -42,6 +42,9 @@ func SuggestionsNotification(sessionID string, items []string) *consolev1.Notifi
 // no-op unless a smol role is configured: unlike titles there is no
 // fallback to the chat model, since this would cost a model call per run.
 func (s *Service) startSuggestions(sessionID, providerID, modelID string, pins *accountPins) {
+	if header, err := s.sessions.Header(sessionID); err != nil || header == nil {
+		return
+	}
 	ref := s.roleRef(roles.Smol)
 	if !roles.HasConfiguredRole(map[string]string{roles.Smol: ref}, roles.Smol) || s.notifier() == nil {
 		return
