@@ -133,7 +133,10 @@ pub(super) struct DetailState {
     pub merged: bool,
     /// The description and timeline, parsed once per load instead of per frame.
     pub body_md: Option<std::rc::Rc<MarkdownView>>,
-    pub timeline: Vec<TimelineEntry>,
+    pub timeline: std::rc::Rc<Vec<TimelineEntry>>,
+    /// Virtualised Overview column: the description, then one row per
+    /// timeline entry, so only what is on screen is laid out.
+    pub overview_list: ListState,
     /// Virtualised changed-files list; an expanded diff changes a row's height,
     /// so toggling and loading splice the affected row.
     pub files_list: ListState,

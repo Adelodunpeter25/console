@@ -46,7 +46,8 @@ impl PullRequestsView {
             merge_error: None,
             merged: false,
             body_md: None,
-            timeline: Vec::new(),
+            timeline: Default::default(),
+            overview_list: gpui::ListState::new(1, gpui::ListAlignment::Top, px(200.0)),
             files_list: gpui::ListState::new(0, gpui::ListAlignment::Top, px(240.0)),
         };
         // A pull request seen before shows what it had at once; the fetch below
@@ -128,15 +129,27 @@ impl PullRequestsView {
                     return;
                 };
                 state.body_md = body.map(|p| std::rc::Rc::new(MarkdownView::from(p)));
-                state.timeline = timeline
-                    .into_iter()
-                    .map(|(author, verb, at, body)| TimelineEntry {
-                        author,
-                        verb,
-                        at,
-                        body: body.map(|p| std::rc::Rc::new(MarkdownView::from(p))),
-                    })
-                    .collect();
+                state.timeline = std::rc::Rc::new(
+                    timeline
+                        .into_iter()
+                        .map(|(author, verb, at, body)| TimelineEntry {
+                            author,
+                            verb,
+                            at,
+                            body: body.map(|p| std::rc::Rc::new(MarkdownView::from(p))),
+                        })
+                        .collect(),
+                );
+                // A refresh of the same pull request must not jump the reader
+                // back to the top, which `reset` would.
+                let rows = 1 + state.timeline.len();
+                let shown = state.overview_list.item_count();
+                if rows >= shown {
+                    state.overview_list.remeasure_items(0..shown);
+                    state.overview_list.splice(shown..shown, rows - shown);
+                } else {
+                    state.overview_list.reset(rows);
+                }
                 state.detail = Load::Ready(detail);
                 cx.notify();
             });
@@ -1145,44 +1158,59 @@ fn overview_tab(
         return centered(theme, "No summary", true);
     }
 
-    let description =
-        card(&theme)
-            .px(px(18.0))
-            .py(px(16.0))
-            .gap(px(10.0))
-            .child(match &state.body_md {
-                Some(view) => render_parsed(view, "pr-body", &theme, selection.clone()),
-                None => div()
-                    .text_size(px(13.0))
-                    .text_color(theme.text_tertiary)
-                    .child("No description provided.")
-                    .into_any_element(),
-            });
-
-    let conversation = state.timeline.iter().enumerate().map(|(index, entry)| {
-        let color = match entry.verb.as_str() {
-            "Approved" => theme.success,
-            "Changes requested" => theme.danger,
-            _ => theme.text_tertiary,
-        };
-        let note = format!("{} · {}", entry.verb, format_commit_time_ago(&entry.at));
-        let header = byline(&theme, &entry.author, note, color);
-        match &entry.body {
-            Some(view) => card(&theme)
+    let body_md = state.body_md.clone();
+    let timeline = state.timeline.clone();
+    let overview_selection = selection.clone();
+    let column = gpui::list(state.overview_list.clone(), move |index, _window, _cx| {
+        let selection = overview_selection.clone();
+        let row = if index == 0 {
+            card(&theme)
                 .px(px(18.0))
-                .py(px(14.0))
-                .gap(px(8.0))
-                .child(header)
-                .child(render_parsed(
-                    view,
-                    &format!("pr-timeline-{index}"),
-                    &theme,
-                    selection.clone(),
-                ))
-                .into_any_element(),
-            None => div().px(px(6.0)).child(header).into_any_element(),
-        }
-    });
+                .py(px(16.0))
+                .gap(px(10.0))
+                .child(match &body_md {
+                    Some(view) => render_parsed(view, "pr-body", &theme, selection),
+                    None => div()
+                        .text_size(px(13.0))
+                        .text_color(theme.text_tertiary)
+                        .child("No description provided.")
+                        .into_any_element(),
+                })
+                .into_any_element()
+        } else {
+            let Some(entry) = timeline.get(index - 1) else {
+                return div().into_any_element();
+            };
+            let color = match entry.verb.as_str() {
+                "Approved" => theme.success,
+                "Changes requested" => theme.danger,
+                _ => theme.text_tertiary,
+            };
+            let note = format!("{} · {}", entry.verb, format_commit_time_ago(&entry.at));
+            let header = byline(&theme, &entry.author, note, color);
+            match &entry.body {
+                Some(view) => card(&theme)
+                    .px(px(18.0))
+                    .py(px(14.0))
+                    .gap(px(8.0))
+                    .child(header)
+                    .child(render_parsed(
+                        view,
+                        &format!("pr-timeline-{}", index - 1),
+                        &theme,
+                        selection,
+                    ))
+                    .into_any_element(),
+                None => div().px(px(6.0)).child(header).into_any_element(),
+            }
+        };
+        div()
+            .w_full()
+            .pt(px(if index == 0 { 18.0 } else { 14.0 }))
+            .child(row)
+            .into_any_element()
+    })
+    .size_full();
 
     let checks = (!detail.checks.is_empty()).then(|| {
         card(&theme)
@@ -1235,40 +1263,31 @@ fn overview_tab(
             }))
     });
 
+    // The side column stays put beside the virtualised one, scrolling on its
+    // own; a list needs a definite height, so the two no longer wrap.
     div()
         .id("pull-request-overview")
         .flex_1()
         .min_h_0()
-        .overflow_y_scroll()
+        .px(px(20.0))
+        .flex()
+        .items_start()
+        .gap(px(20.0))
+        .child(div().flex_1().min_w_0().h_full().pb(px(18.0)).child(column))
         .child(
             div()
-                .px(px(20.0))
+                .id("pull-request-overview-side")
+                .flex_none()
+                .w(px(300.0))
+                .h_full()
+                .overflow_y_scroll()
                 .py(px(18.0))
                 .flex()
-                .flex_wrap()
-                .items_start()
-                .gap(px(20.0))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w(px(380.0))
-                        .flex()
-                        .flex_col()
-                        .gap(px(14.0))
-                        .child(description)
-                        .children(conversation),
-                )
-                .child(
-                    div()
-                        .flex_none()
-                        .w(px(300.0))
-                        .flex()
-                        .flex_col()
-                        .gap(px(14.0))
-                        .children(merge_control)
-                        .children(checks)
-                        .children(sessions),
-                ),
+                .flex_col()
+                .gap(px(14.0))
+                .children(merge_control)
+                .children(checks)
+                .children(sessions),
         )
         .into_any_element()
 }
