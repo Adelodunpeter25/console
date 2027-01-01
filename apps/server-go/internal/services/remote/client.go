@@ -26,6 +26,9 @@ const (
 	startTries = 15 * time.Second
 	lostAfter  = 5 * time.Minute
 	retryEvery = 2 * time.Second
+	// seenRecently is how long after its last check-in with the account a server
+	// never asked directly is taken to be online.
+	seenRecently = 10 * time.Minute
 )
 
 func randomID() string {
@@ -144,6 +147,34 @@ func (s *Service) check(ctx context.Context, peer cloudauth.Peer) *probe {
 	return &copied
 }
 
+// checkLater asks peer whether it is there without waiting for the answer.
+func (s *Service) checkLater(peer cloudauth.Peer) {
+	go func() {
+		defer crashreport.Recover()
+		s.check(context.Background(), peer)
+	}()
+}
+
+// probeUnknown asks the servers never asked before, so the first chat already
+// knows which ones answer.
+func (s *Service) probeUnknown() {
+	s.mu.Lock()
+	open := s.open
+	s.mu.Unlock()
+	// Without a dialer every answer would be a refusal, which reads as online.
+	if open == nil || !s.On() {
+		return
+	}
+	for _, peer := range s.willing() {
+		s.mu.Lock()
+		_, asked := s.probes[peer.ID]
+		s.mu.Unlock()
+		if !asked {
+			s.checkLater(peer)
+		}
+	}
+}
+
 // willing lists the account's servers that let others work on them.
 func (s *Service) willing() []cloudauth.Peer {
 	var out []cloudauth.Peer
@@ -240,8 +271,9 @@ func cleanName(name string) string {
 }
 
 // Describe is what the agent is told about the other servers, or "" when there
-// is none it can use. It answers from what is known and checks again in the
-// background, waiting only for servers never asked before.
+// is none it can use. It never waits: it answers from what is known and checks
+// again in the background. A server never asked yet counts as online when it
+// checked in with the account recently.
 func (s *Service) Describe(ctx context.Context) string {
 	if !s.On() {
 		return ""
@@ -250,10 +282,7 @@ func (s *Service) Describe(ctx context.Context) string {
 	if len(peers) == 0 {
 		return ""
 	}
-	wait, cancel := context.WithTimeout(ctx, probeTimeout)
-	defer cancel()
 	probes := make([]*probe, len(peers))
-	var wg sync.WaitGroup
 	for i, peer := range peers {
 		s.mu.Lock()
 		if p := s.probes[peer.ID]; p != nil && !p.at.IsZero() {
@@ -261,21 +290,13 @@ func (s *Service) Describe(ctx context.Context) string {
 			probes[i] = &copied
 		}
 		s.mu.Unlock()
+		if probes[i] == nil || time.Since(probes[i].at) > probeFresh {
+			s.checkLater(peer)
+		}
 		if probes[i] == nil {
-			wg.Add(1)
-			go func() {
-				defer crashreport.Recover()
-				defer wg.Done()
-				probes[i] = s.check(wait, peer)
-			}()
-		} else if time.Since(probes[i].at) > probeFresh {
-			go func() {
-				defer crashreport.Recover()
-				s.check(context.Background(), peer)
-			}()
+			probes[i] = &probe{online: time.Since(time.UnixMilli(peer.LastSeen)) < seenRecently}
 		}
 	}
-	wg.Wait()
 	names := map[string]int{}
 	for _, p := range peers {
 		names[strings.ToLower(cleanName(p.Name))]++

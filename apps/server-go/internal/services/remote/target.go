@@ -610,6 +610,7 @@ func (s *Service) tend() {
 	for range time.Tick(tendEvery) {
 		s.Enforce()
 		s.awake.set(s.Busy())
+		s.probeUnknown()
 	}
 }
 
