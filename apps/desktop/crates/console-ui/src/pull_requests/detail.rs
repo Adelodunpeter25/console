@@ -40,6 +40,7 @@ impl PullRequestsView {
             tab: DetailTab::Overview,
             open_files: Default::default(),
             diffs: Default::default(),
+            rows_cache: Default::default(),
             merging: false,
             marking_ready: false,
             merge_error: None,
@@ -176,6 +177,7 @@ impl PullRequestsView {
                     Ok(page) => {
                         let before = state.files.files.len();
                         state.files.files.extend(page.files);
+                        state.rows_cache.take();
                         state.files.cursor = page.has_more.then_some(page.cursor);
                         let after = state.files.files.len();
                         if before == 0 {
@@ -204,6 +206,7 @@ impl PullRequestsView {
             state.open_files.insert(path.clone());
             if !state.diffs.contains_key(&path) {
                 state.diffs.insert(path.clone(), FileDiff::Loading);
+                state.rows_cache.take();
                 let key = state.key.clone();
                 if let Some(client) = client {
                     cx.spawn(async move |this, cx| {
@@ -219,6 +222,7 @@ impl PullRequestsView {
                             };
                             if let Some(state) = this.detail.as_mut().filter(|s| s.key == key) {
                                 state.diffs.insert(path.clone(), diff);
+                                state.rows_cache.take();
                                 if let Some(ix) =
                                     state.files.files.iter().position(|f| f.filename == path)
                                 {
@@ -723,13 +727,19 @@ impl PullRequestsView {
         // The Changes review's own rows, fed from the pull request: the same
         // header, status badge, counts and editor diff, expanded in place and
         // scrolled through the one virtualised list.
-        let rows: Rc<Vec<ChangesRow>> = Rc::new(
-            files
-                .files
-                .iter()
-                .map(|file| changes_row(file, state.diffs.get(&file.filename)))
-                .collect(),
-        );
+        let rows: Rc<Vec<ChangesRow>> = state
+            .rows_cache
+            .borrow_mut()
+            .get_or_insert_with(|| {
+                Rc::new(
+                    files
+                        .files
+                        .iter()
+                        .map(|file| changes_row(file, state.diffs.get(&file.filename)))
+                        .collect(),
+                )
+            })
+            .clone();
         let open = Rc::new(state.open_files.clone());
         let entity = cx.entity().downgrade();
         let more = files.cursor.is_some();

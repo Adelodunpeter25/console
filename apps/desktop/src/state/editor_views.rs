@@ -168,7 +168,7 @@ impl ConsoleDesktopApp {
                             entry.0 = saved.len();
                             entry.1 = hasher.finish();
                         }
-                        app.open_file_contents.insert(file_path.clone(), saved);
+                        app.set_open_file_content(file_path.clone(), saved);
                     }
                     // Only the package's own on-disk writer emits this; API saves
                     // report through the host task instead.
@@ -360,29 +360,33 @@ impl ConsoleDesktopApp {
             .clone()
     }
 
+    /// Store a file tab's text, marking views built from the old text stale.
+    pub(crate) fn set_open_file_content(&mut self, path: String, content: String) {
+        self.open_file_version_counter += 1;
+        self.open_file_versions
+            .insert(path.clone(), self.open_file_version_counter);
+        self.open_file_contents.insert(path, content);
+    }
+
+    /// The markdown view for a file tab, rebuilt only when its stored text
+    /// changes. `None` while the text has not loaded.
     pub fn get_or_build_markdown_view(
         &mut self,
         path: &str,
-        content: &str,
-    ) -> std::rc::Rc<std::cell::RefCell<console_ui::MarkdownView>> {
-        let mut hasher = DefaultHasher::new();
-        content.hash(&mut hasher);
-        let hash = hasher.finish();
-        let len = content.len();
-
-        if let Some((cached_len, cached_hash, view)) = self.viewer_cached_markdown_views.get(path)
-            && *cached_len == len
-            && *cached_hash == hash
+    ) -> Option<std::rc::Rc<std::cell::RefCell<console_ui::MarkdownView>>> {
+        let version = *self.open_file_versions.get(path)?;
+        if let Some((cached, view)) = self.viewer_cached_markdown_views.get(path)
+            && *cached == version
         {
-            return view.clone();
+            return Some(view.clone());
         }
-
+        let content = self.open_file_contents.get(path)?;
         let mut view = console_ui::MarkdownView::new();
         view.set_text(content, false);
         let rc = std::rc::Rc::new(std::cell::RefCell::new(view));
         self.viewer_cached_markdown_views
-            .insert(path.to_string(), (len, hash, rc.clone()));
-        rc
+            .insert(path.to_string(), (version, rc.clone()));
+        Some(rc)
     }
 
     pub fn viewer_markdown_selection(

@@ -786,6 +786,8 @@ impl ConsoleDesktopApp {
             session_pull_requests_loading: std::collections::HashSet::new(),
             session_background_work: std::collections::HashMap::new(),
             open_file_contents: std::collections::HashMap::new(),
+            open_file_versions: std::collections::HashMap::new(),
+            open_file_version_counter: 0,
             open_file_errors: std::collections::HashMap::new(),
             open_image_contents: std::collections::HashMap::new(),
             open_media_contents: std::collections::HashMap::new(),

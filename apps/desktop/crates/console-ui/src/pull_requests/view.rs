@@ -137,6 +137,9 @@ pub(super) struct DetailState {
     /// Virtualised changed-files list; an expanded diff changes a row's height,
     /// so toggling and loading splice the affected row.
     pub files_list: ListState,
+    /// The Code tab's rows, built once per change to `files` or `diffs`
+    /// instead of per frame: a row holds its whole parsed diff.
+    pub rows_cache: std::cell::RefCell<Option<std::rc::Rc<Vec<console_core::types::ChangesRow>>>>,
 }
 
 pub(super) struct Menus {

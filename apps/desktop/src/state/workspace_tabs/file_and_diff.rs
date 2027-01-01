@@ -327,8 +327,10 @@ impl ConsoleDesktopApp {
                             cx.update(|cx| {
                                 if let Some(app) = entity.upgrade() {
                                     app.update(cx, |this, cx| {
-                                        this.open_file_contents
-                                            .insert(file_path.clone(), file.content.content);
+                                        this.set_open_file_content(
+                                            file_path.clone(),
+                                            file.content.content,
+                                        );
                                         if let Some(etag) = file.etag {
                                             // A dirty buffer deliberately keeps the
                                             // OLD etag: the load path must not
@@ -417,8 +419,10 @@ impl ConsoleDesktopApp {
                                                 );
                                             }
                                             if let Ok(text) = String::from_utf8(bytes) {
-                                                this.open_file_contents
-                                                    .insert(file_path.clone(), text);
+                                                this.set_open_file_content(
+                                                    file_path.clone(),
+                                                    text,
+                                                );
                                             }
                                         } else {
                                             let format =
@@ -771,6 +775,8 @@ impl ConsoleDesktopApp {
         let live_run_ids = self.live_run_script_ids();
         self.open_file_contents
             .retain(|path, _| open.contains(path));
+        self.open_file_versions
+            .retain(|path, _| open.contains(path));
         self.open_image_contents
             .retain(|path, _| open.contains(path));
         self.open_media_contents
@@ -859,6 +865,7 @@ impl ConsoleDesktopApp {
     /// `trim_file_caches` once the buffer is saved.
     pub(crate) fn evict_file_caches_for_path(&mut self, path: &str, cx: &mut Context<Self>) {
         self.open_file_contents.remove(path);
+        self.open_file_versions.remove(path);
         self.open_file_errors.remove(path);
         self.open_image_contents.remove(path);
         self.svg_preview_mode.remove(path);

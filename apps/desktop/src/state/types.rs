@@ -168,7 +168,10 @@ pub struct ConsoleDesktopApp {
     pub(crate) last_workspaces_persist: std::cell::Cell<Option<std::time::Instant>>,
     pub(crate) persisted_workspaces_bytes: std::cell::RefCell<Option<Vec<u8>>>,
     pub(crate) sidebar_memo: std::cell::RefCell<
-        Option<(super::environments::SidebarKey, super::environments::MergedSidebarData)>,
+        Option<(
+            super::environments::SidebarKey,
+            super::environments::MergedSidebarData,
+        )>,
     >,
     /// The tab tree changed since the chat's layout last went to its server.
     /// Set by `persist_workspaces`, flushed from the render loop.
@@ -512,6 +515,10 @@ pub struct ConsoleDesktopApp {
     pub session_background_work:
         std::collections::HashMap<String, Rc<[console_core::BackgroundWork]>>,
     pub open_file_contents: std::collections::HashMap<String, String>,
+    /// Bumped per path whenever its content is stored, so a view built from
+    /// it can tell it is current without rereading the content every frame.
+    pub open_file_versions: std::collections::HashMap<String, u64>,
+    pub open_file_version_counter: u64,
     /// Why a file tab could not load, by path. A path in here is not asked
     /// for again until the tab is reopened, so a missing file shows its error
     /// instead of re-requesting every frame.
@@ -580,7 +587,6 @@ pub struct ConsoleDesktopApp {
     pub viewer_cached_markdown_views: std::collections::HashMap<
         String,
         (
-            usize,
             u64,
             std::rc::Rc<std::cell::RefCell<console_ui::MarkdownView>>,
         ),

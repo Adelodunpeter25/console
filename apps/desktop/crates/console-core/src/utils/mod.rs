@@ -64,6 +64,26 @@ pub use desktop_paths::{
 };
 pub use diff::{DiffLine, DiffLineKind, DiffResult, FileDiff};
 
+/// Visit each line of a server-parsed diff without building the shared model.
+pub fn for_each_proto_diff_line(
+    parsed: &console_proto::ParsedDiff,
+    mut f: impl FnMut(DiffLineKind, &str, Option<usize>, Option<usize>),
+) {
+    for line in &parsed.lines {
+        let kind = match line.kind {
+            x if x == console_proto::DiffLineKind::Added as i32 => DiffLineKind::Added,
+            x if x == console_proto::DiffLineKind::Removed as i32 => DiffLineKind::Removed,
+            _ => DiffLineKind::Context,
+        };
+        f(
+            kind,
+            &line.text,
+            (line.old_no > 0).then_some(line.old_no as usize),
+            (line.new_no > 0).then_some(line.new_no as usize),
+        );
+    }
+}
+
 /// Convert a server-parsed diff (console.v1.ParsedDiff) into the shared
 /// display model. Line numbers are 1-based on the wire; 0 means absent.
 pub fn diff_result_from_proto(parsed: &console_proto::ParsedDiff) -> DiffResult {
