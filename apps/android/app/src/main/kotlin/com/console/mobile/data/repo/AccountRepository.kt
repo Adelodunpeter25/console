@@ -15,6 +15,9 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
@@ -32,6 +35,14 @@ private const val TOKEN_REFRESH_EARLY_MS = 120_000L
 
 /** A phone clock that runs ahead makes every token look spent; reuse a fresh one anyway. */
 private const val TOKEN_MIN_REUSE_MS = 60_000L
+
+/** A background refresh that failed is not tried again for this long. */
+private const val TOKEN_RETRY_MS = 30_000L
+
+/** The most a request waits for the startup server list to bring its token. */
+private const val GRANTS_WAIT_MS = 10_000L
+
+private const val KEY_GRANTS_SUPPORTED = "grants_supported"
 
 /** What the Account page last learned, kept here so reopening it shows it at once. */
 data class AccountOverview(
@@ -55,6 +66,7 @@ class AccountRepository(
     private val store: AccountStore,
     private val probeClient: OkHttpClient,
     private val tokenStore: com.console.mobile.data.local.TokenStore? = null,
+    private val prefs: android.content.SharedPreferences? = null,
     /** The sign-in ended (here, or revoked elsewhere): drop what was kept on the phone under it. */
     private val onSignedOut: () -> Unit = {},
 ) {
@@ -79,6 +91,16 @@ class AccountRepository(
 
     /** When each server's last mint failed, so requests queued behind it share that answer too. */
     private val mintFailedAt = ConcurrentHashMap<String, Long>()
+
+    private val refreshing = ConcurrentHashMap.newKeySet<String>()
+
+    private val background = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
+
+    // Open while a server list that carries a token per server is in flight.
+    // Only waited on once the control plane has shown it sends tokens: an
+    // older one would make each request pay a second round trip.
+    @Volatile private var grantsInFlight: java.util.concurrent.CountDownLatch? =
+        if (store.session() != null) java.util.concurrent.CountDownLatch(1) else null
 
     // Completed once the account's servers are known, so the first session
     // load can wait for them instead of racing ahead with no token. A fetch
@@ -131,7 +153,7 @@ class AccountRepository(
         val s = api.signIn(email, password, deviceName(), "android", store.deviceId())
         store.save(s)
         // Known before anyone sees the sign-in, so what it sets off can mint tokens.
-        runCatching { rememberServers(api.serverAddresses(s.token)) }
+        runCatching { fetchGrants(s.token) }
         _session.value = s
         return s
     }
@@ -144,6 +166,7 @@ class AccountRepository(
         }
 
     private fun clearLocal() {
+        grantsInFlight?.countDown()
         tokenStore?.clearAllServers()
         store.clear()
         tokens.clear()
@@ -168,12 +191,43 @@ class AccountRepository(
 
     suspend fun refreshServers(): List<AccountServer> =
         withContext(Dispatchers.IO) {
-            withToken { api.servers(it) }.also { list ->
-                _servers.value = list
-                val addresses = list.map { ServerAddress(id = it.id, baseUrl = it.baseUrl, irohUrl = it.irohUrl, relayUrl = it.relayUrl) }
-                rememberServers(addresses)
-            }
+            withToken { api.servers(it) }.also(::applyServers)
         }
+
+    /**
+     * The Account page in one request. A control plane without the combined
+     * route answers 404; then the separate lists are fetched side by side.
+     */
+    suspend fun loadOverview(): com.console.mobile.data.account.AccountOverviewReply =
+        withContext(Dispatchers.IO) {
+            val reply =
+                try {
+                    withToken { api.overview(it) }
+                } catch (e: AccountException) {
+                    if (e.status != 404) throw e
+                    coroutineScope {
+                        val servers = async { withToken { api.servers(it) } }
+                        val devices = async { runCatching { withToken { api.devices(it) } }.getOrNull() }
+                        val pending = async { runCatching { withToken { api.pendingEnrollments(it) } }.getOrNull() }
+                        val skills = async { runCatching { withToken { api.skills(it) } }.getOrNull() }
+                        val prompts = async { runCatching { withToken { api.prompts(it) } }.getOrNull() }
+                        com.console.mobile.data.account.AccountOverviewReply(
+                            servers = servers.await(),
+                            devices = devices.await() ?: overview.value.devices,
+                            enrollments = pending.await() ?: overview.value.pending,
+                            skills = skills.await() ?: overview.value.skills,
+                            prompts = prompts.await() ?: overview.value.prompts,
+                        )
+                    }
+                }
+            applyServers(reply.servers)
+            reply
+        }
+
+    private fun applyServers(list: List<AccountServer>) {
+        _servers.value = list
+        rememberServers(list.map { ServerAddress(id = it.id, baseUrl = it.baseUrl, irohUrl = it.irohUrl, relayUrl = it.relayUrl) })
+    }
 
     private fun rememberServers(servers: List<ServerAddress>) {
         _startupServers.value = servers
@@ -187,15 +241,16 @@ class AccountRepository(
      */
     suspend fun primeStartupServers() {
         if (_session.value == null) {
+            grantsInFlight?.countDown()
             if (!serversReady.isCompleted) serversReady.complete(Unit)
             return
         }
         try {
-            val servers = withContext(Dispatchers.IO) { withToken { api.serverAddresses(it) } }
-            withContext(Dispatchers.IO) { rememberServers(servers) }
+            withContext(Dispatchers.IO) { fetchGrants() }
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
         } finally {
+            grantsInFlight?.countDown()
             if (!serversReady.isCompleted) serversReady.complete(Unit)
         }
     }
@@ -209,6 +264,65 @@ class AccountRepository(
     /** The same gate as a [kotlinx.coroutines.Deferred], for callers that
      *  collect rather than suspend (the event bus at startup). */
     fun serversReadyDeferred(): CompletableDeferred<Unit> = serversReady
+
+    /** The server list with a fresh token for each, in one call; false when no tokens came back. */
+    private fun fetchGrants(sessionToken: String? = null): Boolean {
+        val grants = if (sessionToken != null) api.serverAddressesWithTokens(sessionToken) else withToken { api.serverAddressesWithTokens(it) }
+        rememberServers(grants.map { it.address })
+        val now = System.currentTimeMillis()
+        var seeded = false
+        for (g in grants) {
+            if (g.token.isBlank() || g.tokenExpiresAt <= now) continue
+            tokens[g.id] = CachedToken(g.token, g.tokenExpiresAt, now)
+            for (address in g.address.addresses) tokenStore?.saveAccountToken(address, g.token, g.tokenExpiresAt)
+            seeded = true
+        }
+        prefs?.edit()?.putBoolean(KEY_GRANTS_SUPPORTED, seeded)?.apply()
+        return seeded
+    }
+
+    /**
+     * Back in the foreground: mint what will soon be needed before any request
+     * asks, one control-plane call for every server when it can.
+     */
+    fun refreshTokensInBackground() {
+        if (_session.value == null) return
+        val now = System.currentTimeMillis()
+        val due =
+            _startupServers.value.filter { s ->
+                val stored = s.addresses.firstNotNullOfOrNull { tokenStore?.authFor(it) }
+                if (s.addresses.isEmpty()) return@filter false
+                if (stored != null && stored.deviceId.isNotEmpty()) return@filter false
+                (stored?.expiresAt ?: 0L) - now <= TOKEN_REFRESH_EARLY_MS
+            }
+        if (due.isEmpty() || !refreshing.add("*")) return
+        val latch = java.util.concurrent.CountDownLatch(1)
+        grantsInFlight = latch
+        background.launch {
+            try {
+                val seeded = runCatching { fetchGrants() }.getOrDefault(false)
+                latch.countDown()
+                if (!seeded) for (s in due) s.addresses.firstOrNull()?.let(::refreshInBackground)
+            } finally {
+                latch.countDown()
+                refreshing.remove("*")
+            }
+        }
+    }
+
+    private fun refreshInBackground(url: String) {
+        val id = serverForUrl(url)?.id ?: startupServerForUrl(url)?.id ?: return
+        val failedAt = mintFailedAt[id]
+        if (failedAt != null && android.os.SystemClock.elapsedRealtime() - failedAt < TOKEN_RETRY_MS) return
+        if (!refreshing.add(id)) return
+        background.launch {
+            try {
+                accountToken(url)
+            } finally {
+                refreshing.remove(id)
+            }
+        }
+    }
 
     suspend fun devices(): List<AccountDevice> = withContext(Dispatchers.IO) { withToken { api.devices(it) } }
 
@@ -275,6 +389,8 @@ class AccountRepository(
         return _servers.value.firstOrNull { s -> s.addresses.any { it.trimEnd('/').lowercase() == key } }
     }
 
+    private fun startupServerForId(id: String): ServerAddress? = _startupServers.value.firstOrNull { it.id == id }
+
     /** The startup view of the server at [url], once its addresses are known. */
     fun startupServerForUrl(url: String): ServerAddress? {
         val key = url.trim().trimEnd('/').lowercase()
@@ -293,15 +409,26 @@ class AccountRepository(
         if (stored != null && stored.deviceId.isNotEmpty()) return stored.token
         val now = System.currentTimeMillis()
         if (stored != null && stored.expiresAt - now > TOKEN_REFRESH_EARLY_MS) return stored.token
-        val usable = stored?.takeIf { it.expiresAt > now }?.token
-        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) return usable
-        return accountToken(url) ?: usable
+        val cached = (serverForUrl(url)?.id ?: startupServerForUrl(url)?.id)?.let { tokens[it] }
+        if (cached != null && cached.expiresAt - now > TOKEN_REFRESH_EARLY_MS) return cached.token
+        val usable = stored?.takeIf { it.expiresAt > now }?.token ?: cached?.takeIf { it.expiresAt > now }?.token
+        // Still good for a while: the next one is minted without holding this request.
+        if (usable != null) {
+            refreshInBackground(url)
+            return usable
+        }
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) return null
+        return accountToken(url)
     }
 
     private fun accountToken(url: String): String? {
         // The startup view is enough here: minting needs only the id. The
         // full list stays for the Account page.
         val id = serverForUrl(url)?.id ?: startupServerForUrl(url)?.id ?: return null
+        val inFlight = grantsInFlight
+        if (inFlight != null && inFlight.count > 0 && prefs?.getBoolean(KEY_GRANTS_SUPPORTED, false) == true) {
+            inFlight.await(GRANTS_WAIT_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
+        }
         val askedAt = android.os.SystemClock.elapsedRealtime()
         synchronized(mintLocks.getOrPut(id) { Any() }) {
             val now = System.currentTimeMillis()
@@ -318,6 +445,7 @@ class AccountRepository(
             val (token, expiresAt) = minted
             tokens[id] = CachedToken(token, expiresAt, System.currentTimeMillis())
             tokenStore?.saveAccountToken(url, token, expiresAt)
+            for (address in startupServerForId(id)?.addresses.orEmpty()) tokenStore?.saveAccountToken(address, token, expiresAt)
             return token
         }
     }
@@ -349,7 +477,7 @@ class AccountRepository(
     private fun healthy(address: String): Boolean =
         runCatching {
             val base = resolveReachableUrl(address, onFailure = null).trimEnd('/')
-            val call = probeClient.newBuilder().callTimeout(10, java.util.concurrent.TimeUnit.SECONDS).build()
+            val call = probeClient.newBuilder().callTimeout(4, java.util.concurrent.TimeUnit.SECONDS).build()
             call.newCall(Request.Builder().url("$base/health").build()).execute().use { it.isSuccessful }
         }.getOrDefault(false)
 }

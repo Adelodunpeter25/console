@@ -229,6 +229,7 @@ impl ConsoleDesktopApp {
                                 // The bootstrap carries suggestions, queue,
                                 // shells and draft alongside the transcript, all
                                 // under the stale guard above.
+                                this.suggestions_from_bootstrap.insert(session_id.clone());
                                 this.set_suggestions(&session_id, bootstrap.suggestions, cx);
                                 this.apply_background_work(
                                     session_id.clone(),

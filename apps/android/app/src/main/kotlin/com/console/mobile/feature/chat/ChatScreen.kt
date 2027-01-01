@@ -250,17 +250,15 @@ fun ChatScreen(
         } else if (wasRunning) {
             wasRunning = false
             delay(600)
-            // The run's stream carries neither of these.
-            AppContainer.sessionRepository.loadSessionChanges(sessionId)
-            AppContainer.chatRepository.loadBackgroundWork(sessionId)
-            AppContainer.sessionRepository.markSessionRead(sessionId, force = true)
-            val serverId = AppContainer.chatServerRouter.serverOrDefault(sessionId)
-            if (serverId != null) {
-                AppContainer.pullRequestRepository.sessionPullRequests(serverId, sessionId)
-            }
+            // The run's stream carries none of these.
+            AppContainer.sessionRepository.refreshAfterRun(sessionId)
         }
     }
 
+    // Read before any effect runs: the status watcher below attaches at once
+    // when the list row already says working, in parallel with the load, and
+    // that fresh stream must not be mistaken for one kept from an earlier visit.
+    val runningOnEntry = remember(sessionId) { AppContainer.chatRepository.isRunning(sessionId) }
     // Load detail + hydrate subagents/changes on entry; attach to server run if working.
     LaunchedEffect(sessionId, loadAttempt) {
         // Loaded at launch and kept current by the event stream; only a miss is made up for.
@@ -305,7 +303,7 @@ fun ChatScreen(
         if (header?.status == "working") {
             // A stream kept from an earlier visit may have died silently.
             if (AppContainer.chatRepository.isRunning(sessionId)) {
-                AppContainer.chatRepository.reattachRun(sessionId)
+                if (runningOnEntry || loadAttempt > 0) AppContainer.chatRepository.reattachRun(sessionId)
             } else {
                 AppContainer.chatRepository.attachServerRun(sessionId)
             }

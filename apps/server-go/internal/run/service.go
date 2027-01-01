@@ -466,18 +466,24 @@ func (s *Service) Broadcast(sessionID string, event loop.Event) {
 // settled-chats.md): a conversation you are still using must never sit in the
 // collapsed Settled section. Best-effort — a failure here is logged, never
 // returned, because the chat must still answer even if the mark survives.
-// Steer reaches this through QueuePrompt.
-func (s *Service) unsettleOnSend(sessionID string) {
-	unsettled, err := s.sessions.Unsettle(sessionID)
-	if err != nil {
-		slog.Warn("unsettle on send failed", "session", sessionID, "error", err)
-		return
+// Steer reaches this through QueuePrompt. header is the one just read, so a
+// chat that is neither settled nor snoozed costs no write.
+func (s *Service) unsettleOnSend(header *types.SessionHeader) {
+	sessionID := header.ID
+	if header.SettledAt != nil {
+		unsettled, err := s.sessions.Unsettle(sessionID)
+		if err != nil {
+			slog.Warn("unsettle on send failed", "session", sessionID, "error", err)
+			return
+		}
+		if unsettled {
+			slog.Info("settled chat unsettled by send", "session", sessionID)
+		}
 	}
-	if unsettled {
-		slog.Info("settled chat unsettled by send", "session", sessionID)
-	}
-	if _, err := s.sessions.Unsnooze(sessionID); err != nil {
-		slog.Warn("unsnooze on send failed", "session", sessionID, "error", err)
+	if header.SnoozedUntil != nil {
+		if _, err := s.sessions.Unsnooze(sessionID); err != nil {
+			slog.Warn("unsnooze on send failed", "session", sessionID, "error", err)
+		}
 	}
 }
 
@@ -504,8 +510,9 @@ func (s *Service) StartRun(sessionID string, dto Prompt) (*Hub, error) {
 	}
 	// The send itself is the un-settle: it happens before the run starts, so
 	// the event stream that follows already reflects the chat as active.
-	s.unsettleOnSend(sessionID)
-	s.cancelSuggestions(sessionID)
+	s.unsettleOnSend(header)
+	// A chat without messages has no suggestions stored.
+	s.cancelSuggestions(sessionID, header.MessageCount > 0)
 	// Fail fast on an unknown provider before streaming starts. The
 	// validated instance is reused for the first turn; later turns
 	// re-resolve only when the staged prompt switches provider.

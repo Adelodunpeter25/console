@@ -6,7 +6,9 @@ import com.console.mobile.data.model.AgentSessionEvent
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.consumeAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -100,6 +102,16 @@ class RunStreamController(
         stream = client
         runStarted = true
         open { client.attach(deps.baseUrl(), sessionId, since, deps.authToken()) }
+    }
+
+    /** Follow a run whose stream its launch request already opened. */
+    fun adopt(
+        outcomes: ReceiveChannel<StreamOutcome>,
+        client: ChatStreamClient,
+    ) {
+        stream = client
+        runStarted = true
+        open { outcomes.consumeAsFlow() }
     }
 
     /** Reopen the stream now, from the last frame seen. A prompt still being sent is left alone. */
@@ -314,6 +326,8 @@ class RunStreamController(
                             is StreamOutcome.End -> {
                                 onClosed(outcome.end)
                             }
+
+                            is StreamOutcome.Session, is StreamOutcome.Reply -> {}
                         }
                     }
                 } catch (e: CancellationException) {

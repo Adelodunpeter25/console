@@ -77,10 +77,13 @@ type Manager struct {
 	// throttle survives across requests without a second database read.
 	lastTouch map[string]time.Time
 	touchMu   sync.Mutex
-	// streamAuth caches the revocation check for SSE heartbeats only. Regular
-	// requests still check the database on every call.
+	// streamAuth caches the revocation check for SSE heartbeats.
 	streamAuth map[string]streamAuthEntry
 	streamMu   sync.Mutex
+	// activeAt remembers when each device+token last passed the revocation
+	// check, so a burst of requests reads the database once.
+	activeAt map[string]time.Time
+	activeMu sync.Mutex
 }
 
 type streamAuthEntry struct {
@@ -92,6 +95,12 @@ type streamAuthEntry struct {
 // reads the database at the same cadence it already checks the token.
 const streamAuthTTL = 15 * time.Second
 
+// activeTTL bounds how long a device revoked by another process (the CLI
+// writes the same database) keeps access.
+const activeTTL = 5 * time.Second
+
+const activeCacheCap = 4096
+
 func NewManager(database *db.DB, issuer *TokenIssuer) *Manager {
 	return &Manager{
 		DB:            database,
@@ -99,6 +108,7 @@ func NewManager(database *db.DB, issuer *TokenIssuer) *Manager {
 		touchThrottle: time.Minute,
 		lastTouch:     map[string]time.Time{},
 		streamAuth:    map[string]streamAuthEntry{},
+		activeAt:      map[string]time.Time{},
 	}
 }
 
@@ -192,10 +202,10 @@ func (m *Manager) Pair(grant, name, platform string) (PairedDevice, error) {
 
 // Authenticate validates a device token and reports the device it belongs to.
 //
-// The database is consulted on every request, not just at token mint: a
-// revoked device must lose access immediately, and the only record of a
-// revocation lives in the database. The token's own signature proves it was
-// issued; the database proves it is still allowed.
+// The database is consulted on requests, not just at token mint, because the
+// only record of a revocation lives there. The token's own signature proves it
+// was issued; the database proves it is still allowed. A passing check is
+// reused for activeTTL.
 func (m *Manager) Authenticate(token string) (Claims, error) {
 	if claims, ok := m.accountClaims(token); ok {
 		return claims, nil
@@ -207,15 +217,56 @@ func (m *Manager) Authenticate(token string) (Claims, error) {
 	if claims.Kind != DeviceKind {
 		return Claims{}, ErrTokenInvalid
 	}
-	active, err := m.DB.AuthDeviceActive(claims.Device, claims.JTI)
-	if err != nil {
-		return Claims{}, fmt.Errorf("%w: %v", ErrStorageUnavailable, err)
-	}
-	if !active {
-		return Claims{}, ErrTokenRevoked
+	if err := m.checkActive(claims.Device, claims.JTI); err != nil {
+		return Claims{}, err
 	}
 	m.touch(claims.Device)
 	return claims, nil
+}
+
+func (m *Manager) checkActive(device, jti string) error {
+	key := device + "\x00" + jti
+	m.activeMu.Lock()
+	at, ok := m.activeAt[key]
+	m.activeMu.Unlock()
+	if ok && time.Since(at) < activeTTL {
+		return nil
+	}
+	active, err := m.DB.AuthDeviceActive(device, jti)
+	if err != nil {
+		return fmt.Errorf("%w: %v", ErrStorageUnavailable, err)
+	}
+	if !active {
+		m.ForgetDevice(device)
+		return ErrTokenRevoked
+	}
+	m.activeMu.Lock()
+	if len(m.activeAt) >= activeCacheCap {
+		clear(m.activeAt)
+	}
+	m.activeAt[key] = time.Now()
+	m.activeMu.Unlock()
+	return nil
+}
+
+// ForgetDevice drops cached revocation checks for a device. Whatever revokes
+// a device in this process calls it, so the revocation takes effect at once.
+func (m *Manager) ForgetDevice(device string) {
+	prefix := device + "\x00"
+	m.activeMu.Lock()
+	for key := range m.activeAt {
+		if strings.HasPrefix(key, prefix) {
+			delete(m.activeAt, key)
+		}
+	}
+	m.activeMu.Unlock()
+	m.streamMu.Lock()
+	for key := range m.streamAuth {
+		if strings.HasPrefix(key, prefix) {
+			delete(m.streamAuth, key)
+		}
+	}
+	m.streamMu.Unlock()
 }
 
 // AuthenticateStream reuses a recent revocation check for an SSE heartbeat.

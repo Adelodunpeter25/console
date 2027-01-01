@@ -281,6 +281,9 @@ pub struct ConsoleDesktopApp {
     /// Follow-up prompt chips per session, pushed once a run settles. Never
     /// persisted; dropped on typing, sending, or the next run.
     pub suggestions: std::collections::HashMap<String, Vec<String>>,
+    /// Chats whose suggestions came with their bootstrap since the event
+    /// streams last dropped, so a stream connect need not ask again.
+    pub suggestions_from_bootstrap: std::collections::HashSet<String>,
     /// Saved prompts by server. Chips read these without a request per render.
     pub saved_prompts_by_server: std::collections::HashMap<String, Rc<[Prompt]>>,
     /// Horizontal scroll state of each pane's pills row, kept across

@@ -14,6 +14,7 @@ import com.console.mobile.ui.components.ConfirmButton
 import com.console.mobile.ui.components.confirmAlert
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -152,9 +153,10 @@ class ChatMoveRepository(
     fun refresh(serverId: String) {
         val api = servers.api(serverId) ?: return
         scope.launch {
+            val asked = async { attempt { api.remoteAccess() } }
             val moved = attempt { api.movedChats() }.getOrElse { return@launch }
             storeMoved(serverId, moved.orEmpty())
-            val feature = attempt { api.remoteAccess() }.getOrElse { return@launch }
+            val feature = asked.await().getOrElse { return@launch }
             _state.update {
                 it.copy(servers = if (feature != null && moved != null) it.servers + serverId else it.servers - serverId)
             }

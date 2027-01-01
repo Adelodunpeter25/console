@@ -47,6 +47,8 @@ class SavedCopies(
     context: Context,
     /** False while copies are turned off: nothing is written to or read from disk. */
     private val keepCopies: () -> Boolean = { true },
+    /** The same for the chat and project lists. */
+    private val keepLists: () -> Boolean = keepCopies,
 ) {
     private val root = File(context.noBackupFilesDir, "saved")
     private val drafts = File(root, "drafts")
@@ -75,7 +77,7 @@ class SavedCopies(
         serverId: String,
         raw: String,
     ) {
-        if (!keepCopies()) return
+        if (!keepLists()) return
         inBackground { write(File(serverDir(serverId), "sessions.json"), raw.toByteArray()) }
     }
 
@@ -83,13 +85,13 @@ class SavedCopies(
         serverId: String,
         raw: String,
     ) {
-        if (!keepCopies()) return
+        if (!keepLists()) return
         inBackground { write(File(serverDir(serverId), "projects.json"), raw.toByteArray()) }
     }
 
     suspend fun readLists(serverId: String): SavedLists =
         withContext(files) {
-            if (!keepCopies()) return@withContext SavedLists(null, null)
+            if (!keepLists()) return@withContext SavedLists(null, null)
             SavedLists(
                 sessions = read(File(serverDir(serverId), "sessions.json"))?.toString(Charsets.UTF_8),
                 projects = read(File(serverDir(serverId), "projects.json"))?.toString(Charsets.UTF_8),

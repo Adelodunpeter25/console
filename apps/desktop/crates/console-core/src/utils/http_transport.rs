@@ -108,6 +108,16 @@ pub async fn get_or_create_tunnel(node_id: &str) -> Result<Arc<console_iroh::Tun
     Ok(tunnel)
 }
 
+/// Start building the tunnel and dialing for an iroh address, so the dial runs
+/// while the caller still waits on something else, such as the token.
+pub async fn prewarm_tunnel(url: &str) {
+    if let Some(node_id) = console_shared::pairing::iroh_node_id(url.trim_end_matches('/'))
+        && let Err(error) = get_or_create_tunnel(node_id).await
+    {
+        log::debug!("iroh prewarm for {node_id} failed: {error:#}");
+    }
+}
+
 #[derive(Clone)]
 pub struct HttpTransport {
     base_url: Arc<RwLock<String>>,

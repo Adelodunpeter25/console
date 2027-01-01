@@ -86,7 +86,7 @@ func (s *WorktreeService) WorktreeAdd(repoDir, path, branch, base string) error 
 			if err := s.fetchRemoteBranch(repoDir, remote, remoteBranch); err != nil {
 				slog.Warn("fetch remote branch failed", "remote", remote, "branch", remoteBranch, "err", err)
 				if _, revErr := RunGit(repoDir, "rev-parse", "--verify", base+"^{commit}"); revErr != nil {
-					return fmt.Errorf("fetch %s/%s: %w", remote, remoteBranch, err)
+					return fmt.Errorf("%w: fetch %s/%s: %w", ErrUnknownBaseBranch, remote, remoteBranch, err)
 				}
 			}
 		}

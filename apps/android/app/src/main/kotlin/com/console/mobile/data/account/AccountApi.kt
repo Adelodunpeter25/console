@@ -134,10 +134,16 @@ class AccountApi(
 
     fun me(token: String): AccountProfile = call("GET", "/v1/me", AccountEnvelope.serializer(), token)!!.account
 
+    fun overview(token: String): AccountOverviewReply = call("GET", "/v1/app/overview", AccountOverviewReply.serializer(), token)!!
+
     fun servers(token: String): List<AccountServer> = call("GET", "/v1/app/servers", ServersReply.serializer(), token)!!.servers
 
     /** Startup only: id and addresses, so tokens can be minted at once. */
     fun serverAddresses(token: String): List<ServerAddress> = call("GET", "/v1/app/server-addresses", ServerAddressesReply.serializer(), token)!!.servers
+
+    /** [serverAddresses] plus a server token for each; an older control plane leaves the tokens out. */
+    fun serverAddressesWithTokens(token: String): List<ServerGrant> =
+        call("GET", "/v1/app/server-addresses?tokens=1", ServerGrantsReply.serializer(), token)!!.servers
 
     fun renameServer(
         token: String,
@@ -190,6 +196,23 @@ class AccountApi(
         fun isNetworkFailure(e: Throwable) = e is IOException
     }
 }
+
+@kotlinx.serialization.Serializable
+data class ServerGrant(
+    val id: String,
+    @kotlinx.serialization.SerialName("base_url") val baseUrl: String = "",
+    @kotlinx.serialization.SerialName("iroh_url") val irohUrl: String = "",
+    @kotlinx.serialization.SerialName("relay_url") val relayUrl: String = "",
+    val token: String = "",
+    @kotlinx.serialization.SerialName("token_expires_at") val tokenExpiresAt: Long = 0,
+) {
+    val address: ServerAddress get() = ServerAddress(id = id, baseUrl = baseUrl, irohUrl = irohUrl, relayUrl = relayUrl)
+}
+
+@kotlinx.serialization.Serializable
+internal data class ServerGrantsReply(
+    val servers: List<ServerGrant> = emptyList(),
+)
 
 /** Debug harness only: set from the launch intent to point sign-in at a preview control plane. */
 object HarnessControlPlane {

@@ -171,7 +171,51 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 	if stripImages {
 		images = withoutImages
 	}
-	history, err := s.LoadHistory(sessionID, images)
+	// History, MCP groups and the REPL do not depend on each other or on the
+	// prompt, so they load while the prompt is assembled.
+	type loaded struct {
+		history []any
+		err     error
+	}
+	historyDone := make(chan loaded, 1)
+	go func() {
+		defer crashreport.Recover()
+		history, err := s.LoadHistory(sessionID, images)
+		historyDone <- loaded{history, err}
+	}()
+	mcpManager := s.mcpManager()
+	type restored struct {
+		tools  []tools.Tool
+		failed map[string]error
+	}
+	groupsDone := make(chan restored, 1)
+	if mcpManager != nil {
+		groups := s.groups.list(sessionID)
+		go func() {
+			defer crashreport.Recover()
+			// Collected apart and added later, in load order, so the tool
+			// order matches the previous run's turns.
+			staged := tools.NewRegistry()
+			failed := mcp.RestoreGroups(ctx, mcpManager, staged, groups)
+			groupsDone <- restored{staged.Tools(), failed}
+		}()
+	}
+	cmManager := s.CodemodeManager()
+	if cmManager != nil {
+		go func() {
+			defer crashreport.Recover()
+			cmManager.Warm(sessionID)
+		}()
+	}
+	promptOpts := systemprompt.BuildOptions{Cwd: header.Cwd, Model: modelID}
+	prompt, built := s.loadSessionPrompt(sessionID, promptOpts)
+	var justBuilt *systemprompt.Result
+	if built {
+		justBuilt = &prompt
+	}
+	user.PromptUpdate = s.prompts.diffSetup(sessionID, promptOpts, s.extraSections(ctx, sessionID), justBuilt)
+	got := <-historyDone
+	history, err := got.history, got.err
 	if err != nil {
 		hub.Broadcast(loop.Event{Kind: loop.EventError, Text: err.Error()})
 		return err
@@ -189,9 +233,6 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 	// File baselines are per turn: the first touch of a path in this turn
 	// captures its "before" side, so repeated edits record the net change.
 	s.snapshots.drop(sessionID)
-	promptOpts := systemprompt.BuildOptions{Cwd: header.Cwd, Model: modelID}
-	prompt := s.sessionPrompt(sessionID, promptOpts)
-	user.PromptUpdate = s.prompts.diffSetup(sessionID, promptOpts, s.extraSections(ctx, sessionID))
 
 	// The session cwd is the only root a run may write to. NewGuard returns
 	// nil when the header carries no cwd, which leaves the turn unguarded
@@ -285,7 +326,6 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 		return executor != nil && executor.IsPlanMode()
 	}))
 	usage := &loop.UsageTracker{}
-	mcpManager := s.mcpManager()
 	// The setup text is frozen per session so the provider's cached prefix
 	// never changes between runs. It holds everything stable (rules, skills,
 	// workstation, built-in skills list, references of the capabilities that
@@ -418,7 +458,9 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 	// the same position an in-run loadTools call appends them, so the tool
 	// order matches the previous run's turns.
 	if mcpManager != nil {
-		for group, err := range mcp.RestoreGroups(ctx, mcpManager, registry, s.groups.list(sessionID)) {
+		groups := <-groupsDone
+		registry.Add(groups.tools...)
+		for group, err := range groups.failed {
 			slog.Warn("restore tool group failed", "session", sessionID, "group", group, "error", err)
 		}
 	}
@@ -440,7 +482,6 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 		}
 	}
 	executor.Remote = s.chatServers(loadCtx, turn, runID, executor, nil)
-	cmManager := s.CodemodeManager()
 	if cmManager == nil {
 		cmManager = codemode.NewManager(s.mcpManager, executor.Mode)
 	}

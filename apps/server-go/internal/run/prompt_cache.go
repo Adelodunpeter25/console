@@ -66,20 +66,21 @@ type promptCache struct {
 }
 
 // get returns the session's cached prompt, building it when missing or
-// when cwd/model/mode differ from the cached build.
-func (c *promptCache) get(sessionID string, opts systemprompt.BuildOptions) systemprompt.Result {
+// when cwd/model/mode differ from the cached build. built reports that it was
+// just built from disk.
+func (c *promptCache) get(sessionID string, opts systemprompt.BuildOptions) (result systemprompt.Result, built bool) {
 	key := promptKey{cwd: opts.Cwd}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if entry, ok := c.entries[sessionID]; ok && entry.key == key {
-		return entry.result
+		return entry.result, false
 	}
-	result := systemprompt.BuildSystemPrompt(opts)
+	result = systemprompt.BuildSystemPrompt(opts)
 	if c.entries == nil {
 		c.entries = map[string]cachedPrompt{}
 	}
 	c.entries[sessionID] = cachedPrompt{key: key, result: result, sent: setupSections(result), base: setupSections(result)}
-	return result
+	return result, true
 }
 
 func setupSections(r systemprompt.Result) map[string]string {
@@ -97,9 +98,14 @@ func setupSections(r systemprompt.Result) map[string]string {
 // frozen setup is left alone, so the cached prefix is never rewritten: a
 // changed rule, skill or AGENTS.md reaches the model as an addition at the end
 // of the conversation instead. extra holds sections that are not part of the
-// prompt itself and only ever reach the model this way.
-func (c *promptCache) diffSetup(sessionID string, opts systemprompt.BuildOptions, extra map[string]string) string {
-	fresh := setupSections(systemprompt.BuildSystemPrompt(opts))
+// prompt itself and only ever reach the model this way. built is a prompt just
+// built from disk for opts, which saves building it again; nil builds it.
+func (c *promptCache) diffSetup(sessionID string, opts systemprompt.BuildOptions, extra map[string]string, built *systemprompt.Result) string {
+	if built == nil {
+		result := systemprompt.BuildSystemPrompt(opts)
+		built = &result
+	}
+	fresh := setupSections(*built)
 	maps.Copy(fresh, extra)
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -183,16 +189,17 @@ func (c *promptCache) has(sessionID string) bool {
 
 // restore re-creates a session's prompt from saved state. The prompt is built
 // from disk, then the frozen parts are replaced by what the provider has cached.
-func (c *promptCache) restore(sessionID string, opts systemprompt.BuildOptions, st promptState) {
+// It reports whether it did.
+func (c *promptCache) restore(sessionID string, opts systemprompt.BuildOptions, st promptState) bool {
 	if st.Cwd != opts.Cwd || st.Setup == "" {
-		return
+		return false
 	}
 	result := systemprompt.BuildSystemPrompt(opts)
 	result.StableSystem = st.Stable
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if _, ok := c.entries[sessionID]; ok {
-		return
+		return false
 	}
 	if c.entries == nil {
 		c.entries = map[string]cachedPrompt{}
@@ -201,6 +208,7 @@ func (c *promptCache) restore(sessionID string, opts systemprompt.BuildOptions, 
 		key: promptKey{cwd: opts.Cwd}, result: result,
 		setup: st.Setup, setupCaps: st.Caps, setupSet: true, sent: st.Sent, base: st.Base, announced: st.Announced,
 	}
+	return true
 }
 
 // snapshot returns the state to save, or false when it is unchanged since the
@@ -338,12 +346,20 @@ func (c *promptCache) forget(sessionID string) {
 // sessionPrompt returns the session's prompt, restoring the saved one first
 // after a restart so the cached prefix is reproduced byte for byte.
 func (s *Service) sessionPrompt(sessionID string, opts systemprompt.BuildOptions) systemprompt.Result {
+	prompt, _ := s.loadSessionPrompt(sessionID, opts)
+	return prompt
+}
+
+// loadSessionPrompt is sessionPrompt that also reports whether the prompt was
+// just built from disk, so its sections are current.
+func (s *Service) loadSessionPrompt(sessionID string, opts systemprompt.BuildOptions) (systemprompt.Result, bool) {
 	s.touchChat(sessionID)
 	if s.sessions != nil && !s.prompts.has(sessionID) {
 		if raw, err := s.sessions.LoadPrompt(sessionID); err == nil && raw != "" {
 			var st promptState
-			if json.Unmarshal([]byte(raw), &st) == nil {
-				s.prompts.restore(sessionID, opts, st)
+			if json.Unmarshal([]byte(raw), &st) == nil && s.prompts.restore(sessionID, opts, st) {
+				prompt, _ := s.prompts.get(sessionID, opts)
+				return prompt, true
 			}
 		}
 	}

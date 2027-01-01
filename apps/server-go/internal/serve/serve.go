@@ -27,9 +27,7 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/db"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/gitconfig"
-	"github.com/Adelodunpeter25/console/apps/server-go/internal/providers/antigravity"
-	"github.com/Adelodunpeter25/console/apps/server-go/internal/providers/claude"
-	"github.com/Adelodunpeter25/console/apps/server-go/internal/providers/codex"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/providers"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/routes"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/run"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services"
@@ -370,34 +368,10 @@ func Run() error {
 	stopUsagePrune := startUsagePrune(manager)
 	defer stopUsagePrune()
 
-	// Warm the Antigravity model cache in the background when logged in, so
-	// the provider catalog serves discovered models (with context windows)
-	// from the first client read instead of an empty list. Best-effort:
-	// boot never waits on it and failures just leave the cache cold.
-	if antigravity.CredentialExists() {
-		go func() {
-			defer crashreport.Recover()
-			ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
-			defer cancel()
-			antigravity.CachedModels(ctx)
-		}()
-	}
-	if claude.CredentialExists() {
-		go func() {
-			defer crashreport.Recover()
-			ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
-			defer cancel()
-			claude.CachedModels(ctx)
-		}()
-	}
-	if codex.CredentialExists() {
-		go func() {
-			defer crashreport.Recover()
-			ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
-			defer cancel()
-			codex.CachedModels(ctx)
-		}()
-	}
+	// Warm the model caches in the background when logged in, so the catalog
+	// and the first turn find discovered models (with context windows) without
+	// a fetch. Best-effort: boot never waits on it.
+	providers.WarmModels()
 
 	addr := ":3000"
 	if p := os.Getenv("PORT"); p != "" {

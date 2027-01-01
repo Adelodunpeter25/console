@@ -47,6 +47,17 @@ export class Account extends PromptStore {
 			.toArray();
 	}
 
+	/** Everything the Account page shows, in one round trip. */
+	overview(sessionId: string) {
+		return {
+			servers: this.listServers(),
+			devices: this.listDevices(sessionId),
+			enrollments: this.pendingEnrollments(),
+			skills: this.listSkills(),
+			prompts: this.listPrompts(),
+		};
+	}
+
 	/** Approving creates the server. Returns the new server, or null if the request is not pending. */
 	resolveEnrollment(
 		id: string,

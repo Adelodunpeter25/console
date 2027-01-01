@@ -79,6 +79,35 @@ func ListProvidersWithContext(ctx context.Context) []types.ProviderEntry {
 	return entries
 }
 
+// WarmModels fills the model caches of the providers that have a credential,
+// in the background, so the first turn resolves its model without a fetch.
+func WarmModels() {
+	warm := func(fetch func(context.Context)) {
+		go func() {
+			defer crashreport.Recover()
+			ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+			defer cancel()
+			fetch(ctx)
+		}()
+	}
+	if antigravity.CredentialExists() {
+		warm(func(ctx context.Context) { antigravity.CachedModels(ctx) })
+	}
+	if claude.CredentialExists() {
+		warm(func(ctx context.Context) { claude.CachedModels(ctx) })
+	}
+	if codex.CredentialExists() {
+		warm(func(ctx context.Context) { codex.CachedModels(ctx) })
+	}
+	if devin.CredentialExists() {
+		warm(func(ctx context.Context) { devin.CachedModels(ctx) })
+	}
+	if _, err := opencode.APIKey(); err == nil {
+		warm(func(ctx context.Context) { _, _ = opencode.CachedModels(ctx) })
+		warm(func(ctx context.Context) { opencode.EnsureMetadata(ctx, nil) })
+	}
+}
+
 // ListProviders returns catalog entries for implemented providers.
 func ListProviders() []types.ProviderEntry {
 	return []types.ProviderEntry{

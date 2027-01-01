@@ -52,6 +52,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.launch
 import okhttp3.ConnectionPool
@@ -100,13 +102,31 @@ object AppContainer {
         private set
     val accountSync by lazy {
         com.console.mobile.data.repo
-            .AccountSync(accountRepository, environmentsRepository, environmentsStateHolder, onSynced = { pushRegistration.register() })
+            .AccountSync(
+                accountRepository,
+                environmentsRepository,
+                environmentsStateHolder,
+                onSynced = { pushRegistration.register() },
+                prefs = startupPrefs,
+                isOnline = { id -> awaitServerHealth(id) == com.console.mobile.data.store.ServerHealth.Online },
+            )
     }
+
+    /** What launches remember to skip work: which servers batch, what push registered, when the account last synced. */
+    private lateinit var startupPrefs: android.content.SharedPreferences
+
+    /** The first verdict on a server's connection this launch, or null when none came in time. */
+    private suspend fun awaitServerHealth(id: String): com.console.mobile.data.store.ServerHealth? =
+        kotlinx.coroutines.withTimeoutOrNull(15_000L) {
+            projectStateHolder.state
+                .map { it.serverHealth[id] }
+                .first { it != null && it != com.console.mobile.data.store.ServerHealth.Unknown }
+        }
 
     private lateinit var accountStore: com.console.mobile.data.local.AccountStore
     val pushRegistration by lazy {
         com.console.mobile.data.repo
-            .PushRegistration(accountRepository, accountStore, settingsServers, environmentsStateHolder)
+            .PushRegistration(accountRepository, accountStore, settingsServers, environmentsStateHolder, startupPrefs)
     }
 
     /** Saved lists, chats and unsynced drafts, shown before the network answers. */
@@ -203,6 +223,7 @@ object AppContainer {
     fun loadServerSettings(serverId: String) {
         actionScope.launch {
             accountRepository.awaitServersReady()
+            prefetchStartupReads(serverId)
             providerRepository.loadProviders(serverId)
             providerRepository.loadApprovalModes(serverId)
             usageRepository.loadAllUsage(serverId)
@@ -215,6 +236,35 @@ object AppContainer {
             backgroundScope.launch { authRepository.loadSttStatus(serverId) }
         }
     }
+
+    // Started undispatched so the batch is registered before any loader's own
+    // GET could go out; those GETs then take their reply from it.
+    private fun prefetchStartupReads(serverId: String) {
+        val key = "nobatch:$serverId"
+        if (System.currentTimeMillis() - startupPrefs.getLong(key, 0L) in 0..NO_BATCH_RECHECK_MS) return
+        val api = settingsServers.api(serverId) ?: return
+        actionScope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+            if (!api.prefetch(STARTUP_READS)) startupPrefs.edit().putLong(key, System.currentTimeMillis()).apply()
+        }
+    }
+
+    private const val NO_BATCH_RECHECK_MS = 24 * 60 * 60 * 1000L
+
+    private val STARTUP_READS =
+        listOf(
+            "/api/providers",
+            "/api/config/approval-modes",
+            "/api/usage",
+            "/api/prompts",
+            "/api/auth/status",
+            "/api/providers/credentials",
+            "/api/stt/status",
+            "/api/version",
+            "/api/sessions/moved",
+            "/api/remote-servers",
+            "/api/automations",
+            "/api/webhooks",
+        )
 
     /** Which server the Settings pages are showing (a picker's choice, nothing more). */
     lateinit var settingsSelection: com.console.mobile.data.store.SettingsSelectionHolder
@@ -371,7 +421,7 @@ object AppContainer {
             .start(app)
         savedCopies =
             com.console.mobile.data.local
-                .SavedCopies(app) { preferencesStore.showSavedCopies }
+                .SavedCopies(app, { preferencesStore.showSavedCopies }) { preferencesStore.keepSavedLists }
         sessionImageCache =
             com.console.mobile.data.local
                 .SessionImageCache(app)
@@ -423,6 +473,7 @@ object AppContainer {
                 .build()
 
         preferencesStore = PreferencesStore(app)
+        startupPrefs = app.getSharedPreferences("console_startup", Context.MODE_PRIVATE)
         tokenStore = TokenStore(app)
         accountStore =
             com.console.mobile.data.local
@@ -435,6 +486,7 @@ object AppContainer {
                 store = accountStore,
                 probeClient = httpCallClient,
                 tokenStore = tokenStore,
+                prefs = startupPrefs,
                 onSignedOut = {
                     savedCopies.clear()
                     backgroundScope.launch { sessionImageCache.clear() }
@@ -663,13 +715,12 @@ object AppContainer {
             )
         }
 
-        if (preferencesStore.showSavedCopies) sessionRepository.showSavedLists()
+        if (preferencesStore.keepSavedLists) sessionRepository.showSavedLists()
         for (id in settingsServers.ids()) {
-            // The chat list is what the launch waits for, so it gets the connection first.
-            actionScope.launch {
-                sessionRepository.loadServer(id)?.join()
-                loadServerSettings(id)
-            }
+            // Side by side: the settings reads are one batched request, so they
+            // no longer hold the chat list back.
+            sessionRepository.loadServer(id)
+            loadServerSettings(id)
         }
 
         // Signing in is what lets servers that were already saved answer.
@@ -690,7 +741,9 @@ object AppContainer {
             // event stream can mint tokens. The full sync follows for the
             // Account page, environments and address fallback.
             accountRepository.primeStartupServers()
-            runCatching { accountSync.sync() }
+            // The full list only adds servers and follows renames; the startup
+            // one already answered who the servers are.
+            if (accountSync.needsFullSync()) runCatching { accountSync.sync() } else pushRegistration.register()
         }
 
         notificationCoordinator =
@@ -722,6 +775,7 @@ object AppContainer {
                     // servers by the sign-in.
                     deviceIdFor = { url -> tokenStore.authFor(url)?.deviceId?.takeIf { it.isNotEmpty() } ?: accountRepository.accountDeviceId() },
                     httpClient = httpClient,
+                    onForegrounded = { accountRepository.refreshTokensInBackground() },
                 ).apply {
                     // First connect waits for the account server list too, for
                     // the same reason the first session load does.

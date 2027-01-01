@@ -375,13 +375,15 @@ impl ConsoleDesktopApp {
         .detach();
     }
 
-    /// Re-fetch suggestions for every chat a pane is showing.
+    /// Re-fetch suggestions for every chat a pane is showing, except those
+    /// whose bootstrap brought them since the streams were last down.
     pub(crate) fn reload_open_suggestions(&mut self, cx: &mut Context<Self>) {
         let open: Vec<String> = self
             .workspace_root
             .leaves()
             .into_iter()
             .filter_map(|leaf| self.active_session_for_pane(&leaf.id))
+            .filter(|id| !self.suggestions_from_bootstrap.contains(id))
             .collect();
         for session_id in open {
             self.load_suggestions(session_id, cx);

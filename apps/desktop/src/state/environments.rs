@@ -18,13 +18,19 @@ pub struct Environment {
 /// Built once per server by the shared manager, so a request for one server can
 /// never land on another. Registers the server on first use.
 pub(crate) async fn client_for_env(env_id: &str, url: &str) -> console_core::ConsoleClient {
-    console_core::connections::shared()
-        .upsert(
-            env_id,
-            url,
-            super::account::token_for_env(env_id, url).await,
-        )
-        .await
+    let connections = console_core::connections::shared();
+    let token = if connections.url(env_id).as_deref() == Some(url) {
+        super::account::token_for_env(env_id, url).await
+    } else {
+        // The tunnel dial does not need the token, so it overlaps the mint;
+        // nothing is sent until upsert has the token.
+        let (token, ()) = futures::join!(
+            super::account::token_for_env(env_id, url),
+            console_core::utils::http_transport::prewarm_tunnel(url)
+        );
+        token
+    };
+    connections.upsert(env_id, url, token).await
 }
 
 /// What the settings pages show for a server's status.
@@ -456,7 +462,11 @@ impl ConsoleDesktopApp {
     /// Run after the active client changes, and once at startup when it is set.
     pub(crate) fn restart_active_server_work(&mut self, cx: &mut Context<Self>) {
         self.sync_bus_streams(cx);
-        self.refresh_auth_status(cx);
+        // Only the Settings pages read it, and opening them refreshes it.
+        if self.settings_open {
+            self.refresh_auth_status(cx);
+        }
+        // The composer's mic button reads this, so it loads even when closed.
         self.refresh_stt_status(cx);
     }
 
@@ -468,56 +478,9 @@ impl ConsoleDesktopApp {
     }
 
     pub fn load_all_environment_sessions(&mut self, cx: &mut Context<Self>) {
-        // The first load waits once for the minimal startup fetch, so its
-        // requests carry tokens instead of racing ahead. Later refreshes
-        // never wait. Mirrors the Android first-load gate.
-        let state = self.account.read(cx);
-        let primed = !state.startup_servers.is_empty()
-            || state
-                .refreshed_at
-                .is_some_and(|at| at.elapsed() < std::time::Duration::from_secs(60));
-        // A persisted token on every saved server means no minting is needed,
-        // so waiting for the control plane would only slow the first paint.
-        if !primed && !self.environments.is_empty() {
-            let directory = crate::persistence::store::storage_directory();
-            let now = super::account::now_ms_pub();
-            let covered = self.environments.iter().all(|env| {
-                console_core::utils::server_auth_store::valid_token_for(
-                    &directory,
-                    &env.url,
-                    now + 60_000,
-                )
-                .is_some()
-            });
-            if covered {
-                for env in self.environments.clone() {
-                    self.load_environment_sessions(env.id, cx);
-                }
-                return;
-            }
-        }
-        if primed {
-            for env in self.environments.clone() {
-                self.load_environment_sessions(env.id, cx);
-            }
-            return;
-        }
-        if !super::account::startup_is_ready() {
-            cx.spawn(async move |entity, cx| {
-                super::account::await_startup_ready().await;
-                let _ = cx.update(|cx| {
-                    if let Some(app) = entity.upgrade() {
-                        app.update(cx, |this, cx| {
-                            for env in this.environments.clone() {
-                                this.load_environment_sessions(env.id, cx);
-                            }
-                        });
-                    }
-                });
-            })
-            .detach();
-            return;
-        }
+        // Nothing waits here for the startup fetch: a server without a usable
+        // token waits for it inside client_for_env, while its tunnel dials,
+        // and one that has a token loads at once.
         for env in self.environments.clone() {
             self.load_environment_sessions(env.id, cx);
         }

@@ -4,11 +4,13 @@
 package db
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"os"
 	"path/filepath"
 	"sync"
+	"time"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/utils"
 	_ "modernc.org/sqlite"
@@ -19,6 +21,9 @@ const maxCachedSessionDBs = 64
 type DB struct {
 	storageDir string
 	global     *sql.DB
+	// globalRead serves reads alongside the single writer. It is global
+	// itself for an in-memory database, which a second pool could not see.
+	globalRead *sql.DB
 
 	mu         sync.Mutex
 	sessionDBs map[string]*sql.DB
@@ -72,7 +77,7 @@ func Open(opts OpenOptions) (*DB, error) {
 		}
 	}
 
-	global, err := openConnector(globalPath)
+	global, err := openConnector(globalPath, globalPragmas)
 	if err != nil {
 		return nil, err
 	}
@@ -80,21 +85,37 @@ func Open(opts OpenOptions) (*DB, error) {
 		global.Close()
 		return nil, fmt.Errorf("init global db: %w", err)
 	}
+	globalRead := global
+	if globalPath != ":memory:" {
+		if globalRead, err = openReadPool(globalPath); err != nil {
+			global.Close()
+			return nil, err
+		}
+	}
 
 	return &DB{
 		storageDir: storageDir,
 		global:     global,
+		globalRead: globalRead,
 		sessionDBs: make(map[string]*sql.DB),
 		opening:    make(map[string]chan struct{}),
 		projectIDs: make(map[string]string),
 	}, nil
 }
 
-func openConnector(path string) (*sql.DB, error) {
+const (
+	// 16 MB page cache: the global index is read on nearly every request.
+	globalPragmas = "&_pragma=cache_size(-16000)"
+	// Session databases keep the default cache, as up to 64 stay open.
+	sessionPragmas = "&_pragma=mmap_size(67108864)"
+	readPoolSize   = 4
+)
+
+func openConnector(path, pragmas string) (*sql.DB, error) {
 	// WAL + NORMAL keeps consistency across crashes without a WAL sync on
 	// every message commit. Journal mode is persistent; the other pragmas are
 	// applied on every connection this driver opens.
-	dsn := "file:" + path + "?_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=synchronous(NORMAL)&_pragma=journal_mode(WAL)"
+	dsn := "file:" + path + "?_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=synchronous(NORMAL)&_pragma=journal_mode(WAL)&_pragma=temp_store(MEMORY)" + pragmas
 	conn, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err
@@ -105,9 +126,38 @@ func openConnector(path string) (*sql.DB, error) {
 	return conn, nil
 }
 
+// openReadPool opens query-only connections: WAL lets them read while the
+// single writer commits, so a list never queues behind a run's writes.
+func openReadPool(path string) (*sql.DB, error) {
+	dsn := "file:" + path + "?_pragma=busy_timeout(5000)&_pragma=query_only(1)&_pragma=temp_store(MEMORY)" + globalPragmas
+	conn, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, err
+	}
+	conn.SetMaxOpenConns(readPoolSize)
+	conn.SetMaxIdleConns(readPoolSize)
+	return conn, nil
+}
+
+// closeOptimized closes a connection after letting SQLite refresh the query
+// planner statistics its recent queries asked for.
+func closeOptimized(conn *sql.DB) {
+	// Callers hold d.mu; a connection still in use must not stall them.
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	_, _ = conn.ExecContext(ctx, `PRAGMA optimize`)
+	cancel()
+	conn.Close()
+}
+
 // Global returns the shared global index database connection.
 func (d *DB) Global() *sql.DB {
 	return d.global
+}
+
+// GlobalRead returns a pool for reads of the global index that need not
+// see a transaction still open on Global.
+func (d *DB) GlobalRead() *sql.DB {
+	return d.globalRead
 }
 
 func (d *DB) StorageDir() string {
@@ -185,7 +235,7 @@ func (d *DB) evictLocked() {
 	victimID := d.order[victimIdx]
 	d.order = append(d.order[:victimIdx], d.order[victimIdx+1:]...)
 	if cached, ok := d.sessionDBs[victimID]; ok {
-		cached.Close()
+		closeOptimized(cached)
 		delete(d.sessionDBs, victimID)
 	}
 }
@@ -261,7 +311,7 @@ func (d *DB) waitOpenLocked(sessionID string) {
 // OpenSessionFile opens a session database that is not in its place yet, such as
 // one that came from another server, and brings it up to date.
 func OpenSessionFile(path string) (*sql.DB, error) {
-	conn, err := openConnector(path)
+	conn, err := openConnector(path, sessionPragmas)
 	if err != nil {
 		return nil, err
 	}
@@ -288,7 +338,7 @@ func (d *DB) openSession(sessionID, projectID string) (*sql.DB, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil && path != ":memory:" {
 		return nil, err
 	}
-	conn, err := openConnector(path)
+	conn, err := openConnector(path, sessionPragmas)
 	if err != nil {
 		return nil, err
 	}
@@ -309,7 +359,7 @@ func (d *DB) CloseSession(sessionID string) {
 	d.waitOpenLocked(sessionID)
 	d.removeOrderLocked(sessionID)
 	if conn, ok := d.sessionDBs[sessionID]; ok {
-		conn.Close()
+		closeOptimized(conn)
 		delete(d.sessionDBs, sessionID)
 	}
 }
@@ -319,9 +369,12 @@ func (d *DB) Close() {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	for id, conn := range d.sessionDBs {
-		conn.Close()
+		closeOptimized(conn)
 		delete(d.sessionDBs, id)
 	}
 	d.order = nil
-	d.global.Close()
+	if d.globalRead != d.global {
+		d.globalRead.Close()
+	}
+	closeOptimized(d.global)
 }

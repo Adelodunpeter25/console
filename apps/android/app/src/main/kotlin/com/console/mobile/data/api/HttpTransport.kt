@@ -29,6 +29,22 @@ private const val JOB_RECHECK_MIN_MS = 2_000L
 private const val JOB_RECHECK_MAX_MS = 15_000L
 private const val JOB_UNREACHABLE_MS = 10 * 60_000L
 
+/** A batched reply nobody asked for this soon after it landed is stale; the next read goes to the server. */
+private const val BATCH_REPLY_TTL_MS = 5_000L
+
+private const val BATCH_KEY_BASE = "http://batch.invalid"
+
+private class BatchedReply(
+    val status: Int,
+    val body: String?,
+)
+
+private class PendingReply(
+    val reply: kotlinx.coroutines.CompletableDeferred<BatchedReply?>,
+) {
+    @Volatile var landedAt = 0L
+}
+
 class HttpTransport(
     private val callClient: OkHttpClient,
     /**
@@ -42,6 +58,10 @@ class HttpTransport(
     private val authToken: () -> String?,
 ) {
     private val jsonMedia = "application/json; charset=utf-8".toMediaType()
+
+    private val batched = java.util.concurrent.ConcurrentHashMap<String, PendingReply>()
+
+    @Volatile private var batchUnsupported = false
 
     fun url(
         path: String,
@@ -175,7 +195,109 @@ class HttpTransport(
     suspend fun get(
         path: String,
         params: Map<String, String?> = emptyMap(),
-    ): String = execute(requestBuilder(url(path, params)).get().build())
+    ): String {
+        takeBatched(path, params)?.let { return it }
+        return execute(requestBuilder(url(path, params)).get().build())
+    }
+
+    // Built on a placeholder host, not the server's address: reading that can
+    // open a tunnel, and a relay address carries its own path prefix.
+    private fun batchKey(
+        path: String,
+        params: Map<String, String?> = emptyMap(),
+    ): String? {
+        val builder = "$BATCH_KEY_BASE$path".toHttpUrlOrNull()?.newBuilder() ?: return null
+        for ((k, v) in params) if (v != null) builder.addQueryParameter(k, v)
+        val parsed = builder.build()
+        return parsed.encodedPath + (parsed.encodedQuery?.let { "?$it" } ?: "")
+    }
+
+    /**
+     * GETs [paths] in one `POST /api/batch`. Until the reply lands, a [get] of
+     * one of them waits for it instead of opening its own request; whatever the
+     * batch could not answer goes out on its own. False only when the server
+     * has no batch route.
+     */
+    suspend fun batch(paths: List<String>): Boolean {
+        if (batchUnsupported) return false
+        batched.entries.removeIf { isStale(it.value) }
+        val waits =
+            paths.mapNotNull { p ->
+                val key = batchKey(p) ?: return@mapNotNull null
+                // Already on its way in an earlier batch.
+                if (batched[key]?.let { !isStale(it) } == true) return@mapNotNull null
+                key to PendingReply(kotlinx.coroutines.CompletableDeferred()).also { batched[key] = it }
+            }
+        if (waits.isEmpty()) return true
+        try {
+            val body =
+                kotlinx.serialization.json
+                    .buildJsonObject {
+                        put("requests", kotlinx.serialization.json.JsonArray(waits.map { (key, _) -> kotlinx.serialization.json.buildJsonObject { put("path", JsonPrimitive(key)) } }))
+                    }.toString()
+            val raw = withContext(Dispatchers.IO) { post("/api/batch", body) }
+            val responses =
+                ((json.parseToJsonElement(raw) as? JsonObject)?.get("data") as? JsonObject)?.get("responses") as? kotlinx.serialization.json.JsonArray
+                    ?: return true
+            waits.forEachIndexed { i, (_, pending) ->
+                val entry = responses.getOrNull(i) as? JsonObject ?: return@forEachIndexed
+                val status = (entry["status"] as? JsonPrimitive)?.intOrNull ?: return@forEachIndexed
+                val reply = entry["body"]?.takeUnless { it is kotlinx.serialization.json.JsonNull }?.toString()
+                pending.reply.complete(BatchedReply(status, reply))
+            }
+            return true
+        } catch (e: ApiException) {
+            if (e.code == "404") {
+                batchUnsupported = true
+                return false
+            }
+            // A refusal of the batch (401, 403) would refuse each read too; hand it to them instead of sending each.
+            val status = e.code?.toIntOrNull() ?: return true
+            val reply =
+                kotlinx.serialization.json
+                    .buildJsonObject {
+                        put("error", JsonPrimitive(e.message))
+                        e.reason?.let { put("code", JsonPrimitive(it)) }
+                    }.toString()
+            for ((_, pending) in waits) pending.reply.complete(BatchedReply(status, reply))
+            return true
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return true
+        } finally {
+            // Anything the batch did not answer is read the usual way.
+            val landed = android.os.SystemClock.elapsedRealtime()
+            for ((_, pending) in waits) {
+                pending.landedAt = landed
+                pending.reply.complete(null)
+            }
+        }
+    }
+
+    private fun isStale(pending: PendingReply) = pending.landedAt > 0 && android.os.SystemClock.elapsedRealtime() - pending.landedAt > BATCH_REPLY_TTL_MS
+
+    /** The batched reply for this read, if a batch holds one; a failed one throws as a direct request would. */
+    private suspend fun takeBatched(
+        path: String,
+        params: Map<String, String?>,
+    ): String? {
+        if (batched.isEmpty()) return null
+        val key = batchKey(path, params) ?: return null
+        val pending = batched[key] ?: return null
+        if (isStale(pending)) {
+            batched.remove(key, pending)
+            return null
+        }
+        val reply = pending.reply.await()
+        batched.remove(key, pending)
+        if (reply == null) return null
+        if (reply.status !in 200..299) {
+            val raw = reply.body.orEmpty()
+            throw ApiException(extractError(raw) ?: "Request failed with status ${reply.status}", code = reply.status.toString(), reason = extractReason(raw))
+        }
+        return reply.body
+    }
 
     /** [get] for a reply that can be large, like a whole list. */
     suspend fun getLarge(

@@ -55,6 +55,19 @@ func (m *Manager) Get(sessionID string, caller Caller) (*Runtime, error) {
 	return entry.rt, nil
 }
 
+// Warm builds a session's runtime ahead of its run without touching its caller.
+func (m *Manager) Warm(sessionID string) {
+	entry, err := m.cache.Get(sessionID, func() (*slot, error) { return &slot{}, nil })
+	if err != nil {
+		return
+	}
+	entry.once.Do(func() {
+		opts := m.opts
+		opts.SessionID = sessionID
+		entry.rt, entry.err = NewRuntime(nil, opts)
+	})
+}
+
 // Drop forgets one session's runtime.
 func (m *Manager) Drop(sessionID string) {
 	m.cache.Drop(sessionID)

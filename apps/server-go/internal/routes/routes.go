@@ -150,6 +150,7 @@ func New(cfg Config) (*fiber.App, *run.Service, func()) {
 	RegisterRemoteServerRoutes(app, cfg.Remote)
 	RegisterMoveRoutes(app, cfg.Remote)
 	RegisterFeatureRoutes(app, cfg.Remote)
+	RegisterBatchRoutes(app)
 
 	RegisterFavoriteRoutes(app, favorite.NewService(cfg.DB))
 	promptStore := prompt.NewService(cfg.DB)

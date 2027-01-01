@@ -177,10 +177,6 @@ pub async fn await_startup_ready() {
     .await;
 }
 
-pub(crate) fn now_ms_pub() -> i64 {
-    now_ms()
-}
-
 fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -292,7 +288,38 @@ pub async fn token_for_env(env_id: &str, url: &str) -> Option<String> {
         return Some(token);
     }
     let session = account::load_session(&directory)?;
+    // The startup fetch carries every server's token from a control plane
+    // that supports it, so a mint now would be a wasted round trip.
+    if !startup_is_ready() {
+        await_startup_ready().await;
+        if let Some(token) = cached_token_for_env(env_id) {
+            return Some(token);
+        }
+    }
     fresh_server_token_for_url(&session, server_id, Some(url)).await
+}
+
+/// Keep the tokens the startup fetch carried, as a mint would have.
+fn adopt_startup_tokens(servers: &[ServerAddress]) {
+    let directory = crate::persistence::store::storage_directory();
+    for server in servers {
+        let (Some(token), Some(ends)) = (&server.token, server.token_expires_at) else {
+            continue;
+        };
+        if token.is_empty() || ends - now_ms() <= TOKEN_MARGIN_MS {
+            continue;
+        }
+        if let Ok(mut cache) = token_cache().lock() {
+            cache.insert(server.id.clone(), (token.clone(), ends));
+        }
+        for url in server.addresses() {
+            if let Err(error) = console_core::utils::server_auth_store::save_account_token(
+                &directory, &url, token, ends,
+            ) {
+                log::warn!("Could not save a server token: {error}");
+            }
+        }
+    }
 }
 
 impl ConsoleDesktopApp {
@@ -329,6 +356,9 @@ impl ConsoleDesktopApp {
         };
         cx.spawn(async move |entity, cx| {
             let result = AccountApi::default().server_addresses(&session.token).await;
+            if let Ok(list) = &result {
+                adopt_startup_tokens(list);
+            }
             mark_startup_ready().await;
             let _ = cx.update(|cx| {
                 if let Some(app) = entity.upgrade() {
@@ -504,17 +534,12 @@ impl ConsoleDesktopApp {
         });
         cx.spawn(async move |entity, cx| {
             let api = AccountApi::default();
-            let (servers, devices_now, pending, skills_now, prompts_now) = futures::join!(
-                api.servers(&session.token),
-                api.devices(&session.token),
-                api.pending(&session.token),
-                api.skills(&session.token),
-                api.prompts(&session.token)
-            );
+            let overview = api.overview(&session.token).await;
             let _ = cx.update(|cx| {
                 let Some(app) = entity.upgrade() else { return };
-                app.update(cx, |this, cx| match servers {
-                    Ok(list) => {
+                app.update(cx, |this, cx| match overview {
+                    Ok(overview) => {
+                        let list = overview.servers;
                         this.apply_account_servers(&list, &session, cx);
                         this.account.update(cx, |state, cx| {
                             // Keep the last known badges: a server is only "checking"
@@ -528,16 +553,16 @@ impl ConsoleDesktopApp {
                             }
                             state.refreshed_at = Some(std::time::Instant::now());
                             state.servers = list.clone();
-                            if let Ok(devices) = devices_now {
+                            if let Some(devices) = overview.devices {
                                 state.devices = devices;
                             }
-                            if let Ok(pending) = pending {
+                            if let Some(pending) = overview.enrollments {
                                 state.pending = pending;
                             }
-                            if let Ok(skills) = skills_now {
+                            if let Some(skills) = overview.skills {
                                 state.skills = skills;
                             }
-                            if let Ok(prompts) = prompts_now {
+                            if let Some(prompts) = overview.prompts {
                                 state.prompts = Some(prompts);
                             }
                             state.loading = false;
@@ -594,7 +619,7 @@ impl ConsoleDesktopApp {
                                 let why = if account::route_name(&address) == "iroh" {
                                     "iroh answers"
                                 } else {
-                                    "iroh did not answer within 15s"
+                                    "iroh did not answer"
                                 };
                                 console_core::utils::sync_log::note(format!(
                                     "route {env_id}: {} -> {}: {why}",
@@ -765,9 +790,13 @@ impl ConsoleDesktopApp {
                             .collect::<Vec<_>>()
                     })
                 });
-                for client in clients.into_iter().flatten() {
-                    console_core::services::report_presence(client.transport()).await;
-                }
+                futures::future::join_all(
+                    clients
+                        .iter()
+                        .flatten()
+                        .map(|client| console_core::services::report_presence(client.transport())),
+                )
+                .await;
                 cx.background_executor()
                     .timer(std::time::Duration::from_secs(30))
                     .await;
@@ -889,16 +918,20 @@ impl ConsoleDesktopApp {
                 let Some((session, items)) = work else {
                     continue;
                 };
-                for (env_id, server_id, url) in items {
-                    if let Some(token) =
-                        fresh_server_token_for_url(&session, &server_id, Some(&url)).await
-                    {
-                        let client = console_core::connections::shared()
-                            .upsert(&env_id, &url, Some(token.clone()))
-                            .await;
-                        client.set_auth_token(Some(token)).await;
+                futures::future::join_all(items.into_iter().map(|(env_id, server_id, url)| {
+                    let session = &session;
+                    async move {
+                        if let Some(token) =
+                            fresh_server_token_for_url(session, &server_id, Some(&url)).await
+                        {
+                            let client = console_core::connections::shared()
+                                .upsert(&env_id, &url, Some(token.clone()))
+                                .await;
+                            client.set_auth_token(Some(token)).await;
+                        }
                     }
-                }
+                }))
+                .await;
             }
         })
         .detach();

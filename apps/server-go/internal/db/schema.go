@@ -137,10 +137,12 @@ func InitGlobalDB(db *sql.DB) error {
 			created_at INTEGER NOT NULL
 		);
 		CREATE INDEX IF NOT EXISTS idx_ci_watches_sha ON github_ci_watches(repo_owner, repo_name, sha);
+		CREATE INDEX IF NOT EXISTS idx_ci_watches_session ON github_ci_watches(session_id);
 		CREATE TABLE IF NOT EXISTS github_webhook_deliveries (
 			key        TEXT PRIMARY KEY,
 			created_at INTEGER NOT NULL
 		);
+		CREATE INDEX IF NOT EXISTS idx_webhook_deliveries_created ON github_webhook_deliveries(created_at);
 
 		CREATE TABLE IF NOT EXISTS usage_runs (
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -274,6 +276,7 @@ func InitGlobalDB(db *sql.DB) error {
 
 		-- dir is UNIQUE, so SQLite's autoindex already serves project lookups.
 		DROP INDEX IF EXISTS idx_projects_dir;
+		CREATE INDEX IF NOT EXISTS idx_projects_updated_at ON projects(updated_at DESC);
 	`)
 	if err != nil {
 		return err
@@ -330,9 +333,20 @@ func InitGlobalDB(db *sql.DB) error {
 	if _, err := db.Exec(`
 		-- The list sorts pinned sessions first with an expression, so a plain
 		-- (pinned_at, updated_at) index cannot serve its ORDER BY.
-		CREATE INDEX IF NOT EXISTS idx_sessions_live_list
-			ON sessions(pinned_at IS NULL, pinned_at DESC, updated_at DESC)
+		-- id ends each list index so paging by cursor stays an index walk.
+		DROP INDEX IF EXISTS idx_sessions_live_list;
+		CREATE INDEX IF NOT EXISTS idx_sessions_live_order
+			ON sessions(pinned_at IS NULL, pinned_at DESC, updated_at DESC, id DESC)
 			WHERE deleted_at IS NULL;
+		CREATE INDEX IF NOT EXISTS idx_sessions_project_order
+			ON sessions(project_id, pinned_at IS NULL, pinned_at DESC, updated_at DESC, id DESC)
+			WHERE deleted_at IS NULL;
+		CREATE INDEX IF NOT EXISTS idx_sessions_cwd_order
+			ON sessions(cwd, pinned_at IS NULL, pinned_at DESC, updated_at DESC, id DESC)
+			WHERE deleted_at IS NULL;
+		CREATE INDEX IF NOT EXISTS idx_sessions_trash_order
+			ON sessions(pinned_at IS NULL, pinned_at DESC, updated_at DESC, id DESC)
+			WHERE deleted_at IS NOT NULL;
 		CREATE INDEX IF NOT EXISTS idx_sessions_settled_sweep
 			ON sessions(settled_at, updated_at)
 			WHERE deleted_at IS NULL AND pinned_at IS NULL;

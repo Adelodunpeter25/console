@@ -277,30 +277,45 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 			ProjectID:   c.Query("projectId"),
 			Query:       query,
 			OnlyDeleted: c.Query("onlyDeleted") == "true",
+			Before:      c.Query("before"),
 		})
+		if errors.Is(err, session.ErrInvalidCursor) {
+			return sessionError(c, fiber.StatusBadRequest, err.Error())
+		}
 		if err != nil {
 			return sessionError(c, fiber.StatusInternalServerError, err.Error())
 		}
-		items := make([]*consolev1.SessionListItem, 0, len(list))
 		// Settle stale working state on read, mirroring the detail endpoint:
 		// without it an abort that skipped the terminal status write (or a
 		// crash mid-run) left the home list showing "working" forever.
+		active := make([]bool, len(list))
+		var stale []string
 		for i, header := range list {
-			active := runs.IsActive(header.ID)
-			if staleRunStatus(header, active) {
-				if err := sessionWriter(c).UpdateStatusOnly(header.ID, "done"); err == nil {
-					list[i].Status = "done"
-					list[i].Unread = session.IsUnread(list[i])
-				}
+			active[i] = runs.IsActive(header.ID)
+			if staleRunStatus(header, active[i]) {
+				stale = append(stale, header.ID)
 			}
-			items = append(items, sessionListItemToProto(list[i], active))
+		}
+		settled := len(stale) > 0 && sessionWriter(c).UpdateStatusesOnly(stale, "done") == nil
+		items := make([]*consolev1.SessionListItem, 0, len(list))
+		for i, header := range list {
+			if settled && staleRunStatus(header, active[i]) {
+				list[i].Status = "done"
+				list[i].Unread = session.IsUnread(list[i])
+			}
+			items = append(items, sessionListItemToProto(list[i], active[i]))
 		}
 		data, err := marshalProtoList(items)
 		if err != nil {
 			return sessionError(c, fiber.StatusInternalServerError, "encode failed")
 		}
+		reply := fiber.Map{"success": true, "data": data, "seq": seq, "hasMore": hasMore}
+		if hasMore && len(list) > 0 {
+			// Pass back as ?before= for the next page.
+			reply["nextCursor"] = session.NextListCursor(list[len(list)-1])
+		}
 		// hasMore: a chat missing from data may still exist.
-		return c.JSON(fiber.Map{"success": true, "data": data, "seq": seq, "hasMore": hasMore})
+		return c.JSON(reply)
 	})
 
 	// POST /api/sessions — create a new session. Defaults: fallback

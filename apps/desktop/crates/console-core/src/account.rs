@@ -93,6 +93,11 @@ pub struct ServerAddress {
     pub iroh_url: String,
     #[serde(default)]
     pub relay_url: String,
+    /// Present only from a control plane that mints with `?tokens=1`.
+    #[serde(default)]
+    pub token: Option<String>,
+    #[serde(default)]
+    pub token_expires_at: Option<i64>,
 }
 
 impl ServerAddress {
@@ -195,6 +200,17 @@ pub struct AccountPrompts {
     pub prompts: Vec<AccountPrompt>,
     #[serde(default)]
     pub servers_total: usize,
+}
+
+/// Everything the Account page shows. A list is None when the fallback could not load it.
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct AccountOverview {
+    #[serde(default)]
+    pub servers: Vec<AccountServer>,
+    pub devices: Option<Vec<AccountDevice>>,
+    pub enrollments: Option<Vec<PendingEnrollment>>,
+    pub skills: Option<AccountSkills>,
+    pub prompts: Option<AccountPrompts>,
 }
 
 /// A machine waiting for this account to approve it.
@@ -462,6 +478,33 @@ impl AccountApi {
         Ok(())
     }
 
+    /// The Account page in one request. A control plane without the combined
+    /// route answers 404; then the separate lists are fetched side by side.
+    pub async fn overview(&self, token: &str) -> Result<AccountOverview> {
+        match self
+            .call(reqwest::Method::GET, "/v1/app/overview", Some(token), None)
+            .await
+        {
+            Err(e) if e.downcast_ref::<AccountError>().is_some_and(|e| e.status == 404) => {
+                let (servers, devices, enrollments, skills, prompts) = tokio::join!(
+                    self.servers(token),
+                    self.devices(token),
+                    self.pending(token),
+                    self.skills(token),
+                    self.prompts(token)
+                );
+                Ok(AccountOverview {
+                    servers: servers?,
+                    devices: devices.ok(),
+                    enrollments: enrollments.ok(),
+                    skills: skills.ok(),
+                    prompts: prompts.ok(),
+                })
+            }
+            other => other,
+        }
+    }
+
     pub async fn servers(&self, token: &str) -> Result<Vec<AccountServer>> {
         #[derive(Deserialize)]
         struct Reply {
@@ -474,7 +517,9 @@ impl AccountApi {
         Ok(reply.servers)
     }
 
-    /// Startup only: id and addresses, so tokens can be minted at once.
+    /// Startup only: id and addresses, plus each server's token when the
+    /// control plane supports it; an older one ignores the query and the
+    /// tokens are minted per server instead.
     pub async fn server_addresses(&self, token: &str) -> Result<Vec<ServerAddress>> {
         #[derive(Deserialize)]
         struct Reply {
@@ -484,7 +529,7 @@ impl AccountApi {
         let reply: Reply = self
             .call(
                 reqwest::Method::GET,
-                "/v1/app/server-addresses",
+                "/v1/app/server-addresses?tokens=1",
                 Some(token),
                 None,
             )
@@ -617,28 +662,60 @@ pub fn route_name(address: &str) -> &'static str {
     }
 }
 
+/// How long a preferred route that is still being probed may hold back one
+/// that already answered. Long enough for a warm iroh dial; a cold one that
+/// misses it is picked up by the route recheck.
+const PREFERRED_GRACE: Duration = Duration::from_secs(5);
+
 /// The address to use: the server's own addresses in order, iroh first, and
-/// `current` last. Iroh wins whenever it answers, so a server that fell back
-/// to the web route returns to iroh as soon as iroh is back. None when nothing
-/// answers.
+/// `current` last. All are probed at once and the most preferred one that
+/// answers wins; once any has answered, the better ones still probing get only
+/// a short grace instead of their full limit.
+/// None when nothing answers.
 pub async fn reachable_address(server: &AccountServer, current: &str) -> Option<String> {
+    use futures_util::StreamExt;
     let mut candidates = server.addresses();
     candidates.push(current.to_string());
     let mut seen = std::collections::HashSet::new();
-    for address in candidates {
-        if address.is_empty() || !seen.insert(address.trim_end_matches('/').to_string()) {
-            continue;
+    candidates.retain(|address| {
+        !address.is_empty() && seen.insert(address.trim_end_matches('/').to_string())
+    });
+    let mut probes: futures_util::stream::FuturesUnordered<_> = candidates
+        .iter()
+        .enumerate()
+        .map(|(rank, address)| async move {
+            let limit = if route_name(address) == "iroh" {
+                IROH_PROBE
+            } else {
+                WEB_PROBE
+            };
+            (rank, is_online(address, limit).await)
+        })
+        .collect();
+    let mut done = vec![false; candidates.len()];
+    let mut best: Option<usize> = None;
+    let mut deadline: Option<tokio::time::Instant> = None;
+    loop {
+        if let Some(best) = best
+            && done[..best].iter().all(|finished| *finished)
+        {
+            break;
         }
-        let limit = if route_name(&address) == "iroh" {
-            IROH_PROBE
-        } else {
-            WEB_PROBE
+        let next = match deadline {
+            Some(at) => match tokio::time::timeout_at(at, probes.next()).await {
+                Ok(next) => next,
+                Err(_) => break,
+            },
+            None => probes.next().await,
         };
-        if is_online(&address, limit).await {
-            return Some(address);
+        let Some((rank, up)) = next else { break };
+        done[rank] = true;
+        if up && best.is_none_or(|best| rank < best) {
+            best = Some(rank);
+            deadline.get_or_insert_with(|| tokio::time::Instant::now() + PREFERRED_GRACE);
         }
     }
-    None
+    best.map(|rank| candidates[rank].clone())
 }
 
 fn session_file(directory: &Path) -> PathBuf {

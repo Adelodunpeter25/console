@@ -104,6 +104,7 @@ class EventBusCoordinator(
     private val chatMoves: ChatMoveRepository,
     private val deviceIdFor: (String) -> String?,
     private val httpClient: OkHttpClient,
+    private val onForegrounded: () -> Unit = {},
 ) {
     // The shared client keeps SSE reads open forever; the bus needs an idle
     // timeout so a silently dead connection reconnects instead of looking
@@ -369,6 +370,7 @@ class EventBusCoordinator(
     fun onForeground() {
         if (!suspended) return
         suspended = false
+        onForegrounded()
         SyncLog.note("app back after ${(SystemClock.elapsedRealtime() - suspendedAt) / 1000}s in the background")
         reconnectStartedAt.clear()
         reconnectFailures.clear()
