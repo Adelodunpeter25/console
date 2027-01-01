@@ -1,6 +1,7 @@
 pub mod assist;
 pub mod auth;
 pub mod automation;
+pub mod batch;
 pub mod browser_stream;
 pub mod chat_move;
 pub mod chrome;
@@ -76,7 +77,7 @@ pub use server_auth::{
     ServerAuthService, ServerDevice, ServerDevicesResponse,
 };
 pub use server_update::{ServerUpdate, server_update};
-pub use session::{AgentBrowserTab, SessionLayout, SessionService};
+pub use session::{AgentBrowserTab, LaunchedChat, SessionLayout, SessionService};
 pub use settings::{PatchRoleMapping, PatchSettingsBody, SettingsService};
 pub use stt::SttService;
 pub use terminal::TerminalService;

@@ -1206,10 +1206,10 @@ impl ConsoleDesktopApp {
             } else {
                 Ok(None)
             };
-            let (result, prompt_sent) = match launched {
-                Ok(Some(header)) => (Ok(header), true),
-                Ok(None) => (client.sessions.create(session).await, false),
-                Err(error) => (Err(error), false),
+            let (result, prompt_sent, run_stream) = match launched {
+                Ok(Some(launched)) => (Ok(launched.header), true, launched.stream),
+                Ok(None) => (client.sessions.create(session).await, false, None),
+                Err(error) => (Err(error), false, None),
             };
 
             let finish =
@@ -1242,6 +1242,7 @@ impl ConsoleDesktopApp {
                                     staged_attachments.clone(),
                                     context_files.clone(),
                                     approval_mode,
+                                    run_stream,
                                     cx,
                                 );
                             } else {
@@ -1374,6 +1375,7 @@ impl ConsoleDesktopApp {
         attachments: Vec<ImageAttachment>,
         context_files: Vec<String>,
         approval_mode: ApprovalMode,
+        run_stream: Option<console_core::services::ChatEventStream>,
         cx: &mut Context<Self>,
     ) {
         let pane_id = self
@@ -1392,7 +1394,7 @@ impl ConsoleDesktopApp {
             .update(cx, |t, cx| t.push_message(message, cx));
         // The run is already ahead of this client: replay it from the start.
         self.run_last_seq.insert(session_id.to_string(), 0);
-        self.attach_session_run_for_pane(pane_id, session_id.to_string(), None, cx);
+        self.follow_session_run_for_pane(pane_id, session_id.to_string(), None, run_stream, cx);
     }
 
     /// Instant box or worktree launch: the server creates the session

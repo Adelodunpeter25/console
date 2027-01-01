@@ -104,27 +104,27 @@ impl SseStreamReader {
     pub fn parse_run_stream(
         response: Response,
     ) -> impl Stream<Item = Result<(Option<u64>, AgentSessionEvent)>> {
-        let mut step = StepText::default();
-        live_bytes(response)
-            .eventsource()
-            .filter_map(|item| async move {
-                let event = match item.context("SSE stream connection error") {
-                    Ok(event) => event,
-                    Err(err) => return Some(Err(err)),
-                };
-                let seq = (!event.id.is_empty())
-                    .then(|| event.id.clone())
-                    .and_then(|id| id.parse().ok());
-                decode_frame::<AgentSessionEvent>(&event.data)
-                    .await
-                    .map(|event| Ok((seq, event)))
-            })
-            .map(move |item| {
-                item.map(|(seq, mut event)| {
-                    step.restore(&mut event);
-                    (seq, event)
-                })
-            })
+        run_frames(live_bytes(response).eventsource())
+    }
+
+    /// A launch answered as a stream: the new chat's header (the data of the
+    /// leading `session` event), then the run's frames as [`Self::parse_run_stream`].
+    pub async fn parse_launch_stream(
+        response: Response,
+    ) -> Result<(
+        String,
+        impl Stream<Item = Result<(Option<u64>, AgentSessionEvent)>>,
+    )> {
+        let mut events = Box::pin(live_bytes(response).eventsource());
+        let first = events
+            .next()
+            .await
+            .context("The launch stream ended before the chat was named")?
+            .context("SSE stream connection error")?;
+        if first.event != "session" {
+            anyhow::bail!("The launch stream did not start with the chat");
+        }
+        Ok((first.data, run_frames(events)))
     }
 
     /// For streams the server does not ping (script runs), so silence here
@@ -161,6 +161,31 @@ impl SseStreamReader {
                 }))
             })
     }
+}
+
+fn run_frames<E: std::error::Error + Send + Sync + 'static>(
+    events: impl Stream<Item = std::result::Result<eventsource_stream::Event, E>>,
+) -> impl Stream<Item = Result<(Option<u64>, AgentSessionEvent)>> {
+    let mut step = StepText::default();
+    events
+        .filter_map(|item| async move {
+            let event = match item.context("SSE stream connection error") {
+                Ok(event) => event,
+                Err(err) => return Some(Err(err)),
+            };
+            let seq = (!event.id.is_empty())
+                .then(|| event.id.clone())
+                .and_then(|id| id.parse().ok());
+            decode_frame::<AgentSessionEvent>(&event.data)
+                .await
+                .map(|event| Ok((seq, event)))
+        })
+        .map(move |item| {
+            item.map(|(seq, mut event)| {
+                step.restore(&mut event);
+                (seq, event)
+            })
+        })
 }
 
 /// Decode one frame's payload. A frame the client cannot parse is skipped

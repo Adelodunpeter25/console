@@ -1,7 +1,11 @@
 use crate::types::*;
 use crate::utils::bootstrap_delta::{known_query, merge};
 use crate::utils::http_transport::HttpStatusError;
-use crate::utils::{HttpTransport, reply_was_lost};
+use crate::services::run::{RunEventStream, RunStreamItem};
+use crate::utils::sse_reader::{PING_HEADER, WANTED_PING_SECS};
+use crate::utils::step_text::TEXT_ONCE_HEADER;
+use crate::utils::{HttpTransport, SseStreamReader, decode_json_bytes, reply_was_lost};
+use futures_util::StreamExt;
 use anyhow::{Context, Result, anyhow};
 use prost::Message;
 use serde::{Deserialize, Serialize};
@@ -68,6 +72,13 @@ pub struct AgentBrowserTab {
     pub title: String,
     #[serde(default)]
     pub active: bool,
+}
+
+/// A chat the server created with its first prompt running. `stream` is that
+/// run from its first frame, when the server sent it along.
+pub struct LaunchedChat {
+    pub header: SessionHeader,
+    pub stream: Option<RunEventStream>,
 }
 
 /// Tries at launching one chat before its prompt goes back to the composer.
@@ -761,12 +772,13 @@ impl SessionService {
     }
 
     /// `POST /api/sessions/with-prompt` — create a chat and start its first
-    /// run in one request. `None` when the server predates the endpoint.
+    /// run in one request. `None` when the server predates the endpoint. A
+    /// server that can answers with the run's stream too, saving the attach.
     pub async fn launch_with_prompt(
         &self,
         session: CreateSessionDto,
         prompt: LaunchPromptDto,
-    ) -> Result<Option<SessionHeader>> {
+    ) -> Result<Option<LaunchedChat>> {
         // Chosen here so a launch whose reply was lost can be found, and sent
         // again without starting a second chat.
         let id = random_id();
@@ -782,7 +794,10 @@ impl SessionService {
                 answered => return answered,
             };
             if let Ok(header) = self.header(&id).await {
-                return Ok(Some(header));
+                return Ok(Some(LaunchedChat {
+                    header,
+                    stream: None,
+                }));
             }
             attempt += 1;
             if attempt >= LAUNCH_ATTEMPTS {
@@ -796,8 +811,8 @@ impl SessionService {
         &self,
         payload: &serde_json::Value,
         slow_upload: bool,
-    ) -> Result<Option<SessionHeader>> {
-        let url = self.transport.url("/api/sessions/with-prompt").await;
+    ) -> Result<Option<LaunchedChat>> {
+        let url = self.transport.url("/api/sessions/with-prompt?stream=1").await;
         let client = if slow_upload {
             self.transport.slow_client()
         } else {
@@ -806,6 +821,8 @@ impl SessionService {
         let resp = client
             .post(&url)
             .headers(self.transport.build_headers().await)
+            .header(PING_HEADER, WANTED_PING_SECS)
+            .header(TEXT_ONCE_HEADER, "1")
             .json(payload)
             .send()
             .await
@@ -819,6 +836,25 @@ impl SessionService {
         ) {
             return Ok(None);
         }
+        // An older server ignores ?stream=1 and answers with the header alone.
+        let streamed = resp
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|v| v.starts_with("text/event-stream"));
+        if resp.status().is_success() && streamed {
+            let (header, frames) = SseStreamReader::parse_launch_stream(resp).await?;
+            let header: SessionHeader = decode_json_bytes(header.into_bytes())
+                .await
+                .context("Failed to parse chat launch response")?;
+            let stream: RunEventStream = Box::pin(
+                frames.map(|item| item.map(|(seq, event)| RunStreamItem { seq, event })),
+            );
+            return Ok(Some(LaunchedChat {
+                header,
+                stream: Some(stream),
+            }));
+        }
 
         let body: ApiResponse<SessionHeader> = self
             .transport
@@ -827,7 +863,12 @@ impl SessionService {
             .context("Failed to parse chat launch response")?;
         if body.success {
             body.data
-                .map(Some)
+                .map(|header| {
+                    Some(LaunchedChat {
+                        header,
+                        stream: None,
+                    })
+                })
                 .ok_or_else(|| anyhow!("Launched session data is missing"))
         } else {
             Err(anyhow!(

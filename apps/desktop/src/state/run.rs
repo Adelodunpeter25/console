@@ -714,6 +714,19 @@ impl ConsoleDesktopApp {
         wake_at: Option<i64>,
         cx: &mut Context<Self>,
     ) {
+        self.follow_session_run_for_pane(pane_id, session_id, wake_at, None, cx);
+    }
+
+    /// [`Self::attach_session_run_for_pane`], reading `first` when the run's
+    /// stream is already open.
+    pub(crate) fn follow_session_run_for_pane(
+        &mut self,
+        pane_id: String,
+        session_id: String,
+        wake_at: Option<i64>,
+        first: Option<ChatEventStream>,
+        cx: &mut Context<Self>,
+    ) {
         if self.is_session_running(&session_id) {
             return;
         }
@@ -756,7 +769,7 @@ impl ConsoleDesktopApp {
             started_at: now,
         };
         cx.spawn(async move |entity, cx| {
-            follow_run(&entity, &run, None, true, cx).await;
+            follow_run(&entity, &run, first, true, cx).await;
             settle_followed_run(&entity, &run, cx).await;
         })
         .detach();
