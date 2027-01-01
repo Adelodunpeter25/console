@@ -402,7 +402,7 @@ impl RenderOnce for WorkspaceTabBar {
                                     }
                                 }
                                 console_core::WorkspaceTabConfig::Artifact { .. } => app_icon(
-                                    IconName::Globe,
+                                    IconName::Artifact,
                                     11.0,
                                     if is_active {
                                         theme.text

@@ -27,12 +27,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.console.mobile.R
 import com.console.mobile.core.util.openInBrowser
 import com.console.mobile.data.model.HtmlArtifact
 import com.console.mobile.ui.components.common.new.OverflowMenu
@@ -42,7 +45,6 @@ import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.Code
 import io.github.lyxnx.compose.ui.tablericons.outline.DotsVertical
 import io.github.lyxnx.compose.ui.tablericons.outline.Maximize
-import io.github.lyxnx.compose.ui.tablericons.outline.World
 
 /** Tallest inline frame: pages measured taller than this are capped here and
  *  opened full screen from the card menu instead of building one huge layer. */
@@ -114,7 +116,7 @@ fun HtmlResultCard(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Icon(
-                        TablerIcons.Outline.World,
+                        ImageVector.vectorResource(R.drawable.ic_artifact),
                         contentDescription = null,
                         tint = NewTheme.Accent,
                         modifier = Modifier.size(18.dp),

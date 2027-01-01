@@ -478,7 +478,7 @@ impl RenderOnce for HtmlCard {
                     .gap(px(8.0))
                     .min_w_0()
                     .flex_1()
-                    .child(app_icon(IconName::Globe, 15.0, theme.accent))
+                    .child(app_icon(IconName::Artifact, 15.0, theme.accent))
                     .child(
                         div()
                             .text_size(px(13.0))
