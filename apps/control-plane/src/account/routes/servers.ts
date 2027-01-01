@@ -109,9 +109,37 @@ export async function listServers(accountId: string): Promise<Response> {
 
 /** Startup only: id and addresses, no display fields. Lets a warm start
  * mint server tokens without paying for the full list. */
-export async function listServerAddresses(accountId: string): Promise<Response> {
-	const servers = await account(accountId).listServerAddresses();
-	return ok({ servers: servers.map((s) => ({ id: s.id, ...addresses(s) })) });
+export async function listServerAddresses(
+	accountId: string,
+	sessionId: string,
+	withTokens: boolean,
+): Promise<Response> {
+	if (!withTokens) {
+		const servers = await account(accountId).listServerAddresses();
+		return ok({ servers: servers.map((s) => ({ id: s.id, ...addresses(s) })) });
+	}
+	// ?tokens=1 saves a cold start one /v1/app/token round trip per server.
+	const { servers, tokenVersion } = await account(accountId).serverAddressGrants();
+	const now = Math.floor(Date.now() / 1000);
+	const expiresAt = (now + TOKEN_TTL_S) * 1000;
+	const signed = await Promise.all(
+		servers.map(async (s) => ({
+			id: s.id,
+			...addresses(s),
+			token: await sign({
+				typ: "server_access",
+				sub: accountId,
+				device: sessionId,
+				server: s.id,
+				token_version: tokenVersion,
+				iat: now,
+				exp: now + TOKEN_TTL_S,
+				jti: randomToken(8),
+			}),
+			token_expires_at: expiresAt,
+		})),
+	);
+	return ok({ servers: signed });
 }
 
 export async function serverRoute(

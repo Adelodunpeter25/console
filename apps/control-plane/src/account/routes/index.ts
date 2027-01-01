@@ -64,7 +64,7 @@ async function appRoute(request: Request, path: string): Promise<Response> {
 		case "GET /v1/app/servers":
 			return listServers(accountId);
 		case "GET /v1/app/server-addresses":
-			return listServerAddresses(accountId);
+			return listServerAddresses(accountId, sessionId, new URL(request.url).searchParams.get("tokens") === "1");
 		case "POST /v1/app/enroll-codes":
 			return createCode(accountId);
 	}

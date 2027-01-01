@@ -65,6 +65,11 @@ export class ServerStore extends SessionStore {
 			.toArray();
 	}
 
+	/** The startup list plus what a token for each needs, in one call. */
+	serverAddressGrants() {
+		return { servers: this.listServerAddresses(), tokenVersion: this.tokenVersion() };
+	}
+
 	getServer(id: string): ServerRow | undefined {
 		return this.sql
 			.exec<ServerRow>(`SELECT ${SERVER_COLS} FROM servers WHERE id = ?`, id)
