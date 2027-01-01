@@ -843,17 +843,31 @@ impl SessionService {
             .and_then(|v| v.to_str().ok())
             .is_some_and(|v| v.starts_with("text/event-stream"));
         if resp.status().is_success() && streamed {
-            let (header, frames) = SseStreamReader::parse_launch_stream(resp).await?;
-            let header: SessionHeader = decode_json_bytes(header.into_bytes())
-                .await
-                .context("Failed to parse chat launch response")?;
-            let stream: RunEventStream = Box::pin(
-                frames.map(|item| item.map(|(seq, event)| RunStreamItem { seq, event })),
-            );
-            return Ok(Some(LaunchedChat {
-                header,
-                stream: Some(stream),
-            }));
+            let opened = async {
+                let (header, frames) = SseStreamReader::parse_launch_stream(resp).await?;
+                let header: SessionHeader = decode_json_bytes(header.into_bytes())
+                    .await
+                    .context("Failed to parse chat launch response")?;
+                anyhow::Ok((header, frames))
+            };
+            return match opened.await {
+                Ok((header, frames)) => Ok(Some(LaunchedChat {
+                    header,
+                    stream: Some(Box::pin(frames.map(|item| {
+                        item.map(|(seq, event)| RunStreamItem { seq, event })
+                    }))),
+                })),
+                // The chat exists once the stream opens; the caller attaches to
+                // its run the usual way.
+                Err(error) => match payload["id"].as_str() {
+                    Some(id) => self
+                        .header(id)
+                        .await
+                        .map(|header| Some(LaunchedChat { header, stream: None }))
+                        .map_err(|_| error),
+                    None => Err(error),
+                },
+            };
         }
 
         let body: ApiResponse<SessionHeader> = self
