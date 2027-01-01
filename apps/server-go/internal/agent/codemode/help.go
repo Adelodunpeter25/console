@@ -89,7 +89,7 @@ var builtinCatalog = []builtinDoc{
 	{name: "store", group: "session", signature: "store(key, value)", doc: "Keep a value for later calls. Like a variable, it lasts only as long as this REPL."},
 	{name: "load", group: "session", signature: "load(key)", doc: "Read a value kept with store()."},
 	{name: "log", group: "session", signature: "log(...args)", doc: "Output narration / intermediate text."},
-	{name: "spawnContext", group: "subagents", signature: "spawnContext({prompt, name, role, background?, model?})", doc: "Start an isolated subagent. It runs in the background by default and returns immediately; you are notified automatically with a summary when it finishes, so do not poll or wait — keep working or end your turn. Set background:false only when you need its result inline before continuing."},
+	{name: "spawnContext", group: "subagents", signature: "spawnContext({prompt, name, role, background?, model?})", doc: "Start an isolated subagent. It runs in the background by default and returns immediately; you are notified automatically with a summary when it finishes, so do not poll or wait — keep working or end your turn. Set background:false only when you need its result inline before continuing. model is a bare ID on the parent's provider, or provider/model (e.g. opencode/muse-ember-1.1) to run on another provider."},
 	{name: "help", group: "core", signature: "help([query]) | help({query, group})", doc: "Search builtins, tools and their methods by keyword, or document a whole group. help() lists every name by group."},
 	{name: "describe", group: "core", signature: "describe(name | {name})", doc: "Full documentation for one builtin, alias, tool or method, e.g. describe(\"showImage\") or describe(\"github.pr.list\")."},
 }
