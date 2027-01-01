@@ -198,21 +198,53 @@ impl ConsoleDesktopApp {
         }
 
         // A safety net only: the event stream delivers changes as they happen
-        // and refetches the lists itself when it had to reset.
+        // and refetches the lists itself when it had to reset. A server whose
+        // stream stayed up since the last refetch is skipped; every server is
+        // still refetched now and then in case an event was lost anyway.
         cx.spawn(async move |entity, cx| {
+            const SAMPLE: std::time::Duration = std::time::Duration::from_secs(30);
+            const REFETCH_EVERY: u32 = 10;
+            const FULL_EVERY: u32 = 60;
+            let mut unsteady = std::collections::HashSet::<String>::new();
+            let mut tick = 0u32;
+            let mut since_full = 0u32;
             loop {
-                cx.background_executor()
-                    .timer(std::time::Duration::from_secs(300))
-                    .await;
+                cx.background_executor().timer(SAMPLE).await;
+                tick += 1;
+                since_full += 1;
                 let _ = cx.update(|cx| {
-                    if let Some(app) = entity.upgrade() {
-                        app.update(cx, |this, cx| {
-                            if this.is_window_active {
-                                this.load_all_environment_sessions(cx);
-                                this.refresh_draft_session_ids(cx);
+                    let Some(app) = entity.upgrade() else { return };
+                    app.update(cx, |this, cx| {
+                        let connections = console_core::connections::shared();
+                        for env in &this.environments {
+                            if connections.status(&env.id) != console_core::ServerStatus::Online
+                                || !this.bus_streams.contains_key(&env.id)
+                            {
+                                unsteady.insert(env.id.clone());
                             }
-                        });
-                    }
+                        }
+                        if tick % REFETCH_EVERY != 0 || !this.is_window_active {
+                            return;
+                        }
+                        let due: Vec<String> = if since_full >= FULL_EVERY {
+                            since_full = 0;
+                            this.environments.iter().map(|e| e.id.clone()).collect()
+                        } else {
+                            this.environments
+                                .iter()
+                                .filter(|e| unsteady.contains(&e.id))
+                                .map(|e| e.id.clone())
+                                .collect()
+                        };
+                        unsteady.clear();
+                        if due.is_empty() {
+                            return;
+                        }
+                        for env_id in due {
+                            this.load_environment_sessions(env_id, cx);
+                        }
+                        this.refresh_draft_session_ids(cx);
+                    });
                 });
             }
         })
