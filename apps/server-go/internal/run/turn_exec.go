@@ -318,9 +318,11 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 		modelRef = modelRefHint(ctx, dto.Text, dto.ContextFiles)
 	}
 	toolList = replaceTool(toolList, "subagent", loop.NewSubagentTool(&loop.SubagentContext{
-		Provider: provider,
-		Model:    modelID,
-		Tools:    toolList,
+		Provider:   provider,
+		Lookup:     s.Lookup,
+		ProviderID: providerID,
+		Model:      modelID,
+		Tools:      toolList,
 		// Subagents start from the parent's current tools, so MCP groups the
 		// parent already loaded carry over, and get their own loadTools.
 		// Visualize is excluded: a subagent transcript is folded into a
