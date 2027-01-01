@@ -83,10 +83,13 @@ func (s *Service) startSuggestions(sessionID, providerID, modelID string, pins *
 }
 
 // cancelSuggestions drops any in-flight generation and the stored set for
-// the session; a new run makes both stale.
-func (s *Service) cancelSuggestions(sessionID string) {
-	if err := s.sessions.ClearSessionSuggestions(sessionID); err != nil {
-		slog.Warn("run: clear suggestions failed", "session", sessionID, "error", err)
+// the session; a new run makes both stale. stored is false when the session
+// is known to have none.
+func (s *Service) cancelSuggestions(sessionID string, stored bool) {
+	if stored {
+		if err := s.sessions.ClearSessionSuggestions(sessionID); err != nil {
+			slog.Warn("run: clear suggestions failed", "session", sessionID, "error", err)
+		}
 	}
 	s.mu.Lock()
 	cancel := s.suggestCancel[sessionID]
