@@ -15,6 +15,8 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
@@ -168,12 +170,43 @@ class AccountRepository(
 
     suspend fun refreshServers(): List<AccountServer> =
         withContext(Dispatchers.IO) {
-            withToken { api.servers(it) }.also { list ->
-                _servers.value = list
-                val addresses = list.map { ServerAddress(id = it.id, baseUrl = it.baseUrl, irohUrl = it.irohUrl, relayUrl = it.relayUrl) }
-                rememberServers(addresses)
-            }
+            withToken { api.servers(it) }.also(::applyServers)
         }
+
+    /**
+     * The Account page in one request. A control plane without the combined
+     * route answers 404; then the separate lists are fetched side by side.
+     */
+    suspend fun loadOverview(): com.console.mobile.data.account.AccountOverviewReply =
+        withContext(Dispatchers.IO) {
+            val reply =
+                try {
+                    withToken { api.overview(it) }
+                } catch (e: AccountException) {
+                    if (e.status != 404) throw e
+                    coroutineScope {
+                        val servers = async { withToken { api.servers(it) } }
+                        val devices = async { runCatching { withToken { api.devices(it) } }.getOrNull() }
+                        val pending = async { runCatching { withToken { api.pendingEnrollments(it) } }.getOrNull() }
+                        val skills = async { runCatching { withToken { api.skills(it) } }.getOrNull() }
+                        val prompts = async { runCatching { withToken { api.prompts(it) } }.getOrNull() }
+                        com.console.mobile.data.account.AccountOverviewReply(
+                            servers = servers.await(),
+                            devices = devices.await() ?: overview.value.devices,
+                            enrollments = pending.await() ?: overview.value.pending,
+                            skills = skills.await() ?: overview.value.skills,
+                            prompts = prompts.await() ?: overview.value.prompts,
+                        )
+                    }
+                }
+            applyServers(reply.servers)
+            reply
+        }
+
+    private fun applyServers(list: List<AccountServer>) {
+        _servers.value = list
+        rememberServers(list.map { ServerAddress(id = it.id, baseUrl = it.baseUrl, irohUrl = it.irohUrl, relayUrl = it.relayUrl) })
+    }
 
     private fun rememberServers(servers: List<ServerAddress>) {
         _startupServers.value = servers
@@ -349,7 +382,7 @@ class AccountRepository(
     private fun healthy(address: String): Boolean =
         runCatching {
             val base = resolveReachableUrl(address, onFailure = null).trimEnd('/')
-            val call = probeClient.newBuilder().callTimeout(10, java.util.concurrent.TimeUnit.SECONDS).build()
+            val call = probeClient.newBuilder().callTimeout(4, java.util.concurrent.TimeUnit.SECONDS).build()
             call.newCall(Request.Builder().url("$base/health").build()).execute().use { it.isSuccessful }
         }.getOrDefault(false)
 }

@@ -134,6 +134,8 @@ class AccountApi(
 
     fun me(token: String): AccountProfile = call("GET", "/v1/me", AccountEnvelope.serializer(), token)!!.account
 
+    fun overview(token: String): AccountOverviewReply = call("GET", "/v1/app/overview", AccountOverviewReply.serializer(), token)!!
+
     fun servers(token: String): List<AccountServer> = call("GET", "/v1/app/servers", ServersReply.serializer(), token)!!.servers
 
     /** Startup only: id and addresses, so tokens can be minted at once. */

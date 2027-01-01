@@ -504,17 +504,12 @@ impl ConsoleDesktopApp {
         });
         cx.spawn(async move |entity, cx| {
             let api = AccountApi::default();
-            let (servers, devices_now, pending, skills_now, prompts_now) = futures::join!(
-                api.servers(&session.token),
-                api.devices(&session.token),
-                api.pending(&session.token),
-                api.skills(&session.token),
-                api.prompts(&session.token)
-            );
+            let overview = api.overview(&session.token).await;
             let _ = cx.update(|cx| {
                 let Some(app) = entity.upgrade() else { return };
-                app.update(cx, |this, cx| match servers {
-                    Ok(list) => {
+                app.update(cx, |this, cx| match overview {
+                    Ok(overview) => {
+                        let list = overview.servers;
                         this.apply_account_servers(&list, &session, cx);
                         this.account.update(cx, |state, cx| {
                             // Keep the last known badges: a server is only "checking"
@@ -528,16 +523,16 @@ impl ConsoleDesktopApp {
                             }
                             state.refreshed_at = Some(std::time::Instant::now());
                             state.servers = list.clone();
-                            if let Ok(devices) = devices_now {
+                            if let Some(devices) = overview.devices {
                                 state.devices = devices;
                             }
-                            if let Ok(pending) = pending {
+                            if let Some(pending) = overview.enrollments {
                                 state.pending = pending;
                             }
-                            if let Ok(skills) = skills_now {
+                            if let Some(skills) = overview.skills {
                                 state.skills = skills;
                             }
-                            if let Ok(prompts) = prompts_now {
+                            if let Some(prompts) = overview.prompts {
                                 state.prompts = Some(prompts);
                             }
                             state.loading = false;

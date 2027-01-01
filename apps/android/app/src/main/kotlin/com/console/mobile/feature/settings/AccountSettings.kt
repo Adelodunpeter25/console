@@ -125,18 +125,15 @@ fun AccountSettings(
         job =
             scope.launch {
                 try {
-                    val list = repo.refreshServers()
-                    runCatching { AppContainer.accountSync.sync() }
-                    val newPending = runCatching { repo.pendingEnrollments() }.getOrNull()
-                    val newDevices = runCatching { repo.devices() }.getOrNull()
-                    val newSkills = runCatching { repo.skills() }.getOrNull()
-                    val newPrompts = runCatching { repo.prompts() }.getOrNull()
+                    val reply = repo.loadOverview()
+                    val list = reply.servers
+                    runCatching { AppContainer.accountSync.sync(list) }
                     repo.overview.update { o ->
                         o.copy(
-                            pending = newPending ?: o.pending,
-                            devices = newDevices ?: o.devices,
-                            skills = newSkills ?: o.skills,
-                            prompts = newPrompts ?: o.prompts,
+                            pending = reply.enrollments,
+                            devices = reply.devices,
+                            skills = reply.skills,
+                            prompts = reply.prompts ?: o.prompts,
                             online = list.associate { it.id to o.online[it.id] },
                         )
                     }

@@ -22,8 +22,9 @@ class AccountSync(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     /** Saves every account server as a connection. Returns how many the account has. */
-    suspend fun sync(): Int {
-        val servers = accounts.refreshServers()
+    /** [known] skips the fetch when the caller already has the list. */
+    suspend fun sync(known: List<AccountServer>? = null): Int {
+        val servers = known ?: accounts.refreshServers()
         withContext(Dispatchers.IO) {
             for (s in servers) {
                 val url = s.baseUrl.ifBlank { continue }

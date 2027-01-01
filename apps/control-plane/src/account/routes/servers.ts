@@ -97,6 +97,11 @@ export async function unshareArtifact(request: Request): Promise<Response> {
 	return ok({ deleted: await gone });
 }
 
+export async function overview(accountId: string, sessionId: string): Promise<Response> {
+	const o = await account(accountId).overview(sessionId);
+	return ok({ ...o, servers: o.servers.map((s) => ({ ...s, ...addresses(s) })) });
+}
+
 export async function listServers(accountId: string): Promise<Response> {
 	const servers = await account(accountId).listServers();
 	return ok({ servers: servers.map((s) => ({ ...s, ...addresses(s) })) });

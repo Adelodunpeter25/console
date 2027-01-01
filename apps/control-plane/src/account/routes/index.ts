@@ -13,6 +13,7 @@ import {
 	heartbeat,
 	listServerAddresses,
 	listServers,
+	overview,
 	serverAccessToken,
 	serverRoute,
 	shareArtifact,
@@ -58,6 +59,8 @@ async function appRoute(request: Request, path: string): Promise<Response> {
 			return listDevices(accountId, sessionId);
 		case "POST /v1/app/devices/revoke-others":
 			return revokeOtherDevices(accountId, sessionId);
+		case "GET /v1/app/overview":
+			return overview(accountId, sessionId);
 		case "GET /v1/app/servers":
 			return listServers(accountId);
 		case "GET /v1/app/server-addresses":

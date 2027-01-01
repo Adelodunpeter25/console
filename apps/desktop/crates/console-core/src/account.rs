@@ -197,6 +197,17 @@ pub struct AccountPrompts {
     pub servers_total: usize,
 }
 
+/// Everything the Account page shows. A list is None when the fallback could not load it.
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct AccountOverview {
+    #[serde(default)]
+    pub servers: Vec<AccountServer>,
+    pub devices: Option<Vec<AccountDevice>>,
+    pub enrollments: Option<Vec<PendingEnrollment>>,
+    pub skills: Option<AccountSkills>,
+    pub prompts: Option<AccountPrompts>,
+}
+
 /// A machine waiting for this account to approve it.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct PendingEnrollment {
@@ -460,6 +471,33 @@ impl AccountApi {
             )
             .await?;
         Ok(())
+    }
+
+    /// The Account page in one request. A control plane without the combined
+    /// route answers 404; then the separate lists are fetched side by side.
+    pub async fn overview(&self, token: &str) -> Result<AccountOverview> {
+        match self
+            .call(reqwest::Method::GET, "/v1/app/overview", Some(token), None)
+            .await
+        {
+            Err(e) if e.downcast_ref::<AccountError>().is_some_and(|e| e.status == 404) => {
+                let (servers, devices, enrollments, skills, prompts) = tokio::join!(
+                    self.servers(token),
+                    self.devices(token),
+                    self.pending(token),
+                    self.skills(token),
+                    self.prompts(token)
+                );
+                Ok(AccountOverview {
+                    servers: servers?,
+                    devices: devices.ok(),
+                    enrollments: enrollments.ok(),
+                    skills: skills.ok(),
+                    prompts: prompts.ok(),
+                })
+            }
+            other => other,
+        }
     }
 
     pub async fn servers(&self, token: &str) -> Result<Vec<AccountServer>> {

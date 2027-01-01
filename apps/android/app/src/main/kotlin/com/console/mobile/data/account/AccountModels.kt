@@ -161,6 +161,14 @@ internal data class LoginReply(
     val devices: List<AccountDevice> = emptyList(),
 )
 
+@Serializable data class AccountOverviewReply(
+    val servers: List<AccountServer> = emptyList(),
+    val devices: List<AccountDevice> = emptyList(),
+    val enrollments: List<PendingEnrollment> = emptyList(),
+    val skills: AccountSkills = AccountSkills(),
+    val prompts: AccountPrompts? = null,
+)
+
 @Serializable internal data class EnrollmentsReply(
     val enrollments: List<PendingEnrollment> = emptyList(),
 )
