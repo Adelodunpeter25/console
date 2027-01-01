@@ -32,7 +32,7 @@ func valueOrNow(value *int64) int64 {
 
 func (d *DB) AuthDeviceActive(id, tokenID string) (bool, error) {
 	var revoked sql.NullInt64
-	err := d.global.QueryRow(`SELECT revoked_at FROM auth_devices WHERE id=? AND token_id=?`, id, tokenID).Scan(&revoked)
+	err := d.globalRead.QueryRow(`SELECT revoked_at FROM auth_devices WHERE id=? AND token_id=?`, id, tokenID).Scan(&revoked)
 	if err == sql.ErrNoRows {
 		return false, nil
 	}

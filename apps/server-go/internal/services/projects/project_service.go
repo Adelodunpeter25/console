@@ -82,7 +82,7 @@ func (s *ProjectService) GetByDir(dir string) (types.ProjectInfo, error) {
 }
 
 func (s *ProjectService) List() ([]types.ProjectInfo, error) {
-	rows, err := s.manager.Global().Query(
+	rows, err := s.manager.GlobalRead().Query(
 		`SELECT id, name, dir, created_at, updated_at FROM projects ORDER BY updated_at DESC`)
 	if err != nil {
 		return nil, err
