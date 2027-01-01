@@ -7,6 +7,7 @@ package routes
 import (
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/MoeForge/moego/json"
@@ -23,7 +24,48 @@ import (
 // /api/sessions/:id/header encodes it, or "" when there is none.
 type sessionHeaderJSON func(sessionID string) string
 
-func RegisterEventRoutes(app *fiber.App, authenticator authManager, crash *crashNotice, header sessionHeaderJSON) {
+// headerCache shares one header read among every connected stream: each
+// stream sends the same event, and without it each one read the database.
+type headerCache struct {
+	read    sessionHeaderJSON
+	mu      sync.Mutex
+	entries map[string]cachedHeader
+}
+
+type cachedHeader struct {
+	version int64
+	data    string
+}
+
+const headerCacheCap = 1024
+
+func newHeaderCache(read sessionHeaderJSON) *headerCache {
+	return &headerCache{read: read, entries: map[string]cachedHeader{}}
+}
+
+// get returns the header as of version or later. A replayed older event gets
+// whatever is cached for a newer one, which is still current state.
+func (h *headerCache) get(sessionID string, version int64) string {
+	h.mu.Lock()
+	cached, ok := h.entries[sessionID]
+	h.mu.Unlock()
+	if ok && cached.version >= version {
+		return cached.data
+	}
+	data := h.read(sessionID)
+	h.mu.Lock()
+	if cur, ok := h.entries[sessionID]; !ok || cur.version < version {
+		if len(h.entries) >= headerCacheCap {
+			clear(h.entries)
+		}
+		h.entries[sessionID] = cachedHeader{version: version, data: data}
+	}
+	h.mu.Unlock()
+	return data
+}
+
+func RegisterEventRoutes(app *fiber.App, authenticator authManager, crash *crashNotice, readHeader sessionHeaderJSON) {
+	header := newHeaderCache(readHeader).get
 	app.Get("/api/events", func(c fiber.Ctx) error {
 		// The stream outlives the request that opened it, so the credential
 		// is captured here and validated on every ping: a device revoked
@@ -154,11 +196,11 @@ func latestBusEvents(batch []events.Event) []events.Event {
 	return out
 }
 
-func sendBusEvent(sse *sseStream, e events.Event, header sessionHeaderJSON) error {
+func sendBusEvent(sse *sseStream, e events.Event, header func(sessionID string, version int64) string) error {
 	// The header rides along so clients need no request per change. Read now
 	// rather than at publish time: a replayed event then carries current state.
 	if e.Entity == events.EntitySession && e.Op != events.OpDeleted && e.Data == "" {
-		e.Data = header(e.ID)
+		e.Data = header(e.ID, e.Version)
 	}
 	msg := &consolev1.BusEvent{
 		Seq:     e.Seq,
