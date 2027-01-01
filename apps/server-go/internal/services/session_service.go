@@ -631,6 +631,10 @@ func (s *SessionService) UpdateStatusOnly(sessionID, status string) error {
 	return s.inner.UpdateStatusOnly(sessionID, status)
 }
 
+func (s *SessionService) UpdateStatusesOnly(sessionIDs []string, status string) error {
+	return s.inner.UpdateStatusesOnly(sessionIDs, status)
+}
+
 func (s *SessionService) ProjectByDir(dir string) (string, error) {
 	return s.inner.ProjectByDir(dir)
 }

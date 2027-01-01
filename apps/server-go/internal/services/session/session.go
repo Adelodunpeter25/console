@@ -209,6 +209,46 @@ type ListFilter struct {
 	// IncludeDeleted drops the deleted filter entirely, listing live and
 	// trashed sessions together. Ignored when OnlyDeleted is set.
 	IncludeDeleted bool
+	// Before continues a list after the session a NextListCursor names.
+	Before string
+}
+
+// ErrInvalidCursor rejects a list cursor NextListCursor did not produce.
+var ErrInvalidCursor = errors.New("invalid list cursor")
+
+// NextListCursor names where a page ending at h stops. A pinned chat also
+// carries pinned_at, the list's leading sort key.
+func NextListCursor(h types.SessionHeader) string {
+	if h.PinnedAt != nil {
+		return fmt.Sprintf("p,%d,%d,%s", *h.PinnedAt, h.UpdatedAt, h.ID)
+	}
+	return fmt.Sprintf("%d,%s", h.UpdatedAt, h.ID)
+}
+
+// cursorClause is the WHERE condition for rows after cursor in
+// sessionListOrder.
+func cursorClause(cursor string) (string, []any, error) {
+	if rest, pinned := strings.CutPrefix(cursor, "p,"); pinned {
+		parts := strings.SplitN(rest, ",", 3)
+		if len(parts) != 3 {
+			return "", nil, ErrInvalidCursor
+		}
+		pinnedAt, err1 := strconv.ParseInt(parts[0], 10, 64)
+		updatedAt, err2 := strconv.ParseInt(parts[1], 10, 64)
+		if err1 != nil || err2 != nil {
+			return "", nil, ErrInvalidCursor
+		}
+		return "(pinned_at IS NULL OR (pinned_at, updated_at, id) < (?, ?, ?))", []any{pinnedAt, updatedAt, parts[2]}, nil
+	}
+	parts := strings.SplitN(cursor, ",", 2)
+	if len(parts) != 2 {
+		return "", nil, ErrInvalidCursor
+	}
+	updatedAt, err := strconv.ParseInt(parts[0], 10, 64)
+	if err != nil {
+		return "", nil, ErrInvalidCursor
+	}
+	return "pinned_at IS NULL AND (updated_at, id) < (?, ?)", []any{updatedAt, parts[1]}, nil
 }
 
 const sessionColumns = `id, title, cwd, project_id, model_id, provider, approval_mode,
@@ -221,7 +261,8 @@ const sessionListColumns = `id, title, cwd, project_id, pinned_at, settled_at, s
 	last_activity_at, last_read_at, created_at, updated_at, message_count, status, deleted_at,
 	worktree_path, worktree_branch, worktree_repo, box_path, box_source, box_name, provider`
 
-const sessionListOrder = `ORDER BY pinned_at IS NULL, pinned_at DESC, updated_at DESC`
+// id breaks ties so a cursor resumes exactly where a page ended.
+const sessionListOrder = `ORDER BY pinned_at IS NULL, pinned_at DESC, updated_at DESC, id DESC`
 
 // ListFiltered lists sessions: limit 100, pinned first (most recently
 // pinned), then newest first. Cwd takes precedence over projectId, deleted
@@ -270,6 +311,15 @@ func (s *Service) listSessions(f ListFilter, order string, limit int) ([]types.S
 		args = append(args, "%"+q+"%")
 	}
 
+	if f.Before != "" {
+		clause, cursorArgs, err := cursorClause(f.Before)
+		if err != nil {
+			return nil, err
+		}
+		whereClauses = append(whereClauses, clause)
+		args = append(args, cursorArgs...)
+	}
+
 	args = append(args, limit)
 	query := fmt.Sprintf(`
 		SELECT %s
@@ -278,7 +328,7 @@ func (s *Service) listSessions(f ListFilter, order string, limit int) ([]types.S
 		strings.Join(whereClauses, " AND "),
 		order,
 	)
-	rows, err := s.manager.Global().Query(query, args...)
+	rows, err := s.manager.GlobalRead().Query(query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -416,7 +466,7 @@ func (s *Service) LoadIncludingDeleted(sessionID string, limit int64, before int
 // openForRead resolves a session's header and opens its database. A nil
 // header means the session is unknown (or trashed, unless includeDeleted).
 func (s *Service) openForRead(sessionID string, includeDeleted bool) (*types.SessionHeader, *sql.DB, error) {
-	rows, err := s.manager.Global().Query(`
+	rows, err := s.manager.GlobalRead().Query(`
 		SELECT `+sessionColumns+`
 		FROM sessions WHERE id = ?`, sessionID)
 	if err != nil {
@@ -527,7 +577,12 @@ func withCreatedAt(content string, createdAt int64, id string) json.RawMessage {
 // succeeds unconditionally and idempotently for known ids.
 func (s *Service) SoftDelete(sessionID string) (bool, error) {
 	now := utils.NowMillis()
-	res, err := s.manager.Global().Exec(
+	tx, err := s.manager.Global().Begin()
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	res, err := tx.Exec(
 		`UPDATE sessions SET deleted_at = ?, updated_at = ? WHERE id = ?`,
 		now, now, sessionID)
 	if err != nil {
@@ -535,8 +590,13 @@ func (s *Service) SoftDelete(sessionID string) (bool, error) {
 	}
 	n, _ := res.RowsAffected()
 	if n > 0 {
-		_, _ = s.manager.Global().Exec(`DELETE FROM automations WHERE session_id = ?`, sessionID)
-		_, _ = s.manager.Global().Exec(`DELETE FROM webhook_subscriptions WHERE session_id = ?`, sessionID)
+		_, _ = tx.Exec(`DELETE FROM automations WHERE session_id = ?`, sessionID)
+		_, _ = tx.Exec(`DELETE FROM webhook_subscriptions WHERE session_id = ?`, sessionID)
+	}
+	if err := tx.Commit(); err != nil {
+		return false, err
+	}
+	if n > 0 {
 		s.publishDeleted(sessionID)
 	}
 	return n > 0, nil

@@ -53,14 +53,20 @@ func insertMessage(tx *sql.Tx, images *imageStore, ignore bool, id, role, conten
 
 // insertParts stores a message's extracted bodies.
 func insertParts(tx *sql.Tx, id string, parts []msgparts.Part) error {
+	if len(parts) == 0 {
+		return nil
+	}
+	stmt, err := tx.Prepare(`INSERT INTO message_parts (message_id, slot, kind, meta, body) VALUES (?, ?, ?, ?, ?)`)
+	if err != nil {
+		return err
+	}
+	defer stmt.Close()
 	for _, p := range parts {
 		meta, err := json.Marshal(p.Meta)
 		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(
-			`INSERT INTO message_parts (message_id, slot, kind, meta, body) VALUES (?, ?, ?, ?, ?)`,
-			id, p.Slot, p.Kind, string(meta), p.Body); err != nil {
+		if _, err := stmt.Exec(id, p.Slot, p.Kind, string(meta), p.Body); err != nil {
 			return err
 		}
 	}

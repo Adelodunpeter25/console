@@ -128,17 +128,27 @@ func (s *Service) PermanentDelete(sessionID string) (bool, error) {
 		}
 	}
 
-	res, err := s.manager.Global().Exec(`DELETE FROM sessions WHERE id = ?`, sessionID)
+	tx, err := s.manager.Global().Begin()
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	res, err := tx.Exec(`DELETE FROM sessions WHERE id = ?`, sessionID)
 	if err != nil {
 		return false, err
 	}
 	n, _ := res.RowsAffected()
 	if n > 0 {
+		_, _ = tx.Exec(`DELETE FROM automations WHERE session_id = ?`, sessionID)
+		_, _ = tx.Exec(`DELETE FROM webhook_subscriptions WHERE session_id = ?`, sessionID)
+		_, _ = tx.Exec(`DELETE FROM session_layouts WHERE session_id = ?`, sessionID)
+		_, _ = tx.Exec(`DELETE FROM session_pull_requests WHERE session_id = ?`, sessionID)
+	}
+	if err := tx.Commit(); err != nil {
+		return false, err
+	}
+	if n > 0 {
 		s.manager.InvalidateProjectIDCache(sessionID)
-		_, _ = s.manager.Global().Exec(`DELETE FROM automations WHERE session_id = ?`, sessionID)
-		_, _ = s.manager.Global().Exec(`DELETE FROM webhook_subscriptions WHERE session_id = ?`, sessionID)
-		_, _ = s.manager.Global().Exec(`DELETE FROM session_layouts WHERE session_id = ?`, sessionID)
-		_, _ = s.manager.Global().Exec(`DELETE FROM session_pull_requests WHERE session_id = ?`, sessionID)
 		s.publishDeleted(sessionID)
 	}
 	return n > 0, nil
@@ -259,7 +269,7 @@ func (s *Service) Header(sessionID string) (*types.SessionHeader, error) {
 // HeaderIncludingDeleted returns the indexed header even for a
 // soft-deleted (trashed) session; nil for an unknown id.
 func (s *Service) HeaderIncludingDeleted(sessionID string) (*types.SessionHeader, error) {
-	rows, err := s.manager.Global().Query(`SELECT `+sessionColumns+` FROM sessions WHERE id = ?`, sessionID)
+	rows, err := s.manager.GlobalRead().Query(`SELECT `+sessionColumns+` FROM sessions WHERE id = ?`, sessionID)
 	if err != nil {
 		return nil, err
 	}
@@ -603,6 +613,36 @@ func (s *Service) UpdateStatus(sessionID, status string) error {
 		return err
 	}
 	s.publishUpdated(sessionID)
+	return nil
+}
+
+// UpdateStatusesOnly is UpdateStatusOnly for many sessions in one
+// transaction, so settling a whole list costs one commit.
+func (s *Service) UpdateStatusesOnly(sessionIDs []string, status string) error {
+	if len(sessionIDs) == 0 {
+		return nil
+	}
+	tx, err := s.manager.Global().Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	stmt, err := tx.Prepare(`UPDATE sessions SET status = ? WHERE id = ?`)
+	if err != nil {
+		return err
+	}
+	defer stmt.Close()
+	for _, id := range sessionIDs {
+		if _, err := stmt.Exec(status, id); err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	for _, id := range sessionIDs {
+		s.publishUpdated(id)
+	}
 	return nil
 }
 
