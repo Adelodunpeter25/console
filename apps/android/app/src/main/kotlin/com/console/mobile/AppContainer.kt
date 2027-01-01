@@ -371,7 +371,7 @@ object AppContainer {
             .start(app)
         savedCopies =
             com.console.mobile.data.local
-                .SavedCopies(app) { preferencesStore.showSavedCopies }
+                .SavedCopies(app, { preferencesStore.showSavedCopies }) { preferencesStore.keepSavedLists }
         sessionImageCache =
             com.console.mobile.data.local
                 .SessionImageCache(app)
@@ -663,7 +663,7 @@ object AppContainer {
             )
         }
 
-        if (preferencesStore.showSavedCopies) sessionRepository.showSavedLists()
+        if (preferencesStore.keepSavedLists) sessionRepository.showSavedLists()
         for (id in settingsServers.ids()) {
             // The chat list is what the launch waits for, so it gets the connection first.
             actionScope.launch {

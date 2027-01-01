@@ -121,6 +121,10 @@ class PreferencesStore(
             prefs.edit().putBoolean(KEY_SHOW_SAVED_COPIES, value).apply()
         }
 
+    /** The chat and project lists are kept unless the user turned copies off; opened chats only when turned on. */
+    val keepSavedLists: Boolean
+        get() = prefs.getBoolean(KEY_SHOW_SAVED_COPIES, true)
+
     fun loadCollapsedSections(): Set<String> = prefs.getStringSet(KEY_COLLAPSED_SECTIONS, null)?.toSet() ?: setOf("settled", "snoozed")
 
     fun saveCollapsedSections(sections: Set<String>) {
