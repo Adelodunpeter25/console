@@ -2,6 +2,7 @@ package github
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -354,6 +355,7 @@ func (r *Runtime) PrMerge(ctx context.Context, args map[string]any) (*jskernel.R
 		return nil, err
 	}
 	req.Method, _ = args["method"].(string)
+	req.DeleteBranch, _ = args["delete_branch"].(bool)
 	if req.ExpectedHead, _ = args["expected_head"].(string); req.ExpectedHead == "" {
 		detail, err := pulls.Detail(ctx, req.Owner, req.Repo, req.Number)
 		if err != nil {
@@ -364,6 +366,10 @@ func (r *Runtime) PrMerge(ctx context.Context, args map[string]any) (*jskernel.R
 		req.ExpectedHead = detail.HeadRefOid
 	}
 	resp, err := pulls.Merge(ctx, req)
+	var deleteErr *pullrequest.MergeBranchDeleteError
+	if errors.As(err, &deleteErr) {
+		return marshalWithWarning(resp, deleteErr.Error())
+	}
 	if err != nil {
 		return nil, err
 	}

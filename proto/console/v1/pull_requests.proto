@@ -45,6 +45,9 @@ message PullRequestSummary {
   string repo_name = 16;
   // The PR's GitHub URL, for "Open on GitHub".
   string url = 17;
+  // True when the head branch lives in a fork / another repository.
+  // Such heads are never deleted after a merge.
+  bool is_cross_repository = 18;
 }
 
 message PullRequestListResponse {
@@ -281,12 +284,18 @@ message MergePullRequestRequest {
   // The head SHA from the last read. Required: if the branch moved
   // since, GitHub refuses with 409 instead of merging unreviewed code.
   string expected_head = 5;
+  // Delete the head branch after a successful merge. Same-repo heads
+  // only: a fork head, or a head equal to the base, is never deleted.
+  bool delete_branch = 6;
 }
 
 message MergePullRequestResponse {
   // The SHA GitHub actually merged.
   string merged_sha = 1;
   string method = 2;
+  // True when the head branch was deleted after the merge (or was
+  // already gone, e.g. the repository auto-deleted it).
+  bool branch_deleted = 3;
 }
 
 message CreateCommentRequest {

@@ -84,9 +84,10 @@ func githubCatalog() []methodDef {
 			"thread_id": str(true, "thread id from pr.threads"),
 			"resolved":  boolean(true, "true to resolve, false to reopen"),
 		}), handler: (*Runtime).PrResolveThread},
-		{name: "pr.merge", description: "Merge a pull request; refused if the head moved or it is a draft.", requiresFullAccess: true, args: prTarget(true, map[string]ArgSpec{
+		{name: "pr.merge", description: "Merge a pull request; refused if the head moved or it is a draft. With delete_branch, delete the head branch after the merge.", requiresFullAccess: true, args: prTarget(true, map[string]ArgSpec{
 			"method":        str(false, "merge (default), squash or rebase"),
 			"expected_head": str(false, "head SHA from pr.read; defaults to a fresh read"),
+			"delete_branch": boolean(false, "delete the head branch after the merge (same-repo heads only; never a fork head)"),
 		}), handler: (*Runtime).PrMerge},
 		{name: "pr.link", description: "Attach an existing pull request to this session, even one you did not open, so the session wakes on its activity: merge or close, requested changes, failing checks, new comments. Reports whether the GitHub webhook is active; if not, events will not arrive.", args: prTarget(true, nil), handler: (*Runtime).PrLink},
 		{name: "pr.unlink", description: "Stop this session waking on a pull request's activity.", args: prTarget(true, nil), handler: (*Runtime).PrUnlink},

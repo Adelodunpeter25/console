@@ -61,6 +61,12 @@ allowed in plan mode. See Issues below.
   Never make a new branch for the PR unless the user asks.
 - `pr.update_branch({number})` merges the base into the PR branch. Use it when
   `merge_state` is behind.
+- After `pr.merge({number, delete_branch: true})` the head branch is deleted
+  (same-repo heads only; a fork head is never deleted, and a repo with
+  auto-delete on may already have removed it). Pass `delete_branch: true`
+  unless the user wants the branch kept (stacked PRs, release branches).
+  If the merge succeeded but the delete failed, the result carries a
+  `warning` — report it, do not retry the merge.
 
 ## Reading a pull request
 

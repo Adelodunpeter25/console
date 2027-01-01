@@ -1,6 +1,7 @@
 use console_proto::{
-    LinkedPullRequest, LinkedSession, PullRequestDetail, PullRequestFileDiffResponse,
-    PullRequestFilesResponse, PullRequestListResponse, PullRequestSummary,
+    LinkedPullRequest, LinkedSession, MergePullRequestResponse, PullRequestDetail,
+    PullRequestFileDiffResponse, PullRequestFilesResponse, PullRequestListResponse,
+    PullRequestSummary,
 };
 use std::path::PathBuf;
 
@@ -75,4 +76,20 @@ fn decodes_golden_link_fixture() {
         .expect("decode linked session fixture");
     assert_eq!(session.id, "s-1");
     assert_eq!(session.settled_at, Some(1780000000000));
+}
+
+#[test]
+fn decodes_golden_summary_cross_repository_fixture() {
+    let msg: PullRequestSummary =
+        serde_json::from_str(fixture("summary.json").trim()).expect("decode summary fixture");
+    assert!(msg.is_cross_repository);
+}
+
+#[test]
+fn decodes_golden_merge_response_fixture() {
+    let msg: MergePullRequestResponse =
+        serde_json::from_str(fixture("merge_response.json").trim())
+            .expect("decode merge response fixture");
+    assert_eq!(msg.method, "squash");
+    assert!(msg.branch_deleted);
 }

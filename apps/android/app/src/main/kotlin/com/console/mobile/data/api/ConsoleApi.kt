@@ -796,6 +796,7 @@ interface ConsoleApi {
         number: Int,
         method: String,
         expectedHead: String,
+        deleteBranch: Boolean = false,
     ): console.v1.MergePullRequestResponse
 
     suspend fun markPullRequestReady(

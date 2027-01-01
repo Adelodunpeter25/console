@@ -260,7 +260,7 @@ impl PullRequestsView {
         cx.spawn(async move |this, cx| {
             let result = client
                 .pull_requests
-                .merge(&key.owner, &key.repo, key.number, &method, &head)
+                .merge(&key.owner, &key.repo, key.number, &method, &head, true)
                 .await;
             let _ = this.update(cx, |this, cx| {
                 let merged = result.is_ok();

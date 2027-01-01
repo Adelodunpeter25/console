@@ -329,3 +329,14 @@ func GetBranch(ctx context.Context, token, owner, repo, branch string) (*Branch,
 	}
 	return &out, nil
 }
+
+// DeleteBranch deletes one branch (DELETE git/refs/heads/<branch>).
+// Segment-wise escaping keeps slashes in names like fix/foo intact.
+func DeleteBranch(ctx context.Context, token, owner, repo, branch string) error {
+	segments := strings.Split(branch, "/")
+	for i, segment := range segments {
+		segments[i] = url.PathEscape(segment)
+	}
+	ref := strings.Join(segments, "/")
+	return restWrite(ctx, token, "DELETE", fmt.Sprintf("/repos/%s/%s/git/refs/heads/%s", owner, repo, ref), nil, nil)
+}

@@ -143,10 +143,35 @@ func (s *Service) Merge(ctx context.Context, req *consolev1.MergePullRequestRequ
 	if err != nil {
 		return nil, err
 	}
+	deleted := false
+	var deleteErr error
+	if req.GetDeleteBranch() && !detail.Summary.IsCrossRepository && detail.Summary.HeadRefName != "" && detail.Summary.HeadRefName != detail.Summary.BaseRefName {
+		if err := github.DeleteBranch(ctx, token, owner, repo, detail.Summary.HeadRefName); err != nil {
+			deleteErr = err
+			slog.Warn("delete head branch after merge", "owner", owner, "repo", repo, "number", number, "branch", detail.Summary.HeadRefName, "error", err)
+		} else {
+			deleted = true
+		}
+	}
 	s.invalidate(owner, repo)
 	s.publishLinkedSessions(owner, repo, number)
-	return &consolev1.MergePullRequestResponse{MergedSha: merged.SHA, Method: method}, nil
+	resp := &consolev1.MergePullRequestResponse{MergedSha: merged.SHA, Method: method, BranchDeleted: deleted}
+	if deleteErr != nil {
+		return resp, &MergeBranchDeleteError{Err: deleteErr}
+	}
+	return resp, nil
 }
+
+// MergeBranchDeleteError marks a merge that succeeded but whose
+// head-branch delete failed, so routes can answer 200 with a warning
+// instead of an error the caller would retry (re-merging).
+type MergeBranchDeleteError struct{ Err error }
+
+func (e *MergeBranchDeleteError) Error() string {
+	return "Merged, but deleting the head branch failed: " + e.Err.Error()
+}
+
+func (e *MergeBranchDeleteError) Unwrap() error { return e.Err }
 
 // Comment adds one top-level comment and returns it.
 func (s *Service) Comment(ctx context.Context, req *consolev1.CreateCommentRequest) (*consolev1.CreateCommentResponse, error) {

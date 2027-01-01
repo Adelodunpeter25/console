@@ -176,6 +176,7 @@ impl PullRequestService {
         number: u32,
         method: &str,
         expected_head: &str,
+        delete_branch: bool,
     ) -> Result<MergePullRequestResponse> {
         let url = self
             .transport
@@ -186,7 +187,7 @@ impl PullRequestService {
             .slow_client()
             .post(url)
             .headers(self.transport.build_headers().await)
-            .json(&serde_json::json!({ "method": method, "expectedHead": expected_head }))
+            .json(&serde_json::json!({ "method": method, "expectedHead": expected_head, "deleteBranch": delete_branch }))
             .send()
             .await
             .context("Failed to merge the pull request")?;
