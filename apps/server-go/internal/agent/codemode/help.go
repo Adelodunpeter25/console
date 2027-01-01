@@ -70,9 +70,9 @@ var builtinCatalog = []builtinDoc{
 
 	{name: "cua", group: "computer", signature: "cua.<method>(args) | cua(code)", doc: "Drive the computer: read app windows and operate them with keyboard and mouse. Needs the computer-use skill switched on; read it first with readSkill(\"computer-use\"). Use cua.help({query}) and cua.describe({name}) to discover methods."},
 
-	{name: "mcp.servers", group: "mcp", signature: "mcp.servers() | mcp.list()", doc: "List configured MCP servers with status."},
-	{name: "mcp.tools", group: "mcp", signature: "mcp.tools({id})", doc: "Discover an MCP server's tools. A tool with uiResourceUri renders its mcp.call results as an MCP App card."},
-	{name: "mcp.call", group: "mcp", signature: "mcp.call({id, tool, args})", doc: "Call an MCP tool directly. Do NOT use fetch/webSearch for configured MCP services."},
+	{name: "mcp.servers", group: "mcp", signature: "mcp.servers() | mcp.list()", doc: "List configured MCP servers. Returns [{id, label, status, error, toolCount}]."},
+	{name: "mcp.tools", group: "mcp", signature: "mcp.tools({id}) | mcp.tools(id)", doc: "Discover an MCP server's tools. Returns {id, status, tools: [{name, description, inputSchema}]}. A tool with uiResourceUri renders its mcp.call results as an MCP App card."},
+	{name: "mcp.call", group: "mcp", signature: "mcp.call({id, tool, args})", doc: "Call an MCP tool directly. Returns {id, tool, content, is_error}; content is the tool's text, and data holds it parsed when it is JSON. Do NOT use fetch/webSearch for configured MCP services."},
 	{name: "mcp.connect", group: "mcp", signature: "mcp.connect({id})", doc: "Connect an MCP server and report when it is ready or needs user sign-in."},
 	{name: "mcp.add", group: "mcp", signature: "mcp.add({id, transport, ...})", doc: "Register an MCP server. Local servers stop after 15 idle minutes and restart on the next call; keep_alive: true keeps one running, e.g. a browser. Needs full-access; tokens are managed in Settings, never passed here."},
 	{name: "mcp.update", group: "mcp", signature: "mcp.update({id, ...})", doc: "Change a server's config; absent keys keep their stored value. Changed connection settings restart the server on its next use; keep_alive: true exempts a local server from the idle stop. Needs full-access."},
@@ -200,7 +200,7 @@ func builtinEntry(d builtinDoc) map[string]any {
 // bootstrap global, so they are only reachable as tools.<name>; without unioning
 // the registry, help() claimed they did not exist and the model would retry a
 // direct call that can never work.
-func helpHandler(args map[string]any, registered []registeredTool, builtins []builtinDoc) (*jskernel.Result, error) {
+func helpHandler(args map[string]any, registered []registeredTool, builtins []builtinDoc, servers []map[string]any) (*jskernel.Result, error) {
 	query, group := helpArgs(args)
 	if query == "" && group == "" {
 		return marshalDocs(helpIndex(registered, builtins))
@@ -227,6 +227,7 @@ func helpHandler(args map[string]any, registered []registeredTool, builtins []bu
 	}
 	out = append(out, harness...)
 	out = append(out, matchMethods(registered, query, group)...)
+	out = append(out, servers...)
 	if len(out) == 0 {
 		return marshalDocs(map[string]any{
 			"matches": []any{},

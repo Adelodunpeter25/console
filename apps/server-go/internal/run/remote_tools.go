@@ -70,6 +70,9 @@ func (s *Service) remoteContext(sessionID string, stale bool) []string {
 func (s *Service) extraSections(ctx context.Context, sessionID string) map[string]string {
 	out := map[string]string{}
 	maps.Copy(out, s.serversSection(ctx))
+	if text := s.mcpSection(); text != "" {
+		out["mcp"] = text
+	}
 	if note := s.sessions.MoveNote(sessionID); note != "" {
 		out["moved"] = note
 	}

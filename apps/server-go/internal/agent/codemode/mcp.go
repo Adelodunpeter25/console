@@ -3,6 +3,7 @@ package codemode
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/MoeForge/moego/json"
@@ -99,6 +100,14 @@ func aliasArgs(call func(context.Context, map[string]any) (*jskernel.Result, err
 			if v, ok := out[alias]; ok && !hasID {
 				out["id"] = v
 				delete(out, alias)
+			}
+		}
+		for _, alias := range []string{"arguments", "params"} {
+			if v, ok := out[alias]; ok {
+				if _, has := out["args"]; !has {
+					out["args"] = v
+					delete(out, alias)
+				}
 			}
 		}
 		if v, ok := out["input"]; ok && out["tool"] != nil || ok && out["name"] != nil {
@@ -279,9 +288,14 @@ func (b *mcpBridge) call(ctx context.Context, args map[string]any) (*jskernel.Re
 			b.onApp(app)
 		}
 	}
-	return marshalResult(map[string]any{
-		"id": id, "tool": name, "content": mcp.ResultText(res), "is_error": res.IsError,
-	})
+	text := mcp.ResultText(res)
+	out := map[string]any{"id": id, "tool": name, "content": text, "is_error": res.IsError}
+	if t := strings.TrimSpace(text); strings.HasPrefix(t, "{") || strings.HasPrefix(t, "[") {
+		if raw := json.RawMessage(t); json.Valid(raw) {
+			out["data"] = raw
+		}
+	}
+	return marshalResult(out)
 }
 
 // connect waits briefly for the attempt to settle instead of returning as
