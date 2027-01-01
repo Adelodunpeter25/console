@@ -65,6 +65,12 @@ type SubagentContext struct {
 	// (decision 7): the nested agent's turns load that account's file
 	// directly instead of re-resolving the provider's active account.
 	AccountID string
+	// Lookup resolves a provider id so a model given as "provider/model" can
+	// run on another provider. Nil keeps every subagent on the parent's.
+	Lookup func(id string) (Provider, error)
+	// ProviderID is the parent's provider id; the parent's account applies
+	// only while the subagent stays on it.
+	ProviderID string
 }
 
 // SubagentStartInfo opens a subagent run.
@@ -104,7 +110,7 @@ type subagentInput struct {
 	Name       string `json:"name" jsonschema:"required,description=Name or identifier for the subagent to help differentiate it from other instances"`
 	Role       string `json:"role,omitempty" jsonschema:"description=Role or job title for the subagent (e.g. 'Codebase Inspector', 'Test Runner')"`
 	Background *bool  `json:"background,omitempty" jsonschema:"description=Run in the background and return immediately (default). You are notified automatically when it finishes with its summary, so do not poll or wait. Set false only when you need the result inline before continuing."`
-	Model      string `json:"model,omitempty" jsonschema:"description=Model ID the subagent runs on, from the same provider as the parent run (see the model catalog). Omit to use the parent run's model."`
+	Model      string `json:"model,omitempty" jsonschema:"description=Model ID the subagent runs on. Use provider/model (e.g. opencode/muse-ember-1.1) to run on another provider; a bare ID uses the parent run's provider. Omit to use the parent run's model."`
 }
 
 // subagentJob is the identity shared by a subagent's lifecycle events and its
@@ -385,16 +391,29 @@ func (c *SubagentContext) run(ctx context.Context, job *subagentJob) (any, error
 			return nil, tools.NewToolError("Subagent [%s] could not start: %v", job.Name, err)
 		}
 	}
-	agent := New(c.Provider, executor, nil)
+	provider, accountID, model := c.Provider, c.AccountID, c.Model
+	if job.Model != "" {
+		model = job.Model
+		// Only a known provider id counts as a prefix: model ids such as
+		// "anthropic/claude-x" contain a slash of their own.
+		if id, rest, ok := strings.Cut(job.Model, "/"); ok && c.Lookup != nil {
+			if p, err := c.Lookup(id); err == nil {
+				if strings.TrimSpace(rest) == "" {
+					emit(EventSubagentEnd, SubagentEndInfo{SubagentID: job.ID, Status: "error", Error: "missing model after provider"})
+					return nil, tools.NewToolError("Subagent [%s] could not start: model %q has no model after the provider", job.Name, job.Model)
+				}
+				provider, model = p, rest
+				if id != c.ProviderID {
+					accountID = ""
+				}
+			}
+		}
+	}
+	agent := New(provider, executor, nil)
 	agent.SystemPrompt = fmt.Sprintf("You are a specialized subagent (%s).\n%s\n%s", job.Role, c.SystemPrompt, subagentReportFormat)
 	agent.Setup = c.Setup
-	// An explicit per-call model overrides the parent run's; the provider
-	// stays the parent's, so the request rides the same credential.
-	agent.Model = c.Model
-	if job.Model != "" {
-		agent.Model = job.Model
-	}
-	agent.AccountID = c.AccountID
+	agent.Model = model
+	agent.AccountID = accountID
 
 	if c.Usage != nil {
 		defer func() { c.Usage.AddSubagent(agent.Usage.Snapshot()) }()

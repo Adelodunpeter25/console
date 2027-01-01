@@ -13,7 +13,7 @@ type subagentInput struct {
 	Name       string `json:"name" jsonschema:"required,description=Name or identifier for the subagent to help differentiate it from other instances"`
 	Role       string `json:"role,omitempty" jsonschema:"description=Role or job title for the subagent (e.g. 'Codebase Inspector', 'Test Runner')"`
 	Background *bool  `json:"background,omitempty" jsonschema:"description=Run in the background and return immediately (default). You are notified automatically when it finishes with its summary, so do not poll or wait. Set false only when you need the result inline before continuing."`
-	Model      string `json:"model,omitempty" jsonschema:"description=Model ID the subagent runs on, from the same provider as the parent run (see the model catalog). Omit to use the parent run's model."`
+	Model      string `json:"model,omitempty" jsonschema:"description=Model ID the subagent runs on. Use provider/model (e.g. opencode/muse-ember-1.1) to run on another provider; a bare ID uses the parent run's provider. Omit to use the parent run's model."`
 }
 
 // Subagent is the headless default-answer instance used by DefaultTools();
