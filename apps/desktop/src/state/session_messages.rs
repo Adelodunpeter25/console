@@ -103,6 +103,15 @@ impl ConsoleDesktopApp {
             }
             match bootstrap {
                 Ok((bootstrap, body)) => {
+                    let (bootstrap, preparsed, history) = cx
+                        .background_executor()
+                        .spawn(async move {
+                            let preparsed =
+                                console_ui::PreparsedTurns::parse(&bootstrap.detail.turns);
+                            let history = user_prompt_history(&bootstrap.detail.turns);
+                            (bootstrap, preparsed, history)
+                        })
+                        .await;
                     let detail = bootstrap.detail;
                     cx.update(|cx| {
                         if let Some(app) = entity.upgrade() {
@@ -153,8 +162,7 @@ impl ConsoleDesktopApp {
                                     && this.current_run_token_for_session(&session_id) != run_token;
 
                                 composer.update(cx, |input, cx| {
-                                    input
-                                        .set_prompt_history(user_prompt_history(&detail.turns), cx);
+                                    input.set_prompt_history(history, cx);
                                 });
                                 this.wire_transcript_paging(&pane_id, &transcript, cx);
                                 transcript.update(cx, |t, cx| {
@@ -168,7 +176,7 @@ impl ConsoleDesktopApp {
                                         t.replace_history_before_live_turn(detail.turns, cx);
                                         return;
                                     }
-                                    t.set_turns(detail.turns, cx);
+                                    t.set_turns_preparsed(detail.turns, preparsed, cx);
                                     if let Some(started_at) = running_started_at {
                                         t.resume_streaming(started_at, cx);
                                     }
@@ -337,9 +345,16 @@ impl ConsoleDesktopApp {
             let wanted = session_id.clone();
             let saved = cx
                 .background_executor()
-                .spawn(async move { crate::persistence::cache::load_chat(&env_id, &wanted) })
+                .spawn(async move {
+                    let saved = crate::persistence::cache::load_chat(&env_id, &wanted)?;
+                    let preparsed = console_ui::PreparsedTurns::parse(&saved.detail.turns);
+                    let history = user_prompt_history(&saved.detail.turns);
+                    Some((saved, preparsed, history))
+                })
                 .await;
-            let Some(saved) = saved else { return };
+            let Some((saved, preparsed, history)) = saved else {
+                return;
+            };
             cx.update(|cx| {
                 let Some(app) = entity.upgrade() else { return };
                 app.update(cx, |this, cx| {
@@ -358,7 +373,6 @@ impl ConsoleDesktopApp {
                         return;
                     }
                     let detail = saved.detail;
-                    let history = user_prompt_history(&detail.turns);
                     this.composer_for_pane(&pane_id)
                         .update(cx, |input, cx| input.set_prompt_history(history, cx));
                     let cwd = (!detail.header.cwd.is_empty()).then(|| detail.header.cwd.clone());
@@ -367,7 +381,7 @@ impl ConsoleDesktopApp {
                         t.set_session_cwd(cwd);
                         t.set_session_changes(Rc::from(saved.changes), cx);
                         t.set_file_change_summary(saved.file_change_summary, cx);
-                        t.set_turns(detail.turns, cx);
+                        t.set_turns_preparsed(detail.turns, preparsed, cx);
                         // The saved cursor may be old; older pages wait for the
                         // fresh one.
                         t.set_pagination(false, None);

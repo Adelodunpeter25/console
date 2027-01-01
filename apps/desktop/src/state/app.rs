@@ -357,6 +357,7 @@ impl ConsoleDesktopApp {
             this.flush_drafts_for_shutdown();
             this.snapshot_visible_pane_scrolls(cx);
             this.persist_transcript_scroll();
+            crate::persistence::store::flush();
             async move {}
         });
 
@@ -647,6 +648,7 @@ impl ConsoleDesktopApp {
             workspaces_dirty: std::cell::Cell::new(false),
             last_workspaces_persist: std::cell::Cell::new(None),
             persisted_workspaces_bytes: std::cell::RefCell::new(None),
+            sidebar_memo: std::cell::RefCell::new(None),
             session_layout_dirty: std::cell::Cell::new(false),
             last_session_layout_push: std::cell::Cell::new(None),
             session_layout_timer_pending: std::cell::Cell::new(false),
@@ -784,6 +786,8 @@ impl ConsoleDesktopApp {
             session_pull_requests_loading: std::collections::HashSet::new(),
             session_background_work: std::collections::HashMap::new(),
             open_file_contents: std::collections::HashMap::new(),
+            open_file_versions: std::collections::HashMap::new(),
+            open_file_version_counter: 0,
             open_file_errors: std::collections::HashMap::new(),
             open_image_contents: std::collections::HashMap::new(),
             open_media_contents: std::collections::HashMap::new(),

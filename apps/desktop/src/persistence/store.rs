@@ -204,12 +204,50 @@ fn write_document(document: &StorageDocument) -> std::io::Result<()> {
     Ok(())
 }
 
+/// The document as last saved. Saves change this copy and write it from the
+/// cache worker, so a click that saves never reads, encodes or writes the file
+/// on the UI thread.
+static DOCUMENT: std::sync::Mutex<Option<StorageDocument>> = std::sync::Mutex::new(None);
+static WRITE_PENDING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Held while writing; the temporary file name is per process, not per write.
+static WRITING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn lock_document() -> std::sync::MutexGuard<'static, Option<StorageDocument>> {
+    DOCUMENT
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 fn update_document(update: impl FnOnce(&mut StorageDocument)) {
-    let mut document = read_document();
-    update(&mut document);
-    document.version = STORAGE_VERSION;
+    {
+        let mut guard = lock_document();
+        let document = guard.get_or_insert_with(read_document);
+        update(document);
+        document.version = STORAGE_VERSION;
+    }
+    // A burst of saves shares one write of the newest copy.
+    if !WRITE_PENDING.swap(true, std::sync::atomic::Ordering::AcqRel) {
+        super::cache::run_in_background(Box::new(write_latest));
+    }
+}
+
+fn write_latest() {
+    let _writing = WRITING
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    WRITE_PENDING.store(false, std::sync::atomic::Ordering::Release);
+    let Some(document) = lock_document().clone() else {
+        return;
+    };
     if let Err(error) = write_document(&document) {
         log::warn!("Failed to persist console state: {error}");
+    }
+}
+
+/// Write the newest copy now. For quitting, when the worker may not get to run.
+pub fn flush() {
+    if WRITE_PENDING.load(std::sync::atomic::Ordering::Acquire) {
+        write_latest();
     }
 }
 
@@ -230,8 +268,14 @@ pub fn save_transcript_scroll(state: PersistedTranscriptScrollState) {
     update_document(|document| document.transcript_scroll = Some(state));
 }
 
+/// The newest document: the in-memory copy once anything has been saved, so
+/// a read never misses a write still queued.
+pub fn current_document() -> StorageDocument {
+    lock_document().get_or_insert_with(read_document).clone()
+}
+
 pub fn load_environments() -> Option<PersistedEnvironmentsState> {
-    read_document().environments
+    current_document().environments
 }
 
 pub fn save_environments(state: PersistedEnvironmentsState) {

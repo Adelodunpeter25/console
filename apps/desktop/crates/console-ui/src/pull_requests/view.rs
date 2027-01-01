@@ -133,10 +133,16 @@ pub(super) struct DetailState {
     pub merged: bool,
     /// The description and timeline, parsed once per load instead of per frame.
     pub body_md: Option<std::rc::Rc<MarkdownView>>,
-    pub timeline: Vec<TimelineEntry>,
+    pub timeline: std::rc::Rc<Vec<TimelineEntry>>,
+    /// Virtualised Overview column: the description, then one row per
+    /// timeline entry, so only what is on screen is laid out.
+    pub overview_list: ListState,
     /// Virtualised changed-files list; an expanded diff changes a row's height,
     /// so toggling and loading splice the affected row.
     pub files_list: ListState,
+    /// The Code tab's rows, built once per change to `files` or `diffs`
+    /// instead of per frame: a row holds its whole parsed diff.
+    pub rows_cache: std::cell::RefCell<Option<std::rc::Rc<Vec<console_core::types::ChangesRow>>>>,
 }
 
 pub(super) struct Menus {
@@ -183,6 +189,8 @@ pub struct PullRequestsView {
     pub(super) on_open_session:
         Option<std::rc::Rc<dyn Fn(String, &mut Window, &mut gpui::App) + 'static>>,
     pub(super) detail_only: bool,
+    /// Bumped per detail parse, so a slower parse never overwrites a newer one.
+    pub(super) detail_parse_generation: u64,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -234,6 +242,7 @@ impl PullRequestsView {
             selection: TranscriptSelection::default(),
             on_open_session: None,
             detail_only: false,
+            detail_parse_generation: 0,
             _subscriptions: subscriptions,
         };
         view.watch_scroll(cx);

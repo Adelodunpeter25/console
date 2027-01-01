@@ -15,8 +15,8 @@ use super::view::{
     DetailState, DetailTab, FileDiff, FilesState, Load, PrKey, PullRequestsView, TimelineEntry,
 };
 use crate::markdown::render::{
-    self as markdown_render, Ctx, MONO_FAMILY, MarkdownView, Metrics, Palette, TranscriptSelection,
-    markdown,
+    self as markdown_render, Ctx, MONO_FAMILY, MarkdownView, Metrics, Palette, ParsedMarkdown,
+    TranscriptSelection, markdown,
 };
 use crate::primitives::menu::{MenuAlign, MenuItem, dropdown_menu};
 use crate::primitives::{IconName, app_icon};
@@ -33,29 +33,30 @@ impl PullRequestsView {
     pub(super) fn open_detail(&mut self, key: PrKey, cx: &mut Context<Self>) {
         self.selection.clear();
         let server_key = self.server_id.clone().unwrap_or_default();
-        let mut state = DetailState {
+        let state = DetailState {
             key: key.clone(),
             detail: Load::Loading,
             files: FilesState::new(),
             tab: DetailTab::Overview,
             open_files: Default::default(),
             diffs: Default::default(),
+            rows_cache: Default::default(),
             merging: false,
             marking_ready: false,
             merge_error: None,
             merged: false,
             body_md: None,
-            timeline: Vec::new(),
+            timeline: Default::default(),
+            overview_list: gpui::ListState::new(1, gpui::ListAlignment::Top, px(200.0)),
             files_list: gpui::ListState::new(0, gpui::ListAlignment::Top, px(240.0)),
         };
         // A pull request seen before shows what it had at once; the fetch below
         // refreshes it. Only one never opened starts from the skeleton.
-        if let Some(cached) = self.cache.details.get(&(server_key, key)) {
-            state.body_md = parsed(&cached.body);
-            state.timeline = timeline_entries(cached);
-            state.detail = Load::Ready(cached.clone());
-        }
+        let cached = self.cache.details.get(&(server_key, key.clone())).cloned();
         self.detail = Some(state);
+        if let Some(cached) = cached {
+            self.show_detail(key, cached, cx);
+        }
         self.fetch_detail(cx);
         cx.notify();
     }
@@ -89,19 +90,68 @@ impl PullRequestsView {
                     }
                     Err(_) => {}
                 }
-                if let Some(state) = this.detail.as_mut().filter(|s| s.key == key) {
-                    match detail {
-                        Ok(d) => {
-                            state.body_md = parsed(&d.body);
-                            state.timeline = timeline_entries(&d);
-                            state.detail = Load::Ready(d);
+                match detail {
+                    Ok(d) => this.show_detail(key, d, cx),
+                    Err(e) => {
+                        if let Some(state) = this.detail.as_mut().filter(|s| s.key == key) {
+                            // A failed refresh keeps what was already showing.
+                            if !matches!(state.detail, Load::Ready(_)) {
+                                state.detail = Load::Failed(e.to_string());
+                            }
+                            cx.notify();
                         }
-                        // A failed refresh keeps what was already showing.
-                        Err(_) if matches!(state.detail, Load::Ready(_)) => {}
-                        Err(e) => state.detail = Load::Failed(e.to_string()),
                     }
-                    cx.notify();
                 }
+            });
+        })
+        .detach();
+    }
+
+    /// Parse the description and timeline off the UI thread, then show them;
+    /// a busy pull request has hundreds of comment bodies.
+    fn show_detail(&mut self, key: PrKey, detail: PullRequestDetail, cx: &mut Context<Self>) {
+        let generation = self.detail_parse_generation.wrapping_add(1);
+        self.detail_parse_generation = generation;
+        cx.spawn(async move |this, cx| {
+            let (detail, body, timeline) = cx
+                .background_executor()
+                .spawn(async move {
+                    let body = parse_off_thread(&detail.body);
+                    let timeline = timeline_parts(&detail);
+                    (detail, body, timeline)
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if this.detail_parse_generation != generation {
+                    return;
+                }
+                let Some(state) = this.detail.as_mut().filter(|s| s.key == key) else {
+                    return;
+                };
+                state.body_md = body.map(|p| std::rc::Rc::new(MarkdownView::from(p)));
+                state.timeline = std::rc::Rc::new(
+                    timeline
+                        .into_iter()
+                        .map(|(author, verb, at, body)| TimelineEntry {
+                            author,
+                            verb,
+                            at,
+                            body: body.map(|p| std::rc::Rc::new(MarkdownView::from(p))),
+                        })
+                        .collect(),
+                );
+                // A refresh of the same pull request must not jump the reader
+                // back to the top, which `reset` would.
+                let rows = 1 + state.timeline.len();
+                let shown = state.overview_list.item_count();
+                if rows >= shown {
+                    state.overview_list.remeasure_items(0..shown);
+                    state.overview_list.splice(shown..shown, rows - shown);
+                } else {
+                    state.overview_list.reset(rows);
+                }
+                state.detail = Load::Ready(detail);
+                cx.notify();
             });
         })
         .detach();
@@ -140,6 +190,7 @@ impl PullRequestsView {
                     Ok(page) => {
                         let before = state.files.files.len();
                         state.files.files.extend(page.files);
+                        state.rows_cache.take();
                         state.files.cursor = page.has_more.then_some(page.cursor);
                         let after = state.files.files.len();
                         if before == 0 {
@@ -168,6 +219,7 @@ impl PullRequestsView {
             state.open_files.insert(path.clone());
             if !state.diffs.contains_key(&path) {
                 state.diffs.insert(path.clone(), FileDiff::Loading);
+                state.rows_cache.take();
                 let key = state.key.clone();
                 if let Some(client) = client {
                     cx.spawn(async move |this, cx| {
@@ -183,6 +235,7 @@ impl PullRequestsView {
                             };
                             if let Some(state) = this.detail.as_mut().filter(|s| s.key == key) {
                                 state.diffs.insert(path.clone(), diff);
+                                state.rows_cache.take();
                                 if let Some(ix) =
                                     state.files.files.iter().position(|f| f.filename == path)
                                 {
@@ -687,13 +740,19 @@ impl PullRequestsView {
         // The Changes review's own rows, fed from the pull request: the same
         // header, status badge, counts and editor diff, expanded in place and
         // scrolled through the one virtualised list.
-        let rows: Rc<Vec<ChangesRow>> = Rc::new(
-            files
-                .files
-                .iter()
-                .map(|file| changes_row(file, state.diffs.get(&file.filename)))
-                .collect(),
-        );
+        let rows: Rc<Vec<ChangesRow>> = state
+            .rows_cache
+            .borrow_mut()
+            .get_or_insert_with(|| {
+                Rc::new(
+                    files
+                        .files
+                        .iter()
+                        .map(|file| changes_row(file, state.diffs.get(&file.filename)))
+                        .collect(),
+                )
+            })
+            .clone();
         let open = Rc::new(state.open_files.clone());
         let entity = cx.entity().downgrade();
         let more = files.cursor.is_some();
@@ -794,14 +853,9 @@ fn changes_row(file: &PullRequestFile, diff: Option<&FileDiff>) -> ChangesRow {
     }
 }
 
-/// Parse markdown once; `None` for an empty body.
-fn parsed(text: &str) -> Option<std::rc::Rc<MarkdownView>> {
-    if text.trim().is_empty() {
-        return None;
-    }
-    let mut view = MarkdownView::new();
-    view.set_text(text, false);
-    Some(std::rc::Rc::new(view))
+/// `None` for an empty body.
+fn parse_off_thread(text: &str) -> Option<ParsedMarkdown> {
+    (!text.trim().is_empty()).then(|| ParsedMarkdown::new(text))
 }
 
 fn render_parsed(
@@ -825,25 +879,31 @@ fn selection_input(selection: TranscriptSelection) -> impl gpui::IntoElement {
     .h(px(0.0))
 }
 
-fn timeline_entries(detail: &PullRequestDetail) -> Vec<TimelineEntry> {
-    let mut entries: Vec<TimelineEntry> = detail
+type TimelinePart = (String, String, String, Option<ParsedMarkdown>);
+
+fn timeline_parts(detail: &PullRequestDetail) -> Vec<TimelinePart> {
+    let mut entries: Vec<TimelinePart> = detail
         .reviews
         .iter()
         .filter(|r| !r.body.is_empty() || r.state != "COMMENTED")
-        .map(|r| TimelineEntry {
-            author: r.author.clone(),
-            verb: review_label(&r.state).to_string(),
-            at: r.submitted_at.clone(),
-            body: parsed(&r.body),
+        .map(|r| {
+            (
+                r.author.clone(),
+                review_label(&r.state).to_string(),
+                r.submitted_at.clone(),
+                parse_off_thread(&r.body),
+            )
         })
-        .chain(detail.comments.iter().map(|c| TimelineEntry {
-            author: c.author.clone(),
-            verb: "commented".to_string(),
-            at: c.created_at.clone(),
-            body: parsed(&c.body),
+        .chain(detail.comments.iter().map(|c| {
+            (
+                c.author.clone(),
+                "commented".to_string(),
+                c.created_at.clone(),
+                parse_off_thread(&c.body),
+            )
         }))
         .collect();
-    entries.sort_by(|a, b| a.at.cmp(&b.at));
+    entries.sort_by(|a, b| a.2.cmp(&b.2));
     entries
 }
 
@@ -1098,44 +1158,59 @@ fn overview_tab(
         return centered(theme, "No summary", true);
     }
 
-    let description =
-        card(&theme)
-            .px(px(18.0))
-            .py(px(16.0))
-            .gap(px(10.0))
-            .child(match &state.body_md {
-                Some(view) => render_parsed(view, "pr-body", &theme, selection.clone()),
-                None => div()
-                    .text_size(px(13.0))
-                    .text_color(theme.text_tertiary)
-                    .child("No description provided.")
-                    .into_any_element(),
-            });
-
-    let conversation = state.timeline.iter().enumerate().map(|(index, entry)| {
-        let color = match entry.verb.as_str() {
-            "Approved" => theme.success,
-            "Changes requested" => theme.danger,
-            _ => theme.text_tertiary,
-        };
-        let note = format!("{} · {}", entry.verb, format_commit_time_ago(&entry.at));
-        let header = byline(&theme, &entry.author, note, color);
-        match &entry.body {
-            Some(view) => card(&theme)
+    let body_md = state.body_md.clone();
+    let timeline = state.timeline.clone();
+    let overview_selection = selection.clone();
+    let column = gpui::list(state.overview_list.clone(), move |index, _window, _cx| {
+        let selection = overview_selection.clone();
+        let row = if index == 0 {
+            card(&theme)
                 .px(px(18.0))
-                .py(px(14.0))
-                .gap(px(8.0))
-                .child(header)
-                .child(render_parsed(
-                    view,
-                    &format!("pr-timeline-{index}"),
-                    &theme,
-                    selection.clone(),
-                ))
-                .into_any_element(),
-            None => div().px(px(6.0)).child(header).into_any_element(),
-        }
-    });
+                .py(px(16.0))
+                .gap(px(10.0))
+                .child(match &body_md {
+                    Some(view) => render_parsed(view, "pr-body", &theme, selection),
+                    None => div()
+                        .text_size(px(13.0))
+                        .text_color(theme.text_tertiary)
+                        .child("No description provided.")
+                        .into_any_element(),
+                })
+                .into_any_element()
+        } else {
+            let Some(entry) = timeline.get(index - 1) else {
+                return div().into_any_element();
+            };
+            let color = match entry.verb.as_str() {
+                "Approved" => theme.success,
+                "Changes requested" => theme.danger,
+                _ => theme.text_tertiary,
+            };
+            let note = format!("{} · {}", entry.verb, format_commit_time_ago(&entry.at));
+            let header = byline(&theme, &entry.author, note, color);
+            match &entry.body {
+                Some(view) => card(&theme)
+                    .px(px(18.0))
+                    .py(px(14.0))
+                    .gap(px(8.0))
+                    .child(header)
+                    .child(render_parsed(
+                        view,
+                        &format!("pr-timeline-{}", index - 1),
+                        &theme,
+                        selection,
+                    ))
+                    .into_any_element(),
+                None => div().px(px(6.0)).child(header).into_any_element(),
+            }
+        };
+        div()
+            .w_full()
+            .pt(px(if index == 0 { 18.0 } else { 14.0 }))
+            .child(row)
+            .into_any_element()
+    })
+    .size_full();
 
     let checks = (!detail.checks.is_empty()).then(|| {
         card(&theme)
@@ -1188,40 +1263,31 @@ fn overview_tab(
             }))
     });
 
+    // The side column stays put beside the virtualised one, scrolling on its
+    // own; a list needs a definite height, so the two no longer wrap.
     div()
         .id("pull-request-overview")
         .flex_1()
         .min_h_0()
-        .overflow_y_scroll()
+        .px(px(20.0))
+        .flex()
+        .items_start()
+        .gap(px(20.0))
+        .child(div().flex_1().min_w_0().h_full().pb(px(18.0)).child(column))
         .child(
             div()
-                .px(px(20.0))
+                .id("pull-request-overview-side")
+                .flex_none()
+                .w(px(300.0))
+                .h_full()
+                .overflow_y_scroll()
                 .py(px(18.0))
                 .flex()
-                .flex_wrap()
-                .items_start()
-                .gap(px(20.0))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w(px(380.0))
-                        .flex()
-                        .flex_col()
-                        .gap(px(14.0))
-                        .child(description)
-                        .children(conversation),
-                )
-                .child(
-                    div()
-                        .flex_none()
-                        .w(px(300.0))
-                        .flex()
-                        .flex_col()
-                        .gap(px(14.0))
-                        .children(merge_control)
-                        .children(checks)
-                        .children(sessions),
-                ),
+                .flex_col()
+                .gap(px(14.0))
+                .children(merge_control)
+                .children(checks)
+                .children(sessions),
         )
         .into_any_element()
 }

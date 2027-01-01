@@ -419,13 +419,11 @@ impl ConsoleDesktopApp {
                 if !self.open_file_contents.contains_key(&path) {
                     self.fetch_file_tab_content(path.clone(), cx);
                 }
-                let content = self
-                    .open_file_contents
-                    .get(&path)
-                    .cloned()
-                    .unwrap_or_else(|| "Loading file content...".to_string());
-
-                let view = self.get_or_build_markdown_view(&path, &content);
+                let view = self.get_or_build_markdown_view(&path).unwrap_or_else(|| {
+                    let mut view = console_ui::MarkdownView::new();
+                    view.set_text("Loading file content...", false);
+                    std::rc::Rc::new(std::cell::RefCell::new(view))
+                });
                 let selection = self.viewer_markdown_selection(&path);
                 let block_count = view.borrow().block_count();
                 let list_state = self.viewer_list_state(&format!("md:{}", path), block_count, 60.0);

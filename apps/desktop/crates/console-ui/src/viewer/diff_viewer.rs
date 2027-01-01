@@ -120,6 +120,29 @@ pub fn build_editor_diff_capped_from_parsed(
     )
 }
 
+/// Convert a server-parsed diff straight into the editor's diff model,
+/// copying each line once rather than through the shared display model.
+fn editor_diff_from_proto(parsed: &console_core::ParsedDiff) -> DiffResult {
+    let mut result = DiffResult {
+        lines: Vec::with_capacity(parsed.lines.len()),
+        added: parsed.added as usize,
+        removed: parsed.removed as usize,
+    };
+    console_core::utils::for_each_proto_diff_line(parsed, |kind, text, old_no, new_no| {
+        result.lines.push(DiffLine {
+            kind: match kind {
+                console_core::DiffLineKind::Added => DiffLineKind::Added,
+                console_core::DiffLineKind::Removed => DiffLineKind::Removed,
+                console_core::DiffLineKind::Context => DiffLineKind::Context,
+            },
+            text: text.to_owned(),
+            old_line: old_no.map(|n| n as u32),
+            new_line: new_no.map(|n| n as u32),
+        });
+    });
+    result
+}
+
 /// Build an editor diff view for a server-parsed diff (uncapped).
 pub fn build_editor_diff_from_proto_parsed(
     parsed: &console_core::ParsedDiff,
@@ -127,12 +150,7 @@ pub fn build_editor_diff_from_proto_parsed(
     theme: &Theme,
     cx: &mut App,
 ) -> EditorDiff {
-    build_from_result(
-        editor_diff_from_parsed(&diff_result_from_proto(parsed)),
-        path,
-        theme,
-        cx,
-    )
+    build_from_result(editor_diff_from_proto(parsed), path, theme, cx)
 }
 
 /// Build an editor diff view for a server-parsed diff with an explicit
@@ -146,7 +164,7 @@ pub fn build_editor_diff_sized_from_parsed(
     cx: &mut App,
 ) -> EditorDiff {
     build_from_result_sized(
-        editor_diff_from_parsed(&diff_result_from_proto(parsed)),
+        editor_diff_from_proto(parsed),
         path,
         theme,
         font_size,

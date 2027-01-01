@@ -80,8 +80,16 @@ impl ConsoleDesktopApp {
                     }
                 });
             })
-            .await
-            .and_then(|zip| update::install_and_relaunch(&zip));
+            .await;
+            // Unpacking runs external tools for seconds; off the UI thread.
+            let result = match result {
+                Ok(zip) => {
+                    cx.background_executor()
+                        .spawn(async move { update::install_and_relaunch(&zip) })
+                        .await
+                }
+                Err(error) => Err(error),
+            };
             let _ = cx.update(|cx| match result {
                 Ok(()) => cx.quit(),
                 Err(error) => {

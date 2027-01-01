@@ -33,8 +33,8 @@ pub use message_bubble::{AssistantMessageBubble, UserMessageBubble};
 pub use thinking_block::ThinkingBlock;
 pub use toolcalls::{ToolCalls, ToolCallsAction, ToolCallsState};
 pub use transcript_view::{
-    RunActivityBlock, TranscriptScrollAnchor, TranscriptView, anchor_row, message_id_at,
-    resolve_anchor_row, row_for_message_id,
+    PreparsedTurns, RunActivityBlock, TranscriptScrollAnchor, TranscriptView, anchor_row,
+    message_id_at, resolve_anchor_row, row_for_message_id,
 };
 pub use visual::reset_session_media_cards;
 pub use working_indicator::WorkingIndicator;
