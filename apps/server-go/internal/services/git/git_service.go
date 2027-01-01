@@ -259,6 +259,7 @@ func (s *GitService) computeGitStatus(repoPath string) types.GitStatusSummary {
 		branch = "main"
 	}
 	files := make([]types.GitFileEntry, 0)
+	seen := make(map[string]bool)
 	for i := 0; i < len(records); i++ {
 		record := records[i]
 		if len(record) < 4 {
@@ -290,6 +291,10 @@ func (s *GitService) computeGitStatus(repoPath string) types.GitStatusSummary {
 		case indexStatus == 'R' || workTreeStatus == 'R':
 			status = "R"
 		}
+		if seen[absPath] {
+			continue
+		}
+		seen[absPath] = true
 		stats := numstat[filePath]
 		files = append(files, types.GitFileEntry{
 			Path: absPath, Status: status, Staged: staged,

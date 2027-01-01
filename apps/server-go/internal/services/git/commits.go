@@ -256,6 +256,7 @@ func parseCommitRecords(repoPath, out string) []types.GitFileEntry {
 	// Pass 1: statuses, in order, consuming each record's path fields.
 	files := make([]types.GitFileEntry, 0, len(records)/2)
 	rels := make([]string, 0, len(records)/2)
+	seen := make(map[string]bool)
 	for i := 0; i < len(records); i++ {
 		if !strings.HasPrefix(records[i], ":") {
 			continue
@@ -265,10 +266,14 @@ func parseCommitRecords(repoPath, out string) []types.GitFileEntry {
 			// Malformed: stop rather than resynchronize into the numstat block.
 			return files
 		}
-		files = append(files, entry)
-		rels = append(rels, rel)
 		// The loop increments too, so step back one to land after the paths.
 		i += consumed - 1
+		if seen[entry.Path] {
+			continue
+		}
+		seen[entry.Path] = true
+		files = append(files, entry)
+		rels = append(rels, rel)
 	}
 
 	// Pass 2: counts. Numstat reports repo-relative paths, so join on those.

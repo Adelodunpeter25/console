@@ -136,7 +136,7 @@ fun gitChangeRows(
     files: List<GitFileEntry>,
     repoPath: String?,
 ): List<ChangesRow> =
-    files.map { f ->
+    files.distinctBy { it.path }.map { f ->
         val rel = stripRepoPrefix(f.path, repoPath)
         ChangesRow(
             key = "file:${f.path}",
