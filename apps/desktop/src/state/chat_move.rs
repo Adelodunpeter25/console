@@ -10,8 +10,8 @@ use std::time::Duration;
 use console_core::ConsoleClient;
 use console_core::services::{
     ChatMove, MoveModel, MoveProvider, MoveServer, MoveState, MoveStatus, MovedChat, cancel_move,
-    move_options, move_status, moved_chats, refusal_code, remote_access, start_move,
-    unlock_moved_chat,
+    RemoteAccessStatus, move_options, move_status, moved_chats, refusal_code, remote_access,
+    start_move, unlock_moved_chat,
 };
 use gpui::{App, Context, Window};
 
@@ -184,20 +184,30 @@ impl ConsoleDesktopApp {
                 moved_chats(client.transport())
             );
             let _ = entity.update(cx, |this, cx| {
-                let Ok(moved) = moved else { return };
-                if let Ok(feature) = feature {
-                    if feature.is_some() && moved.is_some() {
-                        this.chat_moves.servers.insert(env_id.clone());
-                    } else {
-                        this.chat_moves.servers.remove(&env_id);
-                    }
-                }
-                this.chat_moves
-                    .store_moved(&env_id, moved.unwrap_or_default());
-                cx.notify();
+                this.apply_chat_moves(&env_id, feature, moved, cx)
             });
         })
         .detach();
+    }
+
+    pub(crate) fn apply_chat_moves(
+        &mut self,
+        env_id: &str,
+        feature: anyhow::Result<Option<RemoteAccessStatus>>,
+        moved: anyhow::Result<Option<Vec<MovedChat>>>,
+        cx: &mut Context<Self>,
+    ) {
+        let Ok(moved) = moved else { return };
+        if let Ok(feature) = feature {
+            if feature.is_some() && moved.is_some() {
+                self.chat_moves.servers.insert(env_id.to_string());
+            } else {
+                self.chat_moves.servers.remove(env_id);
+            }
+        }
+        self.chat_moves
+            .store_moved(env_id, moved.unwrap_or_default());
+        cx.notify();
     }
 
     /// The chats whose menu offers a move.

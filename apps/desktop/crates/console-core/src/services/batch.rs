@@ -51,6 +51,34 @@ impl BatchReply {
     }
 }
 
+impl BatchReply {
+    /// [`Self::json`] for a route that answers 404 while its feature is off.
+    pub async fn json_if_found<T: DeserializeOwned + Send + 'static>(self) -> Result<Option<T>> {
+        match self.found()? {
+            Some(reply) => reply.json().await.map(Some),
+            None => Ok(None),
+        }
+    }
+
+    /// [`Self::data`] for a route that answers 404 while its feature is off.
+    pub async fn data_if_found<T: DeserializeOwned + Default + Send + 'static>(
+        self,
+    ) -> Result<Option<T>> {
+        match self.found()? {
+            Some(reply) => reply.data().await.map(Some),
+            None => Ok(None),
+        }
+    }
+
+    fn found(self) -> Result<Option<Self>> {
+        match self.status {
+            404 => Ok(None),
+            _ if self.is_success() => Ok(Some(self)),
+            status => Err(status_error(status)),
+        }
+    }
+}
+
 fn status_error(status: u16) -> anyhow::Error {
     match reqwest::StatusCode::from_u16(status) {
         Ok(code) => anyhow::Error::new(HttpStatusError(code)),

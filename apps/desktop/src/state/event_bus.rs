@@ -261,6 +261,8 @@ impl ConsoleDesktopApp {
                     if let Some(app) = entity.upgrade() {
                         app.update(cx, |this, cx| {
                             this.sync_probe_state(&env_id);
+                            // A push may be missed from here on.
+                            this.suggestions_from_bootstrap.clear();
                             cx.notify();
                         });
                     }
@@ -465,38 +467,50 @@ impl ConsoleDesktopApp {
         let Some(url) = self.env_url(env_id) else {
             return;
         };
-        self.load_saved_prompts(env_id.to_string(), cx);
-        self.refresh_chat_moves(env_id, cx);
         let server_id = env_id.to_string();
         let request_url = url.clone();
         cx.spawn(async move |entity, cx| {
             let client = super::environments::client_for_env(&server_id, &request_url).await;
-            let (automations, webhooks, ports) = futures::join!(
-                client.automations.list(None),
-                client.webhooks.list(None),
-                client.ports.list(None)
-            );
-            let mapped = ports.ok();
+            let Some(extras) = batch_server_extras(&client).await else {
+                // A server without /api/batch is asked one request at a time.
+                let _ = cx.update(|cx| {
+                    if let Some(app) = entity.upgrade() {
+                        app.update(cx, |this, cx| {
+                            this.load_saved_prompts(server_id.clone(), cx);
+                            this.refresh_chat_moves(&server_id, cx);
+                        });
+                    }
+                });
+                let (automations, webhooks, ports) = futures::join!(
+                    client.automations.list(None),
+                    client.webhooks.list(None),
+                    client.ports.list(None)
+                );
+                apply_server_extras(&entity, &server_id, &url, automations, webhooks, ports, cx);
+                return;
+            };
+            let ServerExtras {
+                prompts,
+                remote,
+                moved,
+                automations,
+                webhooks,
+                ports,
+            } = extras;
             let _ = cx.update(|cx| {
                 if let Some(app) = entity.upgrade() {
                     app.update(cx, |this, cx| {
                         if this.env_url(&server_id).as_deref() != Some(url.as_str()) {
                             return;
                         }
-                        if let Ok(list) = automations {
-                            this.automations_by_server.insert(server_id.clone(), list);
+                        if let Ok(list) = prompts {
+                            this.replace_saved_prompts(server_id.clone(), list, cx);
                         }
-                        if let Ok(list) = webhooks {
-                            this.webhooks_by_server.insert(server_id.clone(), list);
-                        }
-                        if let Some(mapped) = mapped {
-                            this.forwarded_ports_by_server
-                                .insert(server_id.clone(), Rc::from(mapped));
-                        }
-                        cx.notify();
+                        this.apply_chat_moves(&server_id, remote, moved, cx);
                     });
                 }
             });
+            apply_server_extras(&entity, &server_id, &url, automations, webhooks, ports, cx);
         })
         .detach();
     }
@@ -974,4 +988,69 @@ fn session_rank(session: &SessionListItem) -> (bool, i64, i64) {
         session.pinned_at.unwrap_or(0),
         session.sort_timestamp(),
     )
+}
+
+/// What a connect refetches from one server, read in one batch.
+struct ServerExtras {
+    prompts: anyhow::Result<Vec<Prompt>>,
+    remote: anyhow::Result<Option<console_core::services::RemoteAccessStatus>>,
+    moved: anyhow::Result<Option<Vec<console_core::services::MovedChat>>>,
+    automations: anyhow::Result<Vec<console_core::Automation>>,
+    webhooks: anyhow::Result<Vec<console_core::WebhookSubscription>>,
+    ports: anyhow::Result<Vec<console_core::ForwardedPort>>,
+}
+
+/// None when the server has no `/api/batch`, or the batch itself failed.
+async fn batch_server_extras(client: &console_core::ConsoleClient) -> Option<ServerExtras> {
+    use console_core::services::batch::batch_get;
+    let paths = [
+        "/api/prompts",
+        "/api/remote-servers",
+        "/api/sessions/moved",
+        "/api/automations",
+        "/api/webhooks",
+        "/api/ports",
+    ]
+    .map(String::from);
+    let replies = batch_get(client.transport(), &paths).await.ok()??;
+    let [prompts, remote, moved, automations, webhooks, ports] = replies.try_into().ok()?;
+    Some(ServerExtras {
+        prompts: prompts.data().await,
+        remote: remote.json_if_found().await,
+        moved: moved.data_if_found().await,
+        automations: automations.data().await,
+        webhooks: webhooks.data().await,
+        ports: ports.data().await,
+    })
+}
+
+fn apply_server_extras(
+    entity: &gpui::WeakEntity<ConsoleDesktopApp>,
+    server_id: &str,
+    url: &str,
+    automations: anyhow::Result<Vec<console_core::Automation>>,
+    webhooks: anyhow::Result<Vec<console_core::WebhookSubscription>>,
+    ports: anyhow::Result<Vec<console_core::ForwardedPort>>,
+    cx: &AsyncApp,
+) {
+    let _ = cx.update(|cx| {
+        if let Some(app) = entity.upgrade() {
+            app.update(cx, |this, cx| {
+                if this.env_url(server_id).as_deref() != Some(url) {
+                    return;
+                }
+                if let Ok(list) = automations {
+                    this.automations_by_server.insert(server_id.to_string(), list);
+                }
+                if let Ok(list) = webhooks {
+                    this.webhooks_by_server.insert(server_id.to_string(), list);
+                }
+                if let Ok(list) = ports {
+                    this.forwarded_ports_by_server
+                        .insert(server_id.to_string(), Rc::from(list));
+                }
+                cx.notify();
+            });
+        }
+    });
 }
