@@ -26,6 +26,8 @@ type SummaryData struct {
 	HasDeletions bool
 	ChangedFiles uint32
 	URL          string
+	// IsCrossRepository is true when the head branch lives in a fork.
+	IsCrossRepository bool
 }
 
 // CheckData is one check run or status context on the head commit.

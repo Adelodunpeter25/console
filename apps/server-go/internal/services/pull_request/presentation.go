@@ -180,6 +180,7 @@ func prSummaryToProto(row github.SummaryData) *consolev1.PullRequestSummary {
 		RepoOwner:      row.Owner,
 		RepoName:       row.Repo,
 		Url:            row.URL,
+		IsCrossRepository: row.IsCrossRepository,
 	}
 	if row.HasAdditions {
 		additions := row.Additions

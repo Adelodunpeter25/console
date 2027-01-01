@@ -17,7 +17,7 @@ const prSummaryFields = `
 	number title state isDraft
 	author { login }
 	updatedAt
-	headRefName baseRefName
+	headRefName baseRefName isCrossRepository
 	reviewDecision
 	additions deletions changedFiles
 	url
@@ -68,6 +68,7 @@ func searchList(ctx context.Context, token, qualifiers, after string) (ListPage,
 				UpdatedAt      string
 				HeadRefName    string
 				BaseRefName    string
+				IsCrossRepository bool
 				ReviewDecision *string
 				Additions      *uint32
 				Deletions      *uint32
@@ -109,7 +110,7 @@ func searchList(ctx context.Context, token, qualifiers, after string) (ListPage,
 		row := SummaryData{
 			Number: n.Number, Title: n.Title, State: lower(n.State), IsDraft: n.IsDraft,
 			Author: loginOf(n.Author), UpdatedAt: n.UpdatedAt,
-			HeadRefName: n.HeadRefName, BaseRefName: n.BaseRefName,
+			HeadRefName: n.HeadRefName, BaseRefName: n.BaseRefName, IsCrossRepository: n.IsCrossRepository,
 			ChangedFiles: n.ChangedFiles, URL: n.URL,
 			Owner: n.Repository.Owner.Login, Repo: n.Repository.Name,
 		}
@@ -146,6 +147,7 @@ func FetchPRDetail(ctx context.Context, token, owner, repo string, number uint32
 				UpdatedAt        string
 				HeadRefName      string
 				BaseRefName      string
+				IsCrossRepository bool
 				ReviewDecision   *string
 				Additions        *uint32
 				Deletions        *uint32
@@ -251,7 +253,7 @@ func FetchPRDetail(ctx context.Context, token, owner, repo string, number uint32
 	detail.Summary = SummaryData{
 		Number: pr.Number, Title: pr.Title, State: lower(pr.State), IsDraft: pr.IsDraft,
 		Author: loginOf(pr.Author), UpdatedAt: pr.UpdatedAt,
-		HeadRefName: pr.HeadRefName, BaseRefName: pr.BaseRefName,
+		HeadRefName: pr.HeadRefName, BaseRefName: pr.BaseRefName, IsCrossRepository: pr.IsCrossRepository,
 		ChangedFiles: pr.ChangedFiles, URL: pr.URL,
 		Owner: pr.Repository.Owner.Login, Repo: pr.Repository.Name,
 	}

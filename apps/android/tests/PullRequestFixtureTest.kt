@@ -3,6 +3,7 @@ package com.console.mobile
 import com.squareup.moshi.Moshi
 import com.squareup.wire.WireJsonAdapterFactory
 import console.v1.LinkedPullRequest
+import console.v1.MergePullRequestResponse
 import console.v1.LinkedSession
 import console.v1.PullRequestDetail
 import console.v1.PullRequestFileDiffResponse
@@ -84,5 +85,18 @@ class PullRequestFixtureTest {
         val session = moshi.adapter(LinkedSession::class.java).fromJson(fixture("linked_session.json"))!!
         assertEquals("s-1", session.id)
         assertEquals(1780000000000L, session.settled_at)
+    }
+
+    @Test
+    fun decodesGoldenSummaryCrossRepositoryFixture() {
+        val summary = moshi.adapter(PullRequestSummary::class.java).fromJson(fixture("summary.json"))!!
+        assertTrue(summary.is_cross_repository)
+    }
+
+    @Test
+    fun decodesGoldenMergeResponseFixture() {
+        val resp = moshi.adapter(MergePullRequestResponse::class.java).fromJson(fixture("merge_response.json"))!!
+        assertEquals("squash", resp.method)
+        assertTrue(resp.branch_deleted)
     }
 }

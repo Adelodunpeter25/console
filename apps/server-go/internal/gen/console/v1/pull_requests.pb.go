@@ -50,9 +50,12 @@ type PullRequestSummary struct {
 	RepoOwner   string `protobuf:"bytes,15,opt,name=repo_owner,json=repoOwner,proto3" json:"repo_owner,omitempty"`
 	RepoName    string `protobuf:"bytes,16,opt,name=repo_name,json=repoName,proto3" json:"repo_name,omitempty"`
 	// The PR's GitHub URL, for "Open on GitHub".
-	Url           string `protobuf:"bytes,17,opt,name=url,proto3" json:"url,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Url string `protobuf:"bytes,17,opt,name=url,proto3" json:"url,omitempty"`
+	// True when the head branch lives in a fork / another repository.
+	// Such heads are never deleted after a merge.
+	IsCrossRepository bool `protobuf:"varint,18,opt,name=is_cross_repository,json=isCrossRepository,proto3" json:"is_cross_repository,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *PullRequestSummary) Reset() {
@@ -202,6 +205,13 @@ func (x *PullRequestSummary) GetUrl() string {
 		return x.Url
 	}
 	return ""
+}
+
+func (x *PullRequestSummary) GetIsCrossRepository() bool {
+	if x != nil {
+		return x.IsCrossRepository
+	}
+	return false
 }
 
 type PullRequestListResponse struct {
@@ -1810,7 +1820,10 @@ type MergePullRequestRequest struct {
 	Method string `protobuf:"bytes,4,opt,name=method,proto3" json:"method,omitempty"`
 	// The head SHA from the last read. Required: if the branch moved
 	// since, GitHub refuses with 409 instead of merging unreviewed code.
-	ExpectedHead  string `protobuf:"bytes,5,opt,name=expected_head,json=expectedHead,proto3" json:"expected_head,omitempty"`
+	ExpectedHead string `protobuf:"bytes,5,opt,name=expected_head,json=expectedHead,proto3" json:"expected_head,omitempty"`
+	// Delete the head branch after a successful merge. Same-repo heads
+	// only: a fork head, or a head equal to the base, is never deleted.
+	DeleteBranch  bool `protobuf:"varint,6,opt,name=delete_branch,json=deleteBranch,proto3" json:"delete_branch,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1880,11 +1893,21 @@ func (x *MergePullRequestRequest) GetExpectedHead() string {
 	return ""
 }
 
+func (x *MergePullRequestRequest) GetDeleteBranch() bool {
+	if x != nil {
+		return x.DeleteBranch
+	}
+	return false
+}
+
 type MergePullRequestResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The SHA GitHub actually merged.
-	MergedSha     string `protobuf:"bytes,1,opt,name=merged_sha,json=mergedSha,proto3" json:"merged_sha,omitempty"`
-	Method        string `protobuf:"bytes,2,opt,name=method,proto3" json:"method,omitempty"`
+	MergedSha string `protobuf:"bytes,1,opt,name=merged_sha,json=mergedSha,proto3" json:"merged_sha,omitempty"`
+	Method    string `protobuf:"bytes,2,opt,name=method,proto3" json:"method,omitempty"`
+	// True when the head branch was deleted after the merge (or was
+	// already gone, e.g. the repository auto-deleted it).
+	BranchDeleted bool `protobuf:"varint,3,opt,name=branch_deleted,json=branchDeleted,proto3" json:"branch_deleted,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1931,6 +1954,13 @@ func (x *MergePullRequestResponse) GetMethod() string {
 		return x.Method
 	}
 	return ""
+}
+
+func (x *MergePullRequestResponse) GetBranchDeleted() bool {
+	if x != nil {
+		return x.BranchDeleted
+	}
+	return false
 }
 
 type CreateCommentRequest struct {
@@ -2051,7 +2081,7 @@ var File_console_v1_pull_requests_proto protoreflect.FileDescriptor
 const file_console_v1_pull_requests_proto_rawDesc = "" +
 	"\n" +
 	"\x1econsole/v1/pull_requests.proto\x12\n" +
-	"console.v1\x1a\x15console/v1/diff.proto\"\xb6\x04\n" +
+	"console.v1\x1a\x15console/v1/diff.proto\"\xe6\x04\n" +
 	"\x12PullRequestSummary\x12\x16\n" +
 	"\x06number\x18\x01 \x01(\rR\x06number\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x14\n" +
@@ -2072,7 +2102,8 @@ const file_console_v1_pull_requests_proto_rawDesc = "" +
 	"\n" +
 	"repo_owner\x18\x0f \x01(\tR\trepoOwner\x12\x1b\n" +
 	"\trepo_name\x18\x10 \x01(\tR\brepoName\x12\x10\n" +
-	"\x03url\x18\x11 \x01(\tR\x03urlB\f\n" +
+	"\x03url\x18\x11 \x01(\tR\x03url\x12.\n" +
+	"\x13is_cross_repository\x18\x12 \x01(\bR\x11isCrossRepositoryB\f\n" +
 	"\n" +
 	"_additionsB\f\n" +
 	"\n" +
@@ -2221,17 +2252,19 @@ const file_console_v1_pull_requests_proto_rawDesc = "" +
 	"\x05_baseB\b\n" +
 	"\x06_draft\"R\n" +
 	"\x19UpdatePullRequestResponse\x125\n" +
-	"\x06detail\x18\x01 \x01(\v2\x1d.console.v1.PullRequestDetailR\x06detail\"\x98\x01\n" +
+	"\x06detail\x18\x01 \x01(\v2\x1d.console.v1.PullRequestDetailR\x06detail\"\xbd\x01\n" +
 	"\x17MergePullRequestRequest\x12\x14\n" +
 	"\x05owner\x18\x01 \x01(\tR\x05owner\x12\x12\n" +
 	"\x04repo\x18\x02 \x01(\tR\x04repo\x12\x16\n" +
 	"\x06number\x18\x03 \x01(\rR\x06number\x12\x16\n" +
 	"\x06method\x18\x04 \x01(\tR\x06method\x12#\n" +
-	"\rexpected_head\x18\x05 \x01(\tR\fexpectedHead\"Q\n" +
+	"\rexpected_head\x18\x05 \x01(\tR\fexpectedHead\x12#\n" +
+	"\rdelete_branch\x18\x06 \x01(\bR\fdeleteBranch\"x\n" +
 	"\x18MergePullRequestResponse\x12\x1d\n" +
 	"\n" +
 	"merged_sha\x18\x01 \x01(\tR\tmergedSha\x12\x16\n" +
-	"\x06method\x18\x02 \x01(\tR\x06method\"l\n" +
+	"\x06method\x18\x02 \x01(\tR\x06method\x12%\n" +
+	"\x0ebranch_deleted\x18\x03 \x01(\bR\rbranchDeleted\"l\n" +
 	"\x14CreateCommentRequest\x12\x14\n" +
 	"\x05owner\x18\x01 \x01(\tR\x05owner\x12\x12\n" +
 	"\x04repo\x18\x02 \x01(\tR\x04repo\x12\x16\n" +

@@ -197,8 +197,9 @@ class PullRequestRepository(
         number: Int,
         method: String,
         expectedHead: String,
+        deleteBranch: Boolean = false,
     ): Result<MergePullRequestResponse> =
-        call { servers.requireApi(serverId).mergePullRequest(owner, repo, number, method, expectedHead) }
+        call { servers.requireApi(serverId).mergePullRequest(owner, repo, number, method, expectedHead, deleteBranch) }
             .onSuccess {
                 // A merge changes this PR and every list it appears in.
                 synchronized(this) {

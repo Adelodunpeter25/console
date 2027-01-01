@@ -164,6 +164,14 @@ func RegisterPullRequestRoutes(app *fiber.App, svc *pullrequest.Service) {
 		}
 		req.Owner, req.Repo, req.Number = c.Params("owner"), c.Params("repo"), number
 		resp, err := svc.Merge(c.Context(), &req)
+		var deleteErr *pullrequest.MergeBranchDeleteError
+		if errors.As(err, &deleteErr) {
+			raw, mErr := protoMarshal.Marshal(resp)
+			if mErr != nil {
+				return fail(c, err)
+			}
+			return c.JSON(fiber.Map{"success": true, "data": json.RawMessage(raw), "warning": deleteErr.Error()})
+		}
 		if err != nil {
 			return fail(c, err)
 		}

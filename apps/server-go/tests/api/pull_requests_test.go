@@ -130,7 +130,7 @@ func newPullRequestEnv(t *testing.T, graphql func(query string) graphqlReply, re
 const prNode1 = `{
 	"number": 12, "title": "Add retry", "state": "OPEN", "isDraft": false,
 	"author": {"login": "octocat"}, "updatedAt": "2026-11-01T10:00:00Z",
-	"headRefName": "add-retry", "baseRefName": "main", "reviewDecision": "APPROVED",
+	"headRefName": "add-retry", "baseRefName": "main", "isCrossRepository": true, "reviewDecision": "APPROVED",
 	"additions": 42, "deletions": 7, "changedFiles": 3,
 	"url": "https://github.com/octo/hello/pull/12",
 	"repository": {"owner": {"login": "octo"}, "name": "hello"},
@@ -156,13 +156,32 @@ const prSearchLastPage = `{"data": {"search": {"nodes": [` + prNode2 + `],
 const prDetailResponse = `{"data": {"repository": {"pullRequest": {
 	"number": 12, "title": "Add retry", "state": "OPEN", "isDraft": false,
 	"author": {"login": "octocat"}, "updatedAt": "2026-11-01T10:00:00Z",
-	"headRefName": "add-retry", "baseRefName": "main", "reviewDecision": "APPROVED",
+	"headRefName": "add-retry", "baseRefName": "main", "isCrossRepository": true, "reviewDecision": "APPROVED",
 	"additions": 42, "deletions": 7, "changedFiles": 3,
 	"url": "https://github.com/octo/hello/pull/12",
 	"repository": {"owner": {"login": "octo"}, "name": "hello"},
 	"commits": {"nodes": [{"commit": {"statusCheckRollup": {"state": "SUCCESS", "contexts": {"nodes": [
 		{"__typename": "CheckRun", "name": "ci", "status": "COMPLETED", "conclusion": "SUCCESS", "detailsUrl": "https://example.com/ci"},
 		{"__typename": "StatusContext", "name": "docs", "state": "SUCCESS", "targetUrl": "https://example.com/docs"}
+	]}}}}]},
+	"history": {"nodes": [{"commit": {"oid": "abc123def", "message": "Add retry", "committedDate": "2026-11-01T09:00:00Z",
+		"author": {"name": "Octo Cat", "user": {"login": "octocat"}}, "statusCheckRollup": {"state": "SUCCESS"}}}]},
+	"body": "Please review.", "headRefOid": "abc123def",
+	"mergeable": "MERGEABLE", "mergeStateStatus": "CLEAN",
+	"reviews": {"nodes": [{"author": {"login": "octocat"}, "state": "APPROVED", "submittedAt": "2026-11-01T11:00:00Z"}]},
+	"comments": {"nodes": [{"author": {"login": "octocat"}, "body": "LGTM", "createdAt": "2026-11-01T12:00:00Z"}],
+		"pageInfo": {"startCursor": "cur1", "hasPreviousPage": false}}
+}}}}`
+
+const prDetailResponseSameRepo = `{"data": {"repository": {"pullRequest": {
+	"number": 12, "title": "Add retry", "state": "OPEN", "isDraft": false,
+	"author": {"login": "octocat"}, "updatedAt": "2026-11-01T10:00:00Z",
+	"headRefName": "add-retry", "baseRefName": "main", "reviewDecision": "APPROVED",
+	"additions": 42, "deletions": 7, "changedFiles": 3,
+	"url": "https://github.com/octo/hello/pull/12",
+	"repository": {"owner": {"login": "octo"}, "name": "hello"},
+	"commits": {"nodes": [{"commit": {"statusCheckRollup": {"state": "SUCCESS", "contexts": {"nodes": [
+		{"__typename": "CheckRun", "name": "ci", "status": "COMPLETED", "conclusion": "SUCCESS", "detailsUrl": "https://example.com/ci"}
 	]}}}}]},
 	"history": {"nodes": [{"commit": {"oid": "abc123def", "message": "Add retry", "committedDate": "2026-11-01T09:00:00Z",
 		"author": {"name": "Octo Cat", "user": {"login": "octocat"}}, "statusCheckRollup": {"state": "SUCCESS"}}}]},
@@ -362,7 +381,10 @@ type prWriteRecorder struct {
 	mergeBody   map[string]any
 	mergeCalls  int
 	readyCalls  int
+	deleteCalls int
+	deletePath  string
 	// Overrides for the canned responses.
+	deleteStatus int
 	mergeStatus int
 	mergeBodyFn string
 	detailJSON  string
@@ -398,6 +420,13 @@ func newPullRequestWriteEnv(t *testing.T, rec *prWriteRecorder) *fiber.App {
 			case strings.HasSuffix(path, "/pulls"):
 				_ = json.Unmarshal([]byte(body), &rec.createBody)
 				return okReply(`{"number": 12, "html_url": "https://github.com/octo/hello/pull/12"}`)
+			case strings.HasPrefix(path, "/repos/octo/hello/git/refs/heads/"):
+				rec.deleteCalls++
+				rec.deletePath = path
+				if rec.deleteStatus != 0 {
+					return graphqlReply{code: rec.deleteStatus, body: `{"message": "Reference does not exist"}`}
+				}
+				return okReply(`{}`)
 			case strings.HasSuffix(path, "/merge"):
 				rec.mergeCalls++
 				_ = json.Unmarshal([]byte(body), &rec.mergeBody)
@@ -413,6 +442,64 @@ func newPullRequestWriteEnv(t *testing.T, rec *prWriteRecorder) *fiber.App {
 	return app
 }
 
+func TestPullRequestMergeDeletesHeadBranch(t *testing.T) {
+	rec := &prWriteRecorder{detailJSON: prDetailResponseSameRepo}
+	app := newPullRequestWriteEnv(t, rec)
+
+	code, out := do(t, app, "POST", "/api/pull-requests/octo/hello/12/merge", `{"method":"squash","expectedHead":"abc123def","deleteBranch":true}`)
+	if code != http.StatusOK || out["success"] != true {
+		t.Fatalf("merge: %d %v", code, out)
+	}
+	if rec.mergeCalls != 1 || rec.deleteCalls != 1 {
+		t.Fatalf("mergeCalls=%d deleteCalls=%d", rec.mergeCalls, rec.deleteCalls)
+	}
+	if rec.deletePath != "/repos/octo/hello/git/refs/heads/add-retry" {
+		t.Fatalf("delete path: %q", rec.deletePath)
+	}
+	var resp consolev1.MergePullRequestResponse
+	decodePRData(t, out, &resp)
+	requireFixtureEqual(t, "merge_response.json", marshalPRJSON(t, &resp))
+}
+
+func TestPullRequestMergeSkipsForkHeadDelete(t *testing.T) {
+	rec := &prWriteRecorder{}
+	app := newPullRequestWriteEnv(t, rec)
+
+	code, out := do(t, app, "POST", "/api/pull-requests/octo/hello/12/merge", `{"method":"squash","expectedHead":"abc123def","deleteBranch":true}`)
+	if code != http.StatusOK || out["success"] != true {
+		t.Fatalf("merge: %d %v", code, out)
+	}
+	var resp consolev1.MergePullRequestResponse
+	decodePRData(t, out, &resp)
+	if resp.BranchDeleted {
+		t.Fatalf("fork head must not be deleted: %+v", &resp)
+	}
+	if rec.mergeCalls != 1 || rec.deleteCalls != 0 {
+		t.Fatalf("mergeCalls=%d deleteCalls=%d", rec.mergeCalls, rec.deleteCalls)
+	}
+}
+
+func TestPullRequestMergeDeleteFailureWarns(t *testing.T) {
+	rec := &prWriteRecorder{detailJSON: prDetailResponseSameRepo, deleteStatus: http.StatusUnprocessableEntity}
+	app := newPullRequestWriteEnv(t, rec)
+
+	code, out := do(t, app, "POST", "/api/pull-requests/octo/hello/12/merge", `{"method":"squash","expectedHead":"abc123def","deleteBranch":true}`)
+	if code != http.StatusOK || out["success"] != true {
+		t.Fatalf("merged-but-delete-failed must be 200 success: %d %v", code, out)
+	}
+	warning, _ := out["warning"].(string)
+	if !strings.Contains(warning, "Merged, but deleting the head branch failed") {
+		t.Fatalf("warning: %q", warning)
+	}
+	var resp consolev1.MergePullRequestResponse
+	decodePRData(t, out, &resp)
+	if resp.MergedSha != "deadbeef99" || resp.BranchDeleted {
+		t.Fatalf("response: %+v", &resp)
+	}
+	if rec.deleteCalls != 1 {
+		t.Fatalf("deleteCalls=%d", rec.deleteCalls)
+	}
+}
 // Fixture coverage for the session <-> PR link wire types. The fixture is
 // shared with Rust and Kotlin so all three decode the same link shape.
 func TestPullRequestLinksFixture(t *testing.T) {

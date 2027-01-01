@@ -2002,11 +2002,13 @@ class OkHttpConsoleApi(
         number: Int,
         method: String,
         expectedHead: String,
+        deleteBranch: Boolean,
     ): console.v1.MergePullRequestResponse {
         val body =
             buildJsonObject {
                 put("method", method)
                 put("expectedHead", expectedHead)
+                put("deleteBranch", deleteBranch)
             }.toString()
         val raw = http.post("/api/pull-requests/${enc(owner)}/${enc(repo)}/$number/merge", body)
         return http.unwrapOrRawAdapter(raw, prMergeAdapter, "merge the pull request")
