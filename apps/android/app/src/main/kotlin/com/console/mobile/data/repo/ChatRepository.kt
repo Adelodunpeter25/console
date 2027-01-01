@@ -32,6 +32,7 @@ import com.console.mobile.data.store.NewChatDraftStore
 import com.console.mobile.data.store.SessionStateHolder
 import com.console.mobile.data.stream.ChatStreamClient
 import com.console.mobile.data.stream.RunStreamController
+import com.console.mobile.data.stream.StreamOutcome
 import com.squareup.moshi.Moshi
 import com.squareup.wire.WireJsonAdapterFactory
 import console.v1.SubagentInfo
@@ -40,6 +41,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -680,18 +683,24 @@ class ChatRepository(
     /** Bumps the agent-browser tabs tick so an open chat refetches its tabs. */
     fun bumpAgentBrowserTabs() = chats.bumpAgentBrowserTabs()
 
+    fun applyBackgroundWork(
+        sessionId: String,
+        work: List<BackgroundWork>,
+    ) {
+        chats.update(sessionId) {
+            val settled = settleFinishedSubagents(it.subagents, work)
+            if (it.backgroundWork == work && settled === it.subagents) {
+                it
+            } else {
+                it.copy(backgroundWork = work, subagents = settled)
+            }
+        }
+    }
+
     fun loadBackgroundWork(sessionId: String) {
         scope.launch {
             try {
-                val work = withContext(Dispatchers.IO) { apiFor(sessionId).getBackgroundWork(sessionId) }
-                chats.update(sessionId) {
-                    val settled = settleFinishedSubagents(it.subagents, work)
-                    if (it.backgroundWork == work && settled === it.subagents) {
-                        it
-                    } else {
-                        it.copy(backgroundWork = work, subagents = settled)
-                    }
-                }
+                applyBackgroundWork(sessionId, withContext(Dispatchers.IO) { apiFor(sessionId).getBackgroundWork(sessionId) })
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 android.util.Log.w("ChatRepository", "Background work load failed", e)
@@ -1425,6 +1434,76 @@ class ChatRepository(
         for ((sessionId, controller) in controllers.toMap()) {
             if (router.serverIdFor(sessionId) == serverId) controller.retryNow()
         }
+    }
+
+    /**
+     * Create chat [id] and start its first run in one request whose reply is
+     * also the run's stream, so the first token needs no second round trip.
+     * Returns the header and the rest of the stream for [followLaunch]; the
+     * stream is null when the server answered with JSON (it predates
+     * streaming), and the whole result is null when it predates with-prompt.
+     */
+    suspend fun launchPromptStreamed(
+        serverId: String,
+        id: String,
+        api: ConsoleApi,
+        payload: com.console.mobile.data.model.CreateSessionDto,
+        prompt: RunPromptDto,
+    ): Pair<console.v1.SessionHeader, ReceiveChannel<StreamOutcome>?>? {
+        router.noteOwner(id, serverId)
+        val body = api.promptLaunchBody(id, payload, prompt)
+        val outcomes = Channel<StreamOutcome>(Channel.UNLIMITED)
+        val job =
+            scope.launch(Dispatchers.IO) {
+                try {
+                    streamClient.launch(router.baseUrl(id), body, router.authToken(id)).collect { outcomes.send(it) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                } finally {
+                    outcomes.close()
+                }
+            }
+        outcomes.invokeOnClose { if (it != null) job.cancel() }
+        try {
+            while (true) {
+                when (val outcome = outcomes.receiveCatching().getOrNull() ?: break) {
+                    is StreamOutcome.Opened -> {}
+
+                    is StreamOutcome.Session -> {
+                        return api.decodeSessionHeader(outcome.headerJson) to outcomes
+                    }
+
+                    is StreamOutcome.Reply -> {
+                        outcomes.cancel()
+                        return api.decodeLaunchReply(outcome.code, outcome.body)?.let { it to null }
+                    }
+
+                    else -> break
+                }
+            }
+        } catch (e: Exception) {
+            outcomes.cancel()
+            throw e
+        }
+        outcomes.cancel()
+        // Lost before the header arrived. Sent again under the same id it
+        // cannot start a second chat, and the plain launch knows how to retry.
+        return withContext(Dispatchers.IO) { api.launchPromptSession(id, payload, prompt) }?.let { it to null }
+    }
+
+    /** Follow a launched chat's run on the stream its launch request opened. */
+    fun followLaunch(
+        sessionId: String,
+        rest: ReceiveChannel<StreamOutcome>,
+    ) {
+        if (chats.get(sessionId).running || controllers[sessionId]?.isActive == true) {
+            rest.cancel()
+            return
+        }
+        chats.update(sessionId) { it.copy(running = true) }
+        sessions.setStatus(sessionId, SessionStatus.Working)
+        getOrCreate(sessionId, "{}").adopt(rest, streamClient)
     }
 
     /**

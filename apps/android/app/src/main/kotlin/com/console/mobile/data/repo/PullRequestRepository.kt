@@ -234,6 +234,15 @@ class PullRequestRepository(
                 }
             }
 
+    /** A session's PRs fetched elsewhere, like the batch after a run ends. */
+    fun setSessionPullRequests(
+        serverId: String,
+        sessionId: String,
+        response: SessionPullRequestsResponse,
+    ) {
+        _sessionPullRequests.value = _sessionPullRequests.value + (SessionKey(serverId, sessionId) to response.pull_requests)
+    }
+
     /** Unlink a session's PR; the server leaves a tombstone so branch discovery cannot re-add it. */
     suspend fun unlinkPullRequest(
         serverId: String,

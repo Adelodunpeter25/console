@@ -64,6 +64,23 @@ class ChatStreamClient(
             authToken = authToken,
         )
 
+    /**
+     * POST /api/sessions/with-prompt?stream=1: a "session" frame with the new
+     * chat's header, then its run. An older server answers with JSON instead,
+     * which arrives as [StreamOutcome.Reply].
+     */
+    fun launch(
+        baseUrl: String,
+        bodyJson: String,
+        authToken: String? = null,
+    ): Flow<StreamOutcome> =
+        stream(
+            url = "${baseUrl.trimEnd('/')}/api/sessions/with-prompt?stream=1",
+            method = Method.Post(bodyJson),
+            authToken = authToken,
+            jsonAsReply = true,
+        )
+
     fun attach(
         baseUrl: String,
         sessionId: String,
@@ -179,6 +196,7 @@ class ChatStreamClient(
         url: String,
         method: Method,
         authToken: String?,
+        jsonAsReply: Boolean = false,
     ): Flow<StreamOutcome> =
         callbackFlow {
             val builder =
@@ -216,6 +234,18 @@ class ChatStreamClient(
                                 call: Call,
                                 response: Response,
                             ) {
+                                if (jsonAsReply && response.header("Content-Type")?.startsWith("text/event-stream") != true) {
+                                    val body =
+                                        try {
+                                            response.body?.string().orEmpty()
+                                        } catch (_: Exception) {
+                                            ""
+                                        }
+                                    response.close()
+                                    trySend(StreamOutcome.Reply(response.code, body))
+                                    close()
+                                    return
+                                }
                                 if (!response.isSuccessful) {
                                     val body =
                                         try {
@@ -249,6 +279,7 @@ class ChatStreamClient(
                                     var aborted = false
                                     var lastId: Long? = null
                                     var data = StringBuilder()
+                                    var eventName: String? = null
                                     val step = StepText()
                                     while (reader.readLine().also { line = it } != null) {
                                         if (call.isCanceled()) {
@@ -262,7 +293,13 @@ class ChatStreamClient(
                                             current.isEmpty() -> {
                                                 val raw = data.toString()
                                                 data = StringBuilder()
+                                                val name = eventName
+                                                eventName = null
                                                 if (raw.isEmpty()) continue
+                                                if (name == "session") {
+                                                    trySend(StreamOutcome.Session(raw))
+                                                    continue
+                                                }
                                                 try {
                                                     val event = step.restore(json.decodeFromString<AgentSessionEvent>(raw))
                                                     // Fall back to seq from inline id when the event has none.
@@ -274,7 +311,8 @@ class ChatStreamClient(
 
                                             current.startsWith(":") -> {} // heartbeat comment
 
-                                            current.startsWith("event:") -> {} // type is inside data JSON
+                                            // The type is inside the data JSON; only a launch's "session" frame is not an event.
+                                            current.startsWith("event:") -> eventName = current.substring(6).trim()
 
                                             current.startsWith("id:") -> {
                                                 lastId = current.substring(3).trim().toLongOrNull()
@@ -319,5 +357,16 @@ sealed interface StreamOutcome {
 
     data class End(
         val end: StreamEnd,
+    ) : StreamOutcome
+
+    /** A launch's new chat header, sent before its run's frames. */
+    data class Session(
+        val headerJson: String,
+    ) : StreamOutcome
+
+    /** A launch answered with JSON: an error, or an older server that does not stream. */
+    data class Reply(
+        val code: Int,
+        val body: String,
     ) : StreamOutcome
 }

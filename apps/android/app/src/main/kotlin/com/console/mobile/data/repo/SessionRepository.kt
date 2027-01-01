@@ -194,8 +194,17 @@ class SessionRepository(
                     awaitTokens?.invoke()
                     val (serverSessions, serverProjects) =
                         withContext(Dispatchers.IO) {
-                            // In parallel: the list paints when the slower of the
-                            // two answers, not when both have run one after another.
+                            // One round trip; an older server answers both in parallel
+                            // so the list paints when the slower of the two answers.
+                            val batched =
+                                connection.api.getSessionsAndProjects(
+                                    onRawSessions = { savedCopies?.saveSessionList(serverId, it) },
+                                    onRawProjects = { savedCopies?.saveProjects(serverId, it) },
+                                )
+                            if (batched != null) {
+                                eventBusCursors?.note(serverId, batched.first.seq)
+                                return@withContext batched.first.sessions to batched.second
+                            }
                             coroutineScope {
                                 val sessionsDeferred =
                                     async { connection.api.getSessionsWithCursor(onRaw = { savedCopies?.saveSessionList(serverId, it) }) }
@@ -442,29 +451,11 @@ class SessionRepository(
      * afterwards — [watchLaunch] attaches to the run when it starts.
      */
     suspend fun commitNewChat(draftId: String): CommitResult {
-        var view = sessions.getView(draftId)
+        val view = sessions.getView(draftId)
         // The server this chat was created on is fixed from here on: it is the
         // draft's own pick, never whichever server happens to be first.
         val serverId = view.serverId ?: router.serverForNewChat() ?: error("No server is saved")
         val api = router.apiForServer(serverId) ?: error("That server is no longer saved.")
-        // A worktree base picked before a server switch may name a branch the
-        // chosen project does not have. A loaded branch list that lacks it falls
-        // back to the server's default base; an unreachable server keeps the pick.
-        if (view.worktreePending && view.worktreeBase != null && view.sessionCwd != null) {
-            val base = view.worktreeBase
-            val cwd = view.sessionCwd
-            val branches =
-                try {
-                    withContext(Dispatchers.IO) { api.listBranches(cwd) }
-                } catch (_: Exception) {
-                    null
-                }
-            val names = branches?.branches?.map { it.name }.orEmpty()
-            if (names.isNotEmpty() && base !in names) {
-                view = view.copy(worktreeBase = null)
-                sessions.setView(draftId, view)
-            }
-        }
         // Generic staged files upload to the REAL session, which does not
         // exist until creation below — so an instant launch (which runs the
         // prompt server-side at creation) cannot carry them yet. Force the
@@ -487,13 +478,16 @@ class SessionRepository(
                     attachments = draftNow.attachments,
                     contextFiles = chatRepo.mentionPathsFor(prompt),
                 )
+            var runStream: kotlinx.coroutines.channels.ReceiveChannel<com.console.mobile.data.stream.StreamOutcome>? = null
             val created =
-                withContext(Dispatchers.IO) {
-                    if (firstPrompt != null) {
-                        api.launchPromptSession(
+                if (firstPrompt != null) {
+                    chatRepo
+                        .launchPromptStreamed(
+                            serverId,
                             java.util.UUID
                                 .randomUUID()
                                 .toString(),
+                            api,
                             CreateSessionDto(
                                 clearProject = view.projectCleared,
                                 cwd = view.sessionCwd,
@@ -504,36 +498,42 @@ class SessionRepository(
                                 thinkingLevel = view.thinkingLevel,
                             ),
                             firstPrompt,
-                        )
-                    } else if (view.boxPending) {
-                        api.launchBoxSession(
-                            com.console.mobile.data.model.LaunchBoxDto(
-                                cwd = view.sessionCwd,
-                                projectId = view.projectId,
-                                title = null,
-                                modelId = view.sessionModelId,
-                                provider = view.sessionProvider,
-                                approvalMode = view.approvalMode,
-                                thinkingLevel = view.thinkingLevel,
-                                prompt = launchPrompt,
-                            ),
-                        )
-                    } else {
-                        api.launchWorktreeSession(
-                            com.console.mobile.data.model.LaunchWorktreeDto(
-                                cwd = view.sessionCwd,
-                                projectId = view.projectId,
-                                title = null,
-                                modelId = view.sessionModelId,
-                                provider = view.sessionProvider,
-                                approvalMode = view.approvalMode,
-                                thinkingLevel = view.thinkingLevel,
-                                worktree =
-                                    com.console.mobile.data.model
-                                        .CreateWorktreeDto(baseBranch = view.worktreeBase),
-                                prompt = launchPrompt,
-                            ),
-                        )
+                        )?.let { (header, stream) ->
+                            runStream = stream
+                            header
+                        }
+                } else {
+                    withContext(Dispatchers.IO) {
+                        if (view.boxPending) {
+                            api.launchBoxSession(
+                                com.console.mobile.data.model.LaunchBoxDto(
+                                    cwd = view.sessionCwd,
+                                    projectId = view.projectId,
+                                    title = null,
+                                    modelId = view.sessionModelId,
+                                    provider = view.sessionProvider,
+                                    approvalMode = view.approvalMode,
+                                    thinkingLevel = view.thinkingLevel,
+                                    prompt = launchPrompt,
+                                ),
+                            )
+                        } else {
+                            api.launchWorktreeSession(
+                                com.console.mobile.data.model.LaunchWorktreeDto(
+                                    cwd = view.sessionCwd,
+                                    projectId = view.projectId,
+                                    title = null,
+                                    modelId = view.sessionModelId,
+                                    provider = view.sessionProvider,
+                                    approvalMode = view.approvalMode,
+                                    thinkingLevel = view.thinkingLevel,
+                                    worktree =
+                                        com.console.mobile.data.model
+                                            .CreateWorktreeDto(baseBranch = view.worktreeBase),
+                                    prompt = launchPrompt,
+                                ),
+                            )
+                        }
                     }
                 }
             // Null: a server without the one-request endpoint. The two-step path below handles it.
@@ -593,7 +593,12 @@ class SessionRepository(
                     // the next new chat's composer.
                     chatRepo.clearFloatingDraft(consumedDraftId = draftId)
                 }
-                if (provisions) watchLaunch(created.id) else chatRepo.attachServerRun(created.id)
+                val stream = runStream
+                when {
+                    provisions -> watchLaunch(created.id)
+                    stream != null -> chatRepo.followLaunch(created.id, stream)
+                    else -> chatRepo.attachServerRun(created.id)
+                }
                 return CommitResult(created.id, serverLaunched = true, prompt = prompt)
             }
         }
@@ -1361,6 +1366,42 @@ class SessionRepository(
             } finally {
                 fileChangesInFlight.remove(sessionId)
                 if (fileChangesQueued.remove(sessionId)) loadSessionChanges(sessionId)
+            }
+        }
+    }
+
+    /**
+     * Refresh what a run that just ended on screen leaves behind: its file
+     * changes, background work and pull requests in one round trip, with the
+     * read mark sent alongside. An older server gets the individual calls.
+     */
+    suspend fun refreshAfterRun(sessionId: String) {
+        coroutineScope {
+            launch { markSessionRead(sessionId, force = true) }
+            val serverId = router.serverIdFor(sessionId)
+            val after =
+                try {
+                    withContext(Dispatchers.IO) { router.apiFor(sessionId).getRunAftermath(sessionId) }
+                } catch (e: Exception) {
+                    if (e is kotlinx.coroutines.CancellationException) throw e
+                    null
+                }
+            val changes = after?.changes
+            if (changes != null) {
+                sessions.setSessionChanges(sessionId, changes)
+                sessions.setChangeSummary(sessionId, fallbackSummary(changes))
+            } else {
+                loadSessionChanges(sessionId)
+            }
+            val work = after?.backgroundWork
+            if (work != null) chatRepo.applyBackgroundWork(sessionId, work) else chatRepo.loadBackgroundWork(sessionId)
+            if (serverId != null) {
+                val prs = after?.pullRequests
+                if (prs != null) {
+                    AppContainer.pullRequestRepository.setSessionPullRequests(serverId, sessionId, prs)
+                } else {
+                    launch { AppContainer.pullRequestRepository.sessionPullRequests(serverId, sessionId) }
+                }
             }
         }
     }

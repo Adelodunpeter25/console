@@ -27,6 +27,7 @@ import com.console.mobile.data.model.UpdateSessionDto
 import com.console.mobile.data.model.UploadResult
 import com.console.mobile.data.model.WebhookSubscription
 import com.console.mobile.data.model.toUi
+import com.squareup.moshi.JsonReader
 import com.squareup.moshi.Moshi
 import com.squareup.wire.WireJsonAdapterFactory
 import console.v1.AssistFileSearchResponse
@@ -207,22 +208,154 @@ class OkHttpConsoleApi(
 
     override fun decodeSessionList(raw: String): List<console.v1.SessionListItem> = decodeSessionListWithCursor(raw).sessions
 
+    // Read straight off the reply: the list is the biggest thing the app
+    // downloads, and parsing it to a tree first and then re-encoding every row
+    // for the row decoder tripled the work.
     private fun decodeSessionListWithCursor(raw: String): SessionListWithCursor {
-        val root =
-            try {
-                ConsoleJson.parseToJsonElement(raw) as? JsonObject
-            } catch (_: Exception) {
-                null
-            } ?: throw ApiException("Failed to list sessions")
-        val success = (root["success"] as? JsonPrimitive)?.booleanOrNull ?: true
-        if (!success) throw ApiException((root["error"] as? JsonPrimitive)?.contentOrNull ?: "Failed to list sessions")
-        val array = root["data"] as? JsonArray ?: throw ApiException("Failed to list sessions")
-        val items =
-            array.map { item ->
-                sessionListItemAdapter.fromJson(item.toString()) ?: throw ApiException("Failed to list sessions")
+        val fail = "Failed to list sessions"
+        try {
+            val reader = JsonReader.of(okio.Buffer().writeUtf8(raw))
+            var success = true
+            var error: String? = null
+            var items: List<console.v1.SessionListItem>? = null
+            var seq: Long? = null
+            reader.beginObject()
+            while (reader.hasNext()) {
+                val name = reader.nextName()
+                val token = reader.peek()
+                when {
+                    name == "success" && token == JsonReader.Token.BOOLEAN -> success = reader.nextBoolean()
+                    name == "error" && token == JsonReader.Token.STRING -> error = reader.nextString()
+                    name == "seq" && (token == JsonReader.Token.NUMBER || token == JsonReader.Token.STRING) -> seq = reader.nextString().toLongOrNull()
+                    name == "data" && token == JsonReader.Token.BEGIN_ARRAY -> items = readArray(reader, sessionListItemAdapter, fail)
+                    else -> reader.skipValue()
+                }
             }
-        val seq = (root["seq"] as? JsonPrimitive)?.contentOrNull?.toLongOrNull()
-        return SessionListWithCursor(items, seq)
+            if (!success) throw ApiException(error ?: fail)
+            return SessionListWithCursor(items ?: throw ApiException(fail), seq)
+        } catch (e: java.io.IOException) {
+            throw ApiException(fail)
+        } catch (e: com.squareup.moshi.JsonDataException) {
+            throw ApiException(fail)
+        }
+    }
+
+    private fun <T> readArray(
+        reader: JsonReader,
+        adapter: com.squareup.moshi.JsonAdapter<T>,
+        fail: String,
+    ): List<T> {
+        val out = ArrayList<T>()
+        reader.beginArray()
+        while (reader.hasNext()) out.add(adapter.fromJson(reader) ?: throw ApiException(fail))
+        reader.endArray()
+        return out
+    }
+
+    override suspend fun getSessionsAndProjects(
+        onRawSessions: (String) -> Unit,
+        onRawProjects: (String) -> Unit,
+    ): Pair<SessionListWithCursor, List<ProjectInfo>>? {
+        val (sessions, projects) = batch(listOf("/api/sessions", "/api/projects")) ?: return null
+        val sessionsBody = sessions.body?.takeIf { sessions.status in 200..299 } ?: throw replyError(sessions.status, sessions.body, "list sessions")
+        val projectsBody = projects.body?.takeIf { projects.status in 200..299 } ?: throw replyError(projects.status, projects.body, "list projects")
+        val list = decodeSessionListWithCursor(sessionsBody)
+        val projectList = decodeProjects(projectsBody)
+        onRawSessions(sessionsBody)
+        onRawProjects(projectsBody)
+        return list to projectList
+    }
+
+    override suspend fun getRunAftermath(sessionId: String): RunAftermath? {
+        val id = enc(sessionId)
+        val replies =
+            batch(
+                listOf(
+                    "/api/sessions/$id/changes?includeDiff=false",
+                    "/api/sessions/$id/background-work",
+                    "/api/sessions/$id/pull-requests",
+                ),
+            ) ?: return null
+        fun <T> part(
+            index: Int,
+            decode: (String) -> T,
+        ): T? = replies[index].body?.takeIf { replies[index].status in 200..299 }?.let { runCatching { decode(it) }.getOrNull() }
+        return RunAftermath(
+            changes = part(0) { decodeChanges(it) },
+            backgroundWork = part(1) { http.unwrap(it, ListSerializer(BackgroundWork.serializer()), "get background work") },
+            pullRequests = part(2) { http.unwrapOrRawAdapter(it, sessionPrsAdapter, "load session pull requests") },
+        )
+    }
+
+    /** The server answered 404 to a batch once; its connection is rebuilt if its address changes. */
+    @Volatile private var batchMissing = false
+
+    private class BatchReply(
+        val status: Int,
+        /** The inner reply as sent; null when it was not JSON. */
+        val body: String?,
+    )
+
+    /** POST /api/batch: GETs answered in one round trip, in order. Null when the server predates it. */
+    private suspend fun batch(paths: List<String>): List<BatchReply>? {
+        if (batchMissing) return null
+        val body =
+            buildJsonObject {
+                put("requests", kotlinx.serialization.json.JsonArray(paths.map { buildJsonObject { put("path", it) } }))
+            }.toString()
+        val raw =
+            try {
+                http.postLarge("/api/batch", body)
+            } catch (e: ApiException) {
+                if (e.code == "404" || e.code == "405") {
+                    batchMissing = true
+                    return null
+                }
+                throw e
+            }
+        val fail = "Failed to load"
+        val replies = ArrayList<BatchReply>()
+        try {
+            val reader = JsonReader.of(okio.Buffer().writeUtf8(raw))
+            reader.beginObject()
+            while (reader.hasNext()) {
+                if (reader.nextName() != "data" || reader.peek() != JsonReader.Token.BEGIN_OBJECT) {
+                    reader.skipValue()
+                    continue
+                }
+                reader.beginObject()
+                while (reader.hasNext()) {
+                    if (reader.nextName() != "responses" || reader.peek() != JsonReader.Token.BEGIN_ARRAY) {
+                        reader.skipValue()
+                        continue
+                    }
+                    reader.beginArray()
+                    while (reader.hasNext()) {
+                        var status = 0
+                        var reply: String? = null
+                        reader.beginObject()
+                        while (reader.hasNext()) {
+                            when (reader.nextName()) {
+                                "status" -> status = reader.nextInt()
+                                // Kept as sent: the list is saved on the phone byte for byte.
+                                "body" -> reply = if (reader.peek() == JsonReader.Token.NULL) reader.nextNull() else reader.nextSource().use { it.readUtf8() }
+                                else -> reader.skipValue()
+                            }
+                        }
+                        reader.endObject()
+                        replies.add(BatchReply(status, reply))
+                    }
+                    reader.endArray()
+                }
+                reader.endObject()
+            }
+        } catch (e: java.io.IOException) {
+            throw ApiException(fail)
+        } catch (e: com.squareup.moshi.JsonDataException) {
+            throw ApiException(fail)
+        }
+        if (replies.size != paths.size) throw ApiException(fail)
+        return replies
     }
 
     override suspend fun getSessionHeader(id: String): SessionHeader {
@@ -323,6 +456,8 @@ class OkHttpConsoleApi(
             nextCursor = obj["nextCursor"]?.jsonPrimitive?.longOrNull,
         )
     }
+
+    override suspend fun prefetch(paths: List<String>): Boolean = http.batch(paths)
 
     override suspend fun getServerFeatures(): Set<String> {
         val root = ConsoleJson.parseToJsonElement(http.get("/api/version")) as? JsonObject ?: return emptySet()
@@ -634,24 +769,12 @@ class OkHttpConsoleApi(
         payload: CreateSessionDto,
         prompt: com.console.mobile.data.model.RunPromptDto,
     ): SessionHeader? {
-        val body =
-            kotlinx.serialization.json.JsonObject(
-                createBody(payload) +
-                    mapOf(
-                        "id" to kotlinx.serialization.json.JsonPrimitive(id),
-                        "prompt" to
-                            ConsoleJson.encodeToJsonElement(
-                                com.console.mobile.data.model.RunPromptDto
-                                    .serializer(),
-                                prompt.copy(clientMessageId = id),
-                            ),
-                    ),
-            )
+        val body = promptLaunchBody(id, payload, prompt)
         var attempt = 0
         while (true) {
             val raw =
                 try {
-                    http.postLarge("/api/sessions/with-prompt", body.toString())
+                    http.postLarge("/api/sessions/with-prompt", body)
                 } catch (e: ApiException) {
                     if (e.code == "404" || e.code == "405") return null
                     throw e
@@ -674,6 +797,46 @@ class OkHttpConsoleApi(
             return sessionAdapter.fromJson(element.toString())
                 ?: throw ApiException("Failed to start chat")
         }
+    }
+
+    override fun promptLaunchBody(
+        id: String,
+        payload: CreateSessionDto,
+        prompt: com.console.mobile.data.model.RunPromptDto,
+    ): String =
+        kotlinx.serialization.json
+            .JsonObject(
+                createBody(payload) +
+                    mapOf(
+                        "id" to kotlinx.serialization.json.JsonPrimitive(id),
+                        "prompt" to
+                            ConsoleJson.encodeToJsonElement(
+                                com.console.mobile.data.model.RunPromptDto
+                                    .serializer(),
+                                prompt.copy(clientMessageId = id),
+                            ),
+                    ),
+            ).toString()
+
+    override fun decodeSessionHeader(json: String): SessionHeader = sessionAdapter.fromJson(json) ?: throw ApiException("Failed to start chat")
+
+    override fun decodeLaunchReply(
+        code: Int,
+        body: String,
+    ): SessionHeader? {
+        if (code == 404 || code == 405) return null
+        if (code !in 200..299) throw replyError(code, body, "start chat")
+        val element = http.unwrap(body, JsonElement.serializer(), "start chat")
+        return decodeSessionHeader(element.toString())
+    }
+
+    private fun replyError(
+        code: Int,
+        body: String?,
+        action: String,
+    ): ApiException {
+        val message = body?.let { runCatching { (ConsoleJson.parseToJsonElement(it) as? JsonObject)?.get("error")?.jsonPrimitive?.contentOrNull }.getOrNull() }
+        return ApiException(message ?: "Failed to $action", code = code.toString())
     }
 
     override suspend fun launchWorktreeSession(payload: com.console.mobile.data.model.LaunchWorktreeDto): SessionHeader {
@@ -855,7 +1018,10 @@ class OkHttpConsoleApi(
 
     override suspend fun getChanges(id: String): List<SessionFileChange> {
         // Rows come without diff text; the diff sheet fetches it on demand.
-        val raw = http.get("/api/sessions/${enc(id)}/changes", mapOf("includeDiff" to "false"))
+        return decodeChanges(http.get("/api/sessions/${enc(id)}/changes", mapOf("includeDiff" to "false")))
+    }
+
+    private fun decodeChanges(raw: String): List<SessionFileChange> {
         val element = http.unwrap(raw, JsonElement.serializer(), "get session changes")
         val array = element as? JsonArray ?: throw ApiException("Failed to get session changes")
         return array.map { item ->
@@ -1014,12 +1180,31 @@ class OkHttpConsoleApi(
     }
 
     override fun decodeProjects(raw: String): List<ProjectInfo> {
-        // Envelope-or-raw stays kotlinx; only the payload items are Wire types.
-        val element = http.unwrapOrRaw(raw, JsonElement.serializer(), "list projects")
-        val array = element as? JsonArray ?: throw ApiException("Failed to list projects")
-        return array.map { item ->
-            projectAdapter.fromJson(item.toString())
-                ?: throw ApiException("Failed to list projects")
+        val fail = "Failed to list projects"
+        try {
+            val reader = JsonReader.of(okio.Buffer().writeUtf8(raw))
+            // Envelope or a bare array (older servers).
+            if (reader.peek() == JsonReader.Token.BEGIN_ARRAY) return readArray(reader, projectAdapter, fail)
+            var success = true
+            var error: String? = null
+            var items: List<ProjectInfo>? = null
+            reader.beginObject()
+            while (reader.hasNext()) {
+                val name = reader.nextName()
+                val token = reader.peek()
+                when {
+                    name == "success" && token == JsonReader.Token.BOOLEAN -> success = reader.nextBoolean()
+                    name == "error" && token == JsonReader.Token.STRING -> error = reader.nextString()
+                    name == "data" && token == JsonReader.Token.BEGIN_ARRAY -> items = readArray(reader, projectAdapter, fail)
+                    else -> reader.skipValue()
+                }
+            }
+            if (!success) throw ApiException(error ?: fail)
+            return items ?: throw ApiException(fail)
+        } catch (e: java.io.IOException) {
+            throw ApiException(fail)
+        } catch (e: com.squareup.moshi.JsonDataException) {
+            throw ApiException(fail)
         }
     }
 

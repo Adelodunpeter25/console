@@ -97,7 +97,20 @@ data class ExperimentalFeature(
     val enabled: Boolean,
 )
 
+/** A part that failed in the batch is null; the caller fetches it on its own. */
+data class RunAftermath(
+    val changes: List<SessionFileChange>?,
+    val backgroundWork: List<BackgroundWork>?,
+    val pullRequests: console.v1.SessionPullRequestsResponse?,
+)
+
 interface ConsoleApi {
+    /**
+     * Fetch these GET paths in one round trip; the matching calls made while
+     * it runs take their reply from it. False on a server without batching.
+     */
+    suspend fun prefetch(paths: List<String>): Boolean = false
+
     suspend fun getSessions(
         cwd: String? = null,
         projectId: String? = null,
@@ -116,6 +129,18 @@ interface ConsoleApi {
 
     /** Rebuild a list saved from [getSessionsWithCursor]. */
     fun decodeSessionList(raw: String): List<console.v1.SessionListItem>
+
+    /**
+     * Home's chats and projects in one POST /api/batch. Null when the server
+     * predates batching; the caller then asks for each on its own.
+     */
+    suspend fun getSessionsAndProjects(
+        onRawSessions: (String) -> Unit = {},
+        onRawProjects: (String) -> Unit = {},
+    ): Pair<com.console.mobile.data.api.SessionListWithCursor, List<ProjectInfo>>?
+
+    /** What a finished run leaves to refresh, in one POST /api/batch. Null when the server predates batching. */
+    suspend fun getRunAftermath(sessionId: String): RunAftermath?
 
     suspend fun getSessionHeader(id: String): SessionHeader
 
@@ -238,6 +263,22 @@ interface ConsoleApi {
         id: String,
         payload: CreateSessionDto,
         prompt: com.console.mobile.data.model.RunPromptDto,
+    ): SessionHeader?
+
+    /** The body [launchPromptSession] sends, for the streamed launch. */
+    fun promptLaunchBody(
+        id: String,
+        payload: CreateSessionDto,
+        prompt: com.console.mobile.data.model.RunPromptDto,
+    ): String
+
+    /** A streamed launch's "session" frame. */
+    fun decodeSessionHeader(json: String): SessionHeader
+
+    /** A streamed launch answered with JSON. Null when the server predates the endpoint; an error reply throws. */
+    fun decodeLaunchReply(
+        code: Int,
+        body: String,
     ): SessionHeader?
 
     /**
