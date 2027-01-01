@@ -18,6 +18,9 @@ class AccountSync(
     private val environments: EnvironmentsRepository,
     private val state: EnvironmentsStateHolder,
     private val onSynced: () -> Unit = {},
+    private val prefs: android.content.SharedPreferences? = null,
+    /** Whether the saved connection with this id is answering right now. */
+    private val isOnline: suspend (String) -> Boolean = { false },
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -39,8 +42,20 @@ class AccountSync(
         }
         // Checked after the list is saved so a slow server never holds up sign-in.
         for (s in servers) scope.launch { useReachableAddress(s) }
+        prefs?.edit()?.putLong(KEY_SYNCED_AT, System.currentTimeMillis())?.apply()
         onSynced()
         return servers.size
+    }
+
+    /**
+     * Whether a launch has to fetch the full server list: a server the phone
+     * has no connection for yet, or names not refreshed in a while.
+     */
+    fun needsFullSync(): Boolean {
+        val syncedAt = prefs?.getLong(KEY_SYNCED_AT, 0L) ?: 0L
+        if (System.currentTimeMillis() - syncedAt !in 0..FULL_SYNC_EVERY_MS) return true
+        val saved = state.state.value.environments.map { it.url.trimEnd('/').lowercase() }
+        return accounts.startupServers.value.any { s -> s.addresses.none { it.trimEnd('/').lowercase() in saved } }
     }
 
     /** Renames a server for every device on the account. */
@@ -79,9 +94,16 @@ class AccountSync(
     /** Points the saved connection at the address that answers, keeping the current one while it does. */
     private suspend fun useReachableAddress(s: AccountServer) {
         val saved = savedFor(s) ?: return
+        // One address leaves nothing to choose, and one that answers is kept anyway.
+        if (s.addresses.size < 2 || isOnline(saved.id)) return
         val current = saved.url.trimEnd('/')
         val ordered = listOf(current) + s.addresses.filter { it.trimEnd('/') != current }
         val address = accounts.reachableAddress(ordered) ?: return
         if (address.trimEnd('/') != current) environments.updateEnvironment(saved.id, url = address, sameServer = true)
+    }
+
+    private companion object {
+        const val KEY_SYNCED_AT = "account_synced_at"
+        const val FULL_SYNC_EVERY_MS = 6 * 60 * 60 * 1000L
     }
 }
