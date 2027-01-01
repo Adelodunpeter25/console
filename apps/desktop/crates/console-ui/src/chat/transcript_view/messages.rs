@@ -154,10 +154,8 @@ impl TranscriptView {
         if id.is_empty() {
             return false;
         }
-        let Some(AgentMessage::User { id: slot, .. }) = self
-            .turns
-            .last_mut()
-            .and_then(|turn| turn.user.as_mut())
+        let Some(AgentMessage::User { id: slot, .. }) =
+            self.turns.last_mut().and_then(|turn| turn.user.as_mut())
         else {
             return false;
         };
@@ -223,6 +221,21 @@ impl TranscriptView {
     pub(super) fn bump_last_content_revision(&mut self) {
         if let Some(revision) = self.content_revisions.last_mut() {
             *revision = revision.wrapping_add(1);
+        }
+    }
+
+    /// `set_turns` with markdown already parsed by [`PreparsedTurns::parse`]
+    /// over the same turns.
+    pub fn set_turns_preparsed(
+        &mut self,
+        turns: Vec<Turn>,
+        preparsed: PreparsedTurns,
+        cx: &mut Context<Self>,
+    ) {
+        self.set_turns(turns, cx);
+        let mut cache = self.markdown_cache.borrow_mut();
+        for (key, parsed) in preparsed.0 {
+            cache.insert(key, Rc::new(RefCell::new(MarkdownView::from(parsed))));
         }
     }
 

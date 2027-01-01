@@ -33,7 +33,7 @@ pub struct StartupState {
 
 /// Read the state the app starts from.
 pub fn load_startup() -> StartupState {
-    let document = store::read_document();
+    let document = store::current_document();
     StartupState {
         window: document.window,
         layout: document.layout.unwrap_or_default(),

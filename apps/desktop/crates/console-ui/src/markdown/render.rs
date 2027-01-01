@@ -607,6 +607,26 @@ impl Default for MarkdownView {
     }
 }
 
+/// Markdown parsed away from the UI thread. `MarkdownView` holds `Rc`s and
+/// cannot cross threads; this can, and becomes one without reparsing.
+pub struct ParsedMarkdown(IncrementalParser);
+
+impl ParsedMarkdown {
+    pub fn new(text: &str) -> Self {
+        let mut parser = IncrementalParser::new();
+        parser.set_text(text);
+        Self(parser)
+    }
+}
+
+impl From<ParsedMarkdown> for MarkdownView {
+    fn from(parsed: ParsedMarkdown) -> Self {
+        let mut view = Self::new();
+        view.parser = parsed.0;
+        view
+    }
+}
+
 impl MarkdownView {
     pub fn new() -> Self {
         Self {

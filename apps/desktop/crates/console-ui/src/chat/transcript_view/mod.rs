@@ -41,6 +41,35 @@ type LoadOmittedBodiesHandler =
 
 type MarkdownViewCache = Rc<RefCell<HashMap<(usize, usize), Rc<RefCell<MarkdownView>>>>>;
 
+/// Assistant markdown for a page of turns, parsed off the UI thread and keyed
+/// like `MarkdownViewCache`, so the first frame after a load does not parse.
+pub struct PreparsedTurns(Vec<((usize, usize), crate::markdown::render::ParsedMarkdown)>);
+
+impl PreparsedTurns {
+    pub fn parse(turns: &[Turn]) -> Self {
+        let mut parsed = Vec::new();
+        for (turn_index, turn) in turns.iter().enumerate() {
+            for (response_index, response) in turn.responses.iter().enumerate() {
+                let AgentMessage::Assistant { content, .. } = response else {
+                    continue;
+                };
+                let parts = crate::chat::message_bubble::coalesce_parts(content);
+                for (part_index, part) in parts.iter().enumerate() {
+                    if let AssistantContentPart::Text { text, .. }
+                    | AssistantContentPart::Thinking { text } = part
+                    {
+                        parsed.push((
+                            (turn_index, response_index * 1024 + part_index),
+                            crate::markdown::render::ParsedMarkdown::new(text),
+                        ));
+                    }
+                }
+            }
+        }
+        Self(parsed)
+    }
+}
+
 /// Most chat rows are short, while long Markdown rows are corrected after
 /// their first measurement. A realistic estimate reduces initial scroll
 /// correction versus the old one-thousand-pixel default.

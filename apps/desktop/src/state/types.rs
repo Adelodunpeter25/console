@@ -167,6 +167,9 @@ pub struct ConsoleDesktopApp {
     pub(crate) workspaces_dirty: std::cell::Cell<bool>,
     pub(crate) last_workspaces_persist: std::cell::Cell<Option<std::time::Instant>>,
     pub(crate) persisted_workspaces_bytes: std::cell::RefCell<Option<Vec<u8>>>,
+    pub(crate) sidebar_memo: std::cell::RefCell<
+        Option<(super::environments::SidebarKey, super::environments::MergedSidebarData)>,
+    >,
     /// The tab tree changed since the chat's layout last went to its server.
     /// Set by `persist_workspaces`, flushed from the render loop.
     pub(crate) session_layout_dirty: std::cell::Cell<bool>,

@@ -901,13 +901,42 @@ impl ConsoleDesktopApp {
         }
     }
 
-    pub fn merged_sidebar_data(
-        &self,
-    ) -> (
-        std::rc::Rc<[console_core::SessionListItem]>,
-        std::rc::Rc<[console_core::ProjectInfo]>,
-        std::collections::HashMap<String, console_ui::layout::sidebar::SessionRowMeta>,
-    ) {
+    /// [`Self::build_merged_sidebar_data`], reused while no list, server or
+    /// filter has changed. It runs every frame, and rebuilding copies and
+    /// cross-matches every chat and project.
+    pub fn merged_sidebar_data(&self) -> MergedSidebarData {
+        let key = SidebarKey {
+            servers: self
+                .environments
+                .iter()
+                .map(|env| {
+                    (
+                        env.id.clone(),
+                        env.name.clone(),
+                        self.sessions_by_env.get(&env.id).cloned(),
+                        self.projects_by_env.get(&env.id).cloned(),
+                    )
+                })
+                .collect(),
+            env_filter: self.sidebar_env_filter.clone(),
+            project_filter: {
+                let mut picks: Vec<String> = self.sidebar_project_filter.iter().cloned().collect();
+                picks.sort();
+                picks
+            },
+        };
+        let mut memo = self.sidebar_memo.borrow_mut();
+        if let Some((cached_key, data)) = memo.as_ref()
+            && *cached_key == key
+        {
+            return data.clone();
+        }
+        let data = self.build_merged_sidebar_data();
+        *memo = Some((key, data.clone()));
+        data
+    }
+
+    fn build_merged_sidebar_data(&self) -> MergedSidebarData {
         use console_core::ProjectInfoExt;
         let mut merged = self.merged_lists();
         if !self.sidebar_project_filter.is_empty() {
@@ -943,5 +972,47 @@ impl ConsoleDesktopApp {
             std::rc::Rc::from(merged.projects),
             meta,
         )
+    }
+}
+
+pub type MergedSidebarData = (
+    std::rc::Rc<[console_core::SessionListItem]>,
+    std::rc::Rc<[console_core::ProjectInfo]>,
+    std::collections::HashMap<String, console_ui::layout::sidebar::SessionRowMeta>,
+);
+
+type ServerListsKey = (
+    String,
+    String,
+    Option<std::rc::Rc<[console_core::SessionListItem]>>,
+    Option<std::rc::Rc<[console_core::ProjectInfo]>>,
+);
+
+/// What the merged sidebar lists are built from. Lists are compared by
+/// allocation. Holding them here also keeps `rc_slice_update` from editing a
+/// list in place, so every edit shows up as a new allocation.
+pub struct SidebarKey {
+    servers: Vec<ServerListsKey>,
+    env_filter: Option<String>,
+    project_filter: Vec<String>,
+}
+
+impl PartialEq for SidebarKey {
+    fn eq(&self, other: &Self) -> bool {
+        fn same<T>(a: &Option<std::rc::Rc<[T]>>, b: &Option<std::rc::Rc<[T]>>) -> bool {
+            match (a, b) {
+                (Some(a), Some(b)) => std::rc::Rc::ptr_eq(a, b),
+                (None, None) => true,
+                _ => false,
+            }
+        }
+        self.env_filter == other.env_filter
+            && self.project_filter == other.project_filter
+            && self.servers.len() == other.servers.len()
+            && self
+                .servers
+                .iter()
+                .zip(&other.servers)
+                .all(|(a, b)| a.0 == b.0 && a.1 == b.1 && same(&a.2, &b.2) && same(&a.3, &b.3))
     }
 }

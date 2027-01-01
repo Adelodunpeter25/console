@@ -183,6 +183,8 @@ pub struct PullRequestsView {
     pub(super) on_open_session:
         Option<std::rc::Rc<dyn Fn(String, &mut Window, &mut gpui::App) + 'static>>,
     pub(super) detail_only: bool,
+    /// Bumped per detail parse, so a slower parse never overwrites a newer one.
+    pub(super) detail_parse_generation: u64,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -234,6 +236,7 @@ impl PullRequestsView {
             selection: TranscriptSelection::default(),
             on_open_session: None,
             detail_only: false,
+            detail_parse_generation: 0,
             _subscriptions: subscriptions,
         };
         view.watch_scroll(cx);

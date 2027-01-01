@@ -357,6 +357,7 @@ impl ConsoleDesktopApp {
             this.flush_drafts_for_shutdown();
             this.snapshot_visible_pane_scrolls(cx);
             this.persist_transcript_scroll();
+            crate::persistence::store::flush();
             async move {}
         });
 
@@ -647,6 +648,7 @@ impl ConsoleDesktopApp {
             workspaces_dirty: std::cell::Cell::new(false),
             last_workspaces_persist: std::cell::Cell::new(None),
             persisted_workspaces_bytes: std::cell::RefCell::new(None),
+            sidebar_memo: std::cell::RefCell::new(None),
             session_layout_dirty: std::cell::Cell::new(false),
             last_session_layout_push: std::cell::Cell::new(None),
             session_layout_timer_pending: std::cell::Cell::new(false),

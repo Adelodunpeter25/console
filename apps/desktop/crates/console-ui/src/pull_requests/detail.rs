@@ -15,8 +15,8 @@ use super::view::{
     DetailState, DetailTab, FileDiff, FilesState, Load, PrKey, PullRequestsView, TimelineEntry,
 };
 use crate::markdown::render::{
-    self as markdown_render, Ctx, MONO_FAMILY, MarkdownView, Metrics, Palette, TranscriptSelection,
-    markdown,
+    self as markdown_render, Ctx, MONO_FAMILY, MarkdownView, Metrics, Palette, ParsedMarkdown,
+    TranscriptSelection, markdown,
 };
 use crate::primitives::menu::{MenuAlign, MenuItem, dropdown_menu};
 use crate::primitives::{IconName, app_icon};
@@ -33,7 +33,7 @@ impl PullRequestsView {
     pub(super) fn open_detail(&mut self, key: PrKey, cx: &mut Context<Self>) {
         self.selection.clear();
         let server_key = self.server_id.clone().unwrap_or_default();
-        let mut state = DetailState {
+        let state = DetailState {
             key: key.clone(),
             detail: Load::Loading,
             files: FilesState::new(),
@@ -50,12 +50,11 @@ impl PullRequestsView {
         };
         // A pull request seen before shows what it had at once; the fetch below
         // refreshes it. Only one never opened starts from the skeleton.
-        if let Some(cached) = self.cache.details.get(&(server_key, key)) {
-            state.body_md = parsed(&cached.body);
-            state.timeline = timeline_entries(cached);
-            state.detail = Load::Ready(cached.clone());
-        }
+        let cached = self.cache.details.get(&(server_key, key.clone())).cloned();
         self.detail = Some(state);
+        if let Some(cached) = cached {
+            self.show_detail(key, cached, cx);
+        }
         self.fetch_detail(cx);
         cx.notify();
     }
@@ -89,19 +88,56 @@ impl PullRequestsView {
                     }
                     Err(_) => {}
                 }
-                if let Some(state) = this.detail.as_mut().filter(|s| s.key == key) {
-                    match detail {
-                        Ok(d) => {
-                            state.body_md = parsed(&d.body);
-                            state.timeline = timeline_entries(&d);
-                            state.detail = Load::Ready(d);
+                match detail {
+                    Ok(d) => this.show_detail(key, d, cx),
+                    Err(e) => {
+                        if let Some(state) = this.detail.as_mut().filter(|s| s.key == key) {
+                            // A failed refresh keeps what was already showing.
+                            if !matches!(state.detail, Load::Ready(_)) {
+                                state.detail = Load::Failed(e.to_string());
+                            }
+                            cx.notify();
                         }
-                        // A failed refresh keeps what was already showing.
-                        Err(_) if matches!(state.detail, Load::Ready(_)) => {}
-                        Err(e) => state.detail = Load::Failed(e.to_string()),
                     }
-                    cx.notify();
                 }
+            });
+        })
+        .detach();
+    }
+
+    /// Parse the description and timeline off the UI thread, then show them;
+    /// a busy pull request has hundreds of comment bodies.
+    fn show_detail(&mut self, key: PrKey, detail: PullRequestDetail, cx: &mut Context<Self>) {
+        let generation = self.detail_parse_generation.wrapping_add(1);
+        self.detail_parse_generation = generation;
+        cx.spawn(async move |this, cx| {
+            let (detail, body, timeline) = cx
+                .background_executor()
+                .spawn(async move {
+                    let body = parse_off_thread(&detail.body);
+                    let timeline = timeline_parts(&detail);
+                    (detail, body, timeline)
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if this.detail_parse_generation != generation {
+                    return;
+                }
+                let Some(state) = this.detail.as_mut().filter(|s| s.key == key) else {
+                    return;
+                };
+                state.body_md = body.map(|p| std::rc::Rc::new(MarkdownView::from(p)));
+                state.timeline = timeline
+                    .into_iter()
+                    .map(|(author, verb, at, body)| TimelineEntry {
+                        author,
+                        verb,
+                        at,
+                        body: body.map(|p| std::rc::Rc::new(MarkdownView::from(p))),
+                    })
+                    .collect();
+                state.detail = Load::Ready(detail);
+                cx.notify();
             });
         })
         .detach();
@@ -794,14 +830,9 @@ fn changes_row(file: &PullRequestFile, diff: Option<&FileDiff>) -> ChangesRow {
     }
 }
 
-/// Parse markdown once; `None` for an empty body.
-fn parsed(text: &str) -> Option<std::rc::Rc<MarkdownView>> {
-    if text.trim().is_empty() {
-        return None;
-    }
-    let mut view = MarkdownView::new();
-    view.set_text(text, false);
-    Some(std::rc::Rc::new(view))
+/// `None` for an empty body.
+fn parse_off_thread(text: &str) -> Option<ParsedMarkdown> {
+    (!text.trim().is_empty()).then(|| ParsedMarkdown::new(text))
 }
 
 fn render_parsed(
@@ -825,25 +856,31 @@ fn selection_input(selection: TranscriptSelection) -> impl gpui::IntoElement {
     .h(px(0.0))
 }
 
-fn timeline_entries(detail: &PullRequestDetail) -> Vec<TimelineEntry> {
-    let mut entries: Vec<TimelineEntry> = detail
+type TimelinePart = (String, String, String, Option<ParsedMarkdown>);
+
+fn timeline_parts(detail: &PullRequestDetail) -> Vec<TimelinePart> {
+    let mut entries: Vec<TimelinePart> = detail
         .reviews
         .iter()
         .filter(|r| !r.body.is_empty() || r.state != "COMMENTED")
-        .map(|r| TimelineEntry {
-            author: r.author.clone(),
-            verb: review_label(&r.state).to_string(),
-            at: r.submitted_at.clone(),
-            body: parsed(&r.body),
+        .map(|r| {
+            (
+                r.author.clone(),
+                review_label(&r.state).to_string(),
+                r.submitted_at.clone(),
+                parse_off_thread(&r.body),
+            )
         })
-        .chain(detail.comments.iter().map(|c| TimelineEntry {
-            author: c.author.clone(),
-            verb: "commented".to_string(),
-            at: c.created_at.clone(),
-            body: parsed(&c.body),
+        .chain(detail.comments.iter().map(|c| {
+            (
+                c.author.clone(),
+                "commented".to_string(),
+                c.created_at.clone(),
+                parse_off_thread(&c.body),
+            )
         }))
         .collect();
-    entries.sort_by(|a, b| a.at.cmp(&b.at));
+    entries.sort_by(|a, b| a.2.cmp(&b.2));
     entries
 }
 
