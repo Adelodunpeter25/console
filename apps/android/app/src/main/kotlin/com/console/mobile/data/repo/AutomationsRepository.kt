@@ -38,8 +38,10 @@ class AutomationsRepository(
     fun loadServer(serverId: String) {
         scope.launch {
             val api = servers.api(serverId) ?: return@launch
-            runCatching { withContext(Dispatchers.IO) { api.getAutomations() } }
-                .onSuccess { list -> byServer.update { it + (serverId to list) } }
+            launch {
+                runCatching { withContext(Dispatchers.IO) { api.getAutomations() } }
+                    .onSuccess { list -> byServer.update { it + (serverId to list) } }
+            }
             runCatching { withContext(Dispatchers.IO) { api.getWebhooks() } }
                 .onSuccess { list -> webhooksByServer.update { it + (serverId to list) } }
         }
