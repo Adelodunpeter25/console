@@ -52,6 +52,18 @@ impl ConsoleDesktopApp {
         });
         self.deleted_sessions.clear();
         self.trash_error = None;
+        self.load_settings_pages_batched(cx);
+        let server = self.settings_server_id();
+        let client = self.client_for_selected_server();
+        // The MCP list and the Chrome profiles belong to the settings window.
+        if let Some(view) = self.settings_view.clone() {
+            view.update(cx, |view, cx| view.reload_for_server_switch(server, client, cx));
+        }
+        cx.notify();
+    }
+
+    /// Each page's refresh, one by one.
+    fn load_settings_pages(&mut self, cx: &mut Context<Self>) {
         self.refresh_auth_status(cx);
         self.refresh_stt_status(cx);
         self.refresh_deleted_sessions(cx);
@@ -60,10 +72,9 @@ impl ConsoleDesktopApp {
         self.refresh_github_status(cx);
         self.load_providers(cx);
         self.fetch_usage(cx);
+        self.fetch_chrome_profiles(cx);
         let server = self.settings_server_id();
         let client = self.client_for_selected_server();
-        let mcp_server = server.clone();
-        let mcp_client = client.clone();
         cx.spawn(async move |this, cx| {
             let Ok(settings) = client.settings.get().await else {
                 return;
@@ -77,13 +88,159 @@ impl ConsoleDesktopApp {
             });
         })
         .detach();
-        // The MCP list and the Chrome profiles belong to the settings window.
-        if let Some(view) = self.settings_view.clone() {
-            view.update(cx, |view, cx| {
-                view.reload_for_server_switch(mcp_server, mcp_client, cx)
+    }
+
+    /// [`Self::load_settings_pages`] in one round trip. The busy flags each
+    /// refresh keeps are set as it would; an older server without
+    /// `/api/batch` gets the one-by-one refreshes instead.
+    fn load_settings_pages_batched(&mut self, cx: &mut Context<Self>) {
+        let Some(server_id) = self.settings_server_id() else {
+            self.load_settings_pages(cx);
+            return;
+        };
+        let server = Some(server_id.clone());
+        let client = self.client_for_selected_server();
+        let listing = self.begin_listing(&server_id).map(|(_, request)| request);
+        let favorites = self.begin_favorites(&server_id).map(|(_, request)| request);
+        self.usage_loading = true;
+        self.integrations.update(cx, |integrations, _| {
+            integrations.loading = true;
+            integrations.error = None;
+        });
+        let chrome = self.chrome.update(cx, |chrome, _| {
+            let start = !chrome.profiles_loading && !chrome.importing;
+            chrome.profiles_loading |= start;
+            start
+        });
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let replies = console_core::services::batch::batch_get(
+                client.transport(),
+                &SETTINGS_PAGE_PATHS.map(String::from),
+            )
+            .await;
+            let pages = match replies {
+                Ok(Some(replies)) => SettingsPages::read(replies).await,
+                _ => None,
+            };
+            cx.update(|cx| {
+                let _ = this.update(cx, |app, cx| {
+                    if !app.settings_still_shows(&server) {
+                        return;
+                    }
+                    match pages {
+                        Some(pages) => {
+                            app.apply_settings_pages(&server_id, pages, listing, favorites, chrome, cx)
+                        }
+                        None => {
+                            app.usage_loading = false;
+                            app.integrations.update(cx, |integrations, _| integrations.loading = false);
+                            if chrome {
+                                app.chrome.update(cx, |chrome, _| chrome.profiles_loading = false);
+                            }
+                            app.resend_catalog_reads(&server_id, listing, favorites, cx);
+                            app.load_settings_pages(cx);
+                        }
+                    }
+                });
+            });
+        })
+        .detach();
+    }
+
+    fn apply_settings_pages(
+        &mut self,
+        server_id: &str,
+        pages: SettingsPages,
+        listing: Option<u64>,
+        favorites: Option<u64>,
+        chrome: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if let Ok(status) = pages.auth {
+            self.auth.update(cx, |auth, cx| {
+                auth.status = Some(status);
+                cx.notify();
             });
         }
-        self.fetch_chrome_profiles(cx);
+        self.stt.update(cx, |stt, cx| {
+            match pages.stt {
+                Ok(status) => {
+                    stt.status = Some(status);
+                    stt.error = None;
+                }
+                Err(error) => stt.error = Some(error.to_string()),
+            }
+            cx.notify();
+        });
+        if let Ok(list) = pages.deleted {
+            self.deleted_sessions = list;
+        }
+        self.apply_chat_moves(server_id, pages.remote, pages.moved, cx);
+        self.provider_credentials.update(cx, |creds, cx| {
+            match pages.credentials {
+                Ok(statuses) => {
+                    creds.statuses = statuses.providers;
+                    creds.error = None;
+                }
+                Err(error) => creds.error = Some(error.to_string()),
+            }
+            cx.notify();
+        });
+        self.integrations.update(cx, |integrations, cx| {
+            integrations.loading = false;
+            match pages.integrations {
+                Ok(data) => {
+                    integrations.rows = data.integrations;
+                    integrations.error = None;
+                }
+                Err(error) => integrations.error = Some(error.to_string()),
+            }
+            cx.notify();
+        });
+        self.github.update(cx, |github, cx| {
+            match pages.github {
+                Ok(status) => {
+                    github.status = Some(status);
+                    github.error = None;
+                }
+                Err(error) => github.error = Some(error.to_string()),
+            }
+            cx.notify();
+        });
+        if let Some(request) = listing {
+            self.finish_listing(server_id, request, pages.providers, cx);
+        }
+        if let Some(request) = favorites {
+            self.finish_favorites(server_id, request, pages.favorites, cx);
+        }
+        self.usage_loading = false;
+        match pages.usage {
+            Ok(reports) => {
+                self.usage_reports = Some(Rc::new(reports));
+                self.usage_last_fetched = Some(std::time::SystemTime::now());
+            }
+            Err(error) => log::error!("Failed to fetch usage quota: {error}"),
+        }
+        if let Ok(settings) = pages.settings {
+            self.apply_settings(settings, cx);
+        }
+        if chrome {
+            self.chrome.update(cx, |chrome, cx| {
+                chrome.profiles_loading = false;
+                match pages.chrome {
+                    Ok(list) => {
+                        chrome.selected_profile = (!list.is_empty()).then_some(0);
+                        chrome.profiles = list;
+                    }
+                    Err(error) => {
+                        log::warn!("Failed to fetch Chrome profiles: {error}");
+                        chrome.status = Some(format!("Could not load profiles: {error}"));
+                    }
+                }
+                cx.notify();
+            });
+        }
         cx.notify();
     }
 
@@ -463,5 +620,75 @@ impl ConsoleDesktopApp {
                 });
             });
         }
+    }
+}
+
+/// What the settings pages read from a server, in [`SettingsPages`] order.
+const SETTINGS_PAGE_PATHS: [&str; 13] = [
+    "/api/auth/status",
+    "/api/stt/status",
+    "/api/sessions?onlyDeleted=true",
+    "/api/remote-servers",
+    "/api/sessions/moved",
+    "/api/providers/credentials",
+    "/api/integrations",
+    "/api/auth/github/status",
+    "/api/providers",
+    "/api/model-favorites",
+    "/api/usage",
+    "/api/settings",
+    "/api/chrome/profiles",
+];
+
+struct SettingsPages {
+    auth: anyhow::Result<console_core::types::AuthStatusResponse>,
+    stt: anyhow::Result<console_core::types::SttStatus>,
+    deleted: anyhow::Result<Vec<console_core::SessionListItem>>,
+    remote: anyhow::Result<Option<console_core::services::RemoteAccessStatus>>,
+    moved: anyhow::Result<Option<Vec<console_core::services::MovedChat>>>,
+    credentials: anyhow::Result<console_core::types::ProviderCredentialStatuses>,
+    integrations: anyhow::Result<console_core::types::IntegrationsResponse>,
+    github: anyhow::Result<console_core::types::GitHubAuthStatus>,
+    providers: anyhow::Result<Vec<console_core::ProviderCatalogEntry>>,
+    favorites: anyhow::Result<Vec<console_core::ModelFavorite>>,
+    usage: anyhow::Result<
+        std::collections::HashMap<String, Option<console_core::types::UsageReport>>,
+    >,
+    settings: anyhow::Result<ConsoleSettings>,
+    chrome: anyhow::Result<Vec<console_core::types::ChromeProfile>>,
+}
+
+impl SettingsPages {
+    async fn read(replies: Vec<console_core::services::batch::BatchReply>) -> Option<Self> {
+        let [
+            auth,
+            stt,
+            deleted,
+            remote,
+            moved,
+            credentials,
+            integrations,
+            github,
+            providers,
+            favorites,
+            usage,
+            settings,
+            chrome,
+        ] = replies.try_into().ok()?;
+        Some(Self {
+            auth: auth.data().await,
+            stt: stt.data().await,
+            deleted: deleted.data().await,
+            remote: remote.json_if_found().await,
+            moved: moved.data_if_found().await,
+            credentials: credentials.data().await,
+            integrations: integrations.data().await,
+            github: github.data().await,
+            providers: providers.data().await,
+            favorites: favorites.data().await,
+            usage: usage.data().await,
+            settings: settings.data().await,
+            chrome: chrome.data().await,
+        })
     }
 }
