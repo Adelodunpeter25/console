@@ -5,6 +5,7 @@ package services
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -219,6 +220,17 @@ func (s *SessionService) AttachBox(sessionID string, info boxsvc.Info) (types.Se
 // branch to cut from (empty = the repo default) and is kept distinct from
 // wantBranch: the new branch always gets its own name.
 func (s *SessionService) provisionWorktree(repoDir, root, wantBranch, wantBase string) (string, string, error) {
+	wtPath, branch, err := s.provisionWorktreeFrom(repoDir, root, wantBranch, wantBase)
+	if errors.Is(err, gitsvc.ErrUnknownBaseBranch) && wantBase != "" {
+		// Clients launch with the remembered base without checking the branch
+		// list first, so a base deleted since falls back to the repo default.
+		slog.Info("worktree base branch not found, using the default", "repo", repoDir, "base", wantBase)
+		return s.provisionWorktreeFrom(repoDir, root, wantBranch, "")
+	}
+	return wtPath, branch, err
+}
+
+func (s *SessionService) provisionWorktreeFrom(repoDir, root, wantBranch, wantBase string) (string, string, error) {
 	if wantBranch != "" {
 		wtPath := filepath.Join(root, wantBranch)
 		if err := s.wt.WorktreeAdd(repoDir, wtPath, wantBranch, wantBase); err != nil {
