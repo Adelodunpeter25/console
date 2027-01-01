@@ -27,5 +27,4 @@ fun SessionHeader.toList(): SessionListItem =
         read_action = read_action,
         parent_session_id = parent_session_id,
         pilot = pilot,
-        pilot_project_ids = pilot_project_ids,
     )

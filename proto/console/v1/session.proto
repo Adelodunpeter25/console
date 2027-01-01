@@ -78,9 +78,6 @@ message SessionHeader {
   optional string parent_session_id = 28;
   // A project's pilot chat.
   bool pilot = 29;
-  // A pilot's projects, its own folder's first. A pilot with several is shown in
-  // no single project, with the sessions it started in any of them below it.
-  repeated string pilot_project_ids = 30;
 }
 
 // Lightweight row returned by GET /api/sessions. The detail/bootstrap
@@ -114,7 +111,6 @@ message SessionListItem {
   // See the same fields of SessionHeader.
   optional string parent_session_id = 23;
   bool pilot = 24;
-  repeated string pilot_project_ids = 25;
 }
 
 message SessionDeleteResponse {

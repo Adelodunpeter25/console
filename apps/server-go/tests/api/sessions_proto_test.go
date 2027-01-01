@@ -94,7 +94,6 @@ func TestSessionHeaderProtoMatchesFixtures(t *testing.T) {
 	}
 	child := canonicalHeader()
 	child.ParentSessionId, child.Pilot = strptr("s0"), true
-	child.PilotProjectIds = []string{"p1", "p2"}
 	check("header_child.json", child)
 	check("delete.json", &consolev1.SessionDeleteResponse{Id: "s1", Deleted: true})
 	check("restore.json", &consolev1.SessionRestoreResponse{Id: "s1", Restored: true})

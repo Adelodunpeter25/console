@@ -115,7 +115,6 @@ data class NewPilot(
     val thinkingLevel: String = "",
     val approvalMode: String = "",
     /** The projects it works in besides its own. */
-    val projectIds: List<String> = emptyList(),
     val sessionProvider: String = "",
     val sessionModelId: String = "",
 )

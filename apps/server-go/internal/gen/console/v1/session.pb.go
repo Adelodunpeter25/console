@@ -198,12 +198,9 @@ type SessionHeader struct {
 	// includes one that a session in another project started.
 	ParentSessionId *string `protobuf:"bytes,28,opt,name=parent_session_id,json=parentSessionId,proto3,oneof" json:"parent_session_id,omitempty"`
 	// A project's pilot chat.
-	Pilot bool `protobuf:"varint,29,opt,name=pilot,proto3" json:"pilot,omitempty"`
-	// A pilot's projects, its own folder's first. A pilot with several is shown in
-	// no single project, with the sessions it started in any of them below it.
-	PilotProjectIds []string `protobuf:"bytes,30,rep,name=pilot_project_ids,json=pilotProjectIds,proto3" json:"pilot_project_ids,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	Pilot         bool `protobuf:"varint,29,opt,name=pilot,proto3" json:"pilot,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *SessionHeader) Reset() {
@@ -432,13 +429,6 @@ func (x *SessionHeader) GetPilot() bool {
 	return false
 }
 
-func (x *SessionHeader) GetPilotProjectIds() []string {
-	if x != nil {
-		return x.PilotProjectIds
-	}
-	return nil
-}
-
 // Lightweight row returned by GET /api/sessions. The detail/bootstrap
 // endpoints keep the full SessionHeader.
 type SessionListItem struct {
@@ -469,9 +459,8 @@ type SessionListItem struct {
 	// Snooze deadline (epoch millis); see SessionHeader.snoozed_until.
 	SnoozedUntil *int64 `protobuf:"varint,21,opt,name=snoozed_until,json=snoozedUntil,proto3,oneof" json:"snoozed_until,omitempty"`
 	// See the same fields of SessionHeader.
-	ParentSessionId *string  `protobuf:"bytes,23,opt,name=parent_session_id,json=parentSessionId,proto3,oneof" json:"parent_session_id,omitempty"`
-	Pilot           bool     `protobuf:"varint,24,opt,name=pilot,proto3" json:"pilot,omitempty"`
-	PilotProjectIds []string `protobuf:"bytes,25,rep,name=pilot_project_ids,json=pilotProjectIds,proto3" json:"pilot_project_ids,omitempty"`
+	ParentSessionId *string `protobuf:"bytes,23,opt,name=parent_session_id,json=parentSessionId,proto3,oneof" json:"parent_session_id,omitempty"`
+	Pilot           bool    `protobuf:"varint,24,opt,name=pilot,proto3" json:"pilot,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -665,13 +654,6 @@ func (x *SessionListItem) GetPilot() bool {
 		return x.Pilot
 	}
 	return false
-}
-
-func (x *SessionListItem) GetPilotProjectIds() []string {
-	if x != nil {
-		return x.PilotProjectIds
-	}
-	return nil
 }
 
 type SessionDeleteResponse struct {
@@ -2190,7 +2172,7 @@ const file_console_v1_session_proto_rawDesc = "" +
 	"SessionBox\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x16\n" +
 	"\x06source\x18\x02 \x01(\tR\x06source\x12\x12\n" +
-	"\x04name\x18\x03 \x01(\tR\x04name\"\xb3\t\n" +
+	"\x04name\x18\x03 \x01(\tR\x04name\"\x87\t\n" +
 	"\rSessionHeader\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x10\n" +
@@ -2229,8 +2211,7 @@ const file_console_v1_session_proto_rawDesc = "" +
 	"\rsnoozed_until\x18\x1a \x01(\x03H\n" +
 	"R\fsnoozedUntil\x88\x01\x01\x12/\n" +
 	"\x11parent_session_id\x18\x1c \x01(\tH\vR\x0fparentSessionId\x88\x01\x01\x12\x14\n" +
-	"\x05pilot\x18\x1d \x01(\bR\x05pilot\x12*\n" +
-	"\x11pilot_project_ids\x18\x1e \x03(\tR\x0fpilotProjectIdsB\r\n" +
+	"\x05pilot\x18\x1d \x01(\bR\x05pilotB\r\n" +
 	"\v_project_idB\x11\n" +
 	"\x0f_thinking_levelB\x10\n" +
 	"\x0e_message_countB\r\n" +
@@ -2243,7 +2224,7 @@ const file_console_v1_session_proto_rawDesc = "" +
 	"\f_read_actionB\x0e\n" +
 	"\f_launch_kindB\x10\n" +
 	"\x0e_snoozed_untilB\x14\n" +
-	"\x12_parent_session_id\"\xc1\a\n" +
+	"\x12_parent_session_id\"\x95\a\n" +
 	"\x0fSessionListItem\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x10\n" +
@@ -2276,8 +2257,7 @@ const file_console_v1_session_proto_rawDesc = "" +
 	"launchKind\x88\x01\x01\x12(\n" +
 	"\rsnoozed_until\x18\x15 \x01(\x03H\aR\fsnoozedUntil\x88\x01\x01\x12/\n" +
 	"\x11parent_session_id\x18\x17 \x01(\tH\bR\x0fparentSessionId\x88\x01\x01\x12\x14\n" +
-	"\x05pilot\x18\x18 \x01(\bR\x05pilot\x12*\n" +
-	"\x11pilot_project_ids\x18\x19 \x03(\tR\x0fpilotProjectIdsB\r\n" +
+	"\x05pilot\x18\x18 \x01(\bR\x05pilotB\r\n" +
 	"\v_project_idB\r\n" +
 	"\v_deleted_atB\f\n" +
 	"\n" +

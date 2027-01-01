@@ -19,14 +19,12 @@ internal data class PilotCard(
     val needsYou: Int,
 )
 
-/** Pilots that belong together: all projects first, then one section per project. */
+/** Pilots that belong together: one section per project. */
 internal data class PilotSection(
     val key: String,
     val title: String,
     val pilots: List<PilotCard>,
 )
-
-internal const val ALL_PROJECTS_KEY = "all-projects"
 
 /** The Chats list without pilots and the sessions below them, whatever a server's Pilot switch says: those belong to the Pilot page. */
 fun withoutPilotFamilies(sessions: List<SessionListItem>): List<SessionListItem> {
@@ -73,23 +71,11 @@ internal fun buildPilotSections(
         }
     val sorted = cards.sortedByDescending { it.pilot.updated_at }
     val sections = mutableListOf<PilotSection>()
-    val everywhere = sorted.filter { it.pilot.pilot_project_ids.size > 1 }
-    if (everywhere.isNotEmpty()) sections += PilotSection(ALL_PROJECTS_KEY, "All projects", everywhere)
-    val perProject = sorted.filter { it.pilot.pilot_project_ids.size <= 1 }.groupBy { it.pilot.project_id }
+    val perProject = sorted.groupBy { it.pilot.project_id }
     for (project in projects) {
         perProject[project.id]?.let { sections += PilotSection(project.id, project.name, it) }
     }
     return sections
-}
-
-/** Narrows the cards to the chosen projects; [ALL_PROJECTS_KEY] stands for pilots that work in several. Empty keeps them all. */
-internal fun pilotMatches(
-    pilot: SessionListItem,
-    filter: Set<String>,
-): Boolean {
-    if (filter.isEmpty()) return true
-    val key = if (pilot.pilot_project_ids.size > 1) ALL_PROJECTS_KEY else pilot.project_id
-    return key != null && key in filter
 }
 
 /** "3 working · 1 needs you", or how it ended up. */

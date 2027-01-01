@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/jskernel"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/session"
@@ -28,19 +27,16 @@ func (r *Runtime) sessionsPilots(_ context.Context, args map[string]any) (*jsker
 	}
 	out := make([]map[string]any, 0, len(chats))
 	for _, chat := range chats {
-		if chat.ID == r.sessionID || projectID != "" && !slices.Contains(chat.PilotProjectIDs, projectID) {
+		if chat.ID == r.sessionID || chat.ProjectID == nil || projectID != "" && *chat.ProjectID != projectID {
 			continue
 		}
-		projects, err := r.sessions.PilotProjects(chat.ID)
+		name, err := r.sessions.ProjectName(chat.ID)
 		if err != nil {
 			return nil, err
 		}
-		names := make([]map[string]string, 0, len(projects))
-		for _, project := range projects {
-			names = append(names, map[string]string{"project_id": project.ID, "name": project.Name, "path": project.Path})
-		}
 		out = append(out, map[string]any{
-			"session_id": chat.ID, "title": chat.Title, "projects": names,
+			"session_id": chat.ID, "title": chat.Title,
+			"project": map[string]string{"project_id": *chat.ProjectID, "name": name, "path": chat.Cwd},
 			"working": r.active != nil && r.active(chat.ID),
 		})
 	}

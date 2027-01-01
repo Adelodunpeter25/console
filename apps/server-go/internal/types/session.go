@@ -43,8 +43,6 @@ type SessionHeader struct {
 	// is shown in its own project then, not below its parent.
 	OtherProject bool `json:"otherProject,omitempty"`
 	Pilot        bool `json:"pilot,omitempty"`
-	// PilotProjectIDs are the projects of a pilot, its own first.
-	PilotProjectIDs []string `json:"pilotProjectIds,omitempty"`
 }
 
 // SessionWorktree records the worktree a session owns.

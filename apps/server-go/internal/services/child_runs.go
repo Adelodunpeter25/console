@@ -140,14 +140,6 @@ func (s *SessionService) ProjectName(sessionID string) (string, error) {
 	return s.inner.ProjectName(sessionID)
 }
 
-func (s *SessionService) PilotProjects(sessionID string) ([]types.ProjectInfo, error) {
-	return s.inner.PilotProjects(sessionID)
-}
-
-func (s *SessionService) SetPilotProjects(sessionID string, projectIDs []string) error {
-	return s.inner.SetPilotProjects(sessionID, projectIDs)
-}
-
 func (s *SessionService) SessionModel(pilotID string) (provider, modelID string, err error) {
 	return s.inner.SessionModel(pilotID)
 }

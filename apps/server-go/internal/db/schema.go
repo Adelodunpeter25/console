@@ -61,13 +61,7 @@ func InitGlobalDB(db *sql.DB) error {
 			session_model_id TEXT
 		);
 
-		-- The projects of a pilot in the order they were added, its own folder first.
-		CREATE TABLE IF NOT EXISTS pilot_projects (
-			session_id TEXT NOT NULL,
-			project_id TEXT NOT NULL,
-			position   INTEGER NOT NULL,
-			PRIMARY KEY (session_id, project_id)
-		) WITHOUT ROWID;
+		DROP TABLE IF EXISTS pilot_projects;
 
 		CREATE INDEX IF NOT EXISTS idx_sessions_cwd ON sessions(cwd);
 		CREATE INDEX IF NOT EXISTS idx_sessions_project_id ON sessions(project_id);

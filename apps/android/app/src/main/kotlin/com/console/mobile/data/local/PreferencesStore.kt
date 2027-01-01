@@ -135,7 +135,7 @@ class PreferencesStore(
             if (value != null) prefs.edit().putString(KEY_PILOT_SERVER_FILTER, value).apply() else prefs.edit().remove(KEY_PILOT_SERVER_FILTER).apply()
         }
 
-    /** The project ids the Pilot page was last filtered to, or "all-projects" for pilots that work in several. Empty means all. */
+    /** The project ids the Pilot page was last filtered to. Empty means all. */
     var pilotProjectFilters: Set<String>
         get() = prefs.getStringSet(KEY_PILOT_PROJECT_FILTERS, emptySet())?.toSet() ?: emptySet()
         set(value) {

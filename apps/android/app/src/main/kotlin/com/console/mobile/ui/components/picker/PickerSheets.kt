@@ -130,9 +130,6 @@ fun ProjectPickerSheet(
     onAddProject: () -> Unit = {},
     onConnectGithub: () -> Unit = {},
     title: String = "Select Folder",
-    /** Several projects can be ticked at once: [selectedIds] are ticked and the sheet stays open. */
-    multiple: Boolean = false,
-    selectedIds: Set<String> = emptySet(),
     /** Offers "No project" and adding or cloning one; off when the choice must be an existing project. */
     allowNone: Boolean = true,
 ) {
@@ -150,7 +147,7 @@ fun ProjectPickerSheet(
                     OptionRow(
                         title = p.name,
                         subtitle = p.path,
-                        selected = if (multiple) p.id in selectedIds else p.id == selectedId,
+                        selected = p.id == selectedId,
                         monoSubtitle = true,
                     ) { onSelect(p) }
                     if (index < projects.lastIndex || allowNone) SectionDivider()

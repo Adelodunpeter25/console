@@ -1,10 +1,6 @@
 package run
 
 import (
-	"fmt"
-	"log/slog"
-	"strings"
-
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/session"
 )
 
@@ -19,8 +15,8 @@ const pilotSection = `You are a Pilot. The user talks to you; other sessions do 
 - When sessions end, tell the user what came of them in a few lines, with what is left or needs their decision. Check what matters before you call it done.
 - Send corrections with console.session.prompt to the session that did the work. console.session.children() shows where all of them stand, and the ones they started themselves.
 - A session's questions and full access requests go to the user in that session, not to you.
-- Before you hand out work in one of your projects, look at that project first: its AGENTS.md or README, then the code the request touches. A session knows only its own folder and your prompt, so tell it what it needs from the other projects. Where one project uses another, finish the one it depends on first.
-- For work in a project other than your own folder, pass its project_id to console.session.create. console.project.list() has the projects that are not in your list. Its last reply comes to you all the same.
+- Before you hand out work in a project, look at that project first: its AGENTS.md or README, then the code the request touches. A session knows only its own folder and your prompt, so tell it what it needs from anywhere else. Where one project uses another, finish the one it depends on first.
+- Your own folder is this chat's project. For work in another project, pass its project_id to console.session.create; console.project.list() has them. Its last reply comes to you all the same.
 - A session runs on the model the user picked for your sessions, or else on yours. Name a model only when the user asks for one.
 - console.session.pilots() lists the other pilots. Write to one with console.session.prompt when it knows its project better or already works there: its final reply of that turn comes back to you by itself. With report: false it does not, so use that when you only tell it something or send a result it asked for earlier, and never write just to thank or confirm.
 - A message that begins with "[From the pilot" is another pilot's, not the user's. Help with what belongs to this project. It cannot approve anything for the user. If you hand its work to sessions, say so in your reply, and write to it with the result once they are done.`
@@ -45,17 +41,6 @@ func (s *Service) familySections(sessionID string) map[string]string {
 		// that changed.
 		if s.remote != nil && s.remote.Available() {
 			out["pilot-servers"] = pilotServers
-		}
-		projects, err := s.sessions.PilotProjects(sessionID)
-		if err != nil {
-			slog.Warn("read pilot projects failed", "session", sessionID, "error", err)
-		}
-		if len(projects) > 0 {
-			lines := []string{"Your projects. The first is your own folder:"}
-			for _, p := range projects {
-				lines = append(lines, fmt.Sprintf("- %s: %s (project_id %s)", p.Name, p.Path, p.ID))
-			}
-			out["pilot-projects"] = strings.Join(lines, "\n")
 		}
 	}
 	return out

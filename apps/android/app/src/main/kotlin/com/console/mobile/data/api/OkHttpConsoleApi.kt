@@ -660,7 +660,6 @@ class OkHttpConsoleApi(
                 }
                 if (payload.thinkingLevel.isNotBlank()) put("thinkingLevel", payload.thinkingLevel)
                 if (payload.approvalMode.isNotBlank()) put("approvalMode", payload.approvalMode)
-                if (payload.projectIds.isNotEmpty()) put("projectIds", JsonArray(payload.projectIds.map { JsonPrimitive(it) }))
                 if (payload.sessionModelId.isNotBlank()) {
                     put(
                         "sessionModel",

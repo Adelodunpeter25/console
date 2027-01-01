@@ -34,16 +34,6 @@ type pilotModel struct {
 // valid reports whether both parts are there, or neither.
 func (m *pilotModel) valid() bool { return m == nil || (m.Provider == "") == (m.ModelID == "") }
 
-// missingProject returns the first id that is no project here, or "".
-func missingProject(projects *projectssvc.ProjectService, ids []string) string {
-	for _, id := range ids {
-		if _, err := projects.Get(id); err != nil {
-			return id
-		}
-	}
-	return ""
-}
-
 func sendPilot(c fiber.Ctx, sessions *services.SessionService, id string) error {
 	header, err := sessions.Header(id)
 	if err != nil {
@@ -51,10 +41,6 @@ func sendPilot(c fiber.Ctx, sessions *services.SessionService, id string) error 
 	}
 	if header == nil || !header.Pilot {
 		return sessionError(c, fiber.StatusNotFound, "Pilot not found.")
-	}
-	projects, err := sessions.PilotProjects(id)
-	if err != nil {
-		return sessionError(c, fiber.StatusInternalServerError, err.Error())
 	}
 	provider, modelID, err := sessions.SessionModel(id)
 	if err != nil {
@@ -64,18 +50,13 @@ func sendPilot(c fiber.Ctx, sessions *services.SessionService, id string) error 
 	if modelID != "" {
 		model = &pilotModel{Provider: provider, ModelID: modelID}
 	}
-	list := make([]fiber.Map, 0, len(projects))
-	for _, project := range projects {
-		list = append(list, fiber.Map{"id": project.ID, "name": project.Name, "path": project.Path})
-	}
-	return c.JSON(fiber.Map{"success": true, "data": fiber.Map{"sessionId": id, "projects": list, "sessionModel": model}})
+	return c.JSON(fiber.Map{"success": true, "data": fiber.Map{"sessionId": id, "sessionModel": model}})
 }
 
 func RegisterPilotRoutes(app *fiber.App, projects *projectssvc.ProjectService, sessions *services.SessionService, runs *run.Service) {
 	// POST /api/projects/:id/pilot — open the project's first pilot chat, creating it
 	// when there is none. Body {"new": true} always creates another, and takes what
-	// it is set up with. The project is the pilot's own folder; projectIds are the
-	// others it works in.
+	// it is set up with.
 	app.Post("/api/projects/:id/pilot", pilotOnly(func(c fiber.Ctx) error {
 		var body struct {
 			New           bool        `json:"new"`
@@ -84,7 +65,6 @@ func RegisterPilotRoutes(app *fiber.App, projects *projectssvc.ProjectService, s
 			ModelID       string      `json:"modelId"`
 			ThinkingLevel string      `json:"thinkingLevel"`
 			ApprovalMode  string      `json:"approvalMode"`
-			ProjectIDs    []string    `json:"projectIds"`
 			SessionModel  *pilotModel `json:"sessionModel"`
 		}
 		if len(c.Body()) > 0 {
@@ -105,11 +85,8 @@ func RegisterPilotRoutes(app *fiber.App, projects *projectssvc.ProjectService, s
 			if (body.Provider == "") != (body.ModelID == "") || !body.SessionModel.valid() {
 				return sessionError(c, fiber.StatusBadRequest, "A model needs its provider.")
 			}
-			if missing := missingProject(projects, body.ProjectIDs); missing != "" {
-				return sessionError(c, fiber.StatusBadRequest, "Project '"+missing+"' not found.")
-			}
 			opts := services.PilotOptions{
-				Name: body.Name, Provider: body.Provider, ModelID: body.ModelID, Thinking: body.ThinkingLevel, ApprovalMode: body.ApprovalMode, ProjectIDs: body.ProjectIDs,
+				Name: body.Name, Provider: body.Provider, ModelID: body.ModelID, Thinking: body.ThinkingLevel, ApprovalMode: body.ApprovalMode,
 			}
 			if body.SessionModel != nil {
 				opts.SessionProvider, opts.SessionModelID = body.SessionModel.Provider, body.SessionModel.ModelID
@@ -131,18 +108,16 @@ func RegisterPilotRoutes(app *fiber.App, projects *projectssvc.ProjectService, s
 		return c.JSON(fiber.Map{"success": true, "data": json.RawMessage(raw)})
 	}))
 
-	// GET /api/sessions/:id/pilot — a pilot's projects, its own first, and the model
-	// of the sessions it starts, null when that is its own.
+	// GET /api/sessions/:id/pilot — the model of the sessions a pilot starts, null
+	// when that is its own.
 	app.Get("/api/sessions/:id/pilot", pilotOnly(func(c fiber.Ctx) error {
 		return sendPilot(c, sessions, c.Params("id"))
 	}))
 
-	// PATCH /api/sessions/:id/pilot — change either. The pilot's own project stays
-	// its first one, whether it is named or not. A sessionModel without a modelId
+	// PATCH /api/sessions/:id/pilot — change it. A sessionModel without a modelId
 	// goes back to the pilot's own model.
 	app.Patch("/api/sessions/:id/pilot", pilotOnly(func(c fiber.Ctx) error {
 		var body struct {
-			ProjectIDs   *[]string   `json:"projectIds"`
 			SessionModel *pilotModel `json:"sessionModel"`
 		}
 		if err := json.Unmarshal(c.Body(), &body); err != nil {
@@ -162,19 +137,9 @@ func RegisterPilotRoutes(app *fiber.App, projects *projectssvc.ProjectService, s
 		if !body.SessionModel.valid() {
 			return sessionError(c, fiber.StatusBadRequest, "A model needs its provider.")
 		}
-		if body.ProjectIDs != nil {
-			if missing := missingProject(projects, *body.ProjectIDs); missing != "" {
-				return sessionError(c, fiber.StatusBadRequest, "Project '"+missing+"' not found.")
-			}
-		}
 		writer := sessions.WithOrigin(deviceOrigin(c))
 		if body.SessionModel != nil {
 			if err := writer.SetSessionModel(id, body.SessionModel.Provider, body.SessionModel.ModelID); err != nil {
-				return sessionError(c, fiber.StatusInternalServerError, err.Error())
-			}
-		}
-		if body.ProjectIDs != nil {
-			if err := writer.SetPilotProjects(id, append([]string{*header.ProjectID}, *body.ProjectIDs...)); err != nil {
 				return sessionError(c, fiber.StatusInternalServerError, err.Error())
 			}
 		}

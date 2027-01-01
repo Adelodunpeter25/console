@@ -21,7 +21,7 @@ func SetPilot(on bool) error {
 	return utils.SetFeature(utils.ConsoleStorageDir(), PilotFeature, on)
 }
 
-// PilotOf returns the oldest pilot chat of this project alone, or nil, and how
+// PilotOf returns the oldest pilot chat of this project, or nil, and how
 // many it has, those in the trash included.
 func (s *Service) PilotOf(projectID string) (first *types.SessionHeader, count int, err error) {
 	var id sql.NullString
@@ -29,7 +29,6 @@ func (s *Service) PilotOf(projectID string) (first *types.SessionHeader, count i
 		SELECT COUNT(*), (
 			SELECT id FROM sessions
 			WHERE project_id = ? AND pilot = 1 AND deleted_at IS NULL
-				AND (SELECT COUNT(*) FROM pilot_projects l WHERE l.session_id = sessions.id) <= 1
 			ORDER BY created_at LIMIT 1)
 		FROM sessions WHERE project_id = ? AND pilot = 1`, projectID, projectID).Scan(&count, &id)
 	if err != nil || !id.Valid {

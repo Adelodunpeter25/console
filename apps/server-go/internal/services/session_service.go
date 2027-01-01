@@ -135,8 +135,6 @@ type PilotOptions struct {
 	ApprovalMode string
 	// SessionProvider and SessionModelID are what the sessions it starts run on.
 	SessionProvider, SessionModelID string
-	// ProjectIDs are the projects it works in besides its own.
-	ProjectIDs []string
 }
 
 // OpenPilot returns the project's first pilot chat, or creates one when there is
@@ -195,7 +193,7 @@ func (s *SessionService) createPilot(project types.ProjectInfo, made int, opts P
 	if err != nil {
 		return types.SessionHeader{}, err
 	}
-	if err = s.inner.SetPilotProjects(header.ID, append([]string{project.ID}, opts.ProjectIDs...)); err == nil && opts.SessionModelID != "" {
+	if opts.SessionModelID != "" {
 		err = s.inner.SetSessionModel(header.ID, opts.SessionProvider, opts.SessionModelID)
 	}
 	if err != nil {

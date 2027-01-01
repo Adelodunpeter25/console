@@ -47,9 +47,9 @@ import io.github.lyxnx.compose.ui.tablericons.outline.Lock
 import io.github.lyxnx.compose.ui.tablericons.outline.Robot
 import kotlinx.coroutines.launch
 
-private enum class Picking { None, Server, PilotModel, SessionModel, Thinking, Access, OwnProject, MoreProjects }
+private enum class Picking { None, Server, PilotModel, SessionModel, Thinking, Access, Project }
 
-/** Sets up a new pilot: name, the project it lives in and the others it works in, models, thinking level and access. */
+/** Sets up a new pilot: name, its project, models, thinking level and access. */
 @Composable
 fun NewPilotSheet(
     /** The servers that have Pilot on; the first is chosen to begin with. */
@@ -65,8 +65,7 @@ fun NewPilotSheet(
     val projects = projectState.projectsOf(serverId)
 
     var name by remember { mutableStateOf("") }
-    var ownProject by remember(serverId) { mutableStateOf(projects.firstOrNull()?.id) }
-    var extraProjects by remember(serverId) { mutableStateOf(setOf<String>()) }
+    var projectId by remember(serverId) { mutableStateOf(projects.firstOrNull()?.id) }
     var model by remember(serverId) { mutableStateOf<Pair<String, String?>?>(null) }
     var sessionModel by remember(serverId) { mutableStateOf<Pair<String, String?>?>(null) }
     var thinking by remember(serverId) { mutableStateOf<String?>(null) }
@@ -85,7 +84,7 @@ fun NewPilotSheet(
         }
     val levels = modelInfo?.supported_thinking_levels.orEmpty()
     val shownThinking = effectiveThinkingLevel(levels, thinking, modelInfo?.default_thinking_level)
-    val own = projects.firstOrNull { it.id == ownProject }
+    val chosen = projects.firstOrNull { it.id == projectId }
 
     BaseSheet(onDismiss = onDismiss, title = "New pilot", skipPartiallyExpanded = true) {
         if (servers.size > 1) {
@@ -101,19 +100,13 @@ fun NewPilotSheet(
         }
         TextInput(label = "Name", value = name, onValueChange = { name = it }, placeholder = "Pilot")
 
-        Text("Projects", color = NewTheme.Accent, fontSize = 13.sp, modifier = Modifier.padding(start = 12.dp, top = 18.dp, bottom = 6.dp))
+        Text("Project", color = NewTheme.Accent, fontSize = 13.sp, modifier = Modifier.padding(start = 12.dp, top = 18.dp, bottom = 6.dp))
         SectionCard {
             FieldRow(
                 title = "Works in",
-                value = own?.name ?: "Choose a project",
+                value = chosen?.name ?: "Choose a project",
                 icon = { Icon(TablerIcons.Outline.Folder, null, tint = NewTheme.TextSecondary, modifier = Modifier.size(18.dp)) },
-            ) { picking = Picking.OwnProject }
-            SectionDivider()
-            FieldRow(
-                title = "Also works in",
-                value = if (extraProjects.isEmpty()) "Only its own project" else "${extraProjects.size} more",
-                icon = { Icon(TablerIcons.Outline.Folder, null, tint = NewTheme.TextSecondary, modifier = Modifier.size(18.dp)) },
-            ) { picking = Picking.MoreProjects }
+            ) { picking = Picking.Project }
         }
 
         Text("Models", color = NewTheme.Accent, fontSize = 13.sp, modifier = Modifier.padding(start = 12.dp, top = 18.dp, bottom = 6.dp))
@@ -151,11 +144,11 @@ fun NewPilotSheet(
         ActionButton(
             text = "Create pilot",
             kind = ActionButtonKind.Primary,
-            enabled = own != null,
+            enabled = chosen != null,
             loading = creating,
             modifier = Modifier.fillMaxWidth().padding(top = 22.dp),
             onClick = {
-                val projectId = own?.id ?: return@ActionButton
+                val projectId = chosen?.id ?: return@ActionButton
                 creating = true
                 AppContainer.actionScope.launch {
                     try {
@@ -169,7 +162,6 @@ fun NewPilotSheet(
                                     modelId = model?.first.orEmpty(),
                                     thinkingLevel = if (model != null) thinking.orEmpty() else "",
                                     approvalMode = access.value,
-                                    projectIds = extraProjects.filter { it != projectId },
                                     sessionProvider = sessionModel?.second.orEmpty(),
                                     sessionModelId = sessionModel?.first.orEmpty(),
                                 ),
@@ -249,34 +241,19 @@ fun NewPilotSheet(
                 }
             }
 
-        Picking.OwnProject ->
+        Picking.Project ->
             ProjectPickerSheet(
                 serverId = serverId,
                 projects = projects,
-                selectedId = ownProject,
+                selectedId = projectId,
                 locked = false,
                 title = "Works in",
                 allowNone = false,
                 onDismiss = { picking = Picking.None },
                 onSelect = {
-                    ownProject = it.id
-                    extraProjects = extraProjects - it.id
+                    projectId = it.id
                     picking = Picking.None
                 },
-            )
-
-        Picking.MoreProjects ->
-            ProjectPickerSheet(
-                serverId = serverId,
-                projects = projects.filter { it.id != ownProject },
-                selectedId = null,
-                locked = false,
-                title = "Also works in",
-                multiple = true,
-                selectedIds = extraProjects,
-                allowNone = false,
-                onDismiss = { picking = Picking.None },
-                onSelect = { extraProjects = if (it.id in extraProjects) extraProjects - it.id else extraProjects + it.id },
             )
     }
 }

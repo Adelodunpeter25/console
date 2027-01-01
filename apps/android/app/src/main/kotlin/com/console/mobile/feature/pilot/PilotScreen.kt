@@ -199,7 +199,7 @@ fun PilotScreen(onOpenChat: (String) -> Unit = {}) {
                 allSections.forEach { section ->
                     SectionDivider()
                     FilterPickerRow(
-                        label = if (section.key == ALL_PROJECTS_KEY) "Several projects" else section.title,
+                        label = section.title,
                         selected = section.key in projectFilter,
                         onClick = {
                             projectFilter = if (section.key in projectFilter) projectFilter - section.key else projectFilter + section.key
@@ -217,7 +217,7 @@ private fun pilotFilterLabel(
     filter: Set<String>,
     sections: List<PilotSection>,
 ): String {
-    val names = filter.mapNotNull { key -> sections.firstOrNull { it.key == key }?.let { if (it.key == ALL_PROJECTS_KEY) "Several projects" else it.title } }
+    val names = filter.mapNotNull { key -> sections.firstOrNull { it.key == key }?.title }
     return when (names.size) {
         0 -> "All projects"
         1 -> names.single()

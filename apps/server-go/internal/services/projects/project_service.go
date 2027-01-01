@@ -210,31 +210,6 @@ func (s *ProjectService) Delete(projectID string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	pilotRows, err := s.manager.Global().Query(`SELECT session_id FROM pilot_projects WHERE project_id = ?`, projectID)
-	if err != nil {
-		return false, err
-	}
-	var pilotIDs []string
-	for pilotRows.Next() {
-		var id string
-		if err := pilotRows.Scan(&id); err != nil {
-			pilotRows.Close()
-			return false, err
-		}
-		if !slices.Contains(sessionIDs, id) {
-			pilotIDs = append(pilotIDs, id)
-		}
-	}
-	err = pilotRows.Err()
-	pilotRows.Close()
-	if err != nil {
-		return false, err
-	}
-	if _, err := s.manager.Global().Exec(`
-		DELETE FROM pilot_projects WHERE project_id = ? OR session_id IN (SELECT id FROM sessions WHERE project_id = ?)`,
-		projectID, projectID); err != nil {
-		return false, err
-	}
 	// Nobody reads the reports for its sessions any more, and those still waiting
 	// for a report from one hear that it is gone.
 	if _, err := s.manager.Global().Exec(
@@ -265,9 +240,6 @@ func (s *ProjectService) Delete(projectID string) (bool, error) {
 			if !slices.Contains(sessionIDs, id) {
 				events.PublishFrom(s.origin, events.EntitySessionChildren, id, events.OpUpdated, "")
 			}
-		}
-		for _, id := range pilotIDs {
-			events.PublishFrom(s.origin, events.EntitySession, id, events.OpUpdated, "")
 		}
 		for _, id := range promptIDs {
 			events.PublishFrom(s.origin, events.EntityPrompt, id, events.OpDeleted, "")
