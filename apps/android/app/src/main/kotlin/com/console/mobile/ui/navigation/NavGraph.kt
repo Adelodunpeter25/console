@@ -106,8 +106,12 @@ fun AppNavGraph() {
     // on a cold start. ChatScreen loads the session detail on entry itself.
     LaunchedEffect(pendingOpen) {
         val id = AppContainer.consumePendingOpenFromNotification() ?: return@LaunchedEffect
+        val alreadyOpen = AppContainer.appStateHolder.state.value.selectedSessionId == id
         AppContainer.appStateHolder.openChatSession(id)
         navController.open(RouteChat)
+        // The chat screen only loads when the selected chat changes, and the copy on
+        // screen is from before the app went to the background.
+        if (alreadyOpen) AppContainer.sessionRepository.resyncOpenChat()
     }
 
     // Adb launch extras (--es route chat:<id> etc.), consumed once so a harness
