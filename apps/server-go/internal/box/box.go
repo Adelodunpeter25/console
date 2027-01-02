@@ -81,7 +81,7 @@ func copyProject(src, dst string) error {
 	if err := os.MkdirAll(dst, 0o755); err != nil {
 		return err
 	}
-	files, isGit := gitCopyList(src)
+	files, isGit := SourceFiles(src)
 	if !isGit {
 		return copyTree(src, dst)
 	}
@@ -99,9 +99,11 @@ func copyProject(src, dst string) error {
 	return nil
 }
 
-// gitCopyList returns tracked and untracked non-ignored files, plus ignored
-// .env files. Every nested .gitignore is honoured by git itself.
-func gitCopyList(src string) ([]string, bool) {
+// SourceFiles returns the files that make up a box copy: tracked and
+// untracked non-ignored files, plus ignored .env files. The bool reports
+// whether src is inside a git repository. Every nested .gitignore is honoured
+// by git itself.
+func SourceFiles(src string) ([]string, bool) {
 	if out, err := gitIn(src, "rev-parse", "--show-toplevel"); err != nil || strings.TrimSpace(string(out)) == "" {
 		return nil, false
 	}

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/box"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/sandbox"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/utils"
 )
 
@@ -22,14 +23,15 @@ import (
 // the worktree rules depend on it, and the workstation block is Setup, so
 // a branch switch surfaces as a section update, never a cached-prefix rewrite.
 type EnvironmentInfo struct {
-	Cwd             string
-	OS              string
-	Arch            string
-	Model           string
-	Shell           string
-	BoxPath         string
-	WorktreePath    string
-	WorktreeBranch  string
+	Cwd            string
+	OS             string
+	Arch           string
+	Model          string
+	Shell          string
+	BoxPath        string
+	WorktreePath   string
+	WorktreeBranch string
+	Sandbox        bool
 }
 
 // CollectEnvironmentInfo gathers cwd/OS/arch for the workstation block.
@@ -52,6 +54,9 @@ func CollectEnvironmentInfo(cwd, model string) EnvironmentInfo {
 		info.WorktreePath = path
 		info.WorktreeBranch = branch
 	}
+	// Set by the in-VM console bridge bootstrap on any provider. Static for
+	// the life of the session, so it never changes the cached prompt prefix.
+	info.Sandbox = os.Getenv(sandbox.SandboxEnv) == "1"
 	return info
 }
 
